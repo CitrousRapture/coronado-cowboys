@@ -1104,7 +1104,6 @@
         <div>
           <div class="font-arcade text-[10px] font-black text-emerald-300 tracking-widest">⚓ FLIGHT DECK TURNAROUND • 100% JP-5 &amp; HULL RESTORED</div>
           <div id="pitstopHaulLine" class="text-[11px] text-amber-200 font-semibold mt-0.5">+0 CR BANKED</div>
-          <div id="pitstopGreenie" class="mt-2"></div>
         </div>
         <div id="pitstopVaultBadge" class="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-amber-400/45 font-arcade text-[10px] font-black text-amber-300">
           0 CR • 0 PRT
@@ -1308,7 +1307,6 @@
         </button>
       </div>
       <div id="goRankCallout" class="hidden mt-3 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/60 font-arcade text-[10px] font-black text-amber-300 tracking-wider"></div>
-      <div id="goGreenie" class="mt-3"></div>
     </div>
   </div>
 
@@ -4470,7 +4468,7 @@
       }
       function getOwnedAircraft() {
         const df = getDevFlags();
-        if (df && df.unlockAllAircraft) return ['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'e2c', 's3b', 'x29', 'ac130'];
+        if (df && df.unlockAllAircraft) return ['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'av8', 'e2c', 's3b', 'x29', 'ac130'];
         if (!Array.isArray(profileStore.ownedAircraft) || !profileStore.ownedAircraft.length) {
           profileStore.ownedAircraft = ['f14'];
         }
@@ -4520,11 +4518,11 @@
         if (df && df.unlockAllAircraft) return AIRCRAFT.slice();
         const byId = (ids) => ids.map(id => AIRCRAFT.find(a => a.id === id)).filter(Boolean);
         if (profile && profile.clearedMaps && profile.clearedMaps.area51) return AIRCRAFT.slice();
-        if (isLevel6Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4']);
-        if (isLevel5Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71']);
-        if (isLevel4Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'sr71']);
-        if (isLevel3Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b']);
-        return isLevel2Unlocked() ? byId(['f14', 'f18', 'ea6b']) : byId(['f14']);
+        if (isLevel6Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'av8']);
+        if (isLevel5Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 'av8']);
+        if (isLevel4Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'sr71', 'av8']);
+        if (isLevel3Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'av8']);
+        return isLevel2Unlocked() ? byId(['f14', 'f18', 'ea6b', 'av8']) : byId(['f14']);
       }
       function getVisiblePilots() {
         const df = getDevFlags();
@@ -7389,7 +7387,6 @@
           haulLine.textContent = `BANKED: +${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS  (MAX ${haul.maxNM.toFixed(1)} NM)`;
         }
         renderPitstopRecs();
-        paintGreenieBoard(document.getElementById('pitstopGreenie'));
         if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
       }
 
@@ -9983,7 +9980,6 @@
           ? `Airframe refits & sortie unlocks reset; unbanked cargo lost (${c.credits} CR, ${c.intel} Intel, ${c.parts} Parts). Banked Vault (${profile.credits} CR) & Pilot Progression remain safe!`
           : `Airframe refits & sortie unlocks reset to fresh launch. Banked Vault (${profile.credits} CR) & Pilot Progression remain safe!`;
 
-        paintGreenieBoard(document.getElementById('goGreenie'));
         document.getElementById('goScore').textContent = state.score.toLocaleString();
         document.getElementById('goMaxDist').textContent = state.maxDistNM.toFixed(1) + ' NM';
         document.getElementById('goKills').textContent = String(state.kills);
@@ -10032,7 +10028,6 @@
           }
         }
         state.mode = 'playing';
-        state.camPunch = { x: 0, y: 38, life: 1 };
         if (!tutorialWelcomeSent && !sessionUnlocks.altitude) {
           tutorialWelcomeSent = true;
           setTimeout(() => {
@@ -11168,15 +11163,8 @@
           state.hoverHinted = true;
           showBanner('AV-8B HARRIER — HOLD H TO HOVER. CRUISE RESUMES WHEN YOU LET GO.', 'border-lime-400 text-lime-200');
         }
-        if (!(state.storyMode && state.storyMode.active) && !state.nightOps && state.time > 78) {
-          state.nightOps = true;
-          queueInstructorNote('viper', 'UHF 255.4 • AIR BOSS — PADDLES', `"Sun's down. Deck lights and the meatball are up. Call the ball on the way in."`, '★ NIGHT TRAP — DECK LIGHTS ON ★', false);
-        }
         if (state.cockpitFlash > 0) state.cockpitFlash = Math.max(0, state.cockpitFlash - dt * 1.4);
-        if (state.camPunch && state.camPunch.life > 0) state.camPunch.life = Math.max(0, state.camPunch.life - dt * 2.4);
         if (state.chatterCd > 0) state.chatterCd = Math.max(0, state.chatterCd - dt);
-        updateTanker(dt, p);
-        updateDiscoveries(dt, p);
 
         // ★ MACH 2+ SUPER PLANE COUNTDOWN
         if (p.superActive) {
@@ -11744,14 +11732,7 @@
             }
           }
 
-          if ((e.fanWindup || 0) > 0) {
-            e.fanWindup -= dt;
-            if (e.fanWindup <= 0) {
-              e.fanWindup = 0;
-              releaseBearFan(e);
-              e.fireTimer = e.fireRate;
-            }
-          } else if (e.fireRate > 0 && dist < Math.max(W, H) * 0.65 && !((state.empJamTimer || 0) > 0) && !pointInSquall(e.x, e.y)) {
+          if (e.fireRate > 0 && dist < Math.max(W, H) * 0.65 && !((state.empJamTimer || 0) > 0)) {
             e.fireTimer -= dt;
             let _readyToFire = e.fireTimer <= 0;
             if (_readyToFire && _isL1EpicBoss && (e.crescendoCharge || 0) > 0) {
@@ -12030,8 +12011,7 @@
             damagePlayer(e.type === 'boss' ? 24 : 16);
             if (e.type === 'boss' && e.bossKey === 'bear' && !e.isStoryBoss && p.hp < hullBefore) {
               p.invuln = Math.max(p.invuln, 1.05);
-              if ((e.fanWindup || 0) > 0) e.fanWindup = Math.max(e.fanWindup, p.invuln + 0.12);
-              else e.fireTimer = Math.max(e.fireTimer || 0, p.invuln + 0.2);
+              e.fireTimer = Math.max(e.fireTimer || 0, p.invuln + 0.2);
             }
             if (e.type !== 'boss') damageEnemy(e, 32);
           }
@@ -12739,30 +12719,6 @@
         }
       }
 
-      function releaseBearFan(e) {
-        const baseAng = e.fanAim || 0;
-        const half = e.fanHalf || 2;
-        const gap = e.fanGap || 0.25;
-        const spd = e.fanSpd || 191;
-        const ph = e.fanPhase || 1;
-        const seq = e.fanSeq || 0;
-        for (let k = -half; k <= half; k++) {
-          const a = baseAng + k * gap;
-          state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.2, color: '#facc15', life: 4.5 });
-        }
-        if (seq % 2 === 0) {
-          const mAng = baseAng + (Math.random() - 0.5) * 1.4;
-          state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(mAng) * 65, vy: Math.sin(mAng) * 65, plane: e.plane, r: 8.2, color: '#fb923c', life: 6.0 });
-        }
-        if (ph >= 2 && seq % 3 === 0) {
-          for (let k = 0; k < 8; k++) {
-            const a = (e.phaseTimer || 0) + (k / 8) * Math.PI * 2;
-            state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 175, vy: Math.sin(a) * 175, plane: e.plane, r: 5.8, color: '#f97316', life: 4.2 });
-          }
-        }
-      }
-
-      // Organic water-locked fBm ocean wake + curved historical trail + boiling prop-wash + bow-wave froth!
       function drawOrganicShipWake(hullHalf, wakeLen, wakeW, isCarrier = false, alphaMult = 1.0, escortRef = null, escortIdx = -1) {
         const tex = isCarrier ? FXCache.carrierWakeTex : FXCache.shipWakeTex;
         if (!tex) return;
@@ -12862,24 +12818,6 @@
       }
 
       function drawMiG28(e, alpha, scale) {
-        if ((e.fanWindup || 0) > 0 && e.bossKey === 'bear' && !e.isStoryBoss) {
-          const prog = 1 - Math.max(0, Math.min(1, e.fanWindup / 0.62));
-          const half = e.fanHalf || 2;
-          const gap = e.fanGap || 0.25;
-          const len = 64 + prog * 110;
-          ctx.save();
-          ctx.translate(e.x, e.y);
-          ctx.strokeStyle = `rgba(250, 204, 21, ${(0.35 + prog * 0.6).toFixed(2)})`;
-          ctx.lineWidth = 1.5 + prog * 1.8;
-          ctx.beginPath();
-          for (let k = -half; k <= half; k++) {
-            const a = (e.fanAim || 0) + k * gap;
-            ctx.moveTo(Math.cos(a) * 22, Math.sin(a) * 22);
-            ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
-          }
-          ctx.stroke();
-          ctx.restore();
-        }
         if (!state.player.superActive && e.plane === state.player.plane) {
           const br = e.r * scale + 7 + Math.sin(state.time * 10 + e.id * 5) * 1.5;
           const corner = 5;
@@ -14098,7 +14036,7 @@
         ctx.beginPath();
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
-          if (e.isSurface || e.plane !== planeIdx || pointInSquall(e.x, e.y) || Math.abs(e.x - camX) > cullX + 120 || Math.abs(e.y - camY) > cullY + 120) continue;
+          if (e.isSurface || e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + 120 || Math.abs(e.y - camY) > cullY + 120) continue;
           const rx = e.r * scale * 0.8, ry = e.r * scale * 0.6;
           ctx.moveTo(e.x + 14 + rx, e.y + 16);
           ctx.ellipse(e.x + 14, e.y + 16, rx, ry, 0, 0, Math.PI * 2);
@@ -14108,7 +14046,7 @@
 
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
-          if (e.plane !== planeIdx || pointInSquall(e.x, e.y) || Math.abs(e.x - camX) > cullX + 120 || Math.abs(e.y - camY) > cullY + 120) continue;
+          if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + 120 || Math.abs(e.y - camY) > cullY + 120) continue;
           drawMiG28(e, alpha, scale);
         }
 
@@ -14118,7 +14056,7 @@
         const _bBeatScale = 1;
         for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
           const b = state.enemyBullets[i];
-          if (b.plane !== planeIdx || pointInSquall(b.x, b.y) || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
+          if (b.plane !== planeIdx || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
           ctx.fillStyle = b.color;
           ctx.beginPath(); ctx.arc(b.x, b.y, b.r * scale * _bBeatScale, 0, Math.PI * 2); ctx.fill();
         }
@@ -14126,7 +14064,7 @@
         ctx.beginPath();
         for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
           const b = state.enemyBullets[i];
-          if (b.plane !== planeIdx || pointInSquall(b.x, b.y) || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
+          if (b.plane !== planeIdx || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
           const cr = b.r * scale * _bBeatScale * 0.48;
           ctx.moveTo(b.x + cr, b.y);
           ctx.arc(b.x, b.y, cr, 0, Math.PI * 2);
@@ -14285,382 +14223,6 @@
         const toSouth = Math.abs(Math.atan2(Math.sin(p.heading - Math.PI / 2), Math.cos(p.heading - Math.PI / 2)));
         const toNorth = Math.abs(Math.atan2(Math.sin(p.heading + Math.PI / 2), Math.cos(p.heading + Math.PI / 2)));
         return Math.min(toSouth, toNorth);
-      }
-
-      function recordTrapGrade(grade) {
-        if (!Array.isArray(profile.trapBoard)) profile.trapBoard = [];
-        profile.trapBoard.push(grade);
-        if (profile.trapBoard.length > 5) profile.trapBoard = profile.trapBoard.slice(-5);
-        saveProfile();
-      }
-
-      function paintGreenieBoard(el) {
-        if (!el) return;
-        const board = Array.isArray(profile.trapBoard) ? profile.trapBoard.slice(-5) : [];
-        const colorFor = (g) => {
-          if (!g) return '#1e293b';
-          if (g === 'OK' || g === 'NIGHT OK') return '#4ade80';
-          if (g === 'FAIR') return '#fde047';
-          return '#fb923c';
-        };
-        let cells = '';
-        for (let i = 0; i < 5; i++) {
-          const g = board[i] || '';
-          cells += `<span title="${g || 'open'}" style="display:inline-block;width:28px;height:14px;margin:0 3px;border-radius:2px;background:${colorFor(g)};box-shadow:inset 0 0 0 1px rgba(15,23,42,0.45)"></span>`;
-        }
-        el.innerHTML = `<div class="font-arcade text-[8px] tracking-widest text-slate-400 mb-1">GREENIE BOARD · LAST 5 TRAPS</div><div>${cells}</div>`;
-      }
-
-      function gradeCarrierTrap(p) {
-        const line = (state._trapLine || 0);
-        let grade = 'FAIR';
-        let bonus = 160;
-        let label = 'FAIR';
-        let color = '#fde047';
-        if (p.abActive || line > 0.85) {
-          grade = 'BOLTER'; bonus = 40; label = 'BOLTER'; color = '#fb923c';
-        } else if (line < 0.34) {
-          grade = 'OK'; bonus = 420; label = 'OK 3-WIRE'; color = '#4ade80';
-        }
-        if (state.nightOps && grade === 'OK') {
-          grade = 'NIGHT OK'; bonus += 550; label = 'NIGHT OK 3'; color = '#fde047';
-        }
-        const banner = grade === 'NIGHT OK'
-          ? `★ NIGHT TRAP — ${label} • +${bonus} ★`
-          : `${label} • +${bonus} PTS`;
-        return { grade, bonus, label, color, banner, bannerClass: grade === 'BOLTER' ? 'border-orange-400 text-orange-200' : 'border-emerald-400 text-emerald-200' };
-      }
-
-      function drawCarrierWake(distNM) {
-        if (!state || state.mode !== 'playing' && state.mode !== 'catshot') return;
-        ctx.save();
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([10, 14]);
-        ctx.beginPath();
-        ctx.moveTo(0, 70);
-        ctx.lineTo(0, 920);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        for (let i = 0; i < 8; i++) {
-          const y = 120 + i * 100;
-          const wob = Math.sin(state.time * 1.4 + i) * 8;
-          ctx.globalAlpha = 0.18 + (i % 3) * 0.05;
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
-          ctx.beginPath();
-          ctx.ellipse(wob, y, 16, 5, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        if (distNM > 3.2 && state.player) {
-          const p = state.player;
-          const ang = Math.atan2(-p.y, -p.x);
-          const dist = Math.hypot(p.x, p.y);
-          ctx.strokeStyle = state.nightOps ? 'rgba(253, 224, 71, 0.55)' : 'rgba(74, 222, 128, 0.40)';
-          ctx.lineWidth = 1.6;
-          const step = 220;
-          for (let d = 280; d < dist - 80; d += step) {
-            const x = Math.cos(ang) * d;
-            const y = Math.sin(ang) * d;
-            const flick = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(state.time * 3 - d * 0.01));
-            ctx.globalAlpha = flick * 0.85;
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x - Math.cos(ang) * 16 + Math.sin(ang) * 7, y - Math.sin(ang) * 16 - Math.cos(ang) * 7);
-            ctx.moveTo(x, y);
-            ctx.lineTo(x - Math.cos(ang) * 16 - Math.sin(ang) * 7, y - Math.sin(ang) * 16 + Math.cos(ang) * 7);
-            ctx.stroke();
-          }
-        }
-        if (state.nightOps) {
-          ctx.globalAlpha = 1;
-          const blink = Math.floor(state.time * 3) % 2 === 0;
-          ctx.fillStyle = blink ? '#fde047' : '#fb923c';
-          for (let y = -150; y <= 150; y += 28) {
-            ctx.fillRect(-34, y, 4, 3);
-            ctx.fillRect(30, y, 4, 3);
-          }
-          ctx.fillStyle = '#4ade80';
-          ctx.fillRect(-3, -168, 6, 4);
-          ctx.fillStyle = '#f43f5e';
-          ctx.fillRect(-3, 164, 6, 4);
-        }
-        ctx.restore();
-      }
-
-      function drawMeatball() {
-        if (!state || !state.nightOps || state.mode !== 'playing') return;
-        const p = state.player;
-        const distNM = Math.hypot(p.x, p.y) / 140;
-        if (distNM > 3.4 || distNM < 0.15) return;
-        const homeAng = Math.atan2(-p.y, -p.x);
-        let err = homeAng - p.heading;
-        while (err > Math.PI) err -= Math.PI * 2;
-        while (err < -Math.PI) err += Math.PI * 2;
-        const slot = Math.max(-2, Math.min(2, Math.round(err / 0.22)));
-        const bx = 28;
-        const by = H * 0.5 - 70;
-        ctx.save();
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, 22, 150, 6);
-        ctx.fill();
-        ctx.stroke();
-        for (let i = -2; i <= 2; i++) {
-          const y = by + 18 + (i + 2) * 26;
-          const on = i === slot;
-          ctx.fillStyle = on ? (i === 0 ? '#4ade80' : (i > 0 ? '#fde047' : '#fb7185')) : 'rgba(51, 65, 85, 0.9)';
-          ctx.beginPath();
-          ctx.arc(bx + 11, y, on ? 7 : 4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.font = '800 8px Orbitron, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText(slot === 0 ? 'BALL' : (slot > 0 ? 'HIGH' : 'LOW'), bx + 28, by + 78);
-        ctx.restore();
-      }
-
-      function updateTanker(dt, p) {
-        if (!state || state.mode !== 'playing') return;
-        if (state.storyMode && state.storyMode.active) return;
-        if (!state.tanker) {
-          state.tankerTimer = (state.tankerTimer == null ? 22 : state.tankerTimer) - dt;
-          if (state.tankerTimer > 0) return;
-          const ang = Math.random() * Math.PI * 2;
-          const dist = 980 + Math.random() * 1200;
-          state.tanker = {
-            x: p.x + Math.cos(ang) * dist,
-            y: p.y + Math.sin(ang) * dist,
-            heading: ang + Math.PI / 2,
-            life: 52,
-            plug: 0,
-            called: false,
-            basketX: p.x + Math.cos(ang) * dist,
-            basketY: p.y + Math.sin(ang) * dist,
-            inBasket: false
-          };
-          state.tankerTimer = 62;
-          return;
-        }
-        const t = state.tanker;
-        t.life -= dt;
-        t.heading += Math.sin(state.time * 0.35) * dt * 0.15;
-        t.x += Math.cos(t.heading) * 78 * dt;
-        t.y += Math.sin(t.heading) * 78 * dt;
-        const bx = t.x - Math.cos(t.heading) * 58;
-        const by = t.y - Math.sin(t.heading) * 58;
-        const d = Math.hypot(p.x - bx, p.y - by);
-        t.basketX = bx;
-        t.basketY = by;
-        t.inBasket = d < 46;
-        if (t.inBasket && p.fuel < p.maxFuel - 1) {
-          t.plug += dt;
-          p.fuel = Math.min(p.maxFuel, p.fuel + 22 * dt);
-          if (!t.called) {
-            t.called = true;
-            queueInstructorNote('viper', 'UHF 307.5 • TEXACO 11 — KA-6D', `"Texaco 11, you are cleared astern. Steady in the basket — we'll pass JP-5."`, '★ TANKER — STAY IN THE BASKET ★', false);
-          }
-          if (p.fuel >= p.maxFuel - 1 || t.plug > 3.2) {
-            addFloatingText(p.x, p.y - 28, 'TANKS TOPPED', '#38bdf8', 12);
-            showBanner('TEXACO 11 — FUEL ONBOARD. CLEARED TO DEPART.', 'border-sky-400 text-sky-200');
-            state.tanker = null;
-            return;
-          }
-        } else {
-          t.plug = Math.max(0, t.plug - dt * 0.5);
-        }
-        if (t.life <= 0 || Math.hypot(t.x - p.x, t.y - p.y) > 3200) state.tanker = null;
-      }
-
-      function drawTanker() {
-        const t = state && state.tanker;
-        if (!t || state.mode !== 'playing') return;
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        ctx.rotate(t.heading + Math.PI / 2);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.95)';
-        ctx.beginPath();
-        ctx.moveTo(0, -28);
-        ctx.lineTo(7, 22);
-        ctx.lineTo(-7, 22);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#64748b';
-        ctx.fillRect(-26, -4, 52, 6);
-        ctx.fillStyle = '#fde047';
-        ctx.fillRect(-2, -18, 4, 6);
-        ctx.restore();
-        ctx.save();
-        ctx.translate(t.basketX, t.basketY);
-        ctx.strokeStyle = t.inBasket ? '#4ade80' : '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, 28, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.font = '800 8px Orbitron, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText('TEXACO', 0, -36);
-        ctx.restore();
-      }
-
-      function pointInSquall(x, y) {
-        const s = state && state.squall;
-        if (!s) return false;
-        const dx = x - s.x, dy = y - s.y;
-        return dx * dx + dy * dy < s.r * s.r;
-      }
-
-      function spawnDiscovery(p) {
-        const pool = ['pilot', 'trawler', 'squall'];
-        if (!profile.ghostMet) pool.push('radar');
-        const kind = pool[Math.floor(Math.random() * pool.length)];
-        const ang = Math.random() * Math.PI * 2;
-        const dist = 980 + Math.random() * 780;
-        let x = p.x + Math.cos(ang) * dist;
-        let y = p.y + Math.sin(ang) * dist;
-        if (Math.hypot(x, y) < 420) {
-          x += Math.cos(ang) * 640;
-          y += Math.sin(ang) * 640;
-        }
-        state.discovery = {
-          kind, x, y,
-          life: kind === 'squall' ? 18 : 34,
-          r: kind === 'squall' ? 270 : 48,
-          vx: kind === 'squall' ? Math.cos(ang + 1.4) * 46 : (kind === 'trawler' ? Math.cos(ang) * 26 : 0),
-          vy: kind === 'squall' ? Math.sin(ang + 1.4) * 46 : (kind === 'trawler' ? Math.sin(ang) * 16 : 0),
-          heading: ang,
-          hailed: false,
-          seen: false
-        };
-        state.squall = kind === 'squall' ? state.discovery : null;
-      }
-
-      function updateDiscoveries(dt, p) {
-        if (!state || state.mode !== 'playing') return;
-        if (state.storyMode && state.storyMode.active) {
-          state.discovery = null;
-          state.squall = null;
-          state.inSquall = false;
-          return;
-        }
-        if (!state.discovery) {
-          state.squall = null;
-          state.inSquall = false;
-          if (state.discoveryWait == null) state.discoveryWait = 22;
-          state.discoveryWait -= dt;
-          if (state.discoveryWait <= 0) {
-            spawnDiscovery(p);
-            state.discoveryWait = 50 + Math.random() * 24;
-          }
-          return;
-        }
-        const d = state.discovery;
-        d.life -= dt;
-        d.x += (d.vx || 0) * dt;
-        d.y += (d.vy || 0) * dt;
-        const dist = Math.hypot(p.x - d.x, p.y - d.y);
-        if (d.kind === 'squall') state.squall = d;
-        else state.squall = null;
-        state.inSquall = d.kind === 'squall' && dist < d.r;
-        if (d.life <= 0 || dist > 3800) {
-          state.discovery = null;
-          state.squall = null;
-          state.inSquall = false;
-          return;
-        }
-        if (d.kind === 'squall') {
-          if (state.inSquall) state.screenShake = Math.max(state.screenShake || 0, 3.4);
-          if (state.inSquall && !d.hailed) {
-            d.hailed = true;
-            state.score += 90;
-            queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN"', `"Squall line. I can't paint a thing inside it. Ride the rain and don't trust the scope."`, '★ SQUALL — SCOPE BLIND ★', false);
-          }
-          return;
-        }
-        if (d.kind === 'radar' && dist < 460 && !d.seen) {
-          d.seen = true;
-          queueInstructorNote('hollywood', 'UHF 243.0 • UNKNOWN', `"One contact. No IFF, no speed. It is not on any plot I have."`, '★ RADAR CONTACT ★', false);
-        }
-        const grab = d.kind === 'radar' ? 62 : 52;
-        if (dist >= grab || d.hailed) return;
-        d.hailed = true;
-        if (d.kind === 'pilot') {
-          state.score += 260;
-          p.fuel = Math.min((p.maxFuel || 100), p.fuel + 14);
-          queueInstructorNote('viper', 'UHF 243.0 • CSAR', `"Raft in sight. The pilot is in the back seat. That's a pickup — take him to the boat."`, '★ CSAR PICKUP +260 ★', false);
-          addFloatingText(p.x, p.y - 36, 'CSAR +260', '#fde047', 13);
-        } else if (d.kind === 'trawler') {
-          state.cargo.intel = (state.cargo.intel || 0) + 2;
-          state.cargo.credits = (state.cargo.credits || 0) + 70;
-          queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN"', `"Soviet trawler. Too many antennas for a fishing boat. Their plot is in your bag."`, '★ AGI TRAWLER — INTEL ★', false);
-          addFloatingText(p.x, p.y - 36, 'INTEL +2', '#7dd3fc', 13);
-        } else {
-          profile.ghostMet = true;
-          state.score += 500;
-          saveProfile();
-          queueInstructorNote('hollywood', 'UHF 243.0 • UNKNOWN', `"It merged on you and fell off the scope. Don't put this one in the book."`, '★ GHOST CONTACT +500 ★', false);
-          addFloatingText(p.x, p.y - 36, 'GHOST +500', '#a7f3d0', 13);
-        }
-        state.discovery = null;
-        state.squall = null;
-      }
-
-      function drawDiscovery() {
-        const d = state && state.discovery;
-        if (!d || state.mode !== 'playing') return;
-        if (d.kind === 'squall') {
-          ctx.save();
-          const g = ctx.createRadialGradient(d.x, d.y, 30, d.x, d.y, d.r);
-          g.addColorStop(0, 'rgba(148, 163, 184, 0.05)');
-          g.addColorStop(0.62, 'rgba(71, 85, 105, 0.42)');
-          g.addColorStop(1, 'rgba(15, 23, 42, 0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          return;
-        }
-        if (d.kind === 'radar' && Math.hypot(d.x - state.camX, d.y - state.camY) > 500) return;
-        ctx.save();
-        ctx.translate(d.x, d.y);
-        if (d.kind === 'pilot') {
-          ctx.fillStyle = '#ea580c';
-          ctx.beginPath(); ctx.ellipse(0, 8, 18, 7, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#fdba74';
-          ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.arc(0, -2, 7, Math.PI, 0); ctx.stroke();
-          ctx.fillStyle = '#fef3c7';
-          ctx.font = '700 8px Orbitron, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('RAFT', 0, -16);
-        } else if (d.kind === 'trawler') {
-          ctx.rotate((d.heading || 0) + Math.PI / 2);
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(-9, -26, 18, 52);
-          ctx.fillStyle = '#64748b';
-          ctx.fillRect(-14, -4, 28, 4);
-          ctx.fillStyle = '#cbd5e1';
-          ctx.fillRect(-1, -40, 2, 18);
-          ctx.fillStyle = '#e2e8f0';
-          ctx.font = '700 8px Orbitron, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('AGI', 0, 40);
-        } else {
-          const pulse = 8 + Math.sin(state.time * 5) * 4;
-          ctx.strokeStyle = 'rgba(167, 243, 208, 0.85)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath(); ctx.arc(0, 0, pulse, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = '#a7f3d0';
-          ctx.font = '700 9px Orbitron, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('?', -0.5, 3);
-        }
-        ctx.restore();
       }
 
       function drawGlideslopeHudCue(distNM) {
@@ -15380,10 +14942,6 @@
           }
         }
 
-        drawCarrierWake(Math.hypot(state.player.x, state.player.y) / 140);
-        drawTanker();
-        drawDiscovery();
-
         for (const ft of state.floatingTexts) {
           ctx.save(); ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
           ctx.font = `800 ${ft.size || 11}px Orbitron, sans-serif`; ctx.textAlign = 'center';
@@ -15420,11 +14978,6 @@
           BgCache.blitSuperVignette();
         }
 
-        if (state.nightOps && state.mode === 'playing') {
-          const night = Math.max(0, Math.min(0.48, (state.time - 78) / 28));
-          ctx.fillStyle = `rgba(2, 6, 23, ${night.toFixed(3)})`;
-          ctx.fillRect(0, 0, W, H);
-        }
         if (state.cockpitFlash > 0) {
           ctx.fillStyle = `rgba(244, 63, 94, ${Math.min(0.34, state.cockpitFlash).toFixed(3)})`;
           ctx.fillRect(0, 0, W, H);
@@ -15457,7 +15010,6 @@
           }
         }
         drawGlideslopeHudCue(distNM);
-        drawMeatball();
         drawCatShotOverlay();
         // Escalating BINGO FUEL Warning (starts at <= 10%, flashes faster as it nears 0%)
         if (state.mode === 'playing' && !p.superActive && p.fuel <= 10 && p.fuel > 0) {
