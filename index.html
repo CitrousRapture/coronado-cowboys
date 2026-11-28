@@ -4274,6 +4274,25 @@
           }
         },
         {
+          id: 'av8', short: 'AV-8B', name: 'AV-8B HARRIER', role: 'V/STOL',
+          roleColor: 'text-lime-300', cost: 360,
+          sprite: 'f18', sweptSprite: null, bellySprite: null,
+          hasSwingWings: false, hasAfterburner: true, hasLexVapor: false, hasGroundSplash: true,
+          canHover: true,
+          superType: 'viff', superName: '★ VIFF', superTag: '★ VIFF ★', reversesControls: false,
+          superBanner: '★ NOZZLES — SNAP TURN. THE SALVO GOES WIDE. ★',
+          airDmgMult: 1.02, groundDmgMult: 1.22, speedMult: 0.9, turnMult: 1.05,
+          hullBonus: 20, fuelMax: 96, armorMitigation: 0.06, abMult: 1.55, abFuelMult: 1.15,
+          exhausts: [-4.2, 4.2], exhaustY: 20,
+          desc: 'Shoulder wing, anhedral, side intakes. Hold H for a short thirsty hover. Super is VIFF: a nozzle snap that brakes, yaws, and kicks a nearby salvo aside. Cruise is unchanged when H is up and the super is dark.',
+          arsenal: {
+            vulcan:     { name: 'GAU-12 25mm', icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} equalizer cannon pods.` },
+            sidewinder: { name: 'AIM-9M', icon: 'sidewinder', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} wingtip heaters.` },
+            sparrow:    { name: 'AGM-65E', icon: 'sparrow', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} laser Mavericks.` },
+            phoenix:    { name: 'Mk 82 Slick', icon: 'phoenix', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} iron-bomb splash.` }
+          }
+        },
+        {
           id: 'f35', short: 'F-35B', name: 'F-35B LIGHTNING II', role: 'STEALTH VTOL',
           roleColor: 'text-cyan-300', cost: 420,
           sprite: 'f35', sweptSprite: null, bellySprite: null,
@@ -4449,7 +4468,7 @@
       }
       function getOwnedAircraft() {
         const df = getDevFlags();
-        if (df && df.unlockAllAircraft) return ['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'e2c', 's3b', 'x29', 'ac130'];
+        if (df && df.unlockAllAircraft) return ['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'av8', 'e2c', 's3b', 'x29', 'ac130'];
         if (!Array.isArray(profileStore.ownedAircraft) || !profileStore.ownedAircraft.length) {
           profileStore.ownedAircraft = ['f14'];
         }
@@ -4499,11 +4518,11 @@
         if (df && df.unlockAllAircraft) return AIRCRAFT.slice();
         const byId = (ids) => ids.map(id => AIRCRAFT.find(a => a.id === id)).filter(Boolean);
         if (profile && profile.clearedMaps && profile.clearedMaps.area51) return AIRCRAFT.slice();
-        if (isLevel6Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4']);
-        if (isLevel5Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71']);
-        if (isLevel4Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'sr71']);
-        if (isLevel3Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b']);
-        return isLevel2Unlocked() ? byId(['f14', 'f18', 'ea6b']) : byId(['f14']);
+        if (isLevel6Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'av8']);
+        if (isLevel5Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 'av8']);
+        if (isLevel4Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'sr71', 'av8']);
+        if (isLevel3Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'av8']);
+        return isLevel2Unlocked() ? byId(['f14', 'f18', 'ea6b', 'av8']) : byId(['f14']);
       }
       function getVisiblePilots() {
         const df = getDevFlags();
@@ -5824,6 +5843,7 @@
           missilesTreeUnlocked: false,
           freeMissilePick: false,
           aircraftTrees: { f14: { g1_rotary: true } },
+          trapBoard: [],
           pilotTalents: {},
           upgrades: { engines: 0, vulcanCore: 0, titanium: 0, startSidewinder: 0, startFlares: 0, salvageRig: 0 }
         };
@@ -5858,6 +5878,7 @@
                   ownedAircraft: Array.isArray(p.ownedAircraft) && p.ownedAircraft.length ? p.ownedAircraft : ['f14'],
                   selectedAircraft: p.selectedAircraft || 'f14',
                   pilotTalents: { ...(p.pilotTalents || {}) },
+                  trapBoard: Array.isArray(p.trapBoard) ? p.trapBoard.slice(-5) : [],
                   upgrades: { ...defaultPilotRecord().upgrades, ...(p.upgrades || {}) }
                 };
               });
@@ -6337,6 +6358,23 @@
       };
       let sessionSplashes = 0;
       let sessionCombatSec = 0;
+
+      function resetSortieSessionFlags() {
+        sessionUnlocks.afterburner = false;
+        sessionUnlocks.missiles = false;
+        sessionUnlocks.altitude = false;
+        sessionUnlocks.superState = false;
+        sessionUnlocks.vertrep = false;
+        sessionUnlocks.skyhook = false;
+        sessionSplashes = 0;
+        sessionCombatSec = 0;
+        tutorialWelcomeSent = false;
+      }
+
+      function hideStoryObjectiveHud() {
+        const wrap = document.getElementById('storyObjHud');
+        if (wrap) wrap.classList.add('hidden');
+      }
       let radioCommTimer = 0;
       let radioCommBlocking = false;
       const radioCommQueue = [];
@@ -8134,6 +8172,7 @@
         state.superCount++; state.screenShake = 14;
 
         const ac = getSelectedAircraftCfg();
+        if (ac.superType === 'viff') p.viffPulse = 0.4;
         AudioFX.superIgnite();
         showBanner(ac.superBanner || '★ SUPER STATE ENGAGED! ★', 'border-rose-400 text-amber-300');
         addFloatingText(p.x, p.y - 42, ac.superTag || '★ SUPER ★', '#38bdf8', 13);
@@ -8883,6 +8922,30 @@
             }
             return;
           }
+          if (ac.superType === 'viff') {
+            // AV-8B HARRIER: thrust-vector snap. Brakes, yaws hard, and swats a nearby salvo out of the sky.
+            t.superPhoenix -= dt;
+            if (t.superPhoenix <= 0) {
+              t.superPhoenix = 0.55;
+              p.viffPulse = 0.34;
+              const wipeR = 210;
+              for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+                const b = state.enemyBullets[i];
+                const dx = b.x - p.x, dy = b.y - p.y;
+                if (dx * dx + dy * dy <= wipeR * wipeR) swapRemove(state.enemyBullets, i);
+              }
+              spawnRing(p.x, p.y, '#86efac', 14, 160, p.plane);
+              const tickDmg = (22 + p.level * 3) * dmgMult;
+              for (const e of state.enemies) {
+                if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 120) {
+                  damageEnemy(e, tickDmg, true, 'missile');
+                }
+              }
+              AudioFX.sparrow();
+              if (Math.random() < 0.55) addFloatingText(p.x, p.y - 30, 'VIFF', '#86efac', 12);
+            }
+            return;
+          }
           if (ac.superType === 'carpetBomb') {
             // A-6E INTRUDER: IRON HAND CARPET BOMB & AGM-65 MAVERICK SATURATION RUN!
             t.superPhoenix -= dt;
@@ -9428,6 +9491,21 @@
           state.screenShake = Math.max(state.screenShake, 18);
         }
         state.kills++; sessionSplashes++;
+        if (e.type === 'boss') {
+          state.hitStop = 0.55;
+          state.screenShake = Math.max(state.screenShake || 0, 14);
+          addFloatingText(e.x, e.y - 52, 'KILL CONFIRMED', '#fde047', 14);
+        }
+        if (!(state.storyMode && state.storyMode.active) && e.type !== 'boss' && Math.random() < 0.07 && !(state.chatterCd > 0)) {
+          state.chatterCd = 14;
+          const lines = [
+            `"Splash. Keep your nose on the boat when the fuel gets honest."`,
+            `"Good hit. Don't admire it — the ocean is bigger than your tanks."`,
+            `"That's a kill. Mother still wants you back on the three-wire."`,
+            `"Nice switch. If you're pointing away from home, the drift will finish the argument."`
+          ];
+          queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN"', lines[Math.floor(Math.random() * lines.length)], 'UHF', false);
+        }
         const _tbKill = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
         const _ptKill = getPilotTalentBonuses();
         const killHeal = ((_tbKill.hullPerGunKill || 0) + (_ptKill.hullOnKill || 0)) * _ptKill.healMult;
@@ -9624,6 +9702,7 @@
         const totalMit = Math.max(-0.55, Math.min(0.78, (_acArm.armorMitigation || 0) + (_ptDef.armorMitigation || 0) + (hasRelic('buran_heatshield') ? 0.18 : 0) + (hasRelic('ekranoplan_fin') ? 0.16 : 0)));
         const mitigated = Math.max(1, Math.round(amount * (1 - totalMit)));
         p.hp = Math.max(0, p.hp - mitigated);
+        if (mitigated >= 18) state.cockpitFlash = Math.max(state.cockpitFlash || 0, 0.32);
         p.lastHitTime = state.time || 0;
         p.invuln = 0.8 + (_ptDef.invulnBonus || 0);
         if (_ptDef.hitDrainsSuper > 0 && !p.superArmed) {
@@ -9801,6 +9880,7 @@
 
       function startCsarRescue(reason = 'hull') {
         state.mode = 'csar';
+        hideStoryObjectiveHud();
         const p = state.player;
         p.plane = 0; // Ditching on surface!
         p.abActive = false;
@@ -9848,12 +9928,16 @@
         if (typeof invalidateAircraftBonusCache === 'function') invalidateAircraftBonusCache();
         const _dfDeath = getDevFlags();
         const _keepSys = !!(_dfDeath && _dfDeath.unlockAllSystems);
-        sessionUnlocks.altitude = _keepSys;
-        sessionUnlocks.missiles = _keepSys;
-        sessionUnlocks.afterburner = _keepSys;
-        sessionUnlocks.superState = _keepSys;
-        sessionSplashes = 0;
-        sessionCombatSec = 0;
+        resetSortieSessionFlags();
+        if (_keepSys) {
+          sessionUnlocks.altitude = true;
+          sessionUnlocks.missiles = true;
+          sessionUnlocks.afterburner = true;
+          sessionUnlocks.superState = true;
+          sessionUnlocks.vertrep = true;
+          sessionUnlocks.skyhook = true;
+        }
+        hideStoryObjectiveHud();
         if (typeof applySessionUnlockHUD === 'function') applySessionUnlockHUD();
         if (state.score > profile.highScore) profile.highScore = state.score;
         const _goCareer = flushPendingCareerXP(Math.round(state.maxDistNM * 2));
@@ -10707,7 +10791,42 @@
             iy = -iy;
           }
 
-          if (p.superActive && _ac.superType === 'vtolBlossom') {
+          if (_ac.canHover && !p.superActive && (keys['KeyH']) && (p.hoverLeft == null || p.hoverLeft > 0) && !(p.hoverCd > 0) && p.fuel > 6) {
+            if (p.hoverLeft == null) p.hoverLeft = 2.3;
+            p.hovering = true;
+            p.hoverLeft -= dt;
+            const hoverSpd = speed * 0.26;
+            p.x += ix * hoverSpd * dt;
+            p.y += iy * hoverSpd * dt;
+            p.bank *= Math.pow(0.08, dt);
+            p._moveMult = 1.85;
+            p.fuel = Math.max(0, p.fuel - 7.5 * dt);
+            if (p.hoverLeft <= 0) {
+              p.hovering = false;
+              p.hoverCd = 3.6;
+              p.hoverLeft = 2.3;
+              addFloatingText(p.x, p.y - 24, 'HOVER EMPTY', '#fb923c', 11);
+            }
+          } else if (p.superActive && _ac.superType === 'viff') {
+            // Nozzles slammed. The jet brakes and yaws much harder than a cruise turn. Cruise itself is untouched.
+            p.hovering = false;
+            let diff = 0;
+            if (ix !== 0 || iy !== 0) {
+              const targetAngle = Math.atan2(iy, ix);
+              diff = targetAngle - p.heading;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+            }
+            const snap = (p.viffPulse > 0) ? 24 : 9;
+            p.heading += diff * Math.min(1, dt * snap);
+            const brake = (p.viffPulse > 0) ? 0.22 : 0.55;
+            const vSpd = speed * brake;
+            p.x += Math.cos(p.heading) * vSpd * dt;
+            p.y += Math.sin(p.heading) * vSpd * dt;
+            p.bank += (Math.max(-1, Math.min(1, diff * 2.4)) - p.bank) * Math.min(1, dt * 16);
+            p._moveMult = 1.4;
+            if (p.viffPulse > 0) p.viffPulse = Math.max(0, p.viffPulse - dt);
+          } else if (p.superActive && _ac.superType === 'vtolBlossom') {
             // ★ F-35B VTOL HOVER MODE: Stops forward auto-cruise completely, hovers dead-still (or gentle omnidirectional strafe), and spins in 360° Death Blossom!
             const hoverSpd = speed * 0.45;
             p.x += ix * hoverSpd * dt;
@@ -10739,6 +10858,12 @@
             p.bank *= Math.pow(0.01, dt);
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.42 * (_ac.abFuelMult || 1.0));
           }
+          if (p.hovering && !(keys['KeyH']) ) {
+            p.hovering = false;
+            p.hoverCd = 3.2;
+            p.hoverLeft = 2.3;
+          }
+          if (p.hoverCd > 0 && !p.hovering) p.hoverCd = Math.max(0, p.hoverCd - dt);
 
           // 🛑 AWACS ROE CLEARED-AIRSPACE BOUNDARY (Walls off locked outer zones until current zone's bosses are cleared!)
           const _dfRun = getDevFlags();
@@ -10790,6 +10915,12 @@
                 p.bingoBeepTimer = beepInterval;
                 AudioFX.dodgeBonus();
               }
+              if (!p.bingoCalled) {
+                p.bingoCalled = true;
+                callMotherPosition(p);
+              }
+            } else if (p.fuel > 12) {
+              p.bingoCalled = false;
             }
             if (p.fuel <= 0) {
               startCsarRescue('bingo');
@@ -10982,7 +11113,9 @@
           }
         }
         const onDeck = Math.abs(p.x) < 86 && Math.abs(p.y) < 156;
+        if (state.waveOffCd > 0) state.waveOffCd = Math.max(0, state.waveOffCd - dt);
         if (state.trapGrace <= 0 && onDeck && canLandAtBase(p)) {
+          if (!(state.trapProgress > 0)) state._trapLine = deckLineupError(p) + Math.min(0.55, Math.abs(p.x) / 120);
           state.trapProgress += dt / 0.72;
           if (state.trapProgress >= 1.0) {
             if (!(state.storyMode && state.storyMode.active)) {
@@ -11017,8 +11150,21 @@
             return;
           }
         } else {
+          if (onDeck && state.trapGrace <= 0 && !canLandAtBase(p) && !(state.waveOffCd > 0)) {
+            state.waveOffCd = 2.4;
+            addFloatingText(p.x, p.y - 36, 'WAVE-OFF', '#fb7185', 13);
+            showBanner('WAVE-OFF — DROP TO HARD DECK BEFORE THE WIRES', 'border-rose-400 text-rose-200');
+          }
           state.trapProgress = Math.max(0, state.trapProgress - dt * 1.05);
+          if (!(state.trapProgress > 0)) state._trapLine = 0;
         }
+
+        if (getSelectedAircraftCfg().canHover && !state.hoverHinted && state.launchTimer <= 0 && state.mode === 'playing') {
+          state.hoverHinted = true;
+          showBanner('AV-8B HARRIER — HOLD H TO HOVER. CRUISE RESUMES WHEN YOU LET GO.', 'border-lime-400 text-lime-200');
+        }
+        if (state.cockpitFlash > 0) state.cockpitFlash = Math.max(0, state.cockpitFlash - dt * 1.4);
+        if (state.chatterCd > 0) state.chatterCd = Math.max(0, state.chatterCd - dt);
 
         // ★ MACH 2+ SUPER PLANE COUNTDOWN
         if (p.superActive) {
@@ -11861,7 +12007,12 @@
           }
 
           if (!p.superActive && e.plane === p.plane && dist < e.r + 16) {
+            const hullBefore = p.hp;
             damagePlayer(e.type === 'boss' ? 24 : 16);
+            if (e.type === 'boss' && e.bossKey === 'bear' && !e.isStoryBoss && p.hp < hullBefore) {
+              p.invuln = Math.max(p.invuln, 1.05);
+              e.fireTimer = Math.max(e.fireTimer || 0, p.invuln + 0.2);
+            }
             if (e.type !== 'boss') damageEnemy(e, 32);
           }
         }
@@ -12222,7 +12373,9 @@
         setHudText(distBadgeMobile, distStr);
         setHudText(threatZoneText, threat.name);
         setHudColor(threatZoneText, threat.color);
-        setHudText(lootMultText, `LOOT ${threat.lootMult.toFixed(1)}×`);
+        const inStoryHud = !!(state.storyMode && state.storyMode.active);
+        setHudHidden(lootMultText, inStoryHud);
+        if (!inStoryHud) setHudText(lootMultText, `LOOT ${threat.lootMult.toFixed(1)}×`);
         // Show active Pilot Callsign & permanent Career Level in top-left HUD
         const _pcHud = getSelectedPilotCfg();
         const _pdHud = getSelectedPilotData();
@@ -12230,6 +12383,9 @@
 
         const zbp = HUD_DOM.zoneBossProgress;
         if (zbp) {
+          setHudHidden(zbp, inStoryHud);
+        }
+        if (zbp && !inStoryHud) {
           const clearedTot = [1,2,3,4].reduce((a,z)=>a+(state.surfaceBossDefeatedStages[z]?1:0)+(state.bossDefeatedStages[z]?1:0),0);
           if (state.allBossesCleared) {
             zbp.textContent = state.buzzPhase === 'buggedOut' ? '★ BOGEYS BUGGED OUT!' : '☕ BUZZ TOWER ON BURNER!';
@@ -12372,6 +12528,58 @@
       // ============================================================
       // OPEN-PACIFIC WORLD-SPACE RENDERER
       // ============================================================
+      function drawHarrierBody(nozzlePuff) {
+        // Local space: nose is -Y. Shoulder wing, anhedral tips, side intakes. Not a Hornet.
+        ctx.fillStyle = '#14532d';
+        ctx.beginPath();
+        ctx.moveTo(0, -34);
+        ctx.quadraticCurveTo(7, -16, 6.2, 8);
+        ctx.lineTo(3.4, 24);
+        ctx.lineTo(-3.4, 24);
+        ctx.lineTo(-6.2, 8);
+        ctx.quadraticCurveTo(-7, -16, 0, -34);
+        ctx.fill();
+        ctx.fillStyle = '#052e16';
+        ctx.beginPath(); ctx.ellipse(-9.5, -8, 4.2, 7.2, 0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(9.5, -8, 4.2, 7.2, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#166534';
+        ctx.beginPath();
+        ctx.moveTo(-5, -8);
+        ctx.lineTo(-36, 4);
+        ctx.lineTo(-31, 11);
+        ctx.lineTo(-4, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(5, -8);
+        ctx.lineTo(36, 4);
+        ctx.lineTo(31, 11);
+        ctx.lineTo(4, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(-34, 6, 6, 2.2);
+        ctx.fillRect(28, 6, 6, 2.2);
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath(); ctx.moveTo(-3, 10); ctx.lineTo(-15, 22); ctx.lineTo(-4, 18); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(3, 10); ctx.lineTo(15, 22); ctx.lineTo(4, 18); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#bbf7d0';
+        ctx.fillRect(-1.1, -22, 2.2, 10);
+        if (nozzlePuff) {
+          const puff = 7 + Math.random() * 9;
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.9)';
+          ctx.beginPath(); ctx.moveTo(-7, 6); ctx.lineTo(-11, 6 + puff); ctx.lineTo(-3, 6); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(7, 6); ctx.lineTo(11, 6 + puff); ctx.lineTo(3, 6); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+          ctx.beginPath(); ctx.arc(-7, 8 + puff * 0.35, 2.1, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(7, 8 + puff * 0.35, 2.1, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = '#dcfce7';
+        ctx.font = '700 6px Orbitron, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('AV-8B', 0, 16);
+      }
+
       function drawF14Tomcat(x, y, heading, scale, bank, rollTimer, wingSweep, isSuper, damageRatio = 0, acCfg = null) {
         const ac = acCfg || AIRCRAFT[0];
         ctx.save();
@@ -12434,10 +12642,15 @@
               ctx.beginPath(); ctx.arc(0, 0, sh * 0.56, 0, Math.PI * 2); ctx.fill();
             }
           }
-          ctx.drawImage(im, -sw / 2, -sh / 2, sw, sh);
+          if (ac.id === 'av8') {
+            const puff = isSuper || (state && state.player && (state.player.hovering || (state.player.viffPulse > 0)));
+            drawHarrierBody(!!puff);
+          } else {
+            ctx.drawImage(im, -sw / 2, -sh / 2, sw, sh);
+          }
 
           // Progressive Battle Damage Decals (Player F-14 only; wingmen pass damageRatio = 0)
-          if (!isSuper && damageRatio > 0.28) {
+          if (ac.id !== 'av8' && !isSuper && damageRatio > 0.28) {
             // Light-to-medium flak scorch marks & soot streaks
             ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
             ctx.beginPath(); ctx.ellipse(9, 4, 4.5, 8.5, 0.25, 0, Math.PI * 2); ctx.fill();
@@ -12446,7 +12659,7 @@
             ctx.strokeStyle = 'rgba(30, 41, 59, 0.78)'; ctx.lineWidth = 1.6;
             ctx.beginPath(); ctx.moveTo(9, 4); ctx.lineTo(10, 19); ctx.stroke();
           }
-          if (!isSuper && damageRatio > 0.58) {
+          if (ac.id !== 'av8' && !isSuper && damageRatio > 0.58) {
             // Heavy battle damage: torn wing panel, fuselage burn & glowing orange ember hotspots!
             ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
             ctx.beginPath(); ctx.ellipse(-7, -6, 4.2, 6.2, -0.15, 0, Math.PI * 2); ctx.fill();
@@ -12495,9 +12708,17 @@
           fillOutlinedText(ac.superTag || '★ INVERTED ★', x, y + 48, '#fde047', '#000000', 3.0);
           ctx.restore();
         }
+        if (ac && ac.id === 'av8' && state && state.player && state.player.hovering) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x, y, 28, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
-      // Organic water-locked fBm ocean wake + curved historical trail + boiling prop-wash + bow-wave froth!
       function drawOrganicShipWake(hullHalf, wakeLen, wakeW, isCarrier = false, alphaMult = 1.0, escortRef = null, escortIdx = -1) {
         const tex = isCarrier ? FXCache.carrierWakeTex : FXCache.shipWakeTex;
         if (!tex) return;
@@ -13998,6 +14219,12 @@
         ctx.restore();
       }
 
+      function deckLineupError(p) {
+        const toSouth = Math.abs(Math.atan2(Math.sin(p.heading - Math.PI / 2), Math.cos(p.heading - Math.PI / 2)));
+        const toNorth = Math.abs(Math.atan2(Math.sin(p.heading + Math.PI / 2), Math.cos(p.heading + Math.PI / 2)));
+        return Math.min(toSouth, toNorth);
+      }
+
       function drawGlideslopeHudCue(distNM) {
         if (state.mode !== 'playing' || state.trapGrace > 0 || distNM > 6.4) return;
         const p = state.player;
@@ -14145,6 +14372,51 @@
         ctx.restore();
       }
 
+      function homeBearingCall(p) {
+        let rel = Math.atan2(-p.y, -p.x) - p.heading;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        const clock = Math.round((rel < 0 ? rel + Math.PI * 2 : rel) / (Math.PI / 6)) % 12 || 12;
+        let deg = Math.atan2(-p.x, -p.y) * 180 / Math.PI;
+        if (deg < 0) deg += 360;
+        const cards = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+        const card = cards[Math.round(deg / 22.5) % 16];
+        return { clock, card, deg: Math.round(deg) };
+      }
+
+      function cruiseHomeRange(p) {
+        const ac = getSelectedAircraftCfg();
+        const pc = getSelectedPilotCfg();
+        const pt = getPilotTalentBonuses();
+        const snow = pt.creditSnowball ? (1 + Math.min(0.30, Math.floor(((state.cargo && state.cargo.credits) || 0) / 100) * 0.02)) : 1;
+        const low = (p.hp < p.maxHp * 0.50) ? (pt.lowHpSpeedMult || 1) : 1;
+        const rel = (hasRelic('foxbat_scramjet') ? 1.22 : 1) * (hasRelic('backfire_burner') ? 1.22 : 1) * (hasRelic('e115_gravity_core') ? 1.25 : 1);
+        const spd = (305 + (p.weapons.sweep || 0) * 38) * (1 + (profile.upgrades.engines || 0) * 0.1) * (pc.speedMult || 1) * (pt.speedMult || 1) * snow * low * rel * (ac.speedMult || 1);
+        const cruisePx = spd * 0.42;
+        const fMult = (pc.fuelMult || 1) * (pt.fuelBurnMult || 1) * (hasRelic('foxbat_scramjet') ? 0.80 : 1) * (hasRelic('e115_gravity_core') ? 0.70 : 1) * Math.max(0.65, 1 - Math.max(0, (getSelectedPilotData().level || 1) - 1) * 0.02);
+        const burnPerSec = 0.42 * (ac.abFuelMult || 1) * fMult;
+        const seconds = burnPerSec > 0.0001 ? (p.fuel / burnPerSec) : 9999;
+        const rangeNM = (cruisePx * seconds) / 140;
+        const distNM = Math.hypot(p.x, p.y) / 140;
+        return { rangeNM, distNM, shortNM: Math.max(0, distNM - rangeNM) };
+      }
+
+      function callMotherPosition(p) {
+        const b = homeBearingCall(p);
+        const nm = (Math.hypot(p.x, p.y) / 140).toFixed(1);
+        const reach = cruiseHomeRange(p);
+        const reachLine = reach.shortNM <= 0.05
+          ? 'You are in range at cruise.'
+          : `At cruise you are short ${reach.shortNM.toFixed(1)} miles.`;
+        queueInstructorNote(
+          'viper',
+          'UHF 243.0 • MOTHER — USS ENTERPRISE',
+          `"Mother, say position. Home bearing ${b.deg} ${b.card}, ${b.clock} o'clock off your nose, ${nm} nautical miles. ${reachLine} You are BINGO. Turn for the boat."`,
+          `★ BINGO • ${b.card} ${String(b.deg).padStart(3, '0')} • ${nm} NM ★`,
+          false
+        );
+      }
+
       function drawCarrierHomeBeacon(distNM) {
         if (state.mode !== 'playing') return;
         const p = state.player;
@@ -14169,11 +14441,17 @@
         homeBeaconPos.x = bx;
         homeBeaconPos.y = by;
 
+        const fuelPct = p.maxFuel > 0 ? (p.fuel / p.maxFuel) : 1;
+        const bingoPulse = (p.fuel > 0 && p.fuel <= 10);
+        const pulse = bingoPulse ? (0.55 + 0.45 * Math.abs(Math.sin(state.time * 8))) : 1;
+        const bead = bingoPulse ? (21 + 5 * Math.abs(Math.sin(state.time * 8))) : 21;
         ctx.save();
         ctx.translate(bx, by);
+        ctx.globalAlpha = pulse;
         ctx.fillStyle = 'rgba(6, 78, 59, 0.90)';
-        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = bingoPulse ? '#fde047' : '#4ade80'; ctx.lineWidth = bingoPulse ? 3.2 : 2;
+        ctx.beginPath(); ctx.arc(0, 0, bead, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.globalAlpha = 1;
 
         ctx.save();
         ctx.rotate(ang);
@@ -14193,6 +14471,18 @@
           ctx.fillText(`${distNM.toFixed(1)} NM`, 0, 33);
           ctx.fillStyle = '#4ade80';
           const cm = getCurrentMap(); ctx.fillText((cm.baseType === 'airbase' ? '★' : '⚓') + cm.baseShort, 0, -25);
+        }
+        if (fuelPct <= 0.30) {
+          const reach = cruiseHomeRange(p);
+          ctx.font = '800 8px Orbitron, sans-serif';
+          ctx.textAlign = 'center';
+          if (reach.shortNM <= 0.05) {
+            ctx.fillStyle = '#4ade80';
+            ctx.fillText('IN RANGE', 0, 46);
+          } else {
+            ctx.fillStyle = '#fb7185';
+            ctx.fillText(`SHORT ${reach.shortNM.toFixed(1)} NM`, 0, 46);
+          }
         }
         ctx.restore();
       }
@@ -14688,6 +14978,11 @@
           BgCache.blitSuperVignette();
         }
 
+        if (state.cockpitFlash > 0) {
+          ctx.fillStyle = `rgba(244, 63, 94, ${Math.min(0.34, state.cockpitFlash).toFixed(3)})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+
         // Always-on Home Bearing Beacon back to home base
         drawCarrierHomeBeacon(distNM);
         drawBossGuidanceArrow();
@@ -14798,8 +15093,10 @@
       function startGame() {
         AudioFX.unlock();
         const _hasMidSave = !!(profile.missionSave && profile.missionSave.mapId === getCurrentMap().id);
+        if (!_hasMidSave) resetSortieSessionFlags();
         const showPreflight = !_hasMidSave && !profile.skipPreflightCheck;
         state = createInitialState(showPreflight ? 'preflight' : 'catshot');
+        hideStoryObjectiveHud();
         if (showPreflight) {
           const pfOv = document.getElementById('preflightOverlay');
           const pfBar = document.getElementById('preflightFuelBar');
@@ -14861,7 +15158,12 @@
         const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, (now - lastTime) / 1000));
         lastTime = now;
         noteFrameTime(frameDt);
-        simAccum += frameDt;
+        let simScale = 1;
+        if (state && state.hitStop > 0) {
+          simScale = 0.22;
+          state.hitStop = Math.max(0, state.hitStop - frameDt);
+        }
+        simAccum += frameDt * simScale;
         let steps = 0;
         try {
           while (simAccum >= SIM_DT && steps < MAX_SIM_STEPS) {
@@ -15109,8 +15411,14 @@
       // Completely decoupled from Arcade Mode — zero zones, scripted beats!
       // ============================================================
       function getStoryProgress() {
-        if (!profileStore.storyProgress) profileStore.storyProgress = { m1Cleared: false, mg1Best: null };
+        if (!profileStore.storyProgress) profileStore.storyProgress = { m1Cleared: false, mg1Best: null, m1Checkpoint: null };
         return profileStore.storyProgress;
+      }
+
+      function saveStoryM1Checkpoint(phase, cougarLanded) {
+        const sp = getStoryProgress();
+        sp.m1Checkpoint = { phase, cougarLanded: !!cougarLanded };
+        saveProfile();
       }
 
       function hideAllMajorOverlays() {
@@ -15174,8 +15482,15 @@
             desc: 'Scramble off USS Enterprise CVN-65 to investigate unidentified bogeys closing on Cougar\'s wing in the Indian Ocean.',
             unlocked: true,
             cleared: !!sp.m1Cleared,
-            btnText: sp.m1Cleared ? 'REPLAY MISSION 1 ▶' : 'LAUNCH MISSION 1 ▶',
-            onStart: () => startStoryMission1()
+            btnText: sp.m1Cleared ? 'REPLAY MISSION 1 ▶' : ((sp.m1Checkpoint && sp.m1Checkpoint.phase >= 4) ? 'RESUME ESCORT ▶' : 'LAUNCH MISSION 1 ▶'),
+            onStart: () => {
+              if (sp.m1Cleared) {
+                const prog = getStoryProgress();
+                prog.m1Checkpoint = null;
+                saveProfile();
+              }
+              startStoryMission1();
+            }
           },
           {
             id: 'mg1',
@@ -15329,6 +15644,12 @@
         sessionUnlocks.superState = true;
         if (typeof applySessionUnlockHUD === 'function') applySessionUnlockHUD();
 
+        const _ck = getStoryProgress().m1Checkpoint;
+        if (_ck && _ck.phase >= 4 && !getStoryProgress().m1Cleared) {
+          resumeStoryMission1Escort(_ck);
+          return;
+        }
+
         state = createInitialState('story_cutscene');
         const p = state.player;
         p.weapons.vulcan = 2;
@@ -15371,6 +15692,58 @@
         const sk = document.getElementById('skipCutsceneBtn');
         if (sk) sk.classList.remove('hidden');
         AudioFX.playTrack(getCurrentMap().theme, false);
+      }
+
+      function resumeStoryMission1Escort(ck) {
+        state = createInitialState('story_cutscene');
+        const p = state.player;
+        p.weapons.vulcan = 2;
+        p.weapons.sidewinder = 2;
+        p.weapons.sparrow = Math.max(p.weapons.sparrow || 0, 2);
+        p.weapons.phoenix = 0;
+        p.weapons.flares = Math.max(p.weapons.flares || 0, 1);
+        p.weapons.afterburner = Math.max(p.weapons.afterburner || 0, 1);
+        p.hp = p.maxHp;
+        p.fuel = p.maxFuel * 0.4;
+        p.invuln = 2.4;
+        p.plane = 1; p.visualPlane = 1; p.savedPlane = 1;
+        p.x = 0;
+        p.y = ck.cougarLanded ? -980 : -1540;
+        p.heading = Math.PI / 2;
+        state.camX = p.x;
+        state.camY = p.y;
+        state.launchTimer = 0;
+        state.trapGrace = 1.4;
+        state.mode = 'playing';
+        state.storyMode = {
+          active: true,
+          missionId: 'm1',
+          phase: 4,
+          phaseKills: 0,
+          phaseTarget: 1,
+          spawnTimer: 0,
+          completed: false,
+          cougar: ck.cougarLanded ? null : { x: 90, y: p.y + 70, heading: Math.PI / 2 },
+          cougarLanded: !!ck.cougarLanded
+        };
+        hudLayer.classList.remove('hidden'); hudLayer.classList.add('flex');
+        updateWeaponsHud();
+        updateStoryObjHud();
+        AudioFX.playTrack(getCurrentMap().theme, false);
+        const nm = (Math.abs(p.y) / 140).toFixed(1);
+        showBanner(ck.cougarLanded
+          ? `★ COUGAR IS ON DECK — BRING THE TOMCAT HOME (${nm} NM) ★`
+          : `★ ESCORT RESUMES — COUGAR IS WITH YOU, ${nm} NM NORTH OF THE BOAT ★`,
+          'border-amber-400 text-amber-200');
+        queueInstructorNote(
+          'viper',
+          'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+          ck.cougarLanded
+            ? `"Cougar is already on the 3-wire. You ditched on the way in — you've got a partial bag of JP-5. Fly south and trap."`
+            : `"Red Baron is down and Cougar is still with you. You ditched short of the boat. Form up and walk him south onto Enterprise."`,
+          '★ STORY CHECKPOINT — ESCORT / RTB ★',
+          false
+        );
       }
 
       function finishStoryM1CutsceneToAlert5() {
@@ -15593,6 +15966,7 @@
           // Spawn Cougar's shaken F-14 nearby so you literally escort him back to USS Enterprise!
           sm.cougar = { x: p.x + 90, y: p.y - 60, heading: Math.atan2(-p.y, -p.x) };
           sm.cougarLanded = false;
+          saveStoryM1Checkpoint(4, false);
           updateStoryObjHud();
           AudioFX.playTrack(getCurrentMap().theme, false);
           queueInstructorNote(
@@ -15624,6 +15998,7 @@
             const dHome = Math.hypot(c.x, c.y);
             if (dHome < 120) {
               sm.cougarLanded = true;
+              saveStoryM1Checkpoint(4, true);
               updateStoryObjHud();
               AudioFX.levelUp();
               showBanner('✓ COUGAR TRAPPED THE 3-WIRE! NOW BRING YOUR F-14 HOME, MAVERICK!', 'border-emerald-400 text-emerald-200');
@@ -15649,6 +16024,7 @@
         state.mode = 'story_complete';
         const sp = getStoryProgress();
         sp.m1Cleared = true;
+        sp.m1Checkpoint = null;
         const cDebrief = flushPendingCareerXP(250);
         saveProfile();
 
