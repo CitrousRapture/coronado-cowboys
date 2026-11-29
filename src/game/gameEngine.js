@@ -67,6 +67,10 @@ import {
   computeSecondarySalvoPlan,
   getSecondaryDetonationProfile
 } from "../engine/secondaryOrdnanceSystem.js";
+import {
+  getBallisticManeuver,
+  computeBallisticPlan
+} from "../engine/ballisticManeuverSystem.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   THEATER_PALETTES,
@@ -1281,7 +1285,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         {
           key: 'altitude', zoneReq: 1, zoneKillsReq: 38, shortLabel: 'HARD DECK', blocking: true,
           portrait: 'iceman', sender: 'UHF 305.2 • LT "ICEMAN" — FLIGHT LEAD',
-          line: () => `"Tu-95 Bear closing on the fleet! Vertical vectoring authorized—press E or tap your jet to swap between Angels 20 & Hard Deck. PRO TIP: Swap altitude right on top of a bogey to trigger GOING BALLISTIC—a shockwave slam that insta-splashes fighters, chunks bosses, and surges your Burn Charge!"`,
+          line: () => {
+            const bm = getBallisticManeuver(getSelectedAircraftCfg().id);
+            return `"Tu-95 Bear closing on the fleet! Vertical vectoring authorized. Press E or tap ALT to swap between Angels 20 & Hard Deck. PRO TIP: Swap altitude right next to a bogey to trigger ${bm.name}: ${bm.shortDesc}"`;
+          },
           badge: () => '★ UNLOCKED: HARD DECK / ALTITUDE SWAP (E / TAP JET)'
         },
 
@@ -3131,49 +3138,111 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.planeSwap(next === 1);
         spawnRing(p.x, p.y, PLANE_CFG[next].color, 18, 54, next);
         addFloatingText(p.x, p.y - 26, PLANE_CFG[next].name, PLANE_CFG[next].color, 11);
-        // F/A-18C HORNET SIGNATURE HYBRID PASSIVE: Diving to Hard Deck drops Mk-20 Rockeye cluster bomblets!
-        if (getSelectedAircraftCfg().id === 'f18' && next === 0) {
-          const hDmg = 45 + p.level * 8;
-          let hitAny = false;
-          for (let i = 0, n = state.enemies.length; i < n; i++) {
-            const en = state.enemies[i];
-            if (en.hp > 0 && en.plane === 0) {
-              const dx = en.x - p.x, dy = en.y - p.y;
-              if (dx * dx + dy * dy <= 235 * 235) {
-                damageEnemy(en, hDmg, false, 'missile');
-                spawnRing(en.x, en.y, '#38bdf8', 8, 56, 0);
-                hitAny = true;
+        // Per-aircraft altitude-swap active attack (only F-14A keeps "GOING BALLISTIC")
+        const _acSwap = getSelectedAircraftCfg();
+        const ballisticPlan = computeBallisticPlan({
+          aircraftId: _acSwap.id,
+          player: p,
+          enemies: state.enemies,
+          enemyBullets: state.enemyBullets,
+          nextPlane: next
+        });
+
+        if (ballisticPlan.triggered) {
+          AudioFX.goingBallistic(_acSwap.id);
+          const vis = ballisticPlan.visuals;
+          const fx = ballisticPlan.playerEffects;
+          state.screenShake = Math.max(state.screenShake || 0, vis.screenShake);
+
+          for (const r of vis.rings) {
+            spawnRing(r.x, r.y, r.color, r.startR, r.maxR, r.plane);
+          }
+          for (const tr of vis.tracers) {
+            pushTracer(tr);
+          }
+
+          if (ballisticPlan.clusterBlasts.length > 0) {
+            for (const cb of ballisticPlan.clusterBlasts) {
+              spawnExplosion(cb.x, cb.y, cb.plane, vis.primaryColor, 16, cb.radius >= 130);
+              if (hasPixi()) {
+                pixiVfx.spawnBurst({
+                  kind: vis.burstKind === 'chaff' ? 'detonation' : vis.burstKind,
+                  x: cb.x, y: cb.y, plane: cb.plane,
+                  color: vis.primaryColor, color2: vis.secondaryColor,
+                  radius: cb.radius * 0.9, life: 0.34, screenPulse: 0.06
+                });
+              }
+            }
+            if (vis.burstKind === 'chaff' && hasPixi()) {
+              pixiVfx.spawnBurst({ kind: 'chaff', x: p.x, y: p.y, plane: next, radius: 110, life: 0.48 });
+            }
+          } else {
+            spawnExplosion(p.x, p.y, next, vis.primaryColor, 18, false);
+            if (hasPixi()) {
+              pixiVfx.spawnBurst({
+                kind: vis.burstKind || 'detonation',
+                x: p.x, y: p.y, plane: next,
+                color: vis.primaryColor, color2: vis.secondaryColor,
+                radius: Math.min(180, (ballisticPlan.spec.effectRadius || 150) * 0.85),
+                life: 0.34, screenPulse: 0.06
+              });
+            }
+          }
+
+          // Clear nearby incoming enemy projectiles (reverse order for swapRemove safety)
+          for (let bi = ballisticPlan.clearedBulletIndices.length - 1; bi >= 0; bi--) {
+            const idx = ballisticPlan.clearedBulletIndices[bi];
+            if (idx >= 0 && idx < state.enemyBullets.length) {
+              swapRemove(state.enemyBullets, idx);
+            }
+          }
+
+          // Apply damage, target marks, and knockback/pull impulses
+          for (const hit of ballisticPlan.hits) {
+            const en = hit.enemy;
+            if (!en || en.hp <= 0) continue;
+            if (hit.markDurationSec > 0) {
+              en.sonarMarkTimer = Math.max(en.sonarMarkTimer || 0, hit.markDurationSec);
+              spawnRing(en.x, en.y, vis.primaryColor, 8, (en.r || 18) + 26, en.plane);
+            }
+            if (hit.knockDx || hit.knockDy) {
+              en.x += hit.knockDx;
+              en.y += hit.knockDy;
+            }
+            if (hit.dmg > 0) {
+              damageEnemy(en, hit.dmg, false, 'missile');
+            }
+          }
+
+          // Deploy tactical Sonobuoy Shock-Mines (S-3B Viking ACTIVE PING)
+          if (ballisticPlan.sonobuoySpawns.length > 0) {
+            if (!state.sonobuoys) state.sonobuoys = [];
+            for (const sb of ballisticPlan.sonobuoySpawns) {
+              if (state.sonobuoys.length < 9) {
+                state.sonobuoys.push({ x: sb.x, y: sb.y, life: sb.life, r: sb.r });
               }
             }
           }
-          if (hitAny) addFloatingText(p.x, p.y - 42, '★ HORNET HYBRID DIVE-STRIKE! ★', '#38bdf8', 11);
-        }
 
-        // 🔥 GOING BALLISTIC! Swapping altitude right on top of an enemy!
-        let ballisticHits = 0;
-        for (const e of state.enemies) {
-          if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < e.r + 74) {
-            ballisticHits++;
-            const bonusDmg = e.type === 'boss' ? 110 : 999;
-            damageEnemy(e, bonusDmg);
-            state.pickups.push({ kind: 'credit', x: e.x - 16, y: e.y - 10, plane: next, val: 25, r: 9, life: 25 });
-            if (Math.random() < 0.55) {
-              state.pickups.push({ kind: Math.random() < 0.5 ? 'intel' : 'part', x: e.x + 16, y: e.y + 10, plane: next, val: 1, r: 9, life: 25 });
-            }
+          // Apply player buffs / defense / burn charge
+          if (fx.overdriveSec > 0) {
+            p.overdriveTimer = Math.max(p.overdriveTimer || 0, fx.overdriveSec);
           }
-        }
-
-        if (ballisticHits > 0) {
-          AudioFX.goingBallistic(getSelectedAircraftCfg().id);
-          state.screenShake = 14;
-          spawnRing(p.x, p.y, '#fde047', 16, 150, next);
-          spawnRing(p.x, p.y, '#38bdf8', 10, 110, next);
-          spawnExplosion(p.x, p.y, next, '#38bdf8', 22, false);
+          if (fx.invulnBonusSec > 0) {
+            p.invuln = Math.max(p.invuln, 0.3 + p.weapons.sweep * 0.06 + fx.invulnBonusSec);
+          }
+          if (fx.hullHeal > 0) {
+            p.hp = Math.min(p.maxHp, p.hp + fx.hullHeal);
+            addFloatingText(p.x, p.y - 66, `+${fx.hullHeal} HULL`, '#4ade80', 11);
+          }
+          if (fx.empJamSec > 0) {
+            state.empJamTimer = Math.max(state.empJamTimer || 0, fx.empJamSec);
+          }
           const boost = 1 + p.weapons.afterburner * 0.3 + profile.upgrades.engines * 0.15;
-          p.burnCharge = Math.min(100, p.burnCharge + 12 * boost);
-          state.score += 350 * ballisticHits;
-          showBanner('🔥 GOING BALLISTIC! BONUS SALVAGE DROPS! 🔥', 'border-amber-400 text-amber-300');
-          addFloatingText(p.x, p.y - 48, `🔥 GOING BALLISTIC! ×${ballisticHits}`, '#fde047', 13);
+          p.burnCharge = Math.min(100, p.burnCharge + fx.burnChargeBase * boost);
+          state.score += fx.scoreGain;
+          showBanner(vis.bannerText, vis.bannerClass);
+          addFloatingText(p.x, p.y - 48, vis.floatingText, vis.primaryColor, 13);
           checkSuperArmed();
         } else if (dodged) {
           const boost = 1 + p.weapons.afterburner * 0.3 + profile.upgrades.engines * 0.15;
@@ -15479,6 +15548,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const active = ac.id === curAc.id;
             const canBuy = !isOwned && profile.credits >= ac.cost;
             const syn = getPilotAircraftSynergy(curPl, ac);
+            const bm = getBallisticManeuver(ac.id);
             const card = document.createElement('div');
             card.className = `aircraft-showcase-card rounded-xl p-3.5 flex flex-col justify-between gap-2.5 ${active ? 'is-equipped' : ''}`;
             card.innerHTML = `
@@ -15492,6 +15562,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 </div>
                 <div class="font-arcade text-sm font-black text-white tracking-wide">${ac.name}</div>
                 <p class="text-[11px] text-slate-300 leading-snug mt-1">${ac.desc}</p>
+                <div class="mt-2 px-2 py-1 rounded bg-slate-900/75 border border-slate-700/70 text-[10px] leading-snug">
+                  <span class="font-arcade font-black tracking-wider" style="color:${bm.color}">ALT-SWAP: ${bm.name}</span>
+                  <div class="text-slate-300 mt-0.5">${bm.shortDesc}</div>
+                </div>
                 ${syn ? `<div class="mt-2 text-[10px] font-arcade text-amber-300 font-bold leading-snug">${syn.name}: ${syn.desc}</div>` : ''}
               </div>
               <button type="button" class="w-full py-2 rounded-lg font-arcade text-[11px] font-black tracking-wider transition cursor-pointer ${
@@ -15683,13 +15757,31 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getState: () => state,
         getProfile: () => profile,
         getAircraft: () => getSelectedAircraftCfg(),
+        getBallisticManeuver: (acId) => getBallisticManeuver(acId || getSelectedAircraftCfg().id),
+        swapPlane: () => swapPlane(),
         getCameraZoom: () => ({ camZoom, W, H, viewW, viewH }),
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),
+        unlockSessionSystems: () => {
+          sessionUnlocks.altitude = true;
+          sessionUnlocks.missiles = true;
+          sessionUnlocks.afterburner = true;
+          sessionUnlocks.superState = true;
+          if (profileStore) profileStore.level2Unlocked = true;
+          _acCacheKey = '';
+          renderAircraftBayUI();
+        },
         selectAircraftById: (acId) => {
-          if (typeof AIRCRAFT_BY_ID !== 'undefined' && AIRCRAFT_BY_ID[acId]) {
+          const found = AIRCRAFT.find((a) => a.id === acId);
+          if (found) {
+            if (profileStore) {
+              profileStore.level2Unlocked = true;
+              const owned = Array.isArray(profileStore.ownedAircraft) ? profileStore.ownedAircraft : ['f14'];
+              if (!owned.includes(acId)) profileStore.ownedAircraft = [...owned, acId];
+            }
             profile.selectedAircraft = acId;
+            _acCacheKey = '';
             renderAircraftBayUI();
             return true;
           }
