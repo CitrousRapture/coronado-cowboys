@@ -1,6 +1,12 @@
 // Coronado Cowboys — Classified Boss Relic Active Power-Up Simulation (48 Unique Modes)
 // Extracted from gameEngine.js with explicit dependency injection for clean testing and balance tuning.
 
+function distSq(ax, ay, bx, by) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy;
+}
+
 export function createRelicSimulation({
   getState,
   hasRelicOpt,
@@ -13,11 +19,11 @@ export function createRelicSimulation({
   function fireRelicHomingBolt(x, y, plane, dmg, color, speed = 560, pierce = 0) {
     const state = getState();
     if (!state || !state.playerBullets) return;
-    let best = null, bestD = 900;
+    let best = null, bestDSq = 900 * 900;
     for (const en of state.enemies) {
       if (en.hp <= 0) continue;
-      const d = Math.hypot(en.x - x, en.y - y);
-      if (d < bestD) { bestD = d; best = en; }
+      const dSq = distSq(en.x, en.y, x, y);
+      if (dSq < bestDSq) { bestDSq = dSq; best = en; }
     }
     const ang = best ? Math.atan2(best.y - y, best.x - x) : (state.player.heading || -Math.PI / 2);
     state.playerBullets.push({
@@ -36,17 +42,19 @@ export function createRelicSimulation({
     spawnRing(p.x, p.y, '#38bdf8', 22, 260, p.plane);
     spawnRing(p.x, p.y, '#e0f2fe', 14, 180, p.plane);
     state.screenShake = Math.max(state.screenShake || 0, 7);
+    const r260Sq = 260 * 260;
     for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
       const b = state.enemyBullets[i];
-      if (Math.hypot(b.x - p.x, b.y - p.y) <= 260) swapRemove(state.enemyBullets, i);
+      if (distSq(b.x, b.y, p.x, p.y) <= r260Sq) swapRemove(state.enemyBullets, i);
     }
     for (const en of state.enemies) {
       if (en.hp <= 0) continue;
-      const dx = en.x - p.x, dy = en.y - p.y, dist = Math.hypot(dx, dy);
-      if (dist <= 260) {
-        if (!en.isSurface && en.type !== 'boss' && dist > 1) {
-          en.x += (dx / dist) * 58;
-          en.y += (dy / dist) * 58;
+      const dx = en.x - p.x, dy = en.y - p.y, dSq = dx * dx + dy * dy;
+      if (dSq <= r260Sq) {
+        if (!en.isSurface && en.type !== 'boss' && dSq > 1) {
+          const invD = 58 / Math.sqrt(dSq);
+          en.x += dx * invD;
+          en.y += dy * invD;
         }
         damageEnemy(en, 90, true, 'relic');
       }
@@ -75,8 +83,9 @@ export function createRelicSimulation({
     }
     if (hasRelicOpt('tidal_wave') && nextPlane === 0) {
       spawnRing(p.x, p.y, '#38bdf8', 24, 320, 0);
+      const r320Sq = 320 * 320;
       for (const en of state.enemies) {
-        if (en.hp > 0 && (en.plane === 0 || en.isSurface) && Math.hypot(en.x - p.x, en.y - p.y) <= 320) {
+        if (en.hp > 0 && (en.plane === 0 || en.isSurface) && distSq(en.x, en.y, p.x, p.y) <= r320Sq) {
           damageEnemy(en, 180, true, 'relic');
         }
       }
@@ -95,11 +104,11 @@ export function createRelicSimulation({
       let cur = e;
       const visited = new Set([e]);
       for (let hop = 0; hop < 3; hop++) {
-        let nxt = null, bestD = 260;
+        let nxt = null, bestDSq = 260 * 260;
         for (const cand of state.enemies) {
           if (cand.hp <= 0 || visited.has(cand)) continue;
-          const d = Math.hypot(cand.x - cur.x, cand.y - cur.y);
-          if (d < bestD) { bestD = d; nxt = cand; }
+          const dSq = distSq(cand.x, cand.y, cur.x, cur.y);
+          if (dSq < bestDSq) { bestDSq = dSq; nxt = cand; }
         }
         if (!nxt) break;
         visited.add(nxt);
@@ -112,11 +121,11 @@ export function createRelicSimulation({
 
     // 2. DU RICOCHET ROUNDS (cannon hits bounce into 2nd target)
     if (hasRelicOpt('ricochet_rounds') && hitKind === 'gun') {
-      let nxt = null, bestD = 240;
+      let nxt = null, bestDSq = 240 * 240;
       for (const cand of state.enemies) {
         if (cand === e || cand.hp <= 0) continue;
-        const d = Math.hypot(cand.x - e.x, cand.y - e.y);
-        if (d < bestD) { bestD = d; nxt = cand; }
+        const dSq = distSq(cand.x, cand.y, e.x, e.y);
+        if (dSq < bestDSq) { bestDSq = dSq; nxt = cand; }
       }
       if (nxt) {
         rfx.arcs.push({ x1: e.x, y1: e.y, x2: nxt.x, y2: nxt.y, life: 0.16, color: '#fbbf24' });
@@ -132,11 +141,11 @@ export function createRelicSimulation({
 
     // 4. FIRE-CONTROL CRIT CASCADE
     if (hasRelicOpt('crit_cascade') && isCrit) {
-      let nxt = null, bestD = 360;
+      let nxt = null, bestDSq = 360 * 360;
       for (const cand of state.enemies) {
         if (cand === e || cand.hp <= 0) continue;
-        const d = Math.hypot(cand.x - e.x, cand.y - e.y);
-        if (d < bestD) { bestD = d; nxt = cand; }
+        const dSq = distSq(cand.x, cand.y, e.x, e.y);
+        if (dSq < bestDSq) { bestDSq = dSq; nxt = cand; }
       }
       if (nxt) {
         rfx.arcs.push({ x1: e.x, y1: e.y, x2: nxt.x, y2: nxt.y, life: 0.22, color: '#34d399' });
@@ -170,12 +179,13 @@ export function createRelicSimulation({
 
     // 1. BAZALT MIRV CLUSTER BOMBS (3 mini warheads scatter & explode)
     if (hasRelicOpt('cluster_mirv')) {
+      const r72Sq = 72 * 72;
       for (let ci = 0; ci < 3; ci++) {
         const ang = (Math.PI * 2 * ci) / 3 + Math.random() * 0.6;
         const cx = e.x + Math.cos(ang) * 58, cy = e.y + Math.sin(ang) * 58;
         spawnExplosion(cx, cy, e.plane, '#fb923c', 12, false);
         for (const cand of state.enemies) {
-          if (cand !== e && cand.hp > 0 && Math.hypot(cand.x - cx, cand.y - cy) <= 72) {
+          if (cand !== e && cand.hp > 0 && distSq(cand.x, cand.y, cx, cy) <= r72Sq) {
             damageEnemy(cand, 70, true, 'relic');
           }
         }
@@ -184,8 +194,9 @@ export function createRelicSimulation({
 
     // 2. WHITE-PHOSPHORUS SPREAD ON DEATH
     if (hasRelicOpt('corrosive_burn') && (e.burnTimer || 0) > 0) {
+      const r135Sq = 135 * 135;
       for (const cand of state.enemies) {
-        if (cand !== e && cand.hp > 0 && Math.hypot(cand.x - e.x, cand.y - e.y) <= 135) {
+        if (cand !== e && cand.hp > 0 && distSq(cand.x, cand.y, e.x, e.y) <= r135Sq) {
           cand.burnTimer = 4.0;
           cand.burnDps = Math.max(cand.burnDps || 0, 32);
         }
@@ -253,8 +264,8 @@ export function createRelicSimulation({
     // Hydrodynamic Bullet-Time near-miss detection
     if (hasRelicOpt('bullet_time') && rfx.bulletTimeCd <= 0 && rfx.bulletTime <= 0) {
       for (const b of state.enemyBullets) {
-        const d = Math.hypot(b.x - p.x, b.y - p.y);
-        if (d > 22 && d < 75) {
+        const dSq = distSq(b.x, b.y, p.x, p.y);
+        if (dSq > 484 && dSq < 5625) {
           rfx.bulletTime = 1.6;
           rfx.bulletTimeCd = 7.0;
           spawnRing(p.x, p.y, '#38bdf8', 16, 175, p.plane);
@@ -267,7 +278,9 @@ export function createRelicSimulation({
     // Phase Blink Dash ramming damage
     if (rfx.phaseDashTimer > 0) {
       for (const en of state.enemies) {
-        if (en.hp > 0 && Math.hypot(en.x - p.x, en.y - p.y) < (en.radius || 22) + 28) {
+        if (en.hp <= 0) continue;
+        const hr = (en.radius || 22) + 28;
+        if (distSq(en.x, en.y, p.x, p.y) < hr * hr) {
           if (!en._dashHitAt || (state.time - en._dashHitAt) > 0.35) {
             en._dashHitAt = state.time;
             damageEnemy(en, 140, true, 'relic');
@@ -317,19 +330,20 @@ export function createRelicSimulation({
       d.life -= dt;
       for (let bi = state.enemyBullets.length - 1; bi >= 0; bi--) {
         const b = state.enemyBullets[bi];
-        const dist = Math.hypot(d.x - b.x, d.y - b.y);
-        if (dist < 220) {
+        const dSq = distSq(d.x, d.y, b.x, b.y);
+        if (dSq < 48400) {
           const ang = Math.atan2(d.y - b.y, d.x - b.x);
           const spd = Math.hypot(b.vx, b.vy) || 180;
           b.vx = Math.cos(ang) * spd;
           b.vy = Math.sin(ang) * spd;
-          if (dist < 24) { swapRemove(state.enemyBullets, bi); d.hp--; }
+          if (dSq < 576) { swapRemove(state.enemyBullets, bi); d.hp--; }
         }
       }
       if (d.life <= 0 || d.hp <= 0) {
         spawnRing(d.x, d.y, '#c084fc', 20, 190, d.plane);
+        const r190Sq = 190 * 190;
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - d.x, en.y - d.y) <= 190) damageEnemy(en, 180, true, 'relic');
+          if (en.hp > 0 && distSq(en.x, en.y, d.x, d.y) <= r190Sq) damageEnemy(en, 180, true, 'relic');
         }
         rfx.decoys.splice(i, 1);
       }
@@ -344,7 +358,7 @@ export function createRelicSimulation({
         const ox = p.x + Math.cos(ang) * orbR, oy = p.y + Math.sin(ang) * orbR;
         for (let bi = state.enemyBullets.length - 1; bi >= 0; bi--) {
           const b = state.enemyBullets[bi];
-          if (Math.hypot(b.x - ox, b.y - oy) < 22) {
+          if (distSq(b.x, b.y, ox, oy) < 484) {
             swapRemove(state.enemyBullets, bi);
             if (hasRelicOpt('subspace_dome')) {
               p.burnCharge = Math.min(100, (p.burnCharge || 0) + 3);
@@ -354,7 +368,9 @@ export function createRelicSimulation({
         }
         if (hasRelicOpt('orbit_tiles')) {
           for (const en of state.enemies) {
-            if (en.hp > 0 && Math.hypot(en.x - ox, en.y - oy) < (en.radius || 20) + 18) {
+            if (en.hp <= 0) continue;
+            const hr = (en.radius || 20) + 18;
+            if (distSq(en.x, en.y, ox, oy) < hr * hr) {
               if (!en._orbHitAt || (state.time - en._orbHitAt) > 0.3) {
                 en._orbHitAt = state.time;
                 damageEnemy(en, 65, true, 'relic');
@@ -370,10 +386,12 @@ export function createRelicSimulation({
         const ang = -state.time * 4.4 + ci * Math.PI;
         const cx = p.x + Math.cos(ang) * cycR, cy = p.y + Math.sin(ang) * cycR;
         for (let bi = state.enemyBullets.length - 1; bi >= 0; bi--) {
-          if (Math.hypot(state.enemyBullets[bi].x - cx, state.enemyBullets[bi].y - cy) < 24) swapRemove(state.enemyBullets, bi);
+          if (distSq(state.enemyBullets[bi].x, state.enemyBullets[bi].y, cx, cy) < 576) swapRemove(state.enemyBullets, bi);
         }
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - cx, en.y - cy) < (en.radius || 20) + 22) {
+          if (en.hp <= 0) continue;
+          const hr = (en.radius || 20) + 22;
+          if (distSq(en.x, en.y, cx, cy) < hr * hr) {
             if (!en._cycHitAt || (state.time - en._cycHitAt) > 0.28) {
               en._cycHitAt = state.time;
               damageEnemy(en, 75, true, 'relic');
@@ -388,16 +406,18 @@ export function createRelicSimulation({
       tm.orbital -= dt;
       if (tm.orbital <= 0) {
         let best = null, bestHp = -1;
+        const r560Sq = 560 * 560;
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - p.x, en.y - p.y) < 560 && en.hp > bestHp) { bestHp = en.hp; best = en; }
+          if (en.hp > 0 && en.hp > bestHp && distSq(en.x, en.y, p.x, p.y) < r560Sq) { bestHp = en.hp; best = en; }
         }
         if (best) {
           tm.orbital = 6.5;
           rfx.beams.push({ kind: 'orbital', x: best.x, y: best.y, life: 0.65, maxLife: 0.65, color: '#fde047' });
           spawnRing(best.x, best.y, '#fde047', 18, 125, best.plane);
           state.screenShake = Math.max(state.screenShake || 0, 8);
+          const r125Sq = 125 * 125;
           for (const en of state.enemies) {
-            if (en.hp > 0 && Math.hypot(en.x - best.x, en.y - best.y) <= 125) damageEnemy(en, 320, true, 'relic');
+            if (en.hp > 0 && distSq(en.x, en.y, best.x, best.y) <= r125Sq) damageEnemy(en, 320, true, 'relic');
           }
           addFloatingText(best.x, best.y - 36, 'ORBITAL RAILBEAM!', '#fde047', 12);
         }
@@ -410,8 +430,9 @@ export function createRelicSimulation({
       if (tm.overPulse <= 0) {
         tm.overPulse = 0.8;
         spawnRing(p.x, p.y, '#f43f5e', 22, 320, p.plane);
+        const r320Sq = 320 * 320;
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - p.x, en.y - p.y) <= 320) damageEnemy(en, 75, true, 'relic');
+          if (en.hp > 0 && distSq(en.x, en.y, p.x, p.y) <= r320Sq) damageEnemy(en, 75, true, 'relic');
         }
       }
     }
@@ -422,8 +443,9 @@ export function createRelicSimulation({
       if (tm.sonar <= 0) {
         tm.sonar = 5.5;
         spawnRing(p.x, p.y, '#38bdf8', 22, 380, p.plane);
+        const r380Sq = 380 * 380;
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - p.x, en.y - p.y) <= 380) {
+          if (en.hp > 0 && distSq(en.x, en.y, p.x, p.y) <= r380Sq) {
             en.sonarMarkTimer = 3.5;
             en.sonarSlowTimer = 3.0;
           }
@@ -449,9 +471,10 @@ export function createRelicSimulation({
       if (tm.ciws <= 0) {
         tm.ciws = 0.45;
         let shotBullet = false;
+        const r210Sq = 210 * 210;
         for (let bi = state.enemyBullets.length - 1; bi >= 0; bi--) {
           const b = state.enemyBullets[bi];
-          if (Math.hypot(b.x - p.x, b.y - p.y) <= 210) {
+          if (distSq(b.x, b.y, p.x, p.y) <= r210Sq) {
             rfx.arcs.push({ x1: p.x, y1: p.y, x2: b.x, y2: b.y, life: 0.14, color: '#4ade80' });
             swapRemove(state.enemyBullets, bi);
             shotBullet = true;
@@ -459,11 +482,11 @@ export function createRelicSimulation({
           }
         }
         if (!shotBullet) {
-          let best = null, bestD = 240;
+          let best = null, bestDSq = 240 * 240;
           for (const en of state.enemies) {
             if (en.hp > 0) {
-              const d = Math.hypot(en.x - p.x, en.y - p.y);
-              if (d < bestD) { bestD = d; best = en; }
+              const dSq = distSq(en.x, en.y, p.x, p.y);
+              if (dSq < bestDSq) { bestDSq = dSq; best = en; }
             }
           }
           if (best) {
@@ -479,8 +502,9 @@ export function createRelicSimulation({
       tm.nukeTick -= dt;
       if (tm.nukeTick <= 0) {
         tm.nukeTick = 0.25;
+        const r175Sq = 175 * 175;
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - p.x, en.y - p.y) <= 175) damageEnemy(en, 12, true, 'relic');
+          if (en.hp > 0 && distSq(en.x, en.y, p.x, p.y) <= r175Sq) damageEnemy(en, 12, true, 'relic');
         }
       }
     }
@@ -491,12 +515,13 @@ export function createRelicSimulation({
       if (tm.flak <= 0) {
         tm.flak = 2.2;
         const fwd = p.heading || -Math.PI / 2;
+        const r68Sq = 68 * 68;
         for (let fi = -2; fi <= 2; fi++) {
           const a = fwd + fi * 0.24;
           const fx = p.x + Math.cos(a) * 145, fy = p.y + Math.sin(a) * 145;
           spawnExplosion(fx, fy, p.plane, '#fbbf24', 8, false);
           for (const en of state.enemies) {
-            if (en.hp > 0 && Math.hypot(en.x - fx, en.y - fy) <= 68) damageEnemy(en, 62, true, 'relic');
+            if (en.hp > 0 && distSq(en.x, en.y, fx, fy) <= r68Sq) damageEnemy(en, 62, true, 'relic');
           }
         }
       }
@@ -513,11 +538,12 @@ export function createRelicSimulation({
     for (let i = rfx.chaff.length - 1; i >= 0; i--) {
       const c = rfx.chaff[i];
       c.life -= dt;
+      const cRadSq = c.radius * c.radius;
       for (let bi = state.enemyBullets.length - 1; bi >= 0; bi--) {
-        if (Math.hypot(state.enemyBullets[bi].x - c.x, state.enemyBullets[bi].y - c.y) <= c.radius) swapRemove(state.enemyBullets, bi);
+        if (distSq(state.enemyBullets[bi].x, state.enemyBullets[bi].y, c.x, c.y) <= cRadSq) swapRemove(state.enemyBullets, bi);
       }
       for (const en of state.enemies) {
-        if (en.hp > 0 && Math.hypot(en.x - c.x, en.y - c.y) <= c.radius) en.sonarSlowTimer = Math.max(en.sonarSlowTimer || 0, 2.5);
+        if (en.hp > 0 && distSq(en.x, en.y, c.x, c.y) <= cRadSq) en.sonarSlowTimer = Math.max(en.sonarSlowTimer || 0, 2.5);
       }
       if (c.life <= 0) rfx.chaff.splice(i, 1);
     }
@@ -526,11 +552,11 @@ export function createRelicSimulation({
     if (hasRelicOpt('gravity_well')) {
       tm.gravWell -= dt;
       if (tm.gravWell <= 0 && rfx.wells.length < 3) {
-        let best = null, bestD = 500;
+        let best = null, bestDSq = 500 * 500;
         for (const en of state.enemies) {
           if (en.hp > 0) {
-            const d = Math.hypot(en.x - p.x, en.y - p.y);
-            if (d < bestD) { bestD = d; best = en; }
+            const dSq = distSq(en.x, en.y, p.x, p.y);
+            if (dSq < bestDSq) { bestDSq = dSq; best = en; }
           }
         }
         if (best) {
@@ -545,13 +571,15 @@ export function createRelicSimulation({
       w.tick = (w.tick || 0) - dt;
       const doDmg = w.tick <= 0;
       if (doDmg) w.tick = 0.25;
+      const wRadSq = w.radius * w.radius;
       for (const en of state.enemies) {
         if (en.hp <= 0) continue;
-        const dx = w.x - en.x, dy = w.y - en.y, dist = Math.hypot(dx, dy);
-        if (dist <= w.radius && dist > 8) {
+        const dx = w.x - en.x, dy = w.y - en.y, dSq = dx * dx + dy * dy;
+        if (dSq <= wRadSq && dSq > 64) {
           if (!en.isSurface && en.type !== 'boss') {
-            en.x += (dx / dist) * 145 * dt;
-            en.y += (dy / dist) * 145 * dt;
+            const invD = (145 * dt) / Math.sqrt(dSq);
+            en.x += dx * invD;
+            en.y += dy * invD;
           }
           if (doDmg) damageEnemy(en, Math.round(w.dps * 0.25), true, 'relic');
         }
@@ -560,7 +588,7 @@ export function createRelicSimulation({
         spawnRing(w.x, w.y, w.color || '#e879f9', 22, w.radius, w.plane);
         if (w.explodeDmg > 0) {
           for (const en of state.enemies) {
-            if (en.hp > 0 && Math.hypot(en.x - w.x, en.y - w.y) <= w.radius) damageEnemy(en, w.explodeDmg, true, 'relic');
+            if (en.hp > 0 && distSq(en.x, en.y, w.x, w.y) <= wRadSq) damageEnemy(en, w.explodeDmg, true, 'relic');
           }
         }
         rfx.wells.splice(i, 1);
@@ -574,9 +602,10 @@ export function createRelicSimulation({
         tm.repulsor = 4.5;
         spawnRing(p.x, p.y, '#e879f9', 16, 220, p.plane);
         let reflected = 0;
+        const r220Sq = 220 * 220;
         for (let bi = state.enemyBullets.length - 1; bi >= 0; bi--) {
           const b = state.enemyBullets[bi];
-          if (Math.hypot(b.x - p.x, b.y - p.y) <= 220) {
+          if (distSq(b.x, b.y, p.x, p.y) <= r220Sq) {
             fireRelicHomingBolt(b.x, b.y, p.plane, 60, '#34d399', 560, 0);
             swapRemove(state.enemyBullets, bi);
             reflected++;
@@ -615,7 +644,8 @@ export function createRelicSimulation({
             const vx = ax - p.x, vy = ay - p.y, len2 = vx * vx + vy * vy || 1;
             const t = Math.max(0, Math.min(1, ((en.x - p.x) * vx + (en.y - p.y) * vy) / len2));
             const px = p.x + vx * t, py = p.y + vy * t;
-            if (Math.hypot(en.x - px, en.y - py) <= (en.radius || 20) + 18) {
+            const hr = (en.radius || 20) + 18;
+            if (distSq(en.x, en.y, px, py) <= hr * hr) {
               damageEnemy(en, 22, true, 'relic');
             }
           }
@@ -631,8 +661,9 @@ export function createRelicSimulation({
         p.hp = Math.min(p.maxHp, p.hp + 12);
         p.fuel = Math.min(100, (p.fuel || 0) + 15);
         spawnRing(p.x, p.y, '#c084fc', 20, 240, p.plane);
+        const r240Sq = 240 * 240;
         for (const en of state.enemies) {
-          if (en.hp > 0 && Math.hypot(en.x - p.x, en.y - p.y) <= 240) damageEnemy(en, 130, true, 'relic');
+          if (en.hp > 0 && distSq(en.x, en.y, p.x, p.y) <= r240Sq) damageEnemy(en, 130, true, 'relic');
         }
         addFloatingText(p.x, p.y - 34, 'ASTRAL NOVA +12 HP!', '#c084fc', 11);
       }
@@ -649,7 +680,8 @@ export function createRelicSimulation({
           if (en.hp <= 0) continue;
           const t = Math.max(0, Math.min(1, ((en.x - p.x) * vx + (en.y - p.y) * vy) / len2));
           const px = p.x + vx * t, py = p.y + vy * t;
-          if (Math.hypot(en.x - px, en.y - py) <= (en.radius || 22) + 26) {
+          const hr = (en.radius || 22) + 26;
+          if (distSq(en.x, en.y, px, py) <= hr * hr) {
             if (!en._omegaTick || (state.time - en._omegaTick) > 0.14) {
               en._omegaTick = state.time;
               damageEnemy(en, 40, true, 'relic');

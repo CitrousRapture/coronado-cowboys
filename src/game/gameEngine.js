@@ -139,6 +139,11 @@ import {
   drawBossParticleBeatLighting,
   drawSokolWaveBeatLighting
 } from "../vfx/bossBeatLighting.js";
+import {
+  getSunSheenSprite,
+  getMoonSheenSprite,
+  getNightVignetteSprite
+} from "../vfx/screenGlowCache.js";
 import { drawTowerBuzzWorldGuide } from "../vfx/towerBuzzRenderer.js";
 import {
   THEATER_PALETTES,
@@ -1082,10 +1087,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return b;
       }
 
+      const _synergyCache = new Map();
       function getPilotAircraftSynergy(pilotCfg = null, acCfg = null) {
         const pl = pilotCfg || getSelectedPilotCfg();
         const ac = acCfg || getSelectedAircraftCfg();
-        return computePilotAircraftSynergy(pl, ac);
+        const key = `${pl.id}|${ac.id}`;
+        let cached = _synergyCache.get(key);
+        if (!cached) {
+          cached = computePilotAircraftSynergy(pl, ac);
+          _synergyCache.set(key, cached);
+        }
+        return cached;
       }
 
 
@@ -4049,6 +4061,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const _gunScratch = [];
       const _mslScratch = [];
       const _superTargetScratch = [];
+      const _airEnemyScratch = [];
+      const ZONE_REQ_NM = Object.freeze([0, 5.5, 16, 36, 76]);
 
       function updateWeapons(dt) {
         const p = state.player;
@@ -8185,9 +8199,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   const stormCount = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeMaxCount, _tbMslFrame.alphaStrikeCount || 2);
                   if (p.missileKillCounter % trigEvery === 0) {
                     const isHornet = _curAcIdBullet === 'f18';
-                    const candidateList = _curAirOnlyMsl
-                      ? state.enemies.filter((en) => en.hp > 0 && en.plane === 1)
-                      : state.enemies;
+                    let candidateList = state.enemies;
+                    if (_curAirOnlyMsl) {
+                      _airEnemyScratch.length = 0;
+                      for (let ai = 0, aLen = state.enemies.length; ai < aLen; ai++) {
+                        const en = state.enemies[ai];
+                        if (en.hp > 0 && en.plane === 1) _airEnemyScratch.push(en);
+                      }
+                      candidateList = _airEnemyScratch;
+                    }
                     const bTargets = selectNearestEnemies(candidateList, p.x, p.y, stormCount, _superTargetScratch);
                     if (bTargets.length > 0) {
                       addFloatingText(p.x, p.y - 34, isHornet ? '★ CVW-14 ALPHA STORM! ★' : '★ AWG-9 ALPHA BARRAGE! ★', isHornet ? '#38bdf8' : '#fde047', 12);
@@ -8540,15 +8560,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         const zbp = HUD_DOM.zoneBossProgress;
         if (zbp) {
-          const clearedTot = [1,2,3,4].reduce((a,z)=>a+(state.surfaceBossDefeatedStages[z]?1:0)+(state.bossDefeatedStages[z]?1:0),0);
+          let clearedTot = 0;
+          let firstUnclearedZ = 0;
+          for (let z = 1; z <= 4; z++) {
+            const sDone = !!state.surfaceBossDefeatedStages[z];
+            const aDone = !!state.bossDefeatedStages[z];
+            if (sDone) clearedTot++;
+            if (aDone) clearedTot++;
+            if (!firstUnclearedZ && (!sDone || !aDone)) firstUnclearedZ = z;
+          }
           if (state.allBossesCleared) {
-            zbp.textContent = state.buzzPhase === 'buggedOut' ? '★ BOGEYS BUGGED OUT!' : '☕ BUZZ TOWER ON BURNER!';
-            zbp.className = 'text-amber-300 font-arcade animate-pulse';
+            setHudText(zbp, state.buzzPhase === 'buggedOut' ? '★ BOGEYS BUGGED OUT!' : '☕ BUZZ TOWER ON BURNER!');
+            setHudClass(zbp, 'text-amber-300 font-arcade animate-pulse');
           } else if (threat.lvl === 0) {
-            const nextZ = [1,2,3,4].find(z => !state.surfaceBossDefeatedStages[z] || !state.bossDefeatedStages[z]) || 1;
-            const zReqNM = [0, 5.5, 16, 36, 76][nextZ];
-            zbp.textContent = `OBJ [${clearedTot}/8]: FLY >${zReqNM} NM (Z${nextZ})`;
-            zbp.className = 'text-emerald-300 font-arcade';
+            const nextZ = firstUnclearedZ || 1;
+            const zReqNM = ZONE_REQ_NM[nextZ];
+            setHudText(zbp, `OBJ [${clearedTot}/8]: FLY >${zReqNM} NM (Z${nextZ})`);
+            setHudClass(zbp, 'text-emerald-300 font-arcade');
           } else {
             const bCfg = getStageBossCfg(threat.lvl);
             const sCfg = getSurfaceBossCfg(threat.lvl, p.x, p.y);
@@ -8558,8 +8586,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const surfAct = !!state.surfaceBossSpawnedStages[threat.lvl] && !surfDone;
             const k = state.zoneKills[threat.lvl] || 0;
             if (airDone && surfDone) {
-              const nextZ = [1,2,3,4].find(z => !state.surfaceBossDefeatedStages[z] || !state.bossDefeatedStages[z]);
-              const nextNM = nextZ ? [0, 5.5, 16, 36, 76][nextZ] : 0;
+              const nextZ = firstUnclearedZ;
+              const nextNM = nextZ ? ZONE_REQ_NM[nextZ] : 0;
               setHudText(zbp, nextZ ? `✓ Z${threat.lvl} CLEAR • PUSH TO Z${nextZ} (${nextNM}+ NM)` : `✓ ALL BOSSES CLEARED!`);
               setHudClass(zbp, 'text-emerald-300 font-arcade');
             } else if (surfAct && airAct) {
@@ -8579,7 +8607,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               setHudClass(zbp, 'text-amber-300 font-arcade');
             } else {
               const nextZ = threat.lvl < 4 ? threat.lvl + 1 : 4;
-              const nextNM = [0, 5.5, 16, 36, 76][nextZ];
+              const nextNM = ZONE_REQ_NM[nextZ];
               setHudText(zbp, `✓ Z${threat.lvl} AIR CLEAR • PUSH TO Z${nextZ} (${nextNM}+ NM)`);
               setHudClass(zbp, 'text-emerald-300 font-arcade');
             }
@@ -9357,32 +9385,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state.isNightOps && !p.superActive) {
           const vwN = W + 320, vhN = H + 320;
           const vxN = state.camX - vwN * 0.5, vyN = state.camY - vhN * 0.5;
-          ctx.save();
-          // Pitch-midnight Pacific ocean plunge (makes carrier lights, wakes, slime lights, tracers & explosions pop!)
           ctx.fillStyle = 'rgba(1, 3, 14, 0.91)';
           ctx.fillRect(vxN, vyN, vwN, vhN);
-          // Shimmering Silver-Cyan Moonlight Reflection Path across the midnight swells
-          const moonWX = state.camX + Math.sin(state.time * 0.28) * 48;
-          const moonWY = state.camY - H * 0.22;
-          const mGrad = ctx.createRadialGradient(moonWX, moonWY, 18, moonWX, state.camY, Math.max(W, H) * 0.62);
-          mGrad.addColorStop(0, 'rgba(186, 230, 253, 0.20)');
-          mGrad.addColorStop(0.42, 'rgba(56, 189, 248, 0.08)');
-          mGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
-          ctx.fillStyle = mGrad;
-          ctx.fillRect(vxN, vyN, vwN, vhN);
-          ctx.restore();
+          // Cached offscreen silver-cyan moonlight ocean sheen
+          const moonSpr = getMoonSheenSprite();
+          if (moonSpr) {
+            const moonR = Math.max(W, H) * 0.64;
+            const moonWX = state.camX + Math.sin(state.time * 0.28) * 48;
+            const moonWY = state.camY - H * 0.14;
+            ctx.drawImage(moonSpr, moonWX - moonR, moonWY - moonR, moonR * 2, moonR * 2);
+          }
         } else {
-          // Subtle golden-hour sunlit water sheen across the upper Pacific horizon
-          const vwD = W + 240, vhD = H + 240;
-          const vxD = state.camX - vwD * 0.5, vyD = state.camY - vhD * 0.5;
-          const sunWX = state.camX + Math.sin(state.time * 0.14) * 34;
-          const sunWY = state.camY - H * 0.28;
-          const sGrad = ctx.createRadialGradient(sunWX, sunWY, 24, sunWX, state.camY, Math.max(W, H) * 0.65);
-          sGrad.addColorStop(0, 'rgba(254, 243, 199, 0.11)');
-          sGrad.addColorStop(0.45, 'rgba(251, 191, 36, 0.04)');
-          sGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-          ctx.fillStyle = sGrad;
-          ctx.fillRect(vxD, vyD, vwD, vhD);
+          // Cached offscreen golden-hour sunlit water sheen across the upper Pacific horizon
+          const sunSpr = getSunSheenSprite();
+          if (sunSpr) {
+            const sunR = Math.max(W, H) * 0.66;
+            const sunWX = state.camX + Math.sin(state.time * 0.14) * 34;
+            const sunWY = state.camY - H * 0.18;
+            ctx.drawImage(sunSpr, sunWX - sunR, sunWY - sunR, sunR * 2, sunR * 2);
+          }
         }
 
         // Theater-tuned layered specular wave glints on the water (Silver-cyan moonlit sparkles in Night Ops!)
@@ -11315,14 +11336,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.fillRect(0, 0, W, H);
         }
         if (state.isNightOps && !p.superActive) {
-          const pxS = W * 0.5 + (p.x - state.camX);
-          const pyS = H * 0.5 + (p.y - state.camY);
-          const nv = ctx.createRadialGradient(pxS, pyS, Math.min(W, H) * 0.16, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
-          nv.addColorStop(0, 'rgba(1, 4, 16, 0.02)');
-          nv.addColorStop(0.54, 'rgba(1, 4, 18, 0.36)');
-          nv.addColorStop(1, 'rgba(1, 2, 12, 0.78)');
-          ctx.fillStyle = nv;
-          ctx.fillRect(0, 0, W, H);
+          const nvSpr = getNightVignetteSprite();
+          if (nvSpr) {
+            ctx.drawImage(nvSpr, 0, 0, W, H);
+          }
         }
         if ((state.rasputinTintAlpha || 0) > 0.01) {
           const _raspBoss = state.enemies.find((en) => en.isMultiPartSokol && en.sokolSys && en.sokolSys.enraged);

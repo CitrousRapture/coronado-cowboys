@@ -8,6 +8,7 @@ import {
   computeSokolDeathPose,
   SOKOL_BOSS_CONFIG
 } from '../engine/sokolBossSystem.js';
+import { getCrimsonAuraSprite, getRasputinVignetteSprite } from './screenGlowCache.js';
 
 // Progressive hull battle-damage anchors in sprite-local coords (pointing UP, normalized to 356px)
 const HULL_SCORCH_ANCHORS = Object.freeze([
@@ -102,18 +103,15 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse
     ctx.fill();
     ctx.restore();
   } else {
-    // Phase 2 RA-RA-RASPUTIN on-beat crimson occult aura thump + wave-emission surge halo
+    // Phase 2 RA-RA-RASPUTIN on-beat crimson occult aura thump (cached offscreen radial sprite)
     const waveBoost = sys.wavePulseFlash || 0;
     ctx.save();
     const auraR = ds * (0.42 + pulse * 0.11 + waveBoost * 0.05);
-    const grad = ctx.createRadialGradient(0, 0, ds * 0.14, 0, 0, auraR);
-    grad.addColorStop(0, `rgba(239, 68, 68, ${(0.18 + pulse * 0.34 + waveBoost * 0.18) * alpha})`);
-    grad.addColorStop(0.65, `rgba(185, 28, 28, ${(0.10 + pulse * 0.24) * alpha})`);
-    grad.addColorStop(1, 'rgba(185, 28, 28, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
-    ctx.fill();
+    const auraSpr = getCrimsonAuraSprite();
+    if (auraSpr) {
+      ctx.globalAlpha = alpha * Math.min(1, 0.22 + pulse * 0.42 + waveBoost * 0.22);
+      ctx.drawImage(auraSpr, -auraR, -auraR, auraR * 2, auraR * 2);
+    }
 
     ctx.globalAlpha = alpha * (0.24 + pulse * 0.52 + waveBoost * 0.20);
     ctx.strokeStyle = (pulse > 0.65 || waveBoost > 0.35) ? '#fca5a5' : '#ef4444';
@@ -307,15 +305,12 @@ export function drawRasputinScreenTint(ctx, W, H, time, activeIntensity = 0, wav
   ctx.fillStyle = `rgba(185, 28, 28, ${washAlpha.toFixed(3)})`;
   ctx.fillRect(0, 0, W, H);
 
-  // Pulsing occult crimson radial vignette around screen perimeter
-  const rInner = Math.min(W, H) * (0.35 - pulse * 0.04);
-  const rOuter = Math.hypot(W, H) * 0.56;
-  const vg = ctx.createRadialGradient(W * 0.5, H * 0.5, rInner, W * 0.5, H * 0.5, rOuter);
-  vg.addColorStop(0, 'rgba(127, 29, 29, 0)');
-  vg.addColorStop(0.72, `rgba(153, 27, 27, ${(activeIntensity * (0.08 + pulse * 0.11)).toFixed(3)})`);
-  vg.addColorStop(1, `rgba(127, 29, 29, ${(activeIntensity * (0.24 + pulse * 0.22 + boost * 0.08)).toFixed(3)})`);
-  ctx.fillStyle = vg;
-  ctx.fillRect(0, 0, W, H);
+  // Pulsing occult crimson radial vignette blitted from cached offscreen texture
+  const vgSpr = getRasputinVignetteSprite();
+  if (vgSpr) {
+    ctx.globalAlpha = Math.min(1, activeIntensity * (0.28 + pulse * 0.28 + boost * 0.10));
+    ctx.drawImage(vgSpr, 0, 0, W, H);
+  }
   ctx.restore();
 }
 

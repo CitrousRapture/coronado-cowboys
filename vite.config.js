@@ -11,6 +11,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     assetsDir: 'bundle',
-    sourcemap: false
+    sourcemap: false,
+    chunkSizeWarningLimit: 750,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('pixi.js') || id.includes('@pixi')) return 'vendor-pixi';
+            return 'vendor';
+          }
+          if (id.includes('/src/data/')) return 'game-data';
+        }
+      }
+    }
   }
 });

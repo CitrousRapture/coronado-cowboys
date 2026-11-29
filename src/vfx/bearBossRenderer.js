@@ -8,6 +8,7 @@ import {
   computeBearDeathPose,
   BEAR_BOSS_CONFIG
 } from '../engine/bearBossSystem.js';
+import { getCrimsonAuraSprite } from './screenGlowCache.js';
 
 // 4 NK-12 contra-rotating turboprop hub offsets in sprite-local coords (pointing UP, normalized to 356px drawSize)
 const PROP_OFFSETS = Object.freeze([
@@ -53,18 +54,15 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse 
   }
   ctx.globalAlpha = alpha;
 
-  // Enraged crimson on-beat aura thump around MAMA BEAR
+  // Enraged crimson on-beat aura thump around MAMA BEAR (cached offscreen radial sprite)
   if (isEnraged) {
     ctx.save();
     const auraR = ds * (0.42 + pulse * 0.10);
-    const grad = ctx.createRadialGradient(0, 0, ds * 0.12, 0, 0, auraR);
-    grad.addColorStop(0, `rgba(239, 68, 68, ${(0.14 + pulse * 0.34) * alpha})`);
-    grad.addColorStop(0.7, `rgba(220, 38, 38, ${(0.08 + pulse * 0.22) * alpha})`);
-    grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
-    ctx.fill();
+    const auraSpr = getCrimsonAuraSprite();
+    if (auraSpr) {
+      ctx.globalAlpha = alpha * (0.18 + pulse * 0.42);
+      ctx.drawImage(auraSpr, -auraR, -auraR, auraR * 2, auraR * 2);
+    }
 
     ctx.globalAlpha = alpha * (0.24 + pulse * 0.54);
     ctx.strokeStyle = pulse > 0.65 ? '#fca5a5' : '#ef4444';
