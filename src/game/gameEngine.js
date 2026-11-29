@@ -29,6 +29,7 @@ import {
   clampBossSpawnPos,
   enforceBossAirspaceBoundary
 } from "../engine/bossBounds.js";
+import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   THEATER_PALETTES,
   MAPS,
@@ -4369,174 +4370,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function drawRelicPowers(ctx) {
-        if (!state || !state.relicFx || !state.relicOptSet) return;
-        const p = state.player, rfx = state.relicFx;
-        ctx.save();
-
-        // 1. JP-5 Plasma Fire Pools
-        for (const fp of rfx.firePools) {
-          const a = Math.min(1, fp.life / 0.8);
-          ctx.fillStyle = `rgba(249, 115, 22, ${0.32 * a})`;
-          ctx.beginPath(); ctx.arc(fp.x, fp.y, fp.radius, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = `rgba(253, 224, 71, ${0.65 * a})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.arc(fp.x, fp.y, fp.radius * 0.62, 0, Math.PI * 2); ctx.stroke();
-        }
-
-        // 2. EMP Chaff Clouds
-        for (const c of rfx.chaff) {
-          const a = Math.min(1, c.life / 0.8);
-          ctx.fillStyle = `rgba(56, 189, 248, ${0.18 * a})`;
-          ctx.beginPath(); ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = `rgba(125, 211, 252, ${0.55 * a})`;
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 6]);
-          ctx.beginPath(); ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2); ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        // 3. Gravity Wells / Mini Black Holes
-        for (const w of rfx.wells) {
-          const pulse = 0.88 + Math.sin(state.time * 12) * 0.12;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-          ctx.beginPath(); ctx.arc(w.x, w.y, 26 * pulse, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = w.color || '#34d399';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath(); ctx.arc(w.x, w.y, w.radius * 0.55 * pulse, 0, Math.PI * 2); ctx.stroke();
-          ctx.globalAlpha = 0.35;
-          ctx.beginPath(); ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2); ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-
-        // 4. Cherenkov Radiation Aura
-        if (hasRelicOpt('nuke_wake')) {
-          const pulse = 0.94 + Math.sin(state.time * 7) * 0.06;
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
-          ctx.beginPath(); ctx.arc(p.x, p.y, 175 * pulse, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-          ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.arc(p.x, p.y, 175 * pulse, 0, Math.PI * 2); ctx.stroke();
-        }
-
-        // 5. Hover Shield Bubble & Silent Ambush Cloak
-        if (hasRelicOpt('wing_cushions') && rfx.hoverShield > 0) {
-          ctx.strokeStyle = 'rgba(34, 211, 238, 0.8)';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath(); ctx.arc(p.x, p.y, 38, 0, Math.PI * 2); ctx.stroke();
-        }
-        if (rfx.stealthReady) {
-          ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([5, 5]);
-          ctx.beginPath(); ctx.arc(p.x, p.y, 44, 0, Math.PI * 2); ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        // 6. Orbiting Heat-Shield Tiles / Subspace Prism Nodes
-        const orbCount = hasRelicOpt('orbit_tiles') ? 4 : (hasRelicOpt('subspace_dome') ? 3 : 0);
-        if (orbCount > 0) {
-          const orbR = 64, spd = 3.1;
-          for (let oi = 0; oi < orbCount; oi++) {
-            const ang = state.time * spd + (Math.PI * 2 * oi) / orbCount;
-            const ox = p.x + Math.cos(ang) * orbR, oy = p.y + Math.sin(ang) * orbR;
-            ctx.save(); ctx.translate(ox, oy); ctx.rotate(ang);
-            ctx.fillStyle = hasRelicOpt('subspace_dome') ? '#38bdf8' : '#34d399';
-            ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.5;
-            ctx.fillRect(-7, -10, 14, 20);
-            ctx.strokeRect(-7, -10, 14, 20);
-            ctx.restore();
-          }
-        }
-
-        // 7. Twin Jet-Wash Cyclones
-        if (hasRelicOpt('flame_orbit')) {
-          for (let ci = 0; ci < 2; ci++) {
-            const ang = -state.time * 4.4 + ci * Math.PI;
-            const cx = p.x + Math.cos(ang) * 76, cy = p.y + Math.sin(ang) * 76;
-            ctx.fillStyle = 'rgba(251, 146, 60, 0.78)';
-            ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#fef08a';
-            ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-
-        // 8. Autonomous ASW Hunter Drone
-        if (hasRelicOpt('torpedo_drone')) {
-          const dx = p.x + Math.cos(rfx.droneAngle || 0) * 86, dy = p.y + Math.sin(rfx.droneAngle || 0) * 86;
-          ctx.fillStyle = '#34d399'; ctx.strokeStyle = '#ecfdf5'; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(dx, dy, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        }
-
-        // 9. Holographic Phantom Decoys
-        for (const d of rfx.decoys) {
-          ctx.save(); ctx.translate(d.x, d.y); ctx.rotate((d.heading || -Math.PI / 2) + Math.PI / 2);
-          ctx.fillStyle = 'rgba(192, 132, 252, 0.55)';
-          ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(14, 14); ctx.lineTo(0, 8); ctx.lineTo(-14, 14); ctx.closePath();
-          ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
-
-        // 10. Tachyon Time-Echo Clone
-        if (hasRelicOpt('tachyon_echo') && rfx.trailHist.length > 8) {
-          const g = rfx.trailHist[0];
-          ctx.save(); ctx.translate(g.x, g.y); ctx.rotate((g.heading || -Math.PI / 2) + Math.PI / 2);
-          ctx.fillStyle = 'rgba(232, 121, 249, 0.45)';
-          ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.8;
-          ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(13, 12); ctx.lineTo(0, 7); ctx.lineTo(-13, 12); ctx.closePath();
-          ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
-
-        // 11. Prismatic Beam Link
-        if (hasRelicOpt('mirror_beam')) {
-          const wmN = Math.max(1, Math.min(2, p.weapons.wingman || 0));
-          const fwd = p.heading || -Math.PI / 2;
-          const rx = -Math.sin(fwd), ry = Math.cos(fwd);
-          for (let wi = 0; wi < wmN; wi++) {
-            const side = wi === 0 ? -1 : 1;
-            const ax = p.x + rx * side * 95 - Math.cos(fwd) * 28;
-            const ay = p.y + ry * side * 95 - Math.sin(fwd) * 28;
-            ctx.strokeStyle = '#34d399'; ctx.lineWidth = 4;
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(ax, ay); ctx.stroke();
-            ctx.strokeStyle = '#ecfdf5'; ctx.lineWidth = 1.5;
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(ax, ay); ctx.stroke();
-          }
-        }
-
-        // 12. Overlord Omega Laser Beam
-        if (rfx.omegaBeamTimer > 0) {
-          const fwd = p.heading || -Math.PI / 2;
-          const bx2 = p.x + Math.cos(fwd) * 560, by2 = p.y + Math.sin(fwd) * 560;
-          ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)'; ctx.lineWidth = 24;
-          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(bx2, by2); ctx.stroke();
-          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 8;
-          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(bx2, by2); ctx.stroke();
-        }
-
-        // 13. Orbital Railbeam Strikes
-        for (const bm of rfx.beams) {
-          const a = Math.max(0, bm.life / bm.maxLife);
-          ctx.strokeStyle = `rgba(253, 224, 71, ${0.75 * a})`; ctx.lineWidth = 26 * a;
-          ctx.beginPath(); ctx.moveTo(bm.x, bm.y - 600); ctx.lineTo(bm.x, bm.y); ctx.stroke();
-          ctx.strokeStyle = `rgba(255, 255, 255, ${a})`; ctx.lineWidth = 8 * a;
-          ctx.beginPath(); ctx.moveTo(bm.x, bm.y - 600); ctx.lineTo(bm.x, bm.y); ctx.stroke();
-        }
-
-        // 14. Tesla Lightning / Ricochet / CIWS / Execute Arcs
-        for (const arc of rfx.arcs) {
-          ctx.strokeStyle = arc.color || '#38bdf8';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(arc.x1, arc.y1);
-          const mx = (arc.x1 + arc.x2) * 0.5 + (Math.random() - 0.5) * 18;
-          const my = (arc.y1 + arc.y2) * 0.5 + (Math.random() - 0.5) * 18;
-          ctx.lineTo(mx, my);
-          ctx.lineTo(arc.x2, arc.y2);
-          ctx.stroke();
-        }
-
-        ctx.restore();
+        const acCfg = getSelectedAircraftCfg();
+        const sprKey = (acCfg && acCfg.sprite) || 'f14';
+        renderRelicPowersWorld({
+          ctx,
+          state,
+          hasRelicOpt,
+          FXCache,
+          playerSprite: SPRITES[sprKey] || SPRITES.f14
+        });
       }
 
       function swapPlane() {
