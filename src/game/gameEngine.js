@@ -29,6 +29,17 @@ import {
   clampBossSpawnPos,
   enforceBossAirspaceBoundary
 } from "../engine/bossBounds.js";
+import {
+  createSpawnDirectorState,
+  recordDirectorKill,
+  tickSpawnDirector,
+  computeArcadeSpawnPlan
+} from "../engine/spawnDirector.js";
+import {
+  ENEMY_FIRE_CONFIG,
+  pushEnemyBullet,
+  fireEnemyWeapon
+} from "../engine/enemyFireSystem.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   THEATER_PALETTES,
@@ -123,7 +134,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         maxShockwaves: 24,
         maxFloatingTexts: 22,
         maxTracers: 64,
-        maxEnemyBullets: 240,
+        maxEnemyBullets: ENEMY_FIRE_CONFIG.maxEnemyBullets,
         maxPickups: 110,
         hudRefreshInterval: 0.085
       };
@@ -2408,6 +2419,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           enemies: [], bullets: [], tracers: [], enemyBullets: [], pickups: [],
           particles: [], shockwaves: [], floatingTexts: [],
           spawnTimer: 0.45,
+          spawnDirector: createSpawnDirectorState(),
           resumedCheckpoint: false
         };
         if (_ms) {
@@ -6103,6 +6115,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         // Grant permanent Career Pilot XP saved across rounds!
         addCareerXP(e.type === 'boss' ? 45 : (isBig ? 8 : 3));
+        recordDirectorKill(state.spawnDirector, e.type === 'boss' ? 3 : (isBig ? 1.5 : 1));
         spawnExplosion(e.x, e.y, e.plane, '#f97316', isBig ? 30 : 15, isBig);
         AudioFX.explode(isBig);
         if (e.type === 'boss' && e.bossCfg) {
@@ -7907,6 +7920,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         } else if (threat.spawnMult > 0 && !state.allBossesCleared && !bossActiveNow) {
           const _isL1 = getCurrentMap().id === 'indian_ocean';
           const _isL1Z1 = _isL1 && threat.lvl <= 1;
+          // Hidden dynamic spawn director: quietly steps global spawn pacing every ~7s from HP band & kill tempo
+          if (!state.spawnDirector) state.spawnDirector = createSpawnDirectorState();
+          tickSpawnDirector(state.spawnDirector, dt, p.hp / Math.max(1, p.maxHp));
           // Quick climb-out buffer off USS Enterprise (~1.5 NM) so first radar contacts appear right away!
           if (_isL1Z1 && distNM < 1.5) {
             state.spawnTimer = Math.min(state.spawnTimer, 0.35);
@@ -7921,24 +7937,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
             }
             state.spawnTimer -= dt;
-            // Snappy opening action: 9-12 active bogey cap right off the deck, ~1.55s/1.25s cadence & 2-ship formations!
-            const _lvlProg = Math.min(1, Math.max(0, ((p.level || 1) - 1) / 4));
-            const _timeProg = Math.min(1, (state.time || 0) / (_isL1Z1 ? 130 : 110));
-            const _earlyPace = threat.lvl >= 2 ? 1.0 : Math.min(1, _lvlProg * 0.55 + _timeProg * 0.45);
-            const maxCap = _isL1Z1
-              ? Math.round(9 + _earlyPace * 16)
-              : (threat.lvl <= 1
-                  ? Math.round(12 + _earlyPace * 18)
-                  : Math.min(72, 32 + threat.lvl * 8 + Math.floor((threat.deepFactor || 0) * 6)));
-            if (state.spawnTimer <= 0 && state.enemies.length < maxCap) {
-              const baseInterval = _isL1Z1
-                ? (1.55 - _earlyPace * 0.85)
-                : (threat.lvl <= 1 ? (1.25 - _earlyPace * 0.60) : 0.92);
-              state.spawnTimer = Math.max(0.18, baseInterval / threat.spawnMult);
-              const pack = threat.lvl >= 4
-                ? (threat.deepFactor >= 1.5 ? 4 : 3)
-                : (threat.lvl >= 2 ? 2 : (Math.random() < (0.35 + _earlyPace * 0.35) ? 2 : 1));
-              for (let i = 0; i < pack; i++) spawnEnemy();
+            const spawnPlan = computeArcadeSpawnPlan({
+              isL1Z1: _isL1Z1,
+              threat,
+              playerLevel: p.level,
+              stateTime: state.time,
+              director: state.spawnDirector
+            });
+            if (state.spawnTimer <= 0 && state.enemies.length < spawnPlan.maxCap) {
+              state.spawnTimer = spawnPlan.nextInterval;
+              for (let i = 0; i < spawnPlan.pack; i++) spawnEnemy();
             }
           }
         }
@@ -8249,136 +8257,138 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   return true;
                 };
 
+                const emitCresc = (b) => pushEnemyBullet(state.enemyBullets, b, true);
+
                 if (bkE === 'bear') {
                   if (phB === 1) {
-                    for (let k = 0; k < 12; k++) {
-                      const a = bAng + (k / 12) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 185, vy: Math.sin(a) * 185, plane: e.plane, r: 6.4, color: '#fbbf24', life: 5.0 });
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a + Math.PI / 12) * 135, vy: Math.sin(a + Math.PI / 12) * 135, plane: e.plane, r: 6.0, color: '#f97316', life: 5.2 });
+                    for (let k = 0; k < 10; k++) {
+                      const a = bAng + (k / 10) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 185, vy: Math.sin(a) * 185, plane: e.plane, r: 6.4, color: '#fbbf24', life: 5.0 });
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a + Math.PI / 10) * 135, vy: Math.sin(a + Math.PI / 10) * 135, plane: e.plane, r: 6.0, color: '#f97316', life: 5.2 });
                     }
                     addFloatingText(e.x, e.y - 44, '★ IRON SKY FLAK SPIRAL! ★', '#fbbf24', 13);
                   } else if (phB === 2) {
-                    for (let k = -3; k <= 3; k++) {
-                      const a = bAng + k * 0.16;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, plane: e.plane, r: 7.4, color: '#f43f5e', life: 4.8 });
+                    for (let k = -2; k <= 2; k++) {
+                      const a = bAng + k * 0.18;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, plane: e.plane, r: 7.4, color: '#f43f5e', life: 4.8 });
                     }
                     const sc = scrambleEscorts('mig', 58, 158, 4);
                     addFloatingText(e.x, e.y - 46, sc ? '★ KH-55 VOLLEY + ESCORTS! ★' : '★ KH-55 CRUISE VOLLEY! ★', '#fb923c', 13);
                   } else {
-                    for (let k = 0; k < 14; k++) {
-                      const a = e.phaseTimer + (k / 14) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, plane: e.plane, r: 6.4, color: '#f43f5e', life: 4.8 });
+                    for (let k = 0; k < 12; k++) {
+                      const a = e.phaseTimer + (k / 12) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, plane: e.plane, r: 6.4, color: '#f43f5e', life: 4.8 });
                     }
                     for (let k = -2; k <= 2; k++) {
-                      const a = bAng + k * 0.14;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 275, vy: Math.sin(a) * 275, plane: e.plane, r: 6.8, color: '#fde047', life: 4.4 });
+                      const a = bAng + k * 0.15;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 275, vy: Math.sin(a) * 275, plane: e.plane, r: 6.8, color: '#fde047', life: 4.4 });
                     }
                     addFloatingText(e.x, e.y - 48, '☠ IRON SKY FINALE BARRAGE! ☠', '#f43f5e', 14);
                   }
                 } else if (bkE === 'foxbat') {
                   if (phB === 1) {
-                    for (let k = -4; k <= 4; k++) {
-                      const a = bAng + k * 0.085;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, plane: e.plane, r: 6.0, color: '#38bdf8', life: 4.0 });
+                    for (let k = -3; k <= 3; k++) {
+                      const a = bAng + k * 0.10;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 320, vy: Math.sin(a) * 320, plane: e.plane, r: 6.0, color: '#38bdf8', life: 4.0 });
                     }
                     addFloatingText(e.x, e.y - 44, '★ MACH-3 SONIC SPEAR! ★', '#38bdf8', 13);
                   } else if (phB === 2) {
-                    for (let k = 0; k < 12; k++) {
-                      const a = bAng + (k / 12) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, plane: e.plane, r: 6.0, color: '#c084fc', life: 4.2 });
+                    for (let k = 0; k < 10; k++) {
+                      const a = bAng + (k / 10) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, plane: e.plane, r: 6.0, color: '#c084fc', life: 4.2 });
                     }
                     for (let k = -2; k <= 2; k++) {
-                      const a = bAng + k * 0.11;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 340, vy: Math.sin(a) * 340, plane: e.plane, r: 6.6, color: '#fde047', life: 3.8 });
+                      const a = bAng + k * 0.12;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 340, vy: Math.sin(a) * 340, plane: e.plane, r: 6.6, color: '#fde047', life: 3.8 });
                     }
                     addFloatingText(e.x, e.y - 46, '★ R-40 SONIC DASH VOLLEY! ★', '#c084fc', 13);
                   } else {
                     for (const plIdx of [0, 1]) {
-                      for (let k = -3; k <= 3; k++) {
-                        const a = bAng + k * 0.12;
-                        state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 335, vy: Math.sin(a) * 335, plane: plIdx, r: 6.4, color: plIdx ? '#f43f5e' : '#38bdf8', life: 4.0 });
+                      for (let k = -2; k <= 2; k++) {
+                        const a = bAng + k * 0.14;
+                        emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 335, vy: Math.sin(a) * 335, plane: plIdx, r: 6.4, color: plIdx ? '#f43f5e' : '#38bdf8', life: 4.0 });
                       }
                     }
                     addFloatingText(e.x, e.y - 48, '☠ MACH-3 DUAL-PLANE CROSS-SLASH! ☠', '#f43f5e', 14);
                   }
                 } else if (bkE === 'buran') {
                   if (phB === 1) {
-                    for (let k = 0; k < 14; k++) {
-                      const a = bAng + (k / 14) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, plane: k % 2, r: 6.4, color: k % 2 ? '#38bdf8' : '#fbbf24', life: 4.6 });
+                    for (let k = 0; k < 12; k++) {
+                      const a = bAng + (k / 12) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, plane: k % 2, r: 6.4, color: k % 2 ? '#38bdf8' : '#fbbf24', life: 4.6 });
                     }
                     addFloatingText(e.x, e.y - 44, '★ ORBITAL PLASMA RE-ENTRY! ★', '#38bdf8', 13);
                   } else if (phB === 2) {
-                    for (let k = 0; k < 16; k++) {
-                      const a = e.phaseTimer + (k / 16) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 225, vy: Math.sin(a) * 225, plane: e.plane, r: 6.5, color: '#fb923c', life: 4.5 });
+                    for (let k = 0; k < 14; k++) {
+                      const a = e.phaseTimer + (k / 14) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 225, vy: Math.sin(a) * 225, plane: e.plane, r: 6.5, color: '#fb923c', life: 4.5 });
                     }
                     const sc = scrambleEscorts('ace', 95, 178, 4);
                     addFloatingText(e.x, e.y - 46, sc ? '★ RE-ENTRY NOVA + ACE WINGMEN! ★' : '★ RE-ENTRY FLARE NOVA! ★', '#fb923c', 13);
                   } else {
-                    for (let k = 0; k < 16; k++) {
-                      const a = e.phaseTimer + (k / 16) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, plane: k % 2, r: 6.5, color: '#f43f5e', life: 4.6 });
+                    for (let k = 0; k < 14; k++) {
+                      const a = e.phaseTimer + (k / 14) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, plane: k % 2, r: 6.5, color: '#f43f5e', life: 4.6 });
                     }
                     for (let k = -2; k <= 2; k++) {
-                      const a = bAng + k * 0.14;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 295, vy: Math.sin(a) * 295, plane: p.plane, r: 7.0, color: '#fde047', life: 4.2 });
+                      const a = bAng + k * 0.15;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 295, vy: Math.sin(a) * 295, plane: p.plane, r: 7.0, color: '#fde047', life: 4.2 });
                     }
                     addFloatingText(e.x, e.y - 48, '☠ ORBITAL BOMBARDMENT! ☠', '#f43f5e', 14);
                   }
                 } else if (bkE === 'kosmos') {
                   if (phB === 1) {
-                    for (let k = 0; k < 18; k++) {
-                      const a = e.phaseTimer + (k / 18) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 205, vy: Math.sin(a) * 205, plane: e.plane, r: 6.4, color: '#f43f5e', life: 4.8 });
+                    for (let k = 0; k < 14; k++) {
+                      const a = e.phaseTimer + (k / 14) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 205, vy: Math.sin(a) * 205, plane: e.plane, r: 6.4, color: '#f43f5e', life: 4.8 });
                     }
                     addFloatingText(e.x, e.y - 48, '★ RED SECTOR ORBITAL RING! ★', '#f43f5e', 13);
                   } else if (phB === 2) {
-                    for (let k = 0; k < 16; k++) {
-                      const a = bAng + (k / 16) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 225, vy: Math.sin(a) * 225, plane: k % 2, r: 6.6, color: k % 2 ? '#e879f9' : '#38bdf8', life: 4.8 });
+                    for (let k = 0; k < 14; k++) {
+                      const a = bAng + (k / 14) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 225, vy: Math.sin(a) * 225, plane: k % 2, r: 6.6, color: k % 2 ? '#e879f9' : '#38bdf8', life: 4.8 });
                     }
                     const sc = scrambleEscorts('ace', 120, 185, 5);
                     addFloatingText(e.x, e.y - 50, sc ? '★ SATELLITE CROSSFIRE + ACES! ★' : '★ SATELLITE CROSSFIRE! ★', '#e879f9', 13);
                   } else {
-                    for (let k = 0; k < 20; k++) {
-                      const a = e.phaseTimer + (k / 20) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, plane: k % 2, r: 6.6, color: '#f43f5e', life: 4.8 });
+                    for (let k = 0; k < 16; k++) {
+                      const a = e.phaseTimer + (k / 16) * Math.PI * 2;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, plane: k % 2, r: 6.6, color: '#f43f5e', life: 4.8 });
                     }
-                    for (let k = -3; k <= 3; k++) {
-                      const a = bAng + k * 0.12;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 310, vy: Math.sin(a) * 310, plane: p.plane, r: 7.2, color: '#fde047', life: 4.4 });
+                    for (let k = -2; k <= 2; k++) {
+                      const a = bAng + k * 0.14;
+                      emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * 310, vy: Math.sin(a) * 310, plane: p.plane, r: 7.2, color: '#fde047', life: 4.4 });
                     }
                     addFloatingText(e.x, e.y - 52, '☠ RED SECTOR CORE MELTDOWN! ☠', '#f43f5e', 15);
                   }
                 } else if (getCurrentMap().theme === 'area51') {
                   // LEVEL 6 AREA 51 EXTRATERRESTRIAL BOSSES: Alien Plasma Vortex, Phase-Lance Crossfire & Singularity Nova!
                   const zTier = e.bossStageLvl || 1;
-                  const ringN = 10 + zTier * 2 + phB * 2;
+                  const ringN = 8 + zTier * 2 + phB * 2;
                   for (let k = 0; k < ringN; k++) {
                     const a = e.phaseTimer + (k / ringN) * Math.PI * 2;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (210 + phB * 18), vy: Math.sin(a) * (210 + phB * 18), plane: k % 2, r: 6.6, color: k % 2 ? '#e879f9' : '#34d399', life: 4.8 });
+                    emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * (210 + phB * 18), vy: Math.sin(a) * (210 + phB * 18), plane: k % 2, r: 6.6, color: k % 2 ? '#e879f9' : '#34d399', life: 4.8 });
                   }
-                  for (let k = -3; k <= 3; k++) {
-                    const a = bAng + k * 0.13;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (285 + phB * 16), vy: Math.sin(a) * (285 + phB * 16), plane: p.plane, r: 7.0, color: '#fde047', life: 4.4 });
+                  for (let k = -2; k <= 2; k++) {
+                    const a = bAng + k * 0.15;
+                    emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * (285 + phB * 16), vy: Math.sin(a) * (285 + phB * 16), plane: p.plane, r: 7.0, color: '#fde047', life: 4.4 });
                   }
                   if (phB === 2) scrambleEscorts('ufo_scout', 135, 190, 5);
                   addFloatingText(e.x, e.y - 48, phB >= 3 ? '☠ ZETA SINGULARITY NOVA! ☠' : '★ SUBSPACE PLASMA VORTEX! ★', '#e879f9', 14);
                 } else {
                   // ALL NAVAL / SURFACE & LEVELS 2-5 AIR BOSSES: Tier-Scaled Beat-Synced Crescendo Barrages!
                   const bTier = e.bossStageLvl || (bkE === 'redOctober' ? 4 : (bkE === 'kirov' ? 3 : (bkE === 'moskva' ? 2 : 1)));
-                  const ringN = 8 + bTier * 2 + phB * 2;
-                  const fanHalf = 2 + Math.floor((bTier + phB) / 2);
+                  const ringN = 7 + bTier * 2 + phB * 2;
+                  const fanHalf = Math.max(2, 1 + Math.floor((bTier + phB) / 2));
                   const nSpd = 205 + bTier * 18 + phB * 14;
                   const colA = e.isSurface ? (bTier >= 4 ? '#f43f5e' : (bTier === 2 ? '#fb923c' : '#38bdf8')) : (phB >= 3 ? '#f43f5e' : '#fbbf24');
                   for (let k = 0; k < ringN; k++) {
                     const a = e.phaseTimer + (k / ringN) * Math.PI * 2;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (nSpd * 0.85), vy: Math.sin(a) * (nSpd * 0.85), plane: phB >= 2 ? (k % 2) : e.plane, r: 6.2, color: colA, life: 4.8 });
+                    emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * (nSpd * 0.85), vy: Math.sin(a) * (nSpd * 0.85), plane: phB >= 2 ? (k % 2) : e.plane, r: 6.2, color: colA, life: 4.8 });
                   }
                   for (let k = -fanHalf; k <= fanHalf; k++) {
-                    const a = bAng + k * 0.15;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (nSpd + 35), vy: Math.sin(a) * (nSpd + 35), plane: p.plane, r: 7.0, color: '#fde047', life: 4.5 });
+                    const a = bAng + k * 0.16;
+                    emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * (nSpd + 35), vy: Math.sin(a) * (nSpd + 35), plane: p.plane, r: 7.0, color: '#fde047', life: 4.5 });
                   }
                   if (!e.isSurface && phB === 2 && bTier >= 2) scrambleEscorts('ace', 110 + bTier * 20, 175, 4);
                   const bName = e.bossCfg ? e.bossCfg.shortName : 'BOSS';
@@ -8402,270 +8412,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               _readyToFire = false;
             }
             if (_readyToFire) {
-              e.fireTimer = e.fireRate;
-              if (e.type === 'boss') {
-                const bk = e.bossKey || 'bear';
-                const ph = e.bossPhase || 1;
-                e.attackSeq = (e.attackSeq || 0) + 1;
-                const baseAng = Math.atan2(dy, dx);
-                if (e.isSurface) {
-                  const spreadN = ((bk === 'redOctober' || bk === 'kremlin86') ? 4 : ((bk === 'kirov' || bk === 'mamont') ? 3 : 2)) + (ph >= 3 ? 2 : (ph === 2 ? 1 : 0));
-                  const bSpd = (e.isNaval ? 235 : 225) + ph * 16;
-                  const bCol = e.isNaval ? '#38bdf8' : '#fb923c';
-                  for (let k = -spreadN; k <= spreadN; k++) {
-                    const a = baseAng + k * 0.18;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * bSpd, vy: Math.sin(a) * bSpd, plane: 0, r: 6, color: bCol, life: 4.5 });
-                  }
-                  if (ph >= 2 && e.attackSeq % 2 === 0) {
-                    for (let k = -1; k <= 1; k++) {
-                      const a = baseAng + k * 0.22;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (bSpd + 35), vy: Math.sin(a) * (bSpd + 35), plane: 1, r: 6.2, color: '#facc15', life: 4.2 });
-                    }
-                  }
-                  if (ph >= 3 && e.attackSeq % 3 === 0) {
-                    for (let k = 0; k < 10; k++) {
-                      const a = e.phaseTimer + (k / 10) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, plane: k % 2, r: 5.8, color: '#f43f5e', life: 4.4 });
-                    }
-                  }
-                } else if (bk === 'kosmos') {
-                  const spokes = ph >= 3 ? 16 : (ph === 2 ? 12 : 10);
-                  const spd = 215 + ph * 22;
-                  for (let k = 0; k < spokes; k++) {
-                    const a = (e.spinAngle || 0) + (k / spokes) * Math.PI * 2;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: k % 2, r: 6.5, color: k % 2 === 0 ? '#f43f5e' : '#38bdf8', life: 4.8 });
-                  }
-                } else if (bk === 'buran') {
-                  if (ph >= 2 && e.attackSeq % 2 === 0) {
-                    const cnt = ph >= 3 ? 14 : 10;
-                    for (let k = 0; k < cnt; k++) {
-                      const a = e.phaseTimer * 1.4 + (k / cnt) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235, plane: e.plane, r: 6, color: '#c084fc', life: 4.4 });
-                    }
-                  } else {
-                    const half = ph >= 3 ? 5 : 3;
-                    for (let k = -half; k <= half; k++) {
-                      const a = baseAng + k * 0.16;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (265 + ph * 18), vy: Math.sin(a) * (265 + ph * 18), plane: e.plane, r: 6, color: '#22d3ee', life: 4.2 });
-                    }
-                  }
-                } else if (bk === 'zetaPrime' || bk === 'overlordCore' || bk === 'pleiadian' || bk === 'dreadTriangle' || bk === 'fooPrime') {
-                  // Secret Level 6 Area 51 Extraterrestrial Bosses: cosmic dual-plane emerald-magenta spiral storms!
-                  const spokes = (bk === 'zetaPrime' || bk === 'overlordCore') ? (12 + ph * 4) : (8 + ph * 3);
-                  const spd = 225 + ph * 22;
-                  for (let k = 0; k < spokes; k++) {
-                    const a = e.phaseTimer * 1.55 + (k / spokes) * Math.PI * 2;
-                    const col = k % 2 === 0 ? '#34d399' : '#e879f9';
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: k % 2, r: 6.4, color: col, life: 4.8 });
-                  }
-                } else if (bk === 'tu2000' || bk === 'felon' || bk === 'spiral50' || bk === 'mig41' || bk === 'checkmate' || bk === 'buranOmega') {
-                  // Level 4 Experimental Hypersonic / Stealth Bosses: dual-plane plasma spears + cyan-magenta radial waves!
-                  const half = ph >= 3 ? 4 : (ph === 2 ? 3 : 2);
-                  const spd = (bk === 'tu2000' ? 350 : 320) + ph * 26;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * 0.13;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.2, color: bk === 'tu2000' ? '#22d3ee' : '#e879f9', life: 4.2 });
-                  }
-                  if (e.attackSeq % 2 === 0) {
-                    const cnt = ph >= 3 ? 12 : 8;
-                    for (let k = 0; k < cnt; k++) {
-                      const a = e.phaseTimer * 1.4 + (k / cnt) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235, plane: k % 2, r: 5.8, color: '#f43f5e', life: 4.0 });
-                    }
-                  }
-                } else if (bk === 'firefox') {
-                  // "Firefox-86" MiG-31M Hypersonic Stealth: scorching 5-to-9-way crimson hypersonic spears + cross-plane locks!
-                  const half = ph >= 3 ? 4 : (ph === 2 ? 3 : 2);
-                  const spd = 335 + ph * 28;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * 0.13;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.0, color: '#f43f5e', life: 4.0 });
-                  }
-                  if (e.attackSeq % 2 === 0) {
-                    const altP = e.plane === 0 ? 1 : 0;
-                    for (let k = -2; k <= 2; k++) {
-                      const a = baseAng + k * 0.19;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 280, vy: Math.sin(a) * 280, plane: altP, r: 5.8, color: '#fb7185', life: 3.8 });
-                    }
-                  }
-                } else if (bk === 'mriya' || bk === 'halo' || bk === 'candid') {
-                  // Heavy Soviet Sky-Fortress / Gunship Bosses: wide flak fans + rotating radial artillery rings!
-                  const half = (bk === 'mriya' ? 4 : 3) + (ph >= 3 ? 1 : 0);
-                  const spd = 210 + ph * 18;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * 0.18;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.4, color: bk === 'mriya' ? '#f43f5e' : '#fbbf24', life: 4.5 });
-                  }
-                  if (ph >= 2 && e.attackSeq % 2 === 0) {
-                    const cnt = bk === 'mriya' ? 12 : 8;
-                    for (let k = 0; k < cnt; k++) {
-                      const a = e.phaseTimer * 1.2 + (k / cnt) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, plane: k % 2 === 0 ? e.plane : (e.plane ? 0 : 1), r: 6.0, color: '#fb923c', life: 4.3 });
-                    }
-                  }
-                } else if (bk === 'ferret') {
-                  // MiG-37B "Ferret-E" Stealth Prototype: blistering crimson plasma fan + cross-plane stealth needles!
-                  const half = ph >= 3 ? 4 : (ph === 2 ? 3 : 2);
-                  const spd = 310 + ph * 26;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * 0.14;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 5.8, color: '#f43f5e', life: 4.0 });
-                  }
-                  if (e.attackSeq % 2 === 0) {
-                    const altP = e.plane === 0 ? 1 : 0;
-                    for (let k = -1; k <= 1; k++) {
-                      const a = baseAng + k * 0.22;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 265, vy: Math.sin(a) * 265, plane: altP, r: 5.8, color: '#c084fc', life: 3.8 });
-                    }
-                  }
-                } else if (bk === 'mainstay') {
-                  // A-50 "Mainstay" AWACS: rotating radar-jamming ring sweeps!
-                  const spokes = ph >= 3 ? 14 : (ph === 2 ? 10 : 8);
-                  const spd = 205 + ph * 18;
-                  for (let k = 0; k < spokes; k++) {
-                    const a = e.phaseTimer * 1.15 + (k / spokes) * Math.PI * 2;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: k % 2 === 0 ? e.plane : (ph >= 2 ? (e.plane ? 0 : 1) : e.plane), r: 6.0, color: '#38bdf8', life: 4.4 });
-                  }
-                } else if (bk === 'backfire' || bk === 'blackjackBoss') {
-                  // Tu-22M3 Backfire / Tu-160 Blackjack-M: supersonic sweep fans + heavy rotary cruise missiles!
-                  const half = (bk === 'blackjackBoss' ? 3 : 2) + (ph >= 3 ? 2 : (ph === 2 ? 1 : 0));
-                  const spd = (bk === 'blackjackBoss' ? 245 : 215) + ph * 18;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * 0.17;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.2, color: bk === 'blackjackBoss' ? '#e2e8f0' : '#fb923c', life: 4.3 });
-                  }
-                  if (ph >= 2 && e.attackSeq % 2 === 0) {
-                    for (const off of [-0.45, 0, 0.45]) {
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(baseAng + off) * 165, vy: Math.sin(baseAng + off) * 165, plane: e.plane, r: 8.2, color: '#facc15', life: 5.2 });
-                    }
-                  }
-                } else if (bk === 'foxbat') {
-                  const half = ph >= 3 ? 3 : 2;
-                  const spd = 315 + ph * 25;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * 0.13;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 5.6, color: ph >= 3 ? '#f43f5e' : '#fb923c', life: 3.8 });
-                  }
-                  if (ph >= 2 && e.attackSeq % 2 === 0) {
-                    for (const off of [-0.28, 0.28]) {
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(baseAng + off) * 255, vy: Math.sin(baseAng + off) * 255, plane: e.plane === 0 ? 1 : 0, r: 5.5, color: '#38bdf8', life: 3.6 });
-                    }
-                  }
-                } else if (bk === 'bear') {
-                  // ★ Tu-95MS "Bear-H" Multi-Turret Defense Suite (independent of bomber nose heading!):
-                  // Tail AM-23 Stinger Turret punishes chasing its 6; Dorsal/Beam Flak covers flanks; Wing Pylons drop Kh-55s!
-                  let relAng = baseAng - e.angle;
-                  while (relAng > Math.PI) relAng -= Math.PI * 2;
-                  while (relAng < -Math.PI) relAng += Math.PI * 2;
-                  const onSix = Math.abs(relAng) > 2.05; // Player is behind the Bear's wings!
-                  const tailX = e.x - Math.cos(e.angle) * 56;
-                  const tailY = e.y - Math.sin(e.angle) * 56;
-
-                  if (onSix) {
-                    // Twin 23mm AM-23 Tail Stinger Turret burst straight back at chasers!
-                    const halfT = ph >= 3 ? 3 : (ph === 2 ? 2 : 1);
-                    const tSpd = 245 + ph * 22;
-                    for (let k = -halfT; k <= halfT; k++) {
-                      const a = baseAng + k * 0.14;
-                      state.enemyBullets.push({ x: tailX, y: tailY, vx: Math.cos(a) * tSpd, vy: Math.sin(a) * tSpd, plane: e.plane, r: 5.6, color: '#fde047', life: 3.8 });
-                    }
-                    // Tail chaff/flak puff right behind its tail cone
-                    if (e.attackSeq % 2 === 0) {
-                      const fAng = e.angle + Math.PI + (Math.random() - 0.5) * 0.9;
-                      state.enemyBullets.push({ x: tailX, y: tailY, vx: Math.cos(fAng) * 70, vy: Math.sin(fAng) * 70, plane: e.plane, r: 8.2, color: '#fb923c', life: 5.5 });
-                    }
-                  } else {
-                    // Dorsal & Beam Flak Turrets sweeping broadside from the fuselage
-                    const half = ph >= 3 ? 3 : (ph === 2 ? 2 : 2);
-                    const gap = ph === 1 ? 0.24 : 0.20;
-                    const spd = 185 + ph * 18;
-                    for (let k = -half; k <= half; k++) {
-                      const a = baseAng + k * gap;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.2, color: '#facc15', life: 4.5 });
-                    }
-                  }
-                  // Wing-pylon Kh-55 cruise salvo off left & right underwing stations!
-                  if (ph >= 2 && e.attackSeq % 3 === 0) {
-                    const perp = e.angle + Math.PI / 2;
-                    for (const side of [-1, 1]) {
-                      const px = e.x + Math.cos(perp) * (46 * side);
-                      const py = e.y + Math.sin(perp) * (46 * side);
-                      const launchAng = baseAng + side * 0.18;
-                      state.enemyBullets.push({ x: px, y: py, vx: Math.cos(launchAng) * (205 + ph * 16), vy: Math.sin(launchAng) * (205 + ph * 16), plane: e.plane, r: 7.4, color: '#f97316', life: 4.8 });
-                    }
-                  }
-                } else {
-                  // Fallback aerial boss fan
-                  const half = ph >= 3 ? 4 : (ph === 2 ? 3 : 2);
-                  const gap = ph === 1 ? 0.25 : 0.21;
-                  const spd = 175 + ph * 16;
-                  for (let k = -half; k <= half; k++) {
-                    const a = baseAng + k * gap;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: e.plane, r: 6.2, color: '#facc15', life: 4.5 });
-                  }
-                  if (e.attackSeq % 2 === 0) {
-                    const mAng = baseAng + (Math.random() - 0.5) * 1.4;
-                    state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(mAng) * 65, vy: Math.sin(mAng) * 65, plane: e.plane, r: 8.2, color: '#fb923c', life: 6.0 });
-                  }
-                  if (ph >= 2 && e.attackSeq % 3 === 0) {
-                    for (let k = 0; k < 8; k++) {
-                      const a = e.phaseTimer + (k / 8) * Math.PI * 2;
-                      state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 175, vy: Math.sin(a) * 175, plane: e.plane, r: 5.8, color: '#f97316', life: 4.2 });
-                    }
-                  }
-                }
-              } else if (e.type === 'ufo_scout' || e.type === 'ufo_heavy') {
-                // Area 51 Extraterrestrial plasma salvos (neon emerald & magenta!)
-                const isH = e.type === 'ufo_heavy';
-                const col = isH ? '#e879f9' : '#34d399';
-                const half = isH ? 1 : 0;
-                for (let k = -half; k <= half; k++) {
-                  const a = Math.atan2(dy, dx) + k * 0.19;
-                  state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * (isH ? 290 : 265), vy: Math.sin(a) * (isH ? 290 : 265), plane: isH && k === 0 ? p.plane : e.plane, r: isH ? 6.0 : 5.4, color: col, life: 4.0 });
-                }
-              } else if (e.type === 'mig144' || e.type === 'su34') {
-                // Late-zone Coronado apex raiders: cross-plane 3-way strike salvos!
-                const col = e.type === 'mig144' ? '#e879f9' : '#fbbf24';
-                const spd = e.type === 'mig144' ? 295 : 265;
-                for (let k = -1; k <= 1; k++) {
-                  const a = Math.atan2(dy, dx) + k * 0.17;
-                  state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: k === 0 ? p.plane : e.plane, r: 5.5, color: col, life: 3.8 });
-                }
-              } else if (e.type === 'ka50') {
-                // Ka-50 Black Shark: twin high-speed Vikhr anti-air/ground missiles!
-                const baseA = Math.atan2(dy, dx);
-                for (const off of [-0.14, 0.14]) {
-                  state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 265, vy: Math.sin(baseA + off) * 265, plane: p.plane, r: 5.4, color: '#f43f5e', life: 3.6 });
-                }
-              } else if (e.type === 'berkut' || e.type === 'blackjack') {
-                // High-tier Soviet prototypes: focused 3-way fan (trimmed from 5-way for swarm balance!)
-                const col = e.type === 'blackjack' ? '#e2e8f0' : '#f43f5e';
-                for (let k = -1; k <= 1; k++) {
-                  const a = Math.atan2(dy, dx) + k * 0.18;
-                  state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 275, vy: Math.sin(a) * 275, plane: e.plane, r: 5.2, color: col, life: 3.6 });
-                }
-              } else if (e.type === 'freestyle' || e.type === 'ekranoplan' || e.type === 'frogfoot') {
-                // Heavy gunships / Caspian Sea Monster: crisp twin-shot salvo
-                const baseA = Math.atan2(dy, dx);
-                const col = e.type === 'ekranoplan' ? '#38bdf8' : (e.type === 'frogfoot' ? '#fb923c' : '#facc15');
-                for (const off of [-0.11, 0.11]) {
-                  const a = baseA + off;
-                  state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235, plane: e.plane, r: 5, color: col, life: 3.5 });
-                }
-              } else if (e.type === 'foxhound' || e.type === 'flanker' || e.type === 'hind' || e.type === 'bomber' || e.type === 'frigate') {
-                // Single crisp aimed shot (slightly gentler bullet speed in early Level 1 Zone 1!)
-                const _bEase = (getCurrentMap().id === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20) ? 0.85 : 1.0;
-                const spd = (e.type === 'foxhound' ? 305 : (e.type === 'flanker' ? 265 : 220)) * _bEase;
-                const col = e.type === 'foxhound' ? '#c084fc' : (e.type === 'flanker' || e.type === 'frigate' ? '#38bdf8' : (e.type === 'hind' ? '#a3e635' : '#fb923c'));
-                state.enemyBullets.push({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: e.plane, r: 4.8, color: col, life: 3.5 });
-              } else if (e.type === 'tank') {
-                const a = Math.atan2(dy, dx);
-                state.enemyBullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, plane: 0, r: 6, color: '#fb923c', life: 3.8 });
-              } else {
-                const _bEase = (getCurrentMap().id === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20) ? 0.85 : 1.0;
-                const spd = (e.type === 'ace' ? 315 : 230) * _bEase;
-                state.enemyBullets.push({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: e.plane, r: 4.5, color: e.type === 'ace' ? '#facc15' : '#f43f5e', life: 3.6 });
-              }
+              fireEnemyWeapon({
+                enemy: e,
+                player: p,
+                state,
+                dx,
+                dy,
+                dist,
+                threat,
+                currentMapId: getCurrentMap().id
+              });
             }
           }
 
