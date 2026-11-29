@@ -679,6 +679,12 @@ body.no-scanlines .scanline-overlay {
     }
   }
 
+  #weaponsHud {
+    scrollbar-width: none;
+  }
+  #weaponsHud::-webkit-scrollbar {
+    display: none;
+  }
   #weaponsHud:empty {
     display: none !important;
   }

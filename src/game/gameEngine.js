@@ -15214,7 +15214,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Vertical Right-Margin Race Progress Tracker (BIKE vs F-14A -> 1,200m)
         const trkX = W - 24;
         const trkTop = 76;
-        const trkBot = H - 30;
+        const trkBot = isMobileTouchViewport() ? H - 118 : H - 30;
         const trkH = Math.max(80, trkBot - trkTop);
         ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
@@ -15233,25 +15233,26 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.fillStyle = '#fde047';
         ctx.beginPath(); ctx.arc(trkX - 4, bikeMarkY, 4.8, 0, Math.PI * 2); ctx.fill();
 
-        // Retro Arcade Top HUD Strip (cleared of top-right #minigameExitBtn)
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
+        // Retro Arcade Top HUD Strip (cleared of top-left #minigameExitBtn under any camera zoom)
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
         ctx.fillRect(0, 0, W, 54);
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(0, 54); ctx.lineTo(W, 54); ctx.stroke();
 
-        ctx.font = '900 12px Orbitron, sans-serif';
+        const leftX = Math.max(148, Math.ceil(136 / Math.max(0.5, camZoom)));
+        ctx.font = `900 ${W < 620 ? 11 : 12}px Orbitron, sans-serif`;
         ctx.textAlign = 'left';
         ctx.fillStyle = '#fde047';
-        ctx.fillText(`GPZ900R • ${Math.round(ns.speed)} MPH`, 14, 22);
-        ctx.font = '700 10px Orbitron, sans-serif';
+        ctx.fillText(`GPZ900R • ${Math.round(ns.speed)} MPH`, leftX, 22);
+        ctx.font = `700 ${W < 620 ? 9 : 10}px Orbitron, sans-serif`;
         ctx.fillStyle = '#38bdf8';
         const gap = Math.round(ns.dist - ns.f14Dist);
-        ctx.fillText(`DIST: ${Math.min(ns.goalDist, Math.round(ns.dist))}/${ns.goalDist}m  •  VS F-14: ${gap >= 0 ? '+' : ''}${gap}m`, 14, 41);
+        ctx.fillText(`DIST: ${Math.min(ns.goalDist, Math.round(ns.dist))}/${ns.goalDist}m  •  VS F-14: ${gap >= 0 ? '+' : ''}${gap}m`, leftX, 41);
 
-        // Nitro Bar positioned safely left of #minigameExitBtn
-        const nbW = Math.min(126, W * 0.22);
-        const nbX = W - nbW - 142;
+        // Nitro Bar (Top Right)
+        const nbW = Math.min(132, W * 0.22);
+        const nbX = W - nbW - 18;
         ctx.fillStyle = '#0f172a'; ctx.fillRect(nbX, 14, nbW, 12);
         ctx.fillStyle = ns.boosting ? '#f43f5e' : '#38bdf8';
         ctx.fillRect(nbX, 14, nbW * (ns.nitro / 100), 12);
