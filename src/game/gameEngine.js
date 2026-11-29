@@ -62,6 +62,11 @@ import {
   isPlaneTimeDilated,
   getSwapCooldownProgress
 } from "../engine/altitudeSystem.js";
+import {
+  SECONDARY_ORDNANCE_CONFIG,
+  computeSecondarySalvoPlan,
+  getSecondaryDetonationProfile
+} from "../engine/secondaryOrdnanceSystem.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   THEATER_PALETTES,
@@ -1842,8 +1847,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 sweep: profile.carriedWeapons.sweep || 0
               };
             })(),
-            gunBurstCount: 0, gunFrenzyStacks: 0, gunFrenzyTimer: 0, missileKillCounter: 0,
-            timers: { vulcan: 0, sidewinder: 0, sparrow: 0, phoenix: 0, wingman: 0, flares: 0, superPhoenix: 0, superBoom: 0 },
+            gunBurstCount: 0, gunFrenzyStacks: 0, gunFrenzyTimer: 0, missileKillCounter: 0, _rioRippleCd: 0,
+            timers: { vulcan: 0, sidewinder: 1.4, sparrow: 2.8, phoenix: 4.2, wingman: 0, flares: 0, superPhoenix: 0, superBoom: 0 },
             wingAngle: 0
           },
 
@@ -4243,17 +4248,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 2. STAND-OFF MISSILES ZONE — PRIMARY HEAT-SEEKERS (Meek single missile -> blazing multi-rail swarm!)
+        if ((p._rioRippleCd || 0) > 0) p._rioRippleCd = Math.max(0, p._rioRippleCd - dt);
+
+        // 2. PASSIVE SECONDARY SLOT 1 — FRAGMENTATION HEAT-SEEKER (low frequency, crisp AoE pocket-clear)
         if (w.sidewinder > 0) {
           t.sidewinder -= dt;
           if (t.sidewinder <= 0) {
             const firstTgt = findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR);
             if (firstTgt) {
-              t.sidewinder = Math.max(0.36, (1.72 - w.sidewinder * 0.12) * _tb.missileCdMult);
-              const count = 1 + Math.floor(w.sidewinder / 2) + (w.sidewinder >= 6 ? 1 : 0) + _tb.extraTwsSalvo;
-              const mslTrailCol = _tb.hasSixShooter ? '#fde047' : (_tb.hasSeamPlume ? '#fb923c' : '#fb923c');
+              const salvo = computeSecondarySalvoPlan({
+                slot: 'sidewinder',
+                level: w.sidewinder,
+                treeBonuses: _tb,
+                mslDmgMult,
+                aircraftId: _acPass.id
+              });
+              t.sidewinder = salvo.cooldownSec;
+              const mslTrailCol = _tb.hasSixShooter ? '#fde047' : '#fb923c';
               const _swStyle = _acPass.id === 's4' ? 'foo_orb' : (_acPass.id === 'a6' ? 'zuni_rocket' : 'sidewinder');
-              for (let i = 0; i < count; i++) {
+              for (let i = 0; i < salvo.count; i++) {
                 const target = i === 0 ? firstTgt : findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR);
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#4ade80', 18, 6, target.plane);
@@ -4265,7 +4278,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   x: p.x + Math.cos(perp) * 16, y: p.y + Math.sin(perp) * 16,
                   vx: Math.cos(p.heading) * 240 + Math.cos(perp) * 110,
                   vy: Math.sin(p.heading) * 240 + Math.sin(perp) * 110,
-                  plane: p.plane, target, dmg: (21 + w.sidewinder * 7.2) * mslDmgMult, r: 5.5, color: '#fb923c', life: 2.8
+                  plane: p.plane, target, dmg: salvo.directDmg,
+                  blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
+                  ringColor: salvo.ringColor, burstColor: salvo.burstColor,
+                  burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
+                  screenPulse: salvo.screenPulse,
+                  r: 5.8, color: '#fb923c', life: 3.1
                 });
               }
               AudioFX.foxTwo();
@@ -4273,18 +4291,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 3. STAND-OFF MISSILES ZONE — CROSS-PLANE RADAR SPARROW
+        // 3. PASSIVE SECONDARY SLOT 2 — CROSS-PLANE RADAR SHOCKWAVE (deliberate cross-altitude AoE punch)
         if (w.sparrow > 0) {
           t.sparrow -= dt;
           if (t.sparrow <= 0) {
             const firstTgt = findTarget(p.x, p.y, p.plane, 'other', baseGunR * 0.85, missileMaxR) || findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR);
             if (firstTgt) {
-              t.sparrow = Math.max(0.42, (1.88 - w.sparrow * 0.135) * _tb.missileCdMult);
-              const count = 1 + Math.floor(w.sparrow / 2) + _tb.extraTwsSalvo;
+              const salvo = computeSecondarySalvoPlan({
+                slot: 'sparrow',
+                level: w.sparrow,
+                treeBonuses: _tb,
+                mslDmgMult,
+                aircraftId: _acPass.id
+              });
+              t.sparrow = salvo.cooldownSec;
               const otherPlane = p.plane === 0 ? 1 : 0;
               const spTrailCol = _tb.hasSixShooter ? '#fde047' : '#38bdf8';
               const _spStyle = _acPass.id === 's4' ? 'tachyon_lance' : 'sparrow';
-              for (let i = 0; i < count; i++) {
+              for (let i = 0; i < salvo.count; i++) {
                 const target = i === 0 ? firstTgt : (findTarget(p.x, p.y, p.plane, 'other', baseGunR * 0.85, missileMaxR) || findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR));
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#38bdf8', 20, 6, target.plane);
@@ -4293,8 +4317,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   trailColor: spTrailCol, vfxTier: _tb.missileTierCount, vfxStyle: _spStyle,
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 280, vy: Math.sin(p.heading) * 280,
-                  plane: target.plane, target, dmg: (33 + w.sparrow * 11.2) * mslDmgMult, r: 6,
-                  color: otherPlane === 1 ? '#38bdf8' : '#f59e0b', life: 3.0
+                  plane: target.plane, target, dmg: salvo.directDmg,
+                  blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
+                  ringColor: salvo.ringColor, burstColor: salvo.burstColor,
+                  burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
+                  screenPulse: salvo.screenPulse,
+                  r: 6.4, color: otherPlane === 1 ? '#38bdf8' : '#f59e0b', life: 3.3
                 });
               }
               AudioFX.foxTwo();
@@ -4302,11 +4330,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 4. STAND-OFF MISSILES ZONE — HEAVY BVR PHOENIX SALVO
+        // 4. PASSIVE SECONDARY SLOT 3 — HEAVY THERMOBARIC PHOENIX (rare, massive area-clearing payload)
         if (w.phoenix > 0) {
           t.phoenix -= dt;
           if (t.phoenix <= 0) {
-            const count = 1 + w.phoenix + (_tb.hasSixPallet ? 2 : 0);
+            const salvo = computeSecondarySalvoPlan({
+              slot: 'phoenix',
+              level: w.phoenix,
+              treeBonuses: _tb,
+              mslDmgMult,
+              aircraftId: _acPass.id
+            });
             _mslScratch.length = 0;
             const _minMSq = (baseGunR * 0.75) * (baseGunR * 0.75);
             const _maxMSq = (missileMaxR * 1.2) * (missileMaxR * 1.2);
@@ -4317,14 +4351,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const dSq = dx * dx + dy * dy;
               if (dSq > _minMSq && dSq <= _maxMSq) _mslScratch.push(e);
             }
-            for (let i = Math.min(count, _mslScratch.length) - 1; i >= 0; i--) {
+            for (let i = Math.min(salvo.count, _mslScratch.length) - 1; i >= 0; i--) {
               const j = i + Math.floor(Math.random() * (_mslScratch.length - i));
               const tmp = _mslScratch[i]; _mslScratch[i] = _mslScratch[j]; _mslScratch[j] = tmp;
             }
-            const targets = _mslScratch.slice(0, count);
+            const targets = _mslScratch.slice(0, salvo.count);
             if (targets.length > 0) {
-              t.phoenix = Math.max(0.90, (3.1 - w.phoenix * 0.21) * _tb.missileCdMult);
-              const bRad = (68 + w.phoenix * 11) * (_tb.hasSixPallet ? 1.35 : 1.0);
+              t.phoenix = salvo.cooldownSec;
               const _phStyle = _acPass.id === 's4' ? 'foo_orb' : (_acPass.id === 'x29' ? 'tachyon_lance' : 'phoenix');
               targets.forEach((target) => {
                 spawnRing(target.x, target.y, '#facc15', 24, 8, target.plane);
@@ -4332,11 +4365,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   kind: 'phoenix', isMissile: true, speedMult: _tb.missileSpeedMult,
                   trailColor: _tb.hasSixPallet ? '#facc15' : '#fb923c', vfxTier: Math.max(2, _tb.missileTierCount),
                   vfxStyle: _phStyle,
-                  spawnSubs: _tb.hasSixPallet,
+                  spawnSubs: salvo.spawnSubs,
+                  subSeekerCount: salvo.subSeekerCount,
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 230, vy: Math.sin(p.heading) * 230,
-                  plane: target.plane, target, dmg: (48 + w.phoenix * 14) * mslDmgMult,
-                  blastR: bRad, r: 7.5, color: '#facc15', life: 3.1
+                  plane: target.plane, target, dmg: salvo.directDmg,
+                  blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
+                  ringColor: salvo.ringColor, burstColor: salvo.burstColor,
+                  burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
+                  screenPulse: salvo.screenPulse,
+                  r: 8.0, color: '#facc15', life: 3.4
                 });
               });
               AudioFX.phoenix();
@@ -7022,60 +7060,66 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? (_tbMsl.missileGroundBonusMult || 1) : 1;
               const _hitKind = (b.kind === 'phoenix' || b.kind === 'superPhoenix') ? 'heavyMissile' : (b.isMissile || b.kind === 'sidewinder' || b.kind === 'sparrow' ? 'missile' : 'gun');
               damageEnemy(e, b.dmg * mslGndMult, false, _hitKind);
-              if (b.kind === 'phoenix' || b.kind === 'superPhoenix') {
-                const splash = b.blastR || 72;
-                spawnRing(b.x, b.y, b.vfxStyle === 'foo_orb' ? '#34d399' : '#fde047', 10, splash, e.plane);
+              const det = getSecondaryDetonationProfile(b);
+              if (det) {
+                const splash = det.blastR;
+                spawnRing(b.x, b.y, det.ringColor, det.heavyRing ? 10 : 7, splash, e.plane);
                 if (hasPixi()) {
                   pixiVfx.spawnBurst({
-                    kind: b.vfxStyle === 'foo_orb' ? 'singularity' : 'detonation',
+                    kind: det.burstKind,
                     x: b.x, y: b.y, plane: e.plane,
-                    color: b.vfxStyle === 'foo_orb' ? '#a855f7' : (b.kind === 'superPhoenix' ? '#fef08a' : '#facc15'),
-                    color2: b.vfxStyle === 'foo_orb' ? '#34d399' : '#f97316',
-                    radius: splash * 1.1,
-                    life: 0.44,
-                    screenPulse: b.kind === 'superPhoenix' ? 0.12 : 0.07
+                    color: det.burstColor,
+                    color2: det.burstColor2,
+                    radius: splash * 1.05,
+                    life: det.heavyRing ? 0.44 : 0.30,
+                    screenPulse: det.screenPulse
                   });
                 }
-                if (b.spawnSubs || b.kind === 'superPhoenix') {
-                  spawnRing(b.x, b.y, '#fb923c', 18, splash * 1.28, e.plane);
+                if (det.heavyRing) {
+                  spawnRing(b.x, b.y, '#fb923c', 18, splash * 1.24, e.plane);
                 }
                 const splashSq = splash * splash;
+                const splashDmg = b.dmg * mslGndMult * det.splashDmgRatio;
                 for (let oi = 0, oLen = state.enemies.length; oi < oLen; oi++) {
                   const other = state.enemies[oi];
-                  if (other !== e && (b.hitsAllPlanes || other.plane === e.plane)) {
+                  if (other !== e && other.hp > 0 && (b.hitsAllPlanes || other.plane === e.plane)) {
                     const sdx = other.x - b.x, sdy = other.y - b.y;
-                    if (sdx * sdx + sdy * sdy < splashSq) damageEnemy(other, b.dmg * 0.55);
+                    if (sdx * sdx + sdy * sdy < splashSq) damageEnemy(other, splashDmg, false, _hitKind);
                   }
                 }
-                // 6-Rail Belly Pallet (2) or AGM-154 JSOW Cluster Bus (3) sub-seekers!
+                // Compact cluster sub-munition (6-Rail Pallet / JSOW Cluster Bus) with mini AoE pop
                 if (b.spawnSubs) {
-                  const nSubs = _tbMsl.subSeekerCount || 2;
+                  const nSubs = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.maxSubSeekers, b.subSeekerCount || 1);
                   for (let sk = 0; sk < nSubs; sk++) {
                     const subTgt = findTarget(b.x, b.y, e.plane, 'any');
                     const sa = Math.random() * Math.PI * 2;
                     state.bullets.push({
-                      kind: 'sidewinder', isMissile: true, speedMult: (b.speedMult || 1) * 1.18,
+                      kind: 'sidewinder', isMissile: true, speedMult: (b.speedMult || 1) * 1.15,
                       trailColor: '#fde047', vfxTier: 4,
                       x: b.x, y: b.y, vx: Math.cos(sa) * 260, vy: Math.sin(sa) * 260,
                       plane: subTgt ? subTgt.plane : e.plane, target: subTgt,
-                      dmg: b.dmg * 0.42, r: 4.5, color: '#fde047', life: 1.9
+                      dmg: b.dmg * 0.45, blastR: 46, splashDmgRatio: 0.55,
+                      ringColor: '#fde047', burstColor: '#fb923c', burstColor2: '#fde047', burstKind: 'flak', screenPulse: 0.02,
+                      r: 4.5, color: '#fde047', life: 1.9
                     });
                   }
                 }
               }
-              // RIO Ripple Fire CD Shave & AWG-9 Six-Shooter Alpha Strike!
+              // RIO Ripple Fire CD Shave (rate-limited) & AWG-9 Six-Shooter Alpha Strike (deliberate heavy salvo)
               if (b.isMissile && preHp > 0 && e.hp <= 0) {
                 const _tbHit = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
-                if (_tbHit.hasRioRipple && p.timers) {
-                  p.timers.sidewinder = Math.max(0, p.timers.sidewinder - 0.35);
-                  p.timers.sparrow = Math.max(0, p.timers.sparrow - 0.35);
-                  p.timers.phoenix = Math.max(0, p.timers.phoenix - 0.35);
+                if (_tbHit.hasRioRipple && p.timers && (p._rioRippleCd || 0) <= 0) {
+                  const shave = SECONDARY_ORDNANCE_CONFIG.procs.rioRippleShaveSec;
+                  p.timers.sidewinder = Math.max(0.25, p.timers.sidewinder - shave);
+                  p.timers.sparrow = Math.max(0.25, p.timers.sparrow - shave);
+                  p.timers.phoenix = Math.max(0.35, p.timers.phoenix - shave);
+                  p._rioRippleCd = SECONDARY_ORDNANCE_CONFIG.procs.rioRippleInternalCdSec;
                   spawnRing(p.x, p.y, '#38bdf8', 14, 58, p.plane);
                 }
                 if (_tbHit.hasSixShooter) {
                   p.missileKillCounter = (p.missileKillCounter || 0) + 1;
-                  const trigEvery = _tbHit.alphaStrikeKills || 10;
-                  const stormCount = _tbHit.alphaStrikeCount || 3;
+                  const trigEvery = Math.max(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeKillsMin, _tbHit.alphaStrikeKills || 12);
+                  const stormCount = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeMaxCount, _tbHit.alphaStrikeCount || 2);
                   if (p.missileKillCounter % trigEvery === 0) {
                     const isHornet = getSelectedAircraftCfg().id === 'f18';
                     addFloatingText(p.x, p.y - 34, isHornet ? '★ CVW-14 ALPHA STORM! ★' : '★ AWG-9 ALPHA BARRAGE! ★', isHornet ? '#38bdf8' : '#fde047', 12);
@@ -7083,10 +7127,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     const bTargets = state.enemies.filter(en => en.hp > 0).slice(0, stormCount);
                     bTargets.forEach(bt => {
                       state.bullets.push({
-                        kind: 'superPhoenix', hitsAllPlanes: true, speedMult: 1.28,
+                        kind: 'superPhoenix', hitsAllPlanes: true, speedMult: 1.24,
                         trailColor: '#fde047', vfxTier: 5,
                         x: p.x, y: p.y, vx: Math.cos(p.heading) * 260, vy: Math.sin(p.heading) * 260,
-                        plane: bt.plane, target: bt, dmg: b.dmg * 1.4, blastR: 96, r: 8, color: '#fde047', life: 2.6
+                        plane: bt.plane, target: bt, dmg: b.dmg * 1.45,
+                        blastR: SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeBlastR, splashDmgRatio: 0.75,
+                        r: 8.5, color: '#fde047', life: 2.8
                       });
                     });
                     AudioFX.phoenix();
