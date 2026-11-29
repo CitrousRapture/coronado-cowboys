@@ -373,46 +373,198 @@ export function createFXCache() {
 
   function bakePickup(drawFn) {
     const c = document.createElement('canvas');
-    c.width = 44; c.height = 44;
+    c.width = 64; c.height = 64;
     const g = c.getContext('2d');
-    g.translate(22, 22);
+    g.translate(32, 32);
     drawFn(g);
     return c;
   }
+
+  // 1) Gold Naval Aviator Wings (Emblem / Super Charge)
   const pickupEmblem = bakePickup(g => {
-    g.fillStyle = 'rgba(245, 158, 11, 0.25)'; g.beginPath(); g.arc(0, 0, 18, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fde047'; g.strokeStyle = '#92400e'; g.lineWidth = 1.2;
+    const aura = g.createRadialGradient(0, 0, 4, 0, 0, 28);
+    aura.addColorStop(0, 'rgba(253, 224, 71, 0.48)');
+    aura.addColorStop(0.6, 'rgba(245, 158, 11, 0.18)');
+    aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    g.fillStyle = aura;
+    g.beginPath(); g.arc(0, 0, 28, 0, Math.PI * 2); g.fill();
+
+    const wingG = g.createLinearGradient(0, -14, 0, 12);
+    wingG.addColorStop(0, '#fef08a');
+    wingG.addColorStop(0.5, '#f59e0b');
+    wingG.addColorStop(1, '#92400e');
+    g.fillStyle = wingG;
+    g.strokeStyle = '#fef9c3';
+    g.lineWidth = 1.4;
     g.beginPath();
-    g.moveTo(-16, -2); g.lineTo(-4, -6); g.lineTo(0, -10); g.lineTo(4, -6); g.lineTo(16, -2);
-    g.lineTo(13, 3); g.lineTo(4, 2); g.lineTo(0, 7); g.lineTo(-4, 2); g.lineTo(-13, 3);
-    g.closePath(); g.fill(); g.stroke();
-    g.fillStyle = '#1e3a8a'; g.beginPath(); g.arc(0, -1, 3.2, 0, Math.PI * 2); g.fill();
+    g.moveTo(-24, -4); g.lineTo(-10, -8); g.lineTo(-5, -13); g.lineTo(0, -10);
+    g.lineTo(5, -13); g.lineTo(10, -8); g.lineTo(24, -4);
+    g.lineTo(21, 1); g.lineTo(17, 1); g.lineTo(19, 5); g.lineTo(7, 4);
+    g.lineTo(0, 11); g.lineTo(-7, 4); g.lineTo(-19, 5); g.lineTo(-17, 1); g.lineTo(-21, 1);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    // Center cobalt naval shield crest
+    g.fillStyle = '#1e3a8a';
+    g.strokeStyle = '#fde047';
+    g.lineWidth = 1.3;
+    g.beginPath();
+    g.moveTo(-5, -6); g.lineTo(5, -6); g.lineTo(5, 1); g.lineTo(0, 7); g.lineTo(-5, 1);
+    g.closePath();
+    g.fill(); g.stroke();
+    g.fillStyle = '#fef9c3';
+    g.beginPath(); g.arc(0, -1.5, 1.8, 0, Math.PI * 2); g.fill();
   });
+
+  // 2) Beveled Brass U.S. Navy Challenge Coin (Credits)
   const pickupCredit = bakePickup(g => {
-    g.fillStyle = 'rgba(250, 204, 21, 0.24)'; g.beginPath(); g.arc(0, 0, 13, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#1e3a8a'; g.strokeStyle = '#fde047'; g.lineWidth = 2.2;
-    g.beginPath(); g.arc(0, 0, 9, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = '#fde047'; g.font = '900 8px Orbitron, sans-serif'; g.textAlign = 'center'; g.fillText('★', 0, 3);
+    const aura = g.createRadialGradient(0, 0, 3, 0, 0, 22);
+    aura.addColorStop(0, 'rgba(250, 204, 21, 0.42)');
+    aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    g.fillStyle = aura;
+    g.beginPath(); g.arc(0, 0, 22, 0, Math.PI * 2); g.fill();
+
+    const rimG = g.createLinearGradient(-12, -12, 12, 12);
+    rimG.addColorStop(0, '#fef08a');
+    rimG.addColorStop(0.5, '#eab308');
+    rimG.addColorStop(1, '#854d0e');
+    g.fillStyle = rimG;
+    g.beginPath(); g.arc(0, 0, 14, 0, Math.PI * 2); g.fill();
+
+    g.fillStyle = '#172554';
+    g.strokeStyle = '#fde047';
+    g.lineWidth = 1.6;
+    g.beginPath(); g.arc(0, 0, 10.5, 0, Math.PI * 2); g.fill(); g.stroke();
+
+    // 5-point naval brass star
+    g.fillStyle = '#fef08a';
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 6.2 : 2.6;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    g.closePath();
+    g.fill();
+
+    // Top-left metallic coin specular gleam
+    g.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(0, 0, 12.2, -Math.PI * 0.85, -Math.PI * 0.35); g.stroke();
   });
+
+  // 3) Armored International-Orange Black-Box Flight Recorder (Intel)
   const bakeIntel = ledCol => bakePickup(g => {
-    g.fillStyle = 'rgba(249, 115, 22, 0.24)'; g.beginPath(); g.arc(0, 0, 14, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ea580c'; g.strokeStyle = '#fed7aa'; g.lineWidth = 1.4;
-    g.fillRect(-9, -6, 18, 12); g.strokeRect(-9, -6, 18, 12);
-    g.fillStyle = '#0f172a'; g.fillRect(-6, -3, 12, 6);
-    g.fillStyle = ledCol; g.beginPath(); g.arc(5, -3, 2, 0, Math.PI * 2); g.fill();
+    const aura = g.createRadialGradient(0, 0, 4, 0, 0, 24);
+    aura.addColorStop(0, 'rgba(249, 115, 22, 0.38)');
+    aura.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    g.fillStyle = aura;
+    g.beginPath(); g.arc(0, 0, 24, 0, Math.PI * 2); g.fill();
+
+    // Transponder antenna stub
+    g.strokeStyle = '#e2e8f0';
+    g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(8, -9); g.lineTo(11, -16); g.stroke();
+    g.fillStyle = ledCol;
+    g.beginPath(); g.arc(11, -16, 2.2, 0, Math.PI * 2); g.fill();
+
+    // Armored orange casing
+    const boxG = g.createLinearGradient(-13, -9, 13, 9);
+    boxG.addColorStop(0, '#fb923c');
+    boxG.addColorStop(0.55, '#ea580c');
+    boxG.addColorStop(1, '#9a3412');
+    g.fillStyle = boxG;
+    g.strokeStyle = '#fed7aa';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(-14, -10, 28, 20, 4); g.fill(); g.stroke();
+
+    // Recessed dark telemetry tape window + twin reels
+    g.fillStyle = '#0f172a';
+    g.beginPath(); g.roundRect(-10, -5, 16, 10, 2); g.fill();
+    g.strokeStyle = '#38bdf8';
+    g.lineWidth = 1.2;
+    g.beginPath(); g.arc(-5, 0, 2.8, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(2.5, 0, 2.8, 0, Math.PI * 2); g.stroke();
+
+    // Blinking status LED + grip ridges
+    g.fillStyle = ledCol;
+    g.beginPath(); g.arc(9.5, -4, 2.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#0f172a';
+    g.fillRect(8, 1, 3.5, 2);
+    g.fillRect(8, 4.5, 3.5, 2);
   });
+
+  // 4) Anodized Titanium Turbine Impeller Gear (Aircraft Parts)
   const pickupPart = bakePickup(g => {
-    g.fillStyle = 'rgba(192, 132, 252, 0.24)'; g.beginPath(); g.arc(0, 0, 14, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#a855f7'; g.strokeStyle = '#f3e8ff'; g.lineWidth = 1.2;
-    for (let t = 0; t < 6; t++) { g.rotate(Math.PI / 3); g.fillRect(-2.5, -10, 5, 20); }
-    g.beginPath(); g.arc(0, 0, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = '#0f172a'; g.beginPath(); g.arc(0, 0, 2.5, 0, Math.PI * 2); g.fill();
+    const aura = g.createRadialGradient(0, 0, 4, 0, 0, 24);
+    aura.addColorStop(0, 'rgba(192, 132, 252, 0.42)');
+    aura.addColorStop(1, 'rgba(192, 132, 252, 0)');
+    g.fillStyle = aura;
+    g.beginPath(); g.arc(0, 0, 24, 0, Math.PI * 2); g.fill();
+
+    // 8 machined turbine teeth
+    const gearG = g.createLinearGradient(-14, -14, 14, 14);
+    gearG.addColorStop(0, '#e9d5ff');
+    gearG.addColorStop(0.45, '#a855f7');
+    gearG.addColorStop(1, '#581c87');
+    g.fillStyle = gearG;
+    g.strokeStyle = '#f3e8ff';
+    g.lineWidth = 1.2;
+    for (let t = 0; t < 8; t++) {
+      g.save();
+      g.rotate((t * Math.PI) / 4);
+      g.beginPath(); g.roundRect(-2.6, -15, 5.2, 6, 1.4); g.fill(); g.stroke();
+      g.restore();
+    }
+    g.beginPath(); g.arc(0, 0, 10.5, 0, Math.PI * 2); g.fill(); g.stroke();
+
+    // Precision inner bearing ring + cyan core glow
+    g.fillStyle = '#1e1b4b';
+    g.beginPath(); g.arc(0, 0, 6.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#38bdf8';
+    g.beginPath(); g.arc(0, 0, 3.0, 0, Math.PI * 2); g.fill();
   });
+
+  // 5) Brushed-Steel Naval Aviator Dog-Tags (Combat XP)
   const pickupXp = bakePickup(g => {
-    g.fillStyle = '#94a3b8'; g.strokeStyle = '#e2e8f0'; g.lineWidth = 1;
-    g.fillRect(-6, -7, 7, 11); g.strokeRect(-6, -7, 7, 11);
-    g.fillStyle = '#cbd5e1'; g.fillRect(-1, -4, 7, 11); g.strokeRect(-1, -4, 7, 11);
-    g.fillStyle = '#38bdf8'; g.fillRect(1, -1, 3, 2);
+    const aura = g.createRadialGradient(0, 0, 2, 0, 0, 20);
+    aura.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+    aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    g.fillStyle = aura;
+    g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.fill();
+
+    // Back steel tag
+    g.save();
+    g.translate(-4, -2);
+    g.rotate(-0.22);
+    g.fillStyle = '#64748b';
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 1.2;
+    g.beginPath(); g.roundRect(-6, -9.5, 12, 19, 4); g.fill(); g.stroke();
+    g.restore();
+
+    // Front brushed-titanium tag with cyan telemetry pip
+    g.save();
+    g.translate(3.5, 2);
+    g.rotate(0.16);
+    const tagG = g.createLinearGradient(-6, -10, 6, 10);
+    tagG.addColorStop(0, '#f8fafc');
+    tagG.addColorStop(0.55, '#94a3b8');
+    tagG.addColorStop(1, '#475569');
+    g.fillStyle = tagG;
+    g.strokeStyle = '#e0f2fe';
+    g.lineWidth = 1.3;
+    g.beginPath(); g.roundRect(-6.5, -10, 13, 20, 4.5); g.fill(); g.stroke();
+    // Stamped eyelet hole + glowing cyan data bars
+    g.fillStyle = '#0f172a';
+    g.beginPath(); g.arc(0, -6.5, 1.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#38bdf8';
+    g.fillRect(-3.5, -1.5, 7, 2.2);
+    g.fillStyle = '#0284c7';
+    g.fillRect(-3.5, 2.5, 5, 1.8);
+    g.restore();
   });
   // Pre-baked seamless 256x256 fBm topographic land textures (lazy-baked once per theater/night = 1 GPU blit per frame!)
   const _landTileCache = {};

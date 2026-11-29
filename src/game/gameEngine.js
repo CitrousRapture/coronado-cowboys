@@ -10647,45 +10647,81 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (g.kind === 'boss_relic') {
             const rel = BOSS_RELICS[g.relicId] || { color: '#fbbf24', glow: '#f43f5e', short: 'BOSS RELIC' };
             const pulse = 0.5 + 0.5 * Math.sin(state.time * 7);
+            const strobe = Math.floor(state.time * 6) % 2 === 0;
             ctx.save();
             ctx.translate(g.x, gy);
-            // Pulsing beacon ring so player never misses the boss trophy
+
+            // Outer radial acquisition aura + pulsing radar ring
+            const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 34 + pulse * 8);
+            aura.addColorStop(0, rel.color);
+            aura.addColorStop(1, 'rgba(2, 6, 23, 0)');
+            ctx.globalAlpha = 0.34 * alpha;
+            ctx.fillStyle = aura;
+            ctx.beginPath(); ctx.arc(0, 0, 34 + pulse * 8, 0, Math.PI * 2); ctx.fill();
+
             ctx.strokeStyle = rel.color;
-            ctx.lineWidth = 2.4;
+            ctx.lineWidth = 2.0;
             ctx.globalAlpha = (0.45 + pulse * 0.45) * alpha;
-            ctx.beginPath(); ctx.arc(0, 0, 22 + pulse * 10, 0, Math.PI * 2); ctx.stroke();
-            ctx.globalAlpha = alpha;
-            // Rotating diamond transponder core
+            ctx.beginPath(); ctx.arc(0, 0, 22 + pulse * 9, 0, Math.PI * 2); ctx.stroke();
+
+            // 4 rotating corner radar lock-on brackets
             ctx.save();
-            ctx.rotate(state.time * 2.4);
-            ctx.fillStyle = rel.glow;
+            ctx.rotate(state.time * 1.35);
             ctx.strokeStyle = '#fef08a';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(0, -14); ctx.lineTo(14, 0); ctx.lineTo(0, 14); ctx.lineTo(-14, 0);
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = '#fef9c3';
-            ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+            ctx.lineWidth = 1.8;
+            ctx.globalAlpha = 0.85 * alpha;
+            const br = 20 + pulse * 2.5;
+            for (let b = 0; b < 4; b++) {
+              ctx.rotate(Math.PI / 2);
+              ctx.beginPath();
+              ctx.moveTo(br - 6, -br); ctx.lineTo(br, -br); ctx.lineTo(br, -br + 6);
+              ctx.stroke();
+            }
             ctx.restore();
-            // Floating label
+
+            // Machined octagonal dark-titanium naval containment pod
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = '#0f172a';
+            ctx.strokeStyle = rel.color;
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.moveTo(-7, -14); ctx.lineTo(7, -14); ctx.lineTo(14, -7); ctx.lineTo(14, 7);
+            ctx.lineTo(7, 14); ctx.lineTo(-7, 14); ctx.lineTo(-14, 7); ctx.lineTo(-14, -7);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Glowing plasma containment core + inner crosshairs
+            ctx.fillStyle = rel.glow;
+            ctx.beginPath(); ctx.arc(0, 0, 7.5 + pulse * 1.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fef9c3';
+            ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, Math.PI * 2); ctx.fill();
+
+            // Dual alternating transponder strobe pips
+            ctx.fillStyle = strobe ? '#fef08a' : '#38bdf8';
+            ctx.beginPath(); ctx.arc(-9, -9, 2.0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = strobe ? '#38bdf8' : '#fef08a';
+            ctx.beginPath(); ctx.arc(9, 9, 2.0, 0, Math.PI * 2); ctx.fill();
+
+            // Floating callout pill
             ctx.font = '900 9px Orbitron, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillStyle = '#0f172a';
-            ctx.fillText(`★ ${rel.short} ★`, 1, -24);
+            ctx.fillText(`★ ${rel.short} ★`, 1, -27);
             ctx.fillStyle = '#fde047';
-            ctx.fillText(`★ ${rel.short} ★`, 0, -25);
+            ctx.fillText(`★ ${rel.short} ★`, 0, -28);
             ctx.restore();
           } else if (g.kind === 'part') {
             ctx.save();
             ctx.translate(g.x, gy);
             ctx.rotate(state.time * 2.2);
-            ctx.drawImage(FXCache.pickupPart, -22, -22);
+            ctx.drawImage(FXCache.pickupPart, -24, -24, 48, 48);
             ctx.restore();
           } else {
             const spr = g.kind === 'emblem' ? FXCache.pickupEmblem
               : (g.kind === 'credit' ? FXCache.pickupCredit
               : (g.kind === 'intel' ? _intelBlink : FXCache.pickupXp));
-            ctx.drawImage(spr, g.x - 22, gy - 22);
+            ctx.drawImage(spr, g.x - 24, gy - 24, 48, 48);
           }
         }
         ctx.restore();
