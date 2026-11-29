@@ -18,6 +18,7 @@ export const BGM_TRACKS = Object.freeze({
   boss_naval3: 'assets/bgm_boss_naval3.mp3',
   boss_naval4: 'assets/bgm_boss_naval4.mp3',
   bear_boss:   'assets/bgm_bear_boss.mp3',
+  sokol_boss:  'assets/bgm_sokol_boss.mp3',
   bear_victory:'assets/bgm_bear_victory.mp3',
   boss_victory:'assets/bgm_bear_victory.mp3'
 });
@@ -97,6 +98,7 @@ export function createAudioManager(options = {}) {
   let sfxVolume = clamp01(initialSettings.sfxVolume, 1.0);
   let muted = Boolean(initialSettings.muted);
   let bgmBaseVolume = 0.42;
+  let bgmSpeedMult = 1.0;
   let wasPlayingBeforeHide = false;
 
   let currentTrackKey = 'menu';
@@ -763,6 +765,7 @@ export function createAudioManager(options = {}) {
           bgmEl.currentTime = 0;
         }
         bgmBaseVolume = targetKey === 'menu' ? 0.36 : 0.42;
+        bgmSpeedMult = 1.0;
         applyGainLevels();
         bgmEl.playbackRate = 1.0;
         if (!muted) {
@@ -770,6 +773,16 @@ export function createAudioManager(options = {}) {
           if (p && p.catch) p.catch(() => {});
         }
       } catch (_) {}
+    },
+    setBgmSpeedMultiplier(mult = 1.0) {
+      const safe = Number.isFinite(mult) ? Math.max(0.5, Math.min(2.0, mult)) : 1.0;
+      bgmSpeedMult = safe;
+      if (bgmEl && Math.abs(bgmEl.playbackRate - safe) > 0.008) {
+        try { bgmEl.playbackRate = safe; } catch (_) {}
+      }
+    },
+    getBgmSpeedMultiplier() {
+      return bgmSpeedMult;
     },
     resetMusic(trackKey = null) {
       this.playTrack(trackKey || currentTrackKey || 'menu', true);
@@ -790,9 +803,12 @@ export function createAudioManager(options = {}) {
         const p = bgmEl.play();
         if (p && p.catch) p.catch(() => {});
       }
-      const targetRate = isSuper ? 1.06 : 1.0;
+      const baseRate = isSuper ? 1.06 : 1.0;
+      const targetRate = Math.max(0.5, Math.min(2.0, baseRate * bgmSpeedMult));
       const targetBaseVol = isSuper ? 0.82 : 0.65;
-      if (Math.abs(bgmEl.playbackRate - targetRate) > 0.01) bgmEl.playbackRate = targetRate;
+      if (Math.abs(bgmEl.playbackRate - targetRate) > 0.008) {
+        try { bgmEl.playbackRate = targetRate; } catch (_) {}
+      }
       if (Math.abs(bgmBaseVolume - targetBaseVol) > 0.01) {
         bgmBaseVolume = targetBaseVol;
         applyGainLevels();

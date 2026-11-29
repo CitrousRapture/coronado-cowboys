@@ -8,6 +8,7 @@ import {
   stepSokolBossBehavior,
   stepSokolWaves,
   getSokolEnragedPulseScale,
+  getSokolBgmPlaybackRate,
   computeSokolDeathPose
 } from '../src/engine/sokolBossSystem.js';
 
@@ -129,4 +130,22 @@ test('computeSokolDeathPose transitions cleanly through 11.2s synced victory seq
   const endPose = computeSokolDeathPose({ ...seq, elapsed: 10.6 });
   assert.equal(endPose.phase, 'sunk_reveal');
   assert.equal(endPose.sunkAlpha, 1.0);
+});
+
+test('getSokolBgmPlaybackRate stays 1.0x in Phase 1 and accelerates with RA-RA-RASPUTIN circle speed', () => {
+  const sokol = makeSokol();
+  assert.equal(getSokolBgmPlaybackRate(sokol), 1.0);
+
+  for (const t of [...getAliveSokolTurrets(sokol)]) {
+    resolveSokolHit(sokol, { hitX: t.wx, hitY: t.wy, dmg: 9999, explicitTurret: t });
+  }
+  const fullHpRate = getSokolBgmPlaybackRate(sokol);
+  assert.ok(fullHpRate > 1.05 && fullHpRate < 1.15, `expected ~1.08x at full enraged HP, got ${fullHpRate}`);
+
+  sokol.hp = sokol.maxHp * 0.5;
+  const midHpRate = getSokolBgmPlaybackRate(sokol);
+  sokol.hp = sokol.maxHp * 0.1;
+  const lowHpRate = getSokolBgmPlaybackRate(sokol);
+  assert.ok(midHpRate > fullHpRate, 'BGM speed should increase at 50% HP');
+  assert.ok(lowHpRate > midHpRate && lowHpRate <= 1.5, `BGM speed should peak near ~1.44x at 10% HP, got ${lowHpRate}`);
 });

@@ -114,6 +114,7 @@ import {
   getAliveSokolTurrets,
   getSokolTurretDamageStage,
   getSokolHullDamageStage,
+  getSokolBgmPlaybackRate,
   findNearestAliveSokolTurret,
   resolveSokolHit,
   stepSokolBossBehavior,
@@ -3811,6 +3812,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.floatingTexts.length = 0;
         state.screenShake = 18;
         setCinematicHudVisible(false);
+        AudioFX.setBgmSpeedMultiplier(1.0);
         AudioFX.explode(true);
         AudioFX.bossVictoryFanfare();
         state.sokolDeathSeq = {
@@ -8211,10 +8213,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (hit) swapRemove(state.bullets, i);
         }
 
-        // Step RA-RA-RASPUTIN inward wake-waves & smooth crimson screen tint
+        // Step RA-RA-RASPUTIN inward wake-waves, smooth crimson screen tint & synced BGM tempo acceleration
         const _activeRasputin = state.enemies.find((en) => en.isMultiPartSokol && en.sokolSys && en.sokolSys.enraged);
         const _targetTint = _activeRasputin ? 1.0 : 0.0;
         state.rasputinTintAlpha = (state.rasputinTintAlpha || 0) + (_targetTint - (state.rasputinTintAlpha || 0)) * Math.min(1, dt * 2.4);
+        AudioFX.setBgmSpeedMultiplier(_activeRasputin ? getSokolBgmPlaybackRate(_activeRasputin) : 1.0);
         if (state.sokolWaves && state.sokolWaves.length > 0) {
           const wDt = getPlaneDelta(dt, 0, p);
           stepSokolWaves(state.sokolWaves, p, wDt, (w) => {

@@ -248,6 +248,17 @@ export function getSokolEnrageHeat(bossEnemy) {
 }
 
 /**
+ * Computes BGM playback speed multiplier synchronized with RA-RA-RASPUTIN's foil-orbit speed ramp.
+ * Phase 1 stays at 1.0x; Phase 2 kicks up to 1.08x on Foil-Up and accelerates smoothly to 1.48x near defeat.
+ */
+export function getSokolBgmPlaybackRate(bossEnemy) {
+  const sys = bossEnemy && bossEnemy.sokolSys;
+  if (!sys || !sys.enraged) return 1.0;
+  const heat = getSokolEnrageHeat(bossEnemy);
+  return 1.08 + heat * 0.40;
+}
+
+/**
  * Finds the nearest alive Sokol turret within maxDist of (x, y).
  */
 export function findNearestAliveSokolTurret(bossEnemy, x, y, maxDist = Infinity) {

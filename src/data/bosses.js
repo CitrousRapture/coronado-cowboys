@@ -259,7 +259,7 @@ export const STAGE_BOSSES = {
 
 export const SURFACE_BOSSES_OCEAN = {
   1: {
-    key: 'sokolHydrofoil', bossMusic: 'boss_naval1',
+    key: 'sokolHydrofoil', bossMusic: 'sokol_boss',
     title: 'HARD DECK BOSS • PROJECT 1141 "SOKOL" HYDROFOIL',
     shortName: 'P-1141 SOKOL',
     sprite: 'sokolBoss',
