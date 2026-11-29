@@ -25,6 +25,11 @@ import { createAudioManager } from "../audio/audioManager.js";
 import { createFXCache } from "../engine/fxCache.js";
 import { createRealWorldGeo } from "../engine/realWorldGeo.js";
 import {
+  getBossMaxRadius,
+  clampBossSpawnPos,
+  enforceBossAirspaceBoundary
+} from "../engine/bossBounds.js";
+import {
   THEATER_PALETTES,
   MAPS,
   PAX_LAND_POLY,
@@ -611,6 +616,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const z3Done = !!(state.bossDefeatedStages[3] && state.surfaceBossDefeatedStages[3]);
         if (!z3Done) return { maxZone: 3, maxNM: 75.6, maxPx: 75.6 * 140, lockedNext: 4 };
         return { maxZone: 4, maxNM: Infinity, maxPx: Infinity, lockedNext: null };
+      }
+
+      function getActiveRoeMaxPx() {
+        const df = getDevFlags();
+        if ((df && df.noRoeWall) || (state && state.storyMode && state.storyMode.active)) return Infinity;
+        return getClearedAirspaceInfo().maxPx;
       }
 
       // Levels 2-6 boss tables & epic scaling imported from ../data/bosses.js
@@ -5004,8 +5015,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         const ang = p.heading + (Math.random() - 0.5) * 0.5;
         const spawnR = Math.max(W, H) * 0.48 + 50;
-        const x = p.x + Math.cos(ang) * spawnR;
-        const y = p.y + Math.sin(ang) * spawnR;
+        const clamped = clampBossSpawnPos(
+          p.x + Math.cos(ang) * spawnR,
+          p.y + Math.sin(ang) * spawnR,
+          getActiveRoeMaxPx(),
+          cfg.r || 42,
+          SAFE_ZONE_PX + (cfg.r || 42) + 36
+        );
+        const x = clamped.x;
+        const y = clamped.y;
         const plane = 1;
 
         state.enemies.push({
@@ -5036,8 +5054,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         const ang = p.heading + (Math.random() - 0.5) * 0.6;
         const spawnR = Math.max(W, H) * 0.48 + 55;
-        const x = p.x + Math.cos(ang) * spawnR;
-        const y = p.y + Math.sin(ang) * spawnR;
+        const clamped = clampBossSpawnPos(
+          p.x + Math.cos(ang) * spawnR,
+          p.y + Math.sin(ang) * spawnR,
+          getActiveRoeMaxPx(),
+          52,
+          SAFE_ZONE_PX + 88
+        );
+        const x = clamped.x;
+        const y = clamped.y;
         const cfg = getSurfaceBossCfg(stageLvl, x, y);
         if (!cfg) return;
         clearArenaForBoss(cfg.bossMusic || ('boss_naval' + Math.min(4, Math.max(1, stageLvl))));
@@ -8098,7 +8123,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const maxTurn = (e.isNaval ? 0.55 : 0.85) * dt;
               e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
               const lookD = e.r + 22;
-              const okAt = (tx, ty) => isOceanAt(tx, ty) === !!e.isNaval;
+              const _surfMaxR = getBossMaxRadius(getActiveRoeMaxPx(), e.r || 44, SAFE_ZONE_PX + (e.r || 44) + 36);
+              const okAt = (tx, ty) => (isOceanAt(tx, ty) === !!e.isNaval) && (!Number.isFinite(_surfMaxR) || (tx * tx + ty * ty) <= _surfMaxR * _surfMaxR);
               if (!okAt(e.x + Math.cos(e.angle) * lookD, e.y + Math.sin(e.angle) * lookD)) {
                 const tries = [0.65, -0.65, 1.35, -1.35, 2.2, -2.2, Math.PI];
                 for (const off of tries) {
@@ -8318,6 +8344,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 }
               }
             }
+            // Keep bosses strictly inside the player's AWACS ROE cleared-airspace outer boundary!
+            enforceBossAirspaceBoundary(e, getActiveRoeMaxPx(), dt, minC);
             const _bkAng = e.bossKey || 'bear'; if (!e.isSurface && !['bear','backfire','blackjackBoss','mriya','candid','albatross','tu2000'].includes(_bkAng)) e.angle = Math.atan2(p.y - e.y, p.x - e.x);
           }
 
