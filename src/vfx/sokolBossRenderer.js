@@ -234,11 +234,15 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse
 }
 
 /**
- * Renders RA-RA-RASPUTIN's inward-rushing cursed crimson & whitewater wake-wave crescents on Hard Deck.
+ * Renders RA-RA-RASPUTIN's inward-rushing cursed crimson & whitewater wake-wave crescents on Hard Deck,
+ * using bespoke 2-frame animated pixel-art wave sprites when loaded (with procedural arc fallback).
  */
-export function drawSokolWaves(ctx, waves, time, playerPlane = 0) {
+export function drawSokolWaves(ctx, waves, time, playerPlane = 0, sprites = null) {
   if (!Array.isArray(waves) || waves.length === 0) return;
   const planeAlpha = playerPlane === 0 ? 1.0 : 0.42;
+  const sprA = sprites && sprites.sokolWaveA && sprites.sokolWaveA.complete && sprites.sokolWaveA.naturalWidth > 0 ? sprites.sokolWaveA : null;
+  const sprB = sprites && sprites.sokolWaveB && sprites.sokolWaveB.complete && sprites.sokolWaveB.naturalWidth > 0 ? sprites.sokolWaveB : null;
+  const hasSprite = Boolean(sprA || sprB);
 
   ctx.save();
   for (let i = 0; i < waves.length; i++) {
@@ -247,13 +251,35 @@ export function drawSokolWaves(ctx, waves, time, playerPlane = 0) {
     const fade = Math.min(1, lifeFrac * 2.2) * (w.hitPlayer ? 0.35 : 1.0) * planeAlpha;
     if (fade <= 0.02) continue;
 
+    if (hasSprite) {
+      const frameIdx = Math.floor(time * 9.5 + i * 0.7) % 2;
+      const spr = (frameIdx === 0 ? sprA : sprB) || sprA || sprB;
+      // Match sprite width smoothly to the expanding wave chord length (2 * arcRadius * sin(arcHalfRad))
+      const chordW = Math.max(76, 2.25 * w.arcRadius * Math.sin(w.arcHalfRad || 0.34));
+      const waveH = chordW * 0.64;
+
+      ctx.save();
+      ctx.translate(w.x, w.y);
+      ctx.rotate(w.angle + Math.PI * 0.5);
+      ctx.globalAlpha = fade;
+      // Subtle crimson occult wake glow directly underneath the curling wave crest
+      ctx.fillStyle = `rgba(220, 38, 38, ${(0.24 * fade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(0, waveH * 0.10, chordW * 0.46, waveH * 0.36, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.drawImage(spr, -chordW * 0.5, -waveH * 0.38, chordW, waveH);
+      ctx.restore();
+      continue;
+    }
+
     const cx = w.x - Math.cos(w.angle) * w.arcRadius;
     const cy = w.y - Math.sin(w.angle) * w.arcRadius;
     const a0 = w.angle - w.arcHalfRad;
     const a1 = w.angle + w.arcHalfRad;
     const pulse = 0.5 + 0.5 * Math.sin(time * 16 + i * 1.4);
 
-    // 1. Wide crimson occult undertow glow
+    // Procedural fallback if sprites haven't finished loading
     ctx.strokeStyle = `rgba(220, 38, 38, ${(0.36 + pulse * 0.22) * fade})`;
     ctx.lineWidth = (w.thickness || 20) * 1.45;
     ctx.lineCap = 'round';
@@ -261,33 +287,17 @@ export function drawSokolWaves(ctx, waves, time, playerPlane = 0) {
     ctx.arc(cx, cy, w.arcRadius, a0, a1);
     ctx.stroke();
 
-    // 2. Churning turquoise-rose wave body
     ctx.strokeStyle = `rgba(248, 113, 113, ${(0.68 + pulse * 0.18) * fade})`;
     ctx.lineWidth = (w.thickness || 20) * 0.85;
     ctx.beginPath();
     ctx.arc(cx, cy, w.arcRadius + 2, a0, a1);
     ctx.stroke();
 
-    // 3. Bright foaming whitewater leading crest
     ctx.strokeStyle = `rgba(240, 249, 255, ${(0.88 + pulse * 0.12) * fade})`;
     ctx.lineWidth = 4.5;
     ctx.beginPath();
     ctx.arc(cx, cy, w.arcRadius + 6, a0 + 0.04, a1 - 0.04);
     ctx.stroke();
-
-    // 4. Trailing frothy foam ticks along the wave arc
-    const steps = 5;
-    for (let s = 0; s < steps; s++) {
-      const f = (s + 0.5) / steps;
-      const sa = a0 + (a1 - a0) * f;
-      const jitter = Math.sin(time * 18 + i * 3 + s * 2.1) * 4;
-      const sx = cx + Math.cos(sa) * (w.arcRadius - 8 + jitter);
-      const sy = cy + Math.sin(sa) * (w.arcRadius - 8 + jitter);
-      ctx.fillStyle = `rgba(254, 226, 226, ${0.65 * fade})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
   ctx.restore();
 }

@@ -505,6 +505,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         sokolTurret: "assets/sprite_sokol_turret.png",
         sokolTurretDamaged: "assets/sprite_sokol_turret_damaged.png",
         sokolTurretDestroyed: "assets/sprite_sokol_turret_destroyed.png",
+        sokolWaveA: "assets/sprite_sokol_wave_a.png",
+        sokolWaveB: "assets/sprite_sokol_wave_b.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -10373,7 +10375,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
         if (planeIdx === 0 && state.sokolWaves && state.sokolWaves.length > 0) {
-          drawSokolWaves(ctx, state.sokolWaves, state.time, p.plane);
+          drawSokolWaves(ctx, state.sokolWaves, state.time, p.plane, SPRITES);
           if (state._hasActiveBoss && (state.bossBeatPulse || 0) > 0.04) {
             drawSokolWaveBeatLighting(ctx, state.sokolWaves, state.bossBeatPulse, p.plane);
           }
