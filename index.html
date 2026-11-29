@@ -345,8 +345,8 @@
         <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
         <span class="font-arcade text-[9px] sm:text-[10px] font-bold tracking-[0.22em] text-amber-200">USS ENTERPRISE CVN-65 • PACIFIC FLEET</span>
       </div>
-      <div class="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-950/70 border border-slate-700/70 backdrop-blur-md font-arcade text-[9px] font-bold tracking-[0.18em] text-sky-300">
-        5 THEATERS + SECRET • PIXI WEBGL FX
+      <div id="splashModePill" class="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-950/70 border border-slate-700/70 backdrop-blur-md font-arcade text-[9px] font-bold tracking-[0.18em] text-sky-300">
+        DEMO MODE • LEVEL 1 PREVIEW
       </div>
     </div>
 
@@ -507,15 +507,20 @@
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-amber-500/15 border border-amber-400/55 text-amber-300 text-[10px] font-arcade font-bold tracking-widest">
           ★ U.S. NAVY • 1986 PACIFIC FLEET ★
         </div>
-        <button id="openSettingsModeBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 cursor-pointer inline-flex items-center gap-1.5">
-          <svg class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
-          <span>SETTINGS</span>
-        </button>
+        <div class="flex items-center gap-2">
+          <button id="openDevConsoleModeBtn" type="button" class="hidden py-1.5 px-3 rounded-lg font-arcade text-[10px] font-black tracking-wider text-emerald-300 bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/60 transition cursor-pointer whitespace-nowrap">
+            DEV
+          </button>
+          <button id="openSettingsModeBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 cursor-pointer inline-flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
+            <span>SETTINGS</span>
+          </button>
+        </div>
       </div>
       <h1 class="font-stencil text-4xl sm:text-5xl tracking-wider topgun-chrome leading-none">
         CORONADO COWBOYS
       </h1>
-      <p class="font-arcade text-[11px] sm:text-xs tracking-[0.24em] text-sky-300 font-bold mt-2 mb-6">
+      <p id="modeSelectSubtitle" class="font-arcade text-[11px] sm:text-xs tracking-[0.24em] text-sky-300 font-bold mt-2 mb-6">
         SELECT YOUR DEPLOYMENT MODE
       </p>
 
@@ -523,33 +528,33 @@
         <button id="selectStoryModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-amber-500/60 hover:border-amber-300">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">6 MISSIONS + 3 ARCADE</span>
-              <span class="font-arcade text-[10px] text-amber-300 font-bold">LTJG MAVERICK</span>
+              <span id="storyModeTopBadge" class="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">6 MISSIONS + 3 ARCADE</span>
+              <span id="storyModeSubTag" class="font-arcade text-[10px] text-amber-300 font-bold">LTJG MAVERICK</span>
             </div>
             <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-amber-200 transition">★ STORY MODE</div>
             <p class="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
               Full 6-mission narrative campaign from <strong class="text-amber-200">USS Enterprise to Area 51</strong>: scripted loadouts, live UHF banter, campaign medals, and 3 retro arcade intermissions.
             </p>
           </div>
-          <div class="pt-3 border-t border-amber-400/30 font-arcade text-[11px] font-black text-amber-300 tracking-wider flex items-center justify-between">
-            <span>ENTER STORY BRIEFING</span>
-            <span>▶</span>
+          <div id="storyModeFooterRow" class="pt-3 border-t border-amber-400/30 font-arcade text-[11px] font-black text-amber-300 tracking-wider flex items-center justify-between">
+            <span id="storyModeCtaText">ENTER STORY BRIEFING</span>
+            <span id="storyModeCtaArrow">▶</span>
           </div>
         </button>
 
         <button id="selectArcadeModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-emerald-500/55 hover:border-emerald-300">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="px-2.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">FULL RELEASE</span>
-              <span class="font-arcade text-[10px] text-sky-300 font-bold">5 THEATERS + SECRET</span>
+              <span id="arcadeModeTopBadge" class="px-2.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">FULL RELEASE</span>
+              <span id="arcadeModeSubTag" class="font-arcade text-[10px] text-sky-300 font-bold">5 THEATERS + SECRET</span>
             </div>
-            <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-sky-200 transition inline-flex items-center gap-2"><svg class="w-6 h-6 text-emerald-300 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.8L16.2 9H12.2L14.8 17.5L10 13.8L5.2 17.5L7.8 9H3.8L10 1.8Z"/></svg><span>ARCADE MODE</span></div>
-            <p class="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
+            <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-sky-200 transition inline-flex items-center gap-2"><svg class="w-6 h-6 text-emerald-300 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.8L16.2 9H12.2L14.8 17.5L10 13.8L5.2 17.5L7.8 9H3.8L10 1.8Z"/></svg><span id="arcadeModeTitleText">ARCADE MODE</span></div>
+            <p id="arcadeModeDescText" class="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
               The full open-skies extraction survivor: 8 pilots, 12 aircraft (including 4 secret unlocks), Ready Room ribbons &amp; medals, 48 bosses, and squadron leaderboards.
             </p>
           </div>
           <div class="pt-3 border-t border-emerald-400/30 font-arcade text-[11px] font-black text-emerald-300 tracking-wider flex items-center justify-between">
-            <span>ENTER FLIGHT DECK</span>
+            <span id="arcadeModeCtaText">ENTER FLIGHT DECK</span>
             <span>▶</span>
           </div>
         </button>
@@ -655,9 +660,9 @@
       <!-- Top Header Row -->
       <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-700/75">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 border border-sky-400/55 text-sky-300 text-[10px] font-arcade font-bold tracking-widest shrink-0">
+          <div id="flightDeckModeBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 border border-sky-400/55 text-sky-300 text-[10px] font-arcade font-bold tracking-widest shrink-0">
             <svg class="w-3 h-3 text-amber-300 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.8L16.2 9H12.2L14.8 17.5L10 13.8L5.2 17.5L7.8 9H3.8L10 1.8Z"/></svg>
-            <span>ARCADE FLIGHT DECK</span>
+            <span id="flightDeckModeBadgeText">ARCADE FLIGHT DECK</span>
           </div>
           <h1 class="font-stencil text-2xl sm:text-4xl tracking-wider topgun-chrome leading-none">
             CORONADO COWBOYS
@@ -750,10 +755,11 @@
               <div id="titleAircraftGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
             </div>
 
-            <!-- THEATER SELECTOR (Hidden until Level 1 is cleared & Level 2 Coronado unlocks!) -->
-            <div id="theaterSelectorPanel" class="hidden">
+            <!-- THEATER SELECTOR (Level 1 active; Levels 2-6 ghosted/disabled until unlocked or Dev Mode enabled) -->
+            <div id="theaterSelectorPanel">
               <div class="cockpit-section-label mb-2">
                 <span class="font-arcade text-[11px] font-black text-amber-300 tracking-widest">THEATER OF OPERATIONS</span>
+                <span id="theaterHeaderSub" class="font-arcade text-[9.5px] text-slate-400 font-bold tracking-wider">DEMO MODE • LEVELS 2-6 COMING SOON</span>
               </div>
               <div id="mapSelectorGrid" class="grid grid-cols-3 sm:grid-cols-6 gap-2"></div>
               <div id="mapDescLine" class="text-xs text-sky-200/95 mt-2 font-medium">Level 1: Indian Ocean • USS Enterprise (CVN-65)</div>

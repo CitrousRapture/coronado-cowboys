@@ -89,6 +89,21 @@ import {
   stepBearBossBehavior,
   computeBearDeathPose
 } from "../engine/bearBossSystem.js";
+import {
+  PLAYTEST_WALL_ENABLED,
+  PLAYTEST_MAX_LEVEL_IDX,
+  isDevOverrideActive,
+  isDemoModeActive,
+  isStoryModeUnlockedForPlayer,
+  shouldAllowUnlockPastLevel1,
+  isTheaterUnlockedForPlayer,
+  clampSelectedMapIdx,
+  shouldLoopLevel1OnClear,
+  normalizeDemoOwnedAircraft,
+  getDemoVisibleAircraft,
+  grantNextDemoAircraft,
+  resetDemoLevelState
+} from "../engine/playtestWall.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   drawBearBossVisuals,
@@ -785,17 +800,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
       function getOwnedAircraft() {
         const df = getDevFlags();
-        if (df && df.unlockAllAircraft) return ['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4', 'e2c', 's3b', 'x29', 'ac130'];
-        if (!Array.isArray(profileStore.ownedAircraft) || !profileStore.ownedAircraft.length) {
-          profileStore.ownedAircraft = ['f14'];
-        }
+        if (df && df.unlockAllAircraft) return AIRCRAFT.map(a => a.id);
+        profileStore.ownedAircraft = normalizeDemoOwnedAircraft(profileStore.ownedAircraft);
         return profileStore.ownedAircraft;
       }
 
-      // Progressive Zero-Spoiler Unlocks:
-      // Level 1: F-14A Tomcat + LTJG Maverick (no map selector visible).
-      // Beating Level 1 rescues LT "ICEMAN", flies home to NASNI Coronado (Level 2), and unlocks F/A-18C Hornet + M1/M2 Map Selector!
+      // Progressive Zero-Spoiler Unlocks (gated past Level 1 by Demo Mode wall unless Dev Mode is active):
       function isLevel2Unlocked() {
+        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level2Unlocked) return true;
@@ -803,6 +815,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel3Unlocked() {
+        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level3Unlocked) return true;
@@ -810,6 +823,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel4Unlocked() {
+        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level4Unlocked) return true;
@@ -817,6 +831,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel5Unlocked() {
+        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level5Unlocked) return true;
@@ -824,15 +839,27 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel6Unlocked() {
+        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level6Unlocked) return true;
         if (typeof profile !== 'undefined' && profile && profile.clearedMaps && profile.clearedMaps.china_lake) return true;
         return false;
       }
+      function getMaxUnlockedMapIdx() {
+        if (isLevel6Unlocked()) return 5;
+        if (isLevel5Unlocked()) return 4;
+        if (isLevel4Unlocked()) return 3;
+        if (isLevel3Unlocked()) return 2;
+        if (isLevel2Unlocked()) return 1;
+        return 0;
+      }
       function getVisibleAircraft() {
         const df = getDevFlags();
         if (df && df.unlockAllAircraft) return AIRCRAFT.slice();
+        if (isDemoModeActive(typeof profileStore !== 'undefined' ? profileStore : null)) {
+          return getDemoVisibleAircraft(getOwnedAircraft(), AIRCRAFT);
+        }
         const byId = (ids) => ids.map(id => AIRCRAFT.find(a => a.id === id)).filter(Boolean);
         if (profile && profile.clearedMaps && profile.clearedMaps.area51) return AIRCRAFT.slice();
         if (isLevel6Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4']);
@@ -967,10 +994,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let _acCacheKey = '';
       let _acCacheVal = AIRCRAFT[0];
       function getSelectedAircraftCfg() {
-        if (!isLevel2Unlocked()) return AIRCRAFT[0];
         const id = (profile && profile.selectedAircraft) || 'f14';
         const owned = getOwnedAircraft();
-        const k = id + '|' + owned.length;
+        const k = id + '|' + owned.join(',');
         if (_acCacheKey === k) return _acCacheVal;
         const validId = owned.includes(id) ? id : 'f14';
         _acCacheVal = AIRCRAFT.find(a => a.id === validId) || AIRCRAFT[0];
@@ -1056,7 +1082,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         invalidatePilotTalentCache();
         if (!profileStore.profiles[pilotId]) profileStore.profiles[pilotId] = defaultPilotRecord();
         profile = profileStore.profiles[pilotId];
-        selectedMapIdx = Math.max(0, Math.min(MAPS.length - 1, profile.currentCampaignIdx || 0));
+        selectedMapIdx = clampSelectedMapIdx(profile.currentCampaignIdx || 0, profileStore, getMaxUnlockedMapIdx());
+        profile.currentCampaignIdx = selectedMapIdx;
         saveProfile();
         if (typeof refreshRecordLine === "function") refreshRecordLine();
         if (typeof renderMapSelector === "function") renderMapSelector();
@@ -1180,7 +1207,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ov.classList.add('hidden');
         ov.classList.remove('flex');
       }
-      selectedMapIdx = Math.max(0, Math.min(MAPS.length - 1, profile.currentCampaignIdx || 0));
+      selectedMapIdx = clampSelectedMapIdx(profile.currentCampaignIdx || 0, profileStore, getMaxUnlockedMapIdx());
+      profile.currentCampaignIdx = selectedMapIdx;
 
       function getSelectedPilotCfg() {
         if (selectedPilotCfgCache && selectedPilotCfgCache.id === profileStore.selectedPilot) {
@@ -2093,7 +2121,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         profile.carriedWeapons = { ...state.player.weapons };
         profile.carriedLevel = state.player.level || 1;
         const wasLockedL2 = !isLevel2Unlocked();
-        if (curMap.id === 'indian_ocean') {
+        const loopLevel1 = shouldLoopLevel1OnClear(curMap.id, profileStore);
+        let unlockedDemoAc = null;
+        if (loopLevel1) {
+          const grantRes = grantNextDemoAircraft(profileStore.ownedAircraft, AIRCRAFT);
+          profileStore.ownedAircraft = grantRes.ownedAircraft;
+          unlockedDemoAc = grantRes.unlockedAircraft;
+          _acCacheKey = '';
+          selectedMapIdx = 0;
+          resetDemoLevelState(profile, sessionUnlocks, false);
+          sessionSplashes = 0;
+          sessionCombatSec = 0;
+          if (typeof invalidateAircraftBonusCache === 'function') invalidateAircraftBonusCache();
+          if (typeof syncUnlockHud === 'function') syncUnlockHud();
+        } else if (curMap.id === 'indian_ocean') {
           unlockCoronadoAndHornet();
         } else if (curMap.id === 'coronado') {
           unlockMiramarAndIntruder();
@@ -2104,7 +2145,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         } else if (curMap.id === 'china_lake') {
           unlockArea51AndS4();
         } else {
-          selectedMapIdx = Math.min(isLevel6Unlocked() ? 5 : (isLevel5Unlocked() ? 4 : (isLevel4Unlocked() ? 3 : (isLevel3Unlocked() ? 2 : 1))), selectedMapIdx);
+          selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
           profile.currentCampaignIdx = selectedMapIdx;
         }
         if (state.score > profile.highScore) profile.highScore = state.score;
@@ -2120,7 +2161,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           credits: totalCr, intel: c.intel + 2, parts: c.parts + 2,
           maxNM: state.maxDistNM,
           buzzCleared: true,
-          rescuedIceman: wasLockedL2 && curMap.id === 'indian_ocean',
+          level1Loop: loopLevel1,
+          unlockedAircraftName: unlockedDemoAc ? unlockedDemoAc.name : null,
+          rescuedIceman: !loopLevel1 && wasLockedL2 && curMap.id === 'indian_ocean',
           nextMapName: getCurrentMap().name,
           careerDebrief
         });
@@ -2193,11 +2236,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         renderPilotSelector();
 
         let savedMidMission = false;
+        let level1LoopCleared = false;
         if (state.allBossesCleared) {
           profile.missionSave = null;
           const clearedId = getCurrentMap().id;
           profile.clearedMaps[clearedId] = true;
-          if (clearedId === 'indian_ocean') {
+          level1LoopCleared = shouldLoopLevel1OnClear(clearedId, profileStore);
+          if (level1LoopCleared) {
+            selectedMapIdx = 0;
+            resetDemoLevelState(profile, sessionUnlocks, false);
+            sessionSplashes = 0;
+            sessionCombatSec = 0;
+            if (typeof invalidateAircraftBonusCache === 'function') invalidateAircraftBonusCache();
+            if (typeof syncUnlockHud === 'function') syncUnlockHud();
+          } else if (clearedId === 'indian_ocean') {
             unlockCoronadoAndHornet();
           } else if (clearedId === 'coronado') {
             unlockMiramarAndIntruder();
@@ -2208,7 +2260,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           } else if (clearedId === 'china_lake') {
             unlockArea51AndS4();
           } else {
-            selectedMapIdx = Math.min(isLevel6Unlocked() ? 5 : (isLevel5Unlocked() ? 4 : (isLevel4Unlocked() ? 3 : (isLevel3Unlocked() ? 2 : 1))), selectedMapIdx);
+            selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
             profile.currentCampaignIdx = selectedMapIdx;
           }
           saveProfile();
@@ -2242,7 +2294,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           saveProfile();
         }
         AudioFX.carrierTrap();
-        const haulObj = { credits: totalCr, intel: c.intel, parts: c.parts, maxNM: state.maxDistNM, checkpointSaved: savedMidMission };
+        const haulObj = {
+          credits: totalCr,
+          intel: c.intel,
+          parts: c.parts,
+          maxNM: state.maxDistNM,
+          checkpointSaved: savedMidMission,
+          level1Loop: level1LoopCleared,
+          nextMapName: getCurrentMap().name,
+          careerDebrief
+        };
         if (savedMidMission) {
           // MID-MISSION TRAP: Keep the ENTIRE live mission intact, park jet on deck, refuel/repair 100%, and open Lite Flight Deck Pit-Stop!
           state.cargo = { credits: 0, intel: 0, parts: 0 };
@@ -2837,11 +2898,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const cdTxt = haul.careerDebrief && haul.careerDebrief.awarded > 0
             ? ` • ★ +${haul.careerDebrief.awarded} CAREER XP${haul.careerDebrief.levelsGained > 0 ? ` (PROMOTED TO LV.${haul.careerDebrief.newLevel} • +${haul.careerDebrief.levelsGained} TALENT PT!)` : ''}`
             : '';
-          document.getElementById('haulText').textContent = haul.rescuedIceman
-            ? `★ LT "ICEMAN" RESCUED! RTB TO NASNI CORONADO — F/A-18C HORNET & LEVEL 2 UNLOCKED! (+${haul.credits} CR${cdTxt})`
-            : (haul.buzzCleared
-              ? `☕ TOWER BUZZED! +${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS → NEXT: ${haul.nextMapName}${cdTxt}`
-              : `+${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS (Peak ${haul.maxNM.toFixed(1)} NM)${haul.checkpointSaved ? ' • ✓ MISSION STATE SAVED AT BASE!' : ''}${cdTxt}`);
+          document.getElementById('haulText').textContent = haul.level1Loop
+            ? (haul.unlockedAircraftName
+              ? `☕ TOWER BUZZED! ★ NEW AIRFRAME UNLOCKED: ${haul.unlockedAircraftName}! Pilot Career saved • Level & Upgrades reset → ${haul.nextMapName}${cdTxt}`
+              : `${haul.buzzCleared ? '☕ TOWER BUZZED! ' : '★ '}DEMO LEVEL 1 CLEARED! Pilot Career saved • Level & Upgrades reset → ${haul.nextMapName}${cdTxt}`)
+            : (haul.rescuedIceman
+              ? `★ LT "ICEMAN" RESCUED! RTB TO NASNI CORONADO — F/A-18C HORNET & LEVEL 2 UNLOCKED! (+${haul.credits} CR${cdTxt})`
+              : (haul.buzzCleared
+                ? `☕ TOWER BUZZED! +${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS → NEXT: ${haul.nextMapName}${cdTxt}`
+                : `+${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS (Peak ${haul.maxNM.toFixed(1)} NM)${haul.checkpointSaved ? ' • ✓ MISSION STATE SAVED AT BASE!' : ''}${cdTxt}`));
         } else {
           haulBox.classList.add('hidden');
         }
@@ -11684,7 +11749,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       });
 
       const _selStoryBtn = document.getElementById('selectStoryModeBtn');
-      if (_selStoryBtn) _selStoryBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openStoryHub(); });
+      if (_selStoryBtn) _selStoryBtn.addEventListener('click', () => {
+        if (!isStoryModeUnlockedForPlayer(profileStore)) return;
+        AudioFX.unlock();
+        AudioFX.click();
+        openStoryHub();
+      });
       const _selArcadeBtn = document.getElementById('selectArcadeModeBtn');
       if (_selArcadeBtn) _selArcadeBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openArcadeTitle(); });
       const _arcSwBtn = document.getElementById('arcadeSwitchModeBtn');
@@ -11787,10 +11857,88 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         });
       }
 
+      function syncPlaytestWallUI() {
+        const demoOn = isDemoModeActive(profileStore);
+        const storyOpen = isStoryModeUnlockedForPlayer(profileStore);
+
+        const splashPill = document.getElementById('splashModePill');
+        if (splashPill) {
+          splashPill.textContent = demoOn ? 'DEMO MODE • LEVEL 1 PREVIEW' : '5 THEATERS + SECRET • PIXI WEBGL FX';
+        }
+
+        const subtitle = document.getElementById('modeSelectSubtitle');
+        if (subtitle) {
+          subtitle.textContent = demoOn ? 'DEMO MODE • MORE MODES COMING SOON' : 'SELECT YOUR DEPLOYMENT MODE';
+        }
+
+        const btn = document.getElementById('selectStoryModeBtn');
+        const badge = document.getElementById('storyModeTopBadge');
+        const subTag = document.getElementById('storyModeSubTag');
+        const footer = document.getElementById('storyModeFooterRow');
+        const ctaText = document.getElementById('storyModeCtaText');
+        const ctaArrow = document.getElementById('storyModeCtaArrow');
+        if (btn) {
+          btn.disabled = !storyOpen;
+          btn.setAttribute('aria-disabled', storyOpen ? 'false' : 'true');
+          btn.className = storyOpen
+            ? 'mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-amber-500/60 hover:border-amber-300'
+            : 'mfd-card p-5 transition flex flex-col justify-between gap-4 border-slate-700/60 opacity-40 grayscale cursor-not-allowed select-none';
+        }
+        if (badge) {
+          badge.textContent = storyOpen ? '6 MISSIONS + 3 ARCADE' : 'COMING SOON';
+          badge.className = storyOpen
+            ? 'px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider'
+            : 'px-2.5 py-0.5 rounded bg-slate-700 text-slate-200 font-arcade text-[10px] font-black tracking-wider';
+        }
+        if (subTag) {
+          subTag.textContent = storyOpen ? 'LTJG MAVERICK' : 'DEMO LOCKED';
+          subTag.className = storyOpen
+            ? 'font-arcade text-[10px] text-amber-300 font-bold'
+            : 'font-arcade text-[10px] text-slate-400 font-bold';
+        }
+        if (footer) {
+          footer.className = storyOpen
+            ? 'pt-3 border-t border-amber-400/30 font-arcade text-[11px] font-black text-amber-300 tracking-wider flex items-center justify-between'
+            : 'pt-3 border-t border-slate-700/50 font-arcade text-[11px] font-black text-slate-400 tracking-wider flex items-center justify-between';
+        }
+        if (ctaText) ctaText.textContent = storyOpen ? 'ENTER STORY BRIEFING' : 'COMING SOON';
+        if (ctaArrow) ctaArrow.textContent = storyOpen ? '▶' : 'LOCKED';
+
+        const arcBadge = document.getElementById('arcadeModeTopBadge');
+        const arcSub = document.getElementById('arcadeModeSubTag');
+        const arcTitle = document.getElementById('arcadeModeTitleText');
+        const arcDesc = document.getElementById('arcadeModeDescText');
+        const arcCta = document.getElementById('arcadeModeCtaText');
+        if (arcBadge) arcBadge.textContent = demoOn ? 'DEMO MODE' : 'FULL RELEASE';
+        if (arcSub) arcSub.textContent = demoOn ? 'LEVEL 1 • INDIAN OCEAN' : '5 THEATERS + SECRET';
+        if (arcTitle) arcTitle.textContent = demoOn ? 'DEMO MODE' : 'ARCADE MODE';
+        if (arcDesc) {
+          arcDesc.textContent = demoOn
+            ? 'Play Level 1 (Indian Ocean) as LTJG Maverick in the F-14A Tomcat. Buzz the tower to unlock the next aircraft down the line. Story Mode and Levels 2-6 coming soon.'
+            : 'The full open-skies extraction survivor: 8 pilots, 12 aircraft (including 4 secret unlocks), Ready Room ribbons & medals, 48 bosses, and squadron leaderboards.';
+        }
+        if (arcCta) arcCta.textContent = demoOn ? 'ENTER DEMO FLIGHT DECK' : 'ENTER FLIGHT DECK';
+
+        const fdBadge = document.getElementById('flightDeckModeBadge');
+        const fdBadgeTxt = document.getElementById('flightDeckModeBadgeText');
+        if (fdBadgeTxt) fdBadgeTxt.textContent = demoOn ? 'DEMO MODE • FLIGHT DECK' : 'ARCADE FLIGHT DECK';
+        if (fdBadge) {
+          fdBadge.className = demoOn
+            ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/18 border border-amber-400/60 text-amber-200 text-[10px] font-arcade font-bold tracking-widest shrink-0'
+            : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 border border-sky-400/55 text-sky-300 text-[10px] font-arcade font-bold tracking-widest shrink-0';
+        }
+        const theaterSub = document.getElementById('theaterHeaderSub');
+        if (theaterSub) {
+          theaterSub.textContent = demoOn ? 'DEMO MODE • LEVELS 2-6 COMING SOON' : 'DEV ACCESS • ALL THEATERS';
+        }
+      }
+
       function openModeSelect() {
         hideAllMajorOverlays();
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         if (state) { state.mode = 'title'; state.storyMode = null; }
+        syncPlaytestWallUI();
+        if (typeof refreshDevConsoleBtn === 'function') refreshDevConsoleBtn();
         const ov = document.getElementById('modeSelectOverlay');
         if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
       }
@@ -11800,6 +11948,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         if (state) { state.mode = 'title'; state.storyMode = null; }
         titleOverlay.classList.remove('hidden'); titleOverlay.classList.add('flex');
+        syncPlaytestWallUI();
         renderPilotSelector();
         renderAircraftBayUI();
         renderMapSelector();
@@ -11808,6 +11957,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function openStoryHub() {
+        if (!isStoryModeUnlockedForPlayer(profileStore)) {
+          openModeSelect();
+          return;
+        }
         hideAllMajorOverlays();
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         if (state) { state.mode = 'title'; state.storyMode = null; }
@@ -15209,6 +15362,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       const DEV_DEFAULT_FLAGS = {
         unlockAllLevels: true,
+        unlockStoryMode: true,
         unlockAllAircraft: true,
         unlockAllPilots: true,
         unlockAllSystems: true,
@@ -15222,6 +15376,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       const DEV_UNLOCK_TOGGLES = [
         { key: 'unlockAllLevels',   label: 'All 6 Theaters',   sub: 'Indian Ocean → Area 51' },
+        { key: 'unlockStoryMode',   label: 'Story Mode Hub',   sub: 'Unlock Story Campaign & Chapters' },
         { key: 'unlockAllAircraft', label: 'All 12 Aircraft',  sub: 'Includes 4 Secret Bonus Planes' },
         { key: 'unlockAllPilots',   label: 'All 8 Pilots',     sub: 'Maverick through MAJ Spooky' },
         { key: 'unlockAllSystems',  label: 'All Systems Open', sub: 'Altitude, Missiles, AB, Super' }
@@ -15237,15 +15392,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       ];
 
       function refreshDevConsoleBtn() {
+        const show = !!profileStore.devMode;
         const b = document.getElementById('openDevConsoleTitleBtn');
-        if (b) b.classList.toggle('hidden', !profileStore.devMode);
+        if (b) b.classList.toggle('hidden', !show);
+        const mb = document.getElementById('openDevConsoleModeBtn');
+        if (mb) mb.classList.toggle('hidden', !show);
       }
 
       function refreshAllDevUI() {
         if (typeof invalidateAircraftBonusCache === 'function') invalidateAircraftBonusCache();
         if (typeof invalidatePilotTalentCache === 'function') invalidatePilotTalentCache();
+        selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
+        profile.currentCampaignIdx = selectedMapIdx;
         if (typeof saveProfile === 'function') saveProfile();
         refreshDevConsoleBtn();
+        if (typeof syncPlaytestWallUI === 'function') syncPlaytestWallUI();
+        if (!isStoryModeUnlockedForPlayer(profileStore)) {
+          const sh = document.getElementById('storyHubOverlay');
+          if (sh && !sh.classList.contains('hidden')) openModeSelect();
+        }
         if (typeof refreshRecordLine === 'function') refreshRecordLine();
         if (typeof renderMapSelector === 'function') renderMapSelector();
         if (typeof renderPilotSelector === 'function') renderPilotSelector();
@@ -15257,6 +15422,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function renderDevTogglesUI() {
         if (!profileStore.devFlags) profileStore.devFlags = { ...DEV_DEFAULT_FLAGS };
+        if (profileStore.devFlags.unlockStoryMode === undefined) profileStore.devFlags.unlockStoryMode = true;
         const df = profileStore.devFlags;
         const gateBox = document.getElementById('devModeGateBox');
         const ctrlBox = document.getElementById('devModeControlsBox');
@@ -15298,6 +15464,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 sessionUnlocks.missiles = true;
                 sessionUnlocks.afterburner = true;
                 sessionUnlocks.superState = true;
+                sessionUnlocks.ballisticManeuver = true;
                 profile.missilesTreeUnlocked = true;
               }
               refreshAllDevUI();
@@ -15334,6 +15501,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         sessionUnlocks.missiles = true;
         sessionUnlocks.afterburner = true;
         sessionUnlocks.superState = true;
+        sessionUnlocks.ballisticManeuver = true;
         BUILTIN_PILOTS.forEach((pl) => {
           if (!profileStore.profiles[pl.id]) profileStore.profiles[pl.id] = defaultPilotRecord();
           const pr = profileStore.profiles[pl.id];
@@ -15368,6 +15536,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       if (_disableDevBtn) _disableDevBtn.addEventListener('click', () => { AudioFX.click(); disableDevTestMode(); });
       const _openDevTitleBtn = document.getElementById('openDevConsoleTitleBtn');
       if (_openDevTitleBtn) _openDevTitleBtn.addEventListener('click', () => { AudioFX.click(); openDevModeDialog(false); });
+      const _openDevModeBtn = document.getElementById('openDevConsoleModeBtn');
+      if (_openDevModeBtn) _openDevModeBtn.addEventListener('click', () => { AudioFX.click(); openDevModeDialog(false); });
       const _devLootBtn = document.getElementById('devGrantLootBtn');
       if (_devLootBtn) _devLootBtn.addEventListener('click', () => {
         profile.credits = (profile.credits || 0) + 5000;
@@ -15521,7 +15691,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           selectedPilotCfgCache = null;
           invalidatePilotTalentCache();
           invalidateAircraftBonusCache();
-          selectedMapIdx = Math.max(0, Math.min(MAPS.length - 1, profile.currentCampaignIdx || 0));
+          selectedMapIdx = clampSelectedMapIdx(profile.currentCampaignIdx || 0, profileStore, getMaxUnlockedMapIdx());
+          profile.currentCampaignIdx = selectedMapIdx;
           const s = res.data.settings || saveService.loadSettings();
           runtimeSettings = s;
           applyGraphicsQuality(s.graphicsQuality || 'high');
@@ -15532,6 +15703,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (AudioFX.setSfxVolume) AudioFX.setSfxVolume(s.sfxVolume);
           if (AudioFX.setMuted) AudioFX.setMuted(Boolean(s.muted));
           setMuteIcon(AudioFX.isMuted());
+          refreshDevConsoleBtn();
+          syncPlaytestWallUI();
           renderPilotSelector();
           renderAircraftBayUI();
           renderMapSelector();
@@ -16032,7 +16205,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const curPl = getSelectedPilotCfg();
         const activeSyn = getPilotAircraftSynergy(curPl, curAc);
         const roleLine = document.getElementById('aircraftRoleLine');
-        if (roleLine) roleLine.textContent = activeSyn ? `${activeSyn.name} (${curAc.short})` : `${curAc.name} • ${curAc.role}`;
+        if (roleLine) {
+          if (isDemoModeActive(profileStore)) {
+            roleLine.textContent = owned.length >= AIRCRAFT.length
+              ? `ALL ${AIRCRAFT.length}/${AIRCRAFT.length} DEMO AIRFRAMES UNLOCKED`
+              : `${owned.length}/${AIRCRAFT.length} UNLOCKED • BUZZ TOWER FOR NEXT`;
+          } else {
+            roleLine.textContent = activeSyn ? `${activeSyn.name} (${curAc.short})` : `${curAc.name} • ${curAc.role}`;
+          }
+        }
 
         // 0. Splash Screen 3 Aircraft Select Cards!
         const splashCards = document.getElementById('splashAircraftCards');
@@ -16214,43 +16395,57 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function renderMapSelector() {
-        const l2Open = isLevel2Unlocked();
         const panel = document.getElementById('theaterSelectorPanel');
-        if (panel) panel.classList.toggle('hidden', !l2Open);
-        if (!l2Open) {
-          selectedMapIdx = 0;
-          profile.currentCampaignIdx = 0;
-          return;
-        }
-        const l6Open = isLevel6Unlocked();
-        const l5Open = isLevel5Unlocked();
-        const l4Open = isLevel4Unlocked();
-        const l3Open = isLevel3Unlocked();
-        const maxMapCount = l6Open ? 6 : (l5Open ? 5 : (l4Open ? 4 : (l3Open ? 3 : 2)));
-        if (selectedMapIdx >= maxMapCount) selectedMapIdx = maxMapCount - 1;
+        if (panel) panel.classList.remove('hidden');
+        const levelUnlockedFlags = [
+          true,
+          isLevel2Unlocked(),
+          isLevel3Unlocked(),
+          isLevel4Unlocked(),
+          isLevel5Unlocked(),
+          isLevel6Unlocked()
+        ];
+        selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
+        profile.currentCampaignIdx = selectedMapIdx;
         const grid = document.getElementById('mapSelectorGrid');
         const desc = document.getElementById('mapDescLine');
         if (!grid) return;
-        grid.className = maxMapCount >= 5 ? 'grid grid-cols-3 gap-2' : (l4Open ? 'grid grid-cols-2 sm:grid-cols-4 gap-2' : (l3Open ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 gap-2'));
+        grid.className = 'grid grid-cols-3 gap-2';
         grid.innerHTML = '';
-        MAPS.slice(0, maxMapCount).forEach((m, idx) => {
-          const isSelected = idx === selectedMapIdx;
+        const demoOn = isDemoModeActive(profileStore);
+        MAPS.forEach((m, idx) => {
+          const allowed = isTheaterUnlockedForPlayer(idx, profileStore, levelUnlockedFlags[idx]);
+          const isSelected = allowed && idx === selectedMapIdx;
           const cleared = !!profile.clearedMaps[m.id];
           const btn = document.createElement('button');
-          btn.className = `rounded-lg py-2 px-2 text-center border font-arcade text-[10px] font-black transition cursor-pointer ${
-            isSelected
-              ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
-              : 'bg-slate-900/90 text-sky-200 border-sky-400/50 hover:border-amber-300'
-          }`;
-          btn.innerHTML = `<div>${cleared ? '✓ ' : ''}LEVEL ${m.num}</div><div class="text-[9px] opacity-90 truncate">${m.short}</div>`;
-          btn.addEventListener('click', () => {
-            AudioFX.unlock();
-            selectedMapIdx = idx;
-            profile.currentCampaignIdx = idx;
-            saveProfile();
-            renderMapSelector();
-            refreshRecordLine();
-          });
+          btn.type = 'button';
+          btn.dataset.mapIdx = String(idx);
+          if (!allowed) {
+            btn.disabled = true;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.dataset.locked = 'true';
+            btn.className = 'rounded-lg py-2 px-2 text-center border font-arcade text-[10px] font-black transition opacity-50 grayscale cursor-not-allowed select-none bg-slate-900/55 text-slate-300 border-slate-600/70';
+            btn.innerHTML = `<div>LEVEL ${m.num}</div><div class="text-[8.5px] text-slate-400 truncate">${demoOn ? 'COMING SOON' : 'LOCKED'}</div>`;
+          } else {
+            btn.disabled = false;
+            btn.setAttribute('aria-disabled', 'false');
+            btn.dataset.locked = 'false';
+            btn.className = `rounded-lg py-2 px-2 text-center border font-arcade text-[10px] font-black transition cursor-pointer ${
+              isSelected
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
+                : 'bg-slate-900/90 text-sky-200 border-sky-400/50 hover:border-amber-300'
+            }`;
+            btn.innerHTML = `<div>${cleared ? '✓ ' : ''}LEVEL ${m.num}</div><div class="text-[9px] opacity-90 truncate">${m.short}</div>`;
+            btn.addEventListener('click', () => {
+              if (!isTheaterUnlockedForPlayer(idx, profileStore, levelUnlockedFlags[idx])) return;
+              AudioFX.unlock();
+              selectedMapIdx = idx;
+              profile.currentCampaignIdx = idx;
+              saveProfile();
+              renderMapSelector();
+              refreshRecordLine();
+            });
+          }
           grid.appendChild(btn);
         });
         if (desc) desc.textContent = getCurrentMap().name;
@@ -16269,6 +16464,26 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),
+        getPlaytestWallState: () => ({
+          wallEnabled: PLAYTEST_WALL_ENABLED,
+          demoMode: isDemoModeActive(profileStore),
+          devMode: isDevOverrideActive(profileStore),
+          storyAllowed: isStoryModeUnlockedForPlayer(profileStore),
+          selectedMapIdx,
+          currentMapId: getCurrentMap().id,
+          currentCampaignIdx: profile.currentCampaignIdx,
+          maxUnlockedMapIdx: getMaxUnlockedMapIdx(),
+          ownedAircraft: [...getOwnedAircraft()],
+          visibleAircraft: getVisibleAircraft().map(a => a.id),
+          selectedAircraft: getSelectedAircraftCfg().id,
+          levelsUnlocked: [true, isLevel2Unlocked(), isLevel3Unlocked(), isLevel4Unlocked(), isLevel5Unlocked(), isLevel6Unlocked()]
+        }),
+        activateDevTestMode: () => activateDevTestMode(),
+        disableDevTestMode: () => disableDevTestMode(),
+        finishTowerBuzz: () => finishTowerBuzz(),
+        completeExtraction: () => completeExtraction(),
+        openModeSelect: () => openModeSelect(),
+        openArcadeTitle: () => openArcadeTitle(),
         unlockSessionSystems: (includeBallistic = true) => {
           sessionUnlocks.altitude = true;
           sessionUnlocks.missiles = true;
@@ -16332,6 +16547,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const _bootCoronado = () => {
         applyGraphicsQuality((runtimeSettings && runtimeSettings.graphicsQuality) || 'high');
         resizeCanvas();
+        syncPlaytestWallUI();
+        refreshDevConsoleBtn();
         renderPilotSelector();
         renderAircraftBayUI();
         renderMapSelector();
