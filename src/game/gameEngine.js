@@ -113,6 +113,7 @@ import {
   drawDitchedBearLandmark,
   drawBearDeathCinematic
 } from "../vfx/bearBossRenderer.js";
+import { drawTowerBuzzWorldGuide } from "../vfx/towerBuzzRenderer.js";
 import {
   THEATER_PALETTES,
   MAPS,
@@ -2953,7 +2954,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             lockBox.className = 'rounded-lg p-4 bg-slate-900/65 border border-slate-800 text-center space-y-1.5 my-auto';
             lockBox.innerHTML = `
               <div class="font-arcade text-xs font-black text-slate-300 tracking-wider">WING PYLONS LOCKED</div>
-              <p class="text-[11px] text-slate-400 leading-snug">Clear the <strong class="text-amber-300">Tu-95 Bear</strong> and the <strong class="text-sky-300">Zone 1 Surface Boss</strong> on Guns Only to unlock the Missiles Tree and earn your first missile system <strong class="text-emerald-300">FREE</strong> at base.</p>
+              <p class="text-[11px] text-slate-400 leading-snug">Clear the <strong class="text-amber-300">Tu-95 Bear</strong> and the <strong class="text-sky-300">Zone 1 Surface Boss</strong> on Guns Only to unlock the Munitions Tree and earn your first munitions system <strong class="text-emerald-300">FREE</strong> at base.</p>
             `;
             col.appendChild(lockBox);
             return col;
@@ -3038,12 +3039,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         statsStrip.className = 'sm:col-span-2 rounded-lg px-3 py-1.5 bg-slate-950/90 border border-slate-700/80 flex flex-wrap items-center justify-between gap-2 font-arcade text-[9px] text-slate-300';
         statsStrip.innerHTML = `
           <span>GUN DMG <strong class="text-amber-300">+${Math.round((_tbStats.gunDmgMult - 1) * 100)}%</strong> • ROF <strong class="text-amber-300">+${Math.round((_tbStats.gunRofMult - 1) * 100)}%</strong> • REACH <strong class="text-amber-300">+${Math.round((_tbStats.gunRangeMult - 1) * 100)}%</strong></span>
-          <span>MISSILE DMG <strong class="text-sky-300">+${Math.round((_tbStats.missileDmgMult - 1) * 100)}%</strong> • CD <strong class="text-sky-300">-${Math.round((1 - _tbStats.missileCdMult) * 100)}%</strong> • CAP <strong class="text-emerald-300">L12 GUN / L10 MSL</strong></span>
+          <span>MUNITION DMG <strong class="text-sky-300">+${Math.round((_tbStats.missileDmgMult - 1) * 100)}%</strong> • CD <strong class="text-sky-300">-${Math.round((1 - _tbStats.missileCdMult) * 100)}%</strong> • CAP <strong class="text-emerald-300">L12 GUN / L10 MUN</strong></span>
         `;
         wrap.innerHTML = '';
         wrap.appendChild(statsStrip);
         wrap.appendChild(renderBranch('GUNS TREE (CLOSE-IN)', 'text-amber-300', 'border-amber-500/40', tree.guns, false));
-        wrap.appendChild(renderBranch('MISSILES TREE (STAND-OFF)', 'text-sky-300', 'border-sky-500/40', tree.missiles, true));
+        wrap.appendChild(renderBranch('MUNITIONS TREE (STAND-OFF)', 'text-sky-300', 'border-sky-500/40', tree.missiles, true));
       }
 
       function renderHangarUI() {
@@ -3898,21 +3899,35 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (p.superActive) {
           const ac = _curAc;
           if (ac.superType === 'amraam') {
-            // F/A-18C HORNET: HIGH-ALPHA MULTI-LOCK AMRAAM SALVO (4-target simultaneous radar locks across BOTH planes!)
+            // F/A-18C HORNET: ★ ALPHA STRIKE (mixed dual-altitude AMRAAM + AGM-88/Mk-83 strike salvo across BOTH planes!)
             t.superPhoenix -= dt;
             if (t.superPhoenix <= 0) {
-              t.superPhoenix = 0.22;
-              const sorted = selectNearestEnemies(state.enemies, p.x, p.y, 4, _superTargetScratch);
+              t.superPhoenix = 0.24;
+              const airTgts = state.enemies.filter((en) => en.hp > 0 && en.plane === 1);
+              const gndTgts = state.enemies.filter((en) => en.hp > 0 && en.plane === 0);
+              const allSorted = selectNearestEnemies(state.enemies, p.x, p.y, 4, _superTargetScratch);
               for (let k = 0; k < 4; k++) {
-                const target = sorted.length ? sorted[k % sorted.length] : null;
-                const spread = (k - 1.5) * 0.35;
+                const isAgm = k % 2 === 1;
+                const preferredPool = isAgm ? gndTgts : airTgts;
+                const target = preferredPool.length
+                  ? preferredPool[Math.floor(k / 2) % preferredPool.length]
+                  : (allSorted.length ? allSorted[k % allSorted.length] : null);
+                const spread = (k - 1.5) * 0.36;
                 const ang = p.heading + spread;
                 state.bullets.push({
-                  kind: 'sparrow',
+                  kind: isAgm ? 'phoenix' : 'sparrow',
+                  isMissile: true,
+                  groundBonusMult: isAgm ? 1.28 : 1.0,
+                  trailColor: isAgm ? '#f97316' : '#38bdf8',
                   x: p.x + Math.cos(ang) * 16, y: p.y + Math.sin(ang) * 16,
-                  vx: Math.cos(ang) * 390, vy: Math.sin(ang) * 390,
-                  plane: target ? target.plane : p.plane, hitsAllPlanes: true, target,
-                  dmg: (42 + p.level * 5) * dmgMult, r: 7, color: '#38bdf8', life: 2.3
+                  vx: Math.cos(ang) * (isAgm ? 340 : 410), vy: Math.sin(ang) * (isAgm ? 340 : 410),
+                  plane: target ? target.plane : (isAgm ? 0 : 1), hitsAllPlanes: true, target,
+                  dmg: ((isAgm ? 48 : 42) + p.level * 5) * dmgMult,
+                  blastR: isAgm ? 96 : 78, splashDmgRatio: isAgm ? 0.72 : 0.65,
+                  ringColor: isAgm ? '#f97316' : '#38bdf8',
+                  burstColor: isAgm ? '#f97316' : '#38bdf8',
+                  burstColor2: isAgm ? '#fde047' : '#bae6fd',
+                  r: isAgm ? 8 : 7, color: isAgm ? '#f97316' : '#38bdf8', life: 2.4
                 });
               }
               AudioFX.sparrow();
@@ -3920,9 +3935,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             t.superBoom -= dt;
             if (t.superBoom <= 0) {
               t.superBoom = 0.65;
-              spawnRing(p.x, p.y, '#38bdf8', 20, 230, 2);
+              spawnRing(p.x, p.y, '#38bdf8', 20, 230, 1);
+              spawnRing(p.x, p.y, '#f97316', 16, 210, 0);
               if (Math.random() < 0.45) {
-                const quips = ['FOX THREE! MULTI-LOCK!', 'HIGH-ALPHA LOCK!', 'HORNET STING!'];
+                const quips = ['ALPHA STRIKE! FOX THREE + MAGNUM!', 'AMRAAM + AGM AWAY!', 'HORNET STING!'];
                 addFloatingText(p.x, p.y - 34, quips[Math.floor(Math.random() * quips.length)], '#7dd3fc', 11);
               }
             }
@@ -4669,7 +4685,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 const side = i % 2 === 0 ? -1 : 1;
                 const perp = p.heading + (Math.PI / 2) * side;
                 state.bullets.push({
-                  kind: 'sidewinder', isMissile: true, airOnly: _airOnlyMunitions, speedMult: _tb.missileSpeedMult,
+                  kind: 'sidewinder', isMissile: true, airOnly: _airOnlyMunitions, groundBonusMult: salvo.groundBonusMult, speedMult: _tb.missileSpeedMult,
                   trailColor: mslTrailCol, vfxTier: _tb.missileTierCount, vfxStyle: _swStyle,
                   x: p.x + Math.cos(perp) * 16, y: p.y + Math.sin(perp) * 16,
                   vx: Math.cos(p.heading) * 240 + Math.cos(perp) * 110,
@@ -4712,7 +4728,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#38bdf8', 20, 6, target.plane);
                 state.bullets.push({
-                  kind: 'sparrow', isMissile: true, airOnly: _airOnlyMunitions, speedMult: _tb.missileSpeedMult,
+                  kind: 'sparrow', isMissile: true, airOnly: _airOnlyMunitions, groundBonusMult: salvo.groundBonusMult, speedMult: _tb.missileSpeedMult,
                   trailColor: spTrailCol, vfxTier: _tb.missileTierCount, vfxStyle: _spStyle,
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 280, vy: Math.sin(p.heading) * 280,
@@ -4729,7 +4745,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 4. PASSIVE SECONDARY SLOT 3 — HEAVY THERMOBARIC PHOENIX (Angels 20 ONLY on F-14)
+        // 4. PASSIVE SECONDARY SLOT 3 — HEAVY THERMOBARIC PHOENIX / AGM STRIKE (Angels 20 ONLY on F-14)
         if (w.phoenix > 0) {
           t.phoenix -= dt;
           if (t.phoenix <= 0) {
@@ -4762,7 +4778,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               targets.forEach((target) => {
                 spawnRing(target.x, target.y, '#facc15', 24, 8, target.plane);
                 state.bullets.push({
-                  kind: 'phoenix', isMissile: true, airOnly: _airOnlyMunitions, speedMult: _tb.missileSpeedMult,
+                  kind: 'phoenix', isMissile: true, airOnly: _airOnlyMunitions, groundBonusMult: salvo.groundBonusMult, speedMult: _tb.missileSpeedMult,
                   trailColor: _tb.hasSixPallet ? '#facc15' : '#fb923c', vfxTier: Math.max(2, _tb.missileTierCount),
                   vfxStyle: _phStyle,
                   spawnSubs: salvo.spawnSubs,
@@ -5049,21 +5065,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
               profile.freeMissilePick = true;
               saveProfile();
-              showBanner('★ MISSILES TREE UNLOCKED! RTB TO USS ENTERPRISE FOR YOUR FREE MISSILE FIT! ★', 'border-amber-300 text-amber-200');
+              showBanner('★ MUNITIONS TREE UNLOCKED! RTB TO USS ENTERPRISE FOR YOUR FREE MUNITIONS FIT! ★', 'border-amber-300 text-amber-200');
               queueInstructorNote(
                 'hollywood',
-                'UHF 255.4 • LCDR "JESTER" — WEAPONS',
-                `"Surface threat neutralized! Command just authorized your wing pylons. The Missiles Tree is open, return to USS Enterprise to fit your first missile system FREE OF CHARGE!"`,
-                '★ RTB TO BASE: CLAIM FREE MISSILE TREE UPGRADE ★',
+                'UHF 255.4 • LCDR "JESTER" • WEAPONS',
+                `"Surface threat neutralized! Command just authorized your wing pylons. The Munitions Tree is open, return to USS Enterprise to fit your first munitions system FREE OF CHARGE!"`,
+                '★ RTB TO BASE: CLAIM FREE MUNITIONS TREE UPGRADE ★',
                 true
               );
             } else {
-              queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" — TOPGUN CO', `"Zone 1 surface threat cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
+              queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" • TOPGUN CO', `"Zone 1 surface threat cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
             }
           } else if (!e.isSurface && e.bossStageLvl === 2) {
-            queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" — WEAPONS', `"Foxbat's down! Good tone with those missiles. Push past 36 NM into the Danger Zone—stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
+            queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" • WEAPONS', `"Foxbat's down! Good tone with those munitions. Push past 36 NM into the Danger Zone, stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
           } else if (!e.isSurface && e.bossStageLvl === 3) {
-            queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" — FLIGHT LEAD', `"Buran-X neutralized. One last sector—push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
+            queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Buran-X neutralized. One last sector, push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
           }
           // Check if ALL 8 theater bosses (Zones 1-4 Surface + Air) are now cleared!
           const clearedCount = [1,2,3,4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
@@ -5075,7 +5091,27 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state.enemies.forEach(en => { if (en.hp > 0) en.fleeing = true; });
             state.enemyBullets.length = 0;
             AudioFX.levelUp();
-            showBanner('★ BOGEYS BUGGED OUT! ALL BOSSES CLEARED! ★', 'border-emerald-400 text-emerald-200');
+            const _nextDemoUnlock = isDemoModeActive(profileStore)
+              ? grantNextDemoAircraft(profileStore.ownedAircraft, AIRCRAFT).unlockedAircraft
+              : null;
+            const _abKey = getActiveGlyphs().abKeycap;
+            showBanner(
+              _nextDemoUnlock
+                ? `☕ ALL BOSSES CLEARED! FOLLOW THE GOLD TRACE & BUZZ THE TOWER ON ${_abKey} TO UNLOCK SOMETHING COOL! ☕`
+                : '★ BOGEYS BUGGED OUT! ALL BOSSES CLEARED! BUZZ THE TOWER! ★',
+              'border-amber-300 text-amber-200'
+            );
+            queueInstructorNote(
+              'viper',
+              'UHF 243.0 • CDR "VIPER" • TOPGUN CO',
+              _nextDemoUnlock
+                ? `"All hostiles are bugging out! Airspace is yours, Maverick! Follow the gold flight trace back to USS Enterprise and SLAM THE AFTERBURNER (${_abKey}) right through the glowing ring by the tower. Buzz the Air Boss's coffee to unlock something very cool back in the Hangar!"`
+                : `"All hostiles are bugging out! Follow the gold flight trace back to base and slam the afterburner (${_abKey}) right past the tower to bring it home in style!"`,
+              _nextDemoUnlock
+                ? `☕ BUZZ THE TOWER ON AFTERBURNER (${_abKey}) TO UNLOCK A NEW AIRCRAFT! ☕`
+                : `☕ BUZZ THE TOWER ON AFTERBURNER (${_abKey}) PAST BASE! ☕`,
+              true
+            );
           }
         }
         // Grant permanent Career Pilot XP saved across rounds!
@@ -7698,7 +7734,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const _hdx = e.x - b.x, _hdy = e.y - b.y, _hr = e.r + b.r;
             if (_hdx * _hdx + _hdy * _hdy < _hr * _hr) {
               const preHp = e.hp;
-              const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? (_tbMslFrame.missileGroundBonusMult || 1) : 1;
+              const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? ((b.groundBonusMult || 1) * (_tbMslFrame.missileGroundBonusMult || 1)) : 1;
               const _hitKind = (b.kind === 'phoenix' || b.kind === 'superPhoenix') ? 'heavyMissile' : (b.isMissile || b.kind === 'sidewinder' || b.kind === 'sparrow' ? 'missile' : 'gun');
               const det = getSecondaryDetonationProfile(b);
               if (e.isMultiPartBear) {
@@ -9437,14 +9473,22 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 5;
               ctx.beginPath(); ctx.arc(0, 0, 74, -Math.PI / 2, -Math.PI / 2 + state.trapProgress * Math.PI * 2); ctx.stroke();
             }
-            ctx.font = '800 10px Orbitron, sans-serif'; ctx.textAlign = 'center';
-            const msg = state.trapProgress > 0
-              ? `TRAPPING 3-WIRE... ${Math.round(state.trapProgress * 100)}%`
-              : (canTrap ? '⚓ LAND ON DECK TO BANK CARGO' : '▼ SWAP TO HARD DECK TO TRAP');
-            fillOutlinedText(msg, 0, -142, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
+            if (!state.allBossesCleared) {
+              ctx.font = '800 10px Orbitron, sans-serif'; ctx.textAlign = 'center';
+              const msg = state.trapProgress > 0
+                ? `TRAPPING 3-WIRE... ${Math.round(state.trapProgress * 100)}%`
+                : (canTrap ? '⚓ LAND ON DECK TO BANK CARGO' : '▼ SWAP TO HARD DECK TO TRAP');
+              fillOutlinedText(msg, 0, -142, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
+            }
           }
           ctx.restore();
 
+        }
+
+        // GOLDEN TOWER BUZZ FLIGHT TRACE & AFTERBURNER SLAM ZONE (active once all 8 theater bosses are cleared!)
+        if (state.mode === 'playing' && state.allBossesCleared) {
+          const _hasNextDemoAc = isDemoModeActive(profileStore) && Boolean(grantNextDemoAircraft(profileStore.ownedAircraft, AIRCRAFT).unlockedAircraft);
+          drawTowerBuzzWorldGuide(ctx, p, state.time, getActiveGlyphs().abKeycap, _hasNextDemoAc);
         }
 
         // SH-3H SEA KING "PLANE GUARD" VERTREP STATION (Launches off deck on Zone 2 unlock!)
@@ -10068,7 +10112,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function drawGlideslopeHudCue(distNM) {
-        if (state.mode !== 'playing' || state.trapGrace > 0 || distNM > 6.4) return;
+        if (state.mode !== 'playing' || state.trapGrace > 0) return;
+        if (!state.allBossesCleared && distNM > 6.4) return;
         const p = state.player;
         const pulse = 0.72 + Math.sin(state.time * 10) * 0.28;
         const _gsG = getActiveGlyphs();
@@ -10078,10 +10123,22 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         let fg = '#bbf7d0';
 
         if (state.allBossesCleared) {
-          text = `☕ PERMISSION TO BUZZ THE TOWER: HIT AFTERBURNER (${_gsG.abKeycap}) PAST BASE! ☕`;
-          bg = 'rgba(120, 53, 15, 0.94)';
-          border = '#fde047';
-          fg = '#fef08a';
+          if (p.abActive) {
+            text = '☕ BURNERS LIT! SCREAM PAST THE CARRIER TOWER! ☕';
+            bg = 'rgba(12, 74, 110, 0.94)';
+            border = '#38bdf8';
+            fg = '#bae6fd';
+          } else if (distNM <= 4.2) {
+            text = `🔥 SLAM AFTERBURNER (${_gsG.abKeycap}) NOW! BUZZ THROUGH THE GOLD RING! 🔥`;
+            bg = 'rgba(154, 52, 18, 0.95)';
+            border = '#fde047';
+            fg = '#fef08a';
+          } else {
+            text = `☕ FOLLOW GOLD TRACE HOME (${distNM.toFixed(1)} NM) • BUZZ TOWER ON ${_gsG.abKeycap} TO UNLOCK! ☕`;
+            bg = 'rgba(120, 53, 15, 0.92)';
+            border = '#fbbf24';
+            fg = '#fef08a';
+          }
         } else if (state.trapProgress > 0) {
           const _isAirB = getCurrentMap().baseType === 'airbase';
           text = _isAirB
@@ -10114,7 +10171,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const bw = tw + 34;
         const bh = 32;
         const bx = W * 0.5 - bw * 0.5;
-        const by = 82;
+        const by = state.allBossesCleared ? 116 : 82;
         ctx.fillStyle = bg;
         ctx.strokeStyle = border;
         ctx.lineWidth = 2.2;

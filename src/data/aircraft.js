@@ -240,21 +240,21 @@ export const AIRCRAFT = [
     }
   },
   {
-    id: 'f18', short: 'F/A-18C', name: 'F/A-18C HORNET', role: 'HYBRID',
+    id: 'f18', short: 'F/A-18C', name: 'F/A-18C HORNET', role: 'HYBRID AGM',
     roleColor: 'text-amber-300', cost: 220,
     sprite: 'f18', sweptSprite: null, bellySprite: null,
     hasSwingWings: false, hasAfterburner: true, hasLexVapor: true, hasGroundSplash: false,
-    superType: 'amraam', superName: '★ AMRAAM SALVO', superTag: '★ FOX THREE ★', reversesControls: false,
-    superBanner: '★ HIGH-ALPHA AMRAAM SALVO — MULTI-LOCK ENGAGED! ★',
-    airDmgMult: 1.12, groundDmgMult: 1.12, speedMult: 1.02, turnMult: 1.28,
+    superType: 'amraam', superName: '★ ALPHA STRIKE', superTag: '★ ALPHA STRIKE ★', reversesControls: false,
+    superBanner: '★ HORNET ALPHA STRIKE! AMRAAM + AGM SALVO! ★',
+    airDmgMult: 1.05, groundDmgMult: 1.22, speedMult: 1.02, turnMult: 1.28,
     hullBonus: 15, fuelMax: 108, abMult: 1.78, abFuelMult: 0.85,
     exhausts: [-4.5, 4.5], exhaustY: 24,
-    desc: '+12% Air & Ground Dmg • Razor-sharp agility • 15% better fuel economy.',
+    desc: '+22% Hard Deck Gun Dmg • Dual-altitude AGM/AAM Munitions • Razor-sharp agility & 15% better fuel economy.',
     arsenal: {
-      vulcan:     { name: 'M61A2 High-ROF Gun',  icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} rapid twin-burst nose cannon effective vs Air & Ground.` },
-      sidewinder: { name: 'AIM-9X High-G Fox 2', icon: 'sidewinder', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} ultra-agile off-boresight missiles outside the Guns Ring.` },
-      sparrow:    { name: 'AIM-120 AMRAAM',      icon: 'sparrow', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} active-radar cross-plane missiles locking either altitude.` },
-      phoenix:    { name: 'AGM-88 HARM / Slam',  icon: 'phoenix', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} heavy multi-role stand-off splash salvos.` }
+      vulcan:     { name: 'M61A2 20mm Strike Gun',     icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} rapid nose cannon tuned for +22% Hard Deck surface bite.` },
+      sidewinder: { name: 'AIM-9X / Zuni Dual-Mode',   icon: 'sidewinder', desc: (l) => `Stand-Off Munitions (Current Altitude): Lvl ${l+1} agile seekers hitting Angels 20 OR Hard Deck.` },
+      sparrow:    { name: 'AGM-65 Maverick / AMRAAM',  icon: 'sparrow', desc: (l) => `Stand-Off Munitions (Cross-Altitude): Lvl ${l+1} smart AGM/AAM targeting the opposite plane automatically.` },
+      phoenix:    { name: 'Mk-83 JDAM / AGM-88 HARM',  icon: 'phoenix', desc: (l) => `Stand-Off Munitions (Dual-Altitude Heavy): Lvl ${l+1} high-blast strike bombs & HARMs (+25% vs Hard Deck).` }
     }
   },
   {
@@ -478,14 +478,14 @@ export const AIRCRAFT_TREES = {
       { id: 'h_g5_superhornet',tier: 5, name: 'F404-GE-402 "Stinger" Overdrive', icon: 'afterburner', cr: 250, prt: 4, req: ['h_g4_twin_pod'], desc: 'SNOWBALL: Gun splashes stack +5% ROF & +6% dmg (max 12×) + restore +2% fuel per kill!' }
     ],
     missiles: [
-      { id: 'h_m1_aim9x',      tier: 1, branch: true, name: 'AIM-9X High-G Fox 2', icon: 'sidewinder', cr: 100, prt: 1, req: [], desc: 'Ultra-agile off-boresight heat-seekers locking targets outside Guns Ring.' },
-      { id: 'h_m1_amraam',     tier: 1, branch: true, name: 'AIM-120 AMRAAM (Fox 3)', icon: 'sparrow', cr: 100, prt: 1, req: [], desc: 'Active-radar cross-plane Fox 3 missiles locking EITHER altitude automatically.' },
-      { id: 'h_m2_apg73',      tier: 2, branch: true, name: 'AN/APG-73 Multi-Mode Radar', icon: 'scanner', cr: 130, prt: 2, reqAny: ['h_m1_aim9x', 'h_m1_amraam'], desc: '+1 fitted missile rank, +20% dmg, +35% speed & +30% vs Hard Deck armor/ships!' },
-      { id: 'h_m2_datalink',   tier: 2, branch: true, name: 'Link-16 Tactical Datalink', icon: 'sparrow', cr: 130, prt: 2, reqAny: ['h_m1_aim9x', 'h_m1_amraam'], desc: '+1 extra missile per salvo, +28% lock range & cyan Link-16 diamond lock rings!' },
-      { id: 'h_m3_harm',       tier: 3, name: 'AGM-88 HARM / SLAM-ER', icon: 'phoenix', cr: 195, prt: 3, reqAny: ['h_m2_apg73', 'h_m2_datalink'], desc: 'Launch armed with heavy multi-role HARM/SLAM stand-off splash missiles!' },
-      { id: 'h_m4_jsow',       tier: 4, branch: true, name: 'AGM-154 JSOW Cluster Bus', icon: 'phoenix', cr: 235, prt: 3, req: ['h_m3_harm'], desc: '+2 HARM/SLAM per salvo, +35% blast radius & splits into 3 cross-plane sub-seekers!' },
-      { id: 'h_m4_wildweasel', tier: 4, branch: true, name: 'SEAD "Magnum" Rapid Bus', icon: 'sidewinder', cr: 235, prt: 3, req: ['h_m3_harm'], desc: 'SNOWBALL: -25% all missile CDs & every missile kill pulses emerald SEAD (-0.35s CD)!' },
-      { id: 'h_m5_strikegroup',tier: 5, name: 'CVW-14 "Alpha Strike" Package', icon: 'phoenix', cr: 310, prt: 5, reqAny: ['h_m4_jsow', 'h_m4_wildweasel'], desc: 'CAPSTONE: +2 ranks to ALL missiles, +30% dmg & free 4-missile AMRAAM+HARM Storm every 8 kills!' }
+      { id: 'h_m1_aim9x',      tier: 1, branch: true, name: 'AIM-9X / Zuni Dual-Mode', icon: 'sidewinder', cr: 100, prt: 1, req: [], desc: 'Dual-plane munitions locking targets on your current altitude (Angels 20 OR Hard Deck) outside Guns Ring.' },
+      { id: 'h_m1_amraam',     tier: 1, branch: true, name: 'AGM-65 Maverick / AMRAAM', icon: 'sparrow', cr: 100, prt: 1, req: [], desc: 'Smart cross-plane munitions: drops Mavericks onto Hard Deck ships while high, or fires AMRAAMs upward while low.' },
+      { id: 'h_m2_apg73',      tier: 2, branch: true, name: 'AN/APG-73 Multi-Mode Radar', icon: 'scanner', cr: 130, prt: 2, reqAny: ['h_m1_aim9x', 'h_m1_amraam'], desc: '+1 fitted munition rank, +20% dmg, +35% speed & +30% vs Hard Deck armor & ships!' },
+      { id: 'h_m2_datalink',   tier: 2, branch: true, name: 'Link-16 Tactical Datalink', icon: 'sparrow', cr: 130, prt: 2, reqAny: ['h_m1_aim9x', 'h_m1_amraam'], desc: '+1 extra munition per salvo, +28% lock range & cyan Link-16 diamond lock rings!' },
+      { id: 'h_m3_harm',       tier: 3, name: 'Mk-83 JDAM / AGM-88 HARM', icon: 'phoenix', cr: 195, prt: 3, reqAny: ['h_m2_apg73', 'h_m2_datalink'], desc: 'Launch armed with heavy dual-altitude JDAM & HARM stand-off strike blasts (+25% vs Hard Deck)!' },
+      { id: 'h_m4_jsow',       tier: 4, branch: true, name: 'AGM-154 JSOW Cluster Bus', icon: 'phoenix', cr: 235, prt: 3, req: ['h_m3_harm'], desc: '+1 heavy strike per salvo, +24% blast radius & splits into dual-plane cluster sub-munitions!' },
+      { id: 'h_m4_wildweasel', tier: 4, branch: true, name: 'SEAD "Magnum" Rapid Bus', icon: 'sidewinder', cr: 235, prt: 3, req: ['h_m3_harm'], desc: 'SNOWBALL: -25% all munition CDs & every munition kill pulses emerald SEAD to shave cooldowns!' },
+      { id: 'h_m5_strikegroup',tier: 5, name: 'CVW-14 "Alpha Strike" Package', icon: 'phoenix', cr: 310, prt: 5, reqAny: ['h_m4_jsow', 'h_m4_wildweasel'], desc: 'CAPSTONE: +2 ranks to ALL munitions, +30% dmg & free dual-plane AMRAAM + AGM Storm!' }
     ]
   },
   a6: {

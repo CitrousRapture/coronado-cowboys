@@ -60,8 +60,17 @@ export const SECONDARY_ORDNANCE_CONFIG = Object.freeze({
 export const SECONDARY_MECHANIC_REGISTRY = Object.freeze({
   default_missiles: Object.freeze({
     id: 'default_missiles',
-    label: 'STAND-OFF ORDNANCE',
-    usesAreaBlast: true
+    label: 'STAND-OFF MUNITIONS',
+    usesAreaBlast: true,
+    groundBonusMult: 1.0,
+    crossPlaneSmart: false
+  }),
+  f18: Object.freeze({
+    id: 'f18_hybrid_agm',
+    label: 'HYBRID AGM + AAM MUNITIONS',
+    usesAreaBlast: true,
+    groundBonusMult: 1.25,
+    crossPlaneSmart: true
   })
 });
 
@@ -134,7 +143,7 @@ export function computeSecondarySalvoPlan({
     baseCount = lvl >= 6 ? 2 : 1;
     treeExtra = tb.extraTwsSalvo > 0 ? 1 : 0;
   } else {
-    // Phoenix: 1 at L1-4, 2 at L5-8, 3 at L9-10 (+1 with 6-Rail Pallet, capped at 4)
+    // Phoenix / Heavy Strike: 1 at L1-4, 2 at L5-8, 3 at L9-10 (+1 with 6-Rail/JSOW Pallet, capped at 4)
     baseCount = lvl >= 9 ? 3 : (lvl >= 5 ? 2 : 1);
     treeExtra = tb.hasSixPallet ? 1 : 0;
   }
@@ -143,20 +152,23 @@ export function computeSecondarySalvoPlan({
   const directDmg = Math.round((spec.baseDmg + (lvl - 1) * spec.dmgPerLvl) * dmgMult);
   const blastMult = (slot === 'phoenix' && tb.hasSixPallet) ? 1.24 : 1.0;
   const blastR = Math.round((spec.baseBlastR + (lvl - 1) * spec.blastPerLvl) * blastMult);
+  const groundBonusMult = mechanic.groundBonusMult || 1.0;
 
   const isS4 = aircraftId === 's4';
+  const isF18 = aircraftId === 'f18';
   if (slot === 'sidewinder') {
     return {
       slot,
       mechanicId: mechanic.id,
       airOnly: planePolicy.airOnly,
+      groundBonusMult,
       count,
       cooldownSec,
       directDmg,
       blastR,
       splashDmgRatio: spec.splashDmgRatio,
-      ringColor: isS4 ? '#34d399' : '#fb923c',
-      burstColor: isS4 ? '#a855f7' : '#fb923c',
+      ringColor: isS4 ? '#34d399' : (isF18 ? '#f59e0b' : '#fb923c'),
+      burstColor: isS4 ? '#a855f7' : (isF18 ? '#f59e0b' : '#fb923c'),
       burstColor2: isS4 ? '#34d399' : '#fde047',
       burstKind: isS4 ? 'singularity' : 'flak',
       spawnSubs: false,
@@ -169,13 +181,14 @@ export function computeSecondarySalvoPlan({
       slot,
       mechanicId: mechanic.id,
       airOnly: planePolicy.airOnly,
+      groundBonusMult,
       count,
       cooldownSec,
       directDmg,
       blastR,
       splashDmgRatio: spec.splashDmgRatio,
-      ringColor: isS4 ? '#e879f9' : '#38bdf8',
-      burstColor: isS4 ? '#e879f9' : '#38bdf8',
+      ringColor: isS4 ? '#e879f9' : (isF18 ? '#38bdf8' : '#38bdf8'),
+      burstColor: isS4 ? '#e879f9' : (isF18 ? '#fb923c' : '#38bdf8'),
       burstColor2: isS4 ? '#34d399' : '#bae6fd',
       burstKind: isS4 ? 'singularity' : 'detonation',
       spawnSubs: false,
@@ -187,14 +200,15 @@ export function computeSecondarySalvoPlan({
     slot: 'phoenix',
     mechanicId: mechanic.id,
     airOnly: planePolicy.airOnly,
+    groundBonusMult,
     count,
     cooldownSec,
     directDmg,
     blastR,
     splashDmgRatio: spec.splashDmgRatio,
-    ringColor: isS4 ? '#34d399' : '#fde047',
-    burstColor: isS4 ? '#a855f7' : '#facc15',
-    burstColor2: isS4 ? '#34d399' : '#f97316',
+    ringColor: isS4 ? '#34d399' : (isF18 ? '#f97316' : '#fde047'),
+    burstColor: isS4 ? '#a855f7' : (isF18 ? '#f97316' : '#facc15'),
+    burstColor2: isS4 ? '#34d399' : '#fde047',
     burstKind: isS4 ? 'singularity' : 'detonation',
     spawnSubs: Boolean(tb.hasSixPallet),
     subSeekerCount: tb.hasSixPallet ? Math.min(config.procs.maxSubSeekers, Math.max(1, (tb.subSeekerCount || 2) - 1)) : 0,

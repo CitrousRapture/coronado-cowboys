@@ -58,8 +58,14 @@ test('F-14A Tomcat munitions strictly hit Angels 20 (plane 1) only; hybrid airfr
   assert.equal(f18Policy.airOnly, false);
   assert.equal(canMunitionTargetEnemy('f18', 1), true);
   assert.equal(canMunitionTargetEnemy('f18', 0), true);
+  const f18Mech = getAirframeSecondaryMechanic('f18');
+  assert.equal(f18Mech.id, 'f18_hybrid_agm');
+  assert.ok(f18Mech.groundBonusMult >= 1.2, 'F/A-18C hybrid AGM munitions should carry a Hard Deck bonus multiplier');
   for (const slot of ['sidewinder', 'sparrow', 'phoenix']) {
-    assert.equal(computeSecondarySalvoPlan({ slot, level: 3, aircraftId: 'f18' }).airOnly, false);
+    const plan = computeSecondarySalvoPlan({ slot, level: 3, aircraftId: 'f18' });
+    assert.equal(plan.airOnly, false);
+    assert.equal(plan.mechanicId, 'f18_hybrid_agm');
+    assert.ok(plan.groundBonusMult >= 1.2);
   }
 });
 
