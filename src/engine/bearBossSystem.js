@@ -91,10 +91,10 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
   }),
   enrageBannerText: 'In Soviet Russia... Bear Hunt YOU!',
   deathSequence: Object.freeze({
-    durationSec: 11.0,
+    durationSec: 11.2,
     breakupEndSec: 2.2,
-    spiralEndSec: 8.2,
-    splashEndSec: 9.5,
+    spiralEndSec: 8.3,
+    splashEndSec: 9.6,
     minScale: 0.36
   }),
   ditchedLandmark: Object.freeze({

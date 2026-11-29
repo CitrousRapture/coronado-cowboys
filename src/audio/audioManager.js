@@ -17,7 +17,9 @@ export const BGM_TRACKS = Object.freeze({
   boss_naval2: 'assets/bgm_boss_naval2.mp3',
   boss_naval3: 'assets/bgm_boss_naval3.mp3',
   boss_naval4: 'assets/bgm_boss_naval4.mp3',
-  boss_victory:'assets/bgm_boss_victory.mp3'
+  bear_boss:   'assets/bgm_bear_boss.mp3',
+  bear_victory:'assets/bgm_bear_victory.mp3',
+  boss_victory:'assets/bgm_bear_victory.mp3'
 });
 
 export const STREAK_ARPEGGIO_SCALE = Object.freeze([
@@ -587,16 +589,24 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.55, 0.24, 4200, 900, 'highpass', 0.7, 'sfx', 0.06, 'white', false, true);
     },
     bossVictoryFanfare() {
-      // Plays custom assets/bgm_boss_victory.mp3 when present; otherwise synthesizes a crisp ~11s victory fanfare
+      // Plays custom assets/bgm_bear_victory.mp3 (11.16s) synced with the Bear ditching cutscene; falls back to synth if blocked
       if (bgmEl) {
         try {
+          queuedNextTrackKey = null;
+          currentTrackKey = 'bear_victory';
           bgmEl.pause();
           bgmEl.loop = false;
-          bgmEl.src = BGM_TRACKS.boss_victory;
+          bgmEl.src = BGM_TRACKS.bear_victory;
+          bgmEl.load();
           bgmEl.currentTime = 0;
-          const p = bgmEl.play();
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => this._playSynthVictoryFanfare());
+          bgmBaseVolume = 0.46;
+          applyGainLevels();
+          bgmEl.playbackRate = 1.0;
+          if (!muted) {
+            const p = bgmEl.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(() => this._playSynthVictoryFanfare());
+            }
           }
           return;
         } catch (_) {}
@@ -776,7 +786,7 @@ export function createAudioManager(options = {}) {
     },
     tickMidiScore(dt, isSuper, threatLvl) {
       if (!bgmEl) return;
-      if (bgmEl.paused && !muted && isPlaying()) {
+      if (bgmEl.paused && !(bgmEl.ended && !bgmEl.loop) && !muted && isPlaying()) {
         const p = bgmEl.play();
         if (p && p.catch) p.catch(() => {});
       }

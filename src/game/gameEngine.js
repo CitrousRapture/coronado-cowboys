@@ -3709,7 +3709,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function spawnStageBoss(stageLvl) {
         const cfg = getStageBossCfg(stageLvl);
         if (!cfg) return;
-        clearArenaForBoss(cfg.bossMusic || ('boss_air' + Math.min(4, Math.max(1, stageLvl))));
+        const bossTrack = cfg.key === 'bear'
+          ? 'bear_boss'
+          : (cfg.bossMusic || ('boss_air' + Math.min(4, Math.max(1, stageLvl))));
+        clearArenaForBoss(bossTrack);
         const p = state.player;
         const ang = p.heading + (Math.random() - 0.5) * 0.5;
         const spawnR = Math.max(W, H) * 0.48 + 50;
