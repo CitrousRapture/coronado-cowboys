@@ -9,12 +9,12 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-DNc3XvYR.js"></script>
+  <script type="module" crossorigin src="./bundle/index-Ab2BA8GZ.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-CEQhMapy.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-data-DYWGZdCK.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-data-sZIuMFOv.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-OKPgDfE2.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-BHxfo_lY.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -953,14 +953,20 @@
 
   <!-- LEVEL-UP ORDNANCE MODAL -->
   <div id="upgradeOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border-amber-400/55 my-auto">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl border-amber-400/55 my-auto">
       <div class="text-center mb-4">
-        <div class="inline-block px-3 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 font-arcade text-[11px] font-bold tracking-widest mb-1">
+        <div id="upgradeModalBadge" class="inline-block px-3 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 font-arcade text-[11px] font-bold tracking-widest mb-1">
           U.S. NAVY PROMOTION • IN-FLIGHT ORDNANCE
         </div>
         <h2 id="upgradeModalTitle" class="font-arcade text-xl sm:text-2xl font-black text-white tracking-wide">ARM F-14A TOMCAT LOADOUT</h2>
       </div>
       <div id="upgradeCards" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+      <div class="mt-4 pt-3 border-t border-slate-700/70 flex flex-wrap items-center justify-between gap-2">
+        <span id="upgradeHotkeyHint" class="font-arcade text-[10px] text-slate-400 tracking-wider">KEYS [1 / 2 / 3] SELECT • [R] RE-ROLL</span>
+        <button id="rerollUpgradeBtn" type="button" class="btn-navy px-4 py-2 rounded-lg font-arcade text-[11px] font-black text-amber-300 border border-amber-400/55 hover:border-amber-300 transition cursor-pointer">
+          ↻ RE-ROLL [R] • 2 FREE
+        </button>
+      </div>
     </div>
   </div>
 
