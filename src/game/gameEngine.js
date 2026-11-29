@@ -12143,10 +12143,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
         if (mode === 'minigame_oclub') {
+          if (gpFrame.pressed.pause) {
+            AudioFX.click();
+            openStoryHub();
+            AudioFX.playTrack('menu', false);
+            return;
+          }
           if (gpFrame.pressed.lane0) triggerOClubLane(0);
           if (gpFrame.pressed.lane1) triggerOClubLane(1);
           if (gpFrame.pressed.lane2) triggerOClubLane(2);
           if (gpFrame.pressed.lane3) triggerOClubLane(3);
+          return;
+        }
+        if (mode === 'minigame_ninja' || mode === 'minigame_volleyball') {
+          if (gpFrame.pressed.pause) {
+            AudioFX.click();
+            openStoryHub();
+            AudioFX.playTrack('menu', false);
+          }
           return;
         }
 
@@ -12577,20 +12591,44 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const _nLeft = document.getElementById('ninjaLeftBtn');
       const _nRight = document.getElementById('ninjaRightBtn');
       const _nBoost = document.getElementById('ninjaBoostBtn');
+      let _nSteerPointerId = null;
+      let _nBoostPointerId = null;
       if (_nLeft) {
-        _nLeft.addEventListener('pointerdown', (e) => { e.stopPropagation(); ninjaTouchSteer = -1; });
-        _nLeft.addEventListener('pointerup', () => { if (ninjaTouchSteer < 0) ninjaTouchSteer = 0; });
-        _nLeft.addEventListener('pointercancel', () => { ninjaTouchSteer = 0; });
+        _nLeft.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          _nSteerPointerId = e.pointerId;
+          try { _nLeft.setPointerCapture(e.pointerId); } catch (_) {}
+          ninjaTouchSteer = -1;
+        });
+        const relL = (e) => { if (_nSteerPointerId === null || e.pointerId === _nSteerPointerId) { _nSteerPointerId = null; if (ninjaTouchSteer < 0) ninjaTouchSteer = 0; } };
+        _nLeft.addEventListener('pointerup', relL);
+        _nLeft.addEventListener('pointercancel', relL);
+        _nLeft.addEventListener('lostpointercapture', relL);
       }
       if (_nRight) {
-        _nRight.addEventListener('pointerdown', (e) => { e.stopPropagation(); ninjaTouchSteer = 1; });
-        _nRight.addEventListener('pointerup', () => { if (ninjaTouchSteer > 0) ninjaTouchSteer = 0; });
-        _nRight.addEventListener('pointercancel', () => { ninjaTouchSteer = 0; });
+        _nRight.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          _nSteerPointerId = e.pointerId;
+          try { _nRight.setPointerCapture(e.pointerId); } catch (_) {}
+          ninjaTouchSteer = 1;
+        });
+        const relR = (e) => { if (_nSteerPointerId === null || e.pointerId === _nSteerPointerId) { _nSteerPointerId = null; if (ninjaTouchSteer > 0) ninjaTouchSteer = 0; } };
+        _nRight.addEventListener('pointerup', relR);
+        _nRight.addEventListener('pointercancel', relR);
+        _nRight.addEventListener('lostpointercapture', relR);
       }
       if (_nBoost) {
-        _nBoost.addEventListener('pointerdown', (e) => { e.stopPropagation(); AudioFX.unlock(); ninjaTouchBoost = true; });
-        _nBoost.addEventListener('pointerup', () => { ninjaTouchBoost = false; });
-        _nBoost.addEventListener('pointercancel', () => { ninjaTouchBoost = false; });
+        _nBoost.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          AudioFX.unlock();
+          _nBoostPointerId = e.pointerId;
+          try { _nBoost.setPointerCapture(e.pointerId); } catch (_) {}
+          ninjaTouchBoost = true;
+        });
+        const relB = (e) => { if (_nBoostPointerId === null || e.pointerId === _nBoostPointerId) { _nBoostPointerId = null; ninjaTouchBoost = false; } };
+        _nBoost.addEventListener('pointerup', relB);
+        _nBoost.addEventListener('pointercancel', relB);
+        _nBoost.addEventListener('lostpointercapture', relB);
       }
 
       const _closeLb = document.getElementById('closeLeaderboardBtn');
@@ -14688,6 +14726,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let ninjaTouchSteer = 0;
       let ninjaTouchBoost = false;
 
+      function syncMiniGameTouchHud(mode) {
+        ninjaTouchSteer = 0;
+        ninjaTouchBoost = false;
+        const nh = document.getElementById('ninjaControlsHud');
+        const nb = document.getElementById('ninjaBoostBtn');
+        const showTouch = isMobileTouchViewport();
+        if (nh) {
+          if (showTouch && (mode === 'minigame_ninja' || mode === 'minigame_volleyball')) {
+            nh.classList.remove('hidden');
+          } else {
+            nh.classList.add('hidden');
+          }
+        }
+        if (nb) {
+          nb.textContent = mode === 'minigame_volleyball' ? '🏐 JUMP / SPIKE' : '⚡ WHEELIE NITRO';
+        }
+      }
+
       function startNinjaMiniGame() {
         hideAllMajorOverlays();
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
@@ -14703,6 +14759,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           bikeVx: 0,
           speed: 78,       // MPH (max ~155 normal, ~195 turbo wheelie!)
           nitro: 100,
+          nitroCount: 0,
           boosting: false,
           wheelie: 0,
           hitCooldown: 0,
@@ -14712,14 +14769,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           f14Lift: 0,
           obstacles: [],
           nitros: [],
+          sparks: [],
           spawnTimer: 0.7,
           nitroTimer: 1.4,
           finished: false,
           finishTimer: 0,
           won: false
         };
-        const nh = document.getElementById('ninjaControlsHud');
-        if (nh) nh.classList.remove('hidden');
+        syncMiniGameTouchHud('minigame_ninja');
         const ex = document.getElementById('minigameExitBtn');
         if (ex) ex.classList.remove('hidden');
         AudioFX.playTrack('menu', false);
@@ -14733,9 +14790,29 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ns.shake = Math.max(0, ns.shake - dt * 22);
         if (ns.hitCooldown > 0) ns.hitCooldown = Math.max(0, ns.hitCooldown - dt);
 
+        // Step exhaust/boost sparks
+        for (let i = ns.sparks.length - 1; i >= 0; i--) {
+          const sp = ns.sparks[i];
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.life -= dt;
+          if (sp.life <= 0) ns.sparks.splice(i, 1);
+        }
+
         if (ns.finished) {
           ns.finishTimer += dt;
           ns.f14Lift = Math.min(1, ns.f14Lift + dt * 0.9);
+          if (ns.won && Math.random() < 0.35 && ns.sparks.length < 48) {
+            ns.sparks.push({
+              x: ns.bikeX + (Math.random() - 0.5) * 0.16,
+              y: 0.72 + (Math.random() - 0.5) * 0.08,
+              vx: (Math.random() - 0.5) * 0.5,
+              vy: -0.35 - Math.random() * 0.35,
+              life: 0.45,
+              maxLife: 0.45,
+              color: Math.random() < 0.5 ? '#fde047' : '#38bdf8'
+            });
+          }
           if (ns.finishTimer >= 1.55) {
             finishNinjaMiniGame();
           }
@@ -14748,13 +14825,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (keys['ArrowRight'] || keys['KeyD']) steer += 1;
         steer = Math.max(-1, Math.min(1, steer));
 
-        const wantBoost = ninjaTouchBoost || Boolean(keys['ShiftLeft'] || keys['ShiftRight'] || keys['Space'] || keys['ArrowUp'] || keys['KeyW'] || (gpFrame.connected && gpFrame.held.boost));
+        const wantBoost = ninjaTouchBoost || Boolean(keys['ShiftLeft'] || keys['ShiftRight'] || keys['Space'] || keys['ArrowUp'] || keys['KeyW'] || (gpFrame.connected && (gpFrame.held.boost || gpFrame.held.confirm)));
         ns.boosting = wantBoost && ns.nitro > 2 && ns.hitCooldown <= 0;
 
         if (ns.boosting) {
           ns.nitro = Math.max(0, ns.nitro - 38 * dt);
           ns.wheelie = Math.min(1, ns.wheelie + dt * 7);
           ns.speed += (196 - ns.speed) * Math.min(1, dt * 3.8);
+          if (ns.sparks.length < 48 && Math.random() < 0.72) {
+            ns.sparks.push({
+              x: ns.bikeX + (Math.random() - 0.5) * 0.05,
+              y: 0.81,
+              vx: (Math.random() - 0.5) * 0.32,
+              vy: 0.45 + Math.random() * 0.4,
+              life: 0.28,
+              maxLife: 0.28,
+              color: Math.random() < 0.6 ? '#38bdf8' : '#fde047'
+            });
+          }
         } else {
           ns.nitro = Math.min(100, ns.nitro + 11 * dt);
           ns.wheelie = Math.max(0, ns.wheelie - dt * 6);
@@ -14805,6 +14893,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             ns.hitCooldown = 0.55;
             ns.speed = Math.max(52, ns.speed * 0.56);
             ns.shake = 12;
+            for (let k = 0; k < 10; k++) {
+              ns.sparks.push({
+                x: ns.bikeX,
+                y: 0.78,
+                vx: (Math.random() - 0.5) * 0.9,
+                vy: (Math.random() - 0.5) * 0.6,
+                life: 0.34,
+                maxLife: 0.34,
+                color: '#f97316'
+              });
+            }
             AudioFX.playerHit();
           }
           if (ob.y > 1.2) ns.obstacles.splice(i, 1);
@@ -14815,8 +14914,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           nt.y += scrollRate * dt;
           if (!nt.got && Math.abs(nt.y - 0.78) < 0.075 && Math.abs(nt.lane - ns.bikeX) < 0.28) {
             nt.got = true;
+            ns.nitroCount = (ns.nitroCount || 0) + 1;
             ns.nitro = Math.min(100, ns.nitro + 36);
             ns.speed = Math.min(205, ns.speed + 22);
+            for (let k = 0; k < 12; k++) {
+              ns.sparks.push({
+                x: ns.bikeX,
+                y: 0.78,
+                vx: (Math.random() - 0.5) * 0.75,
+                vy: (Math.random() - 0.5) * 0.55,
+                life: 0.38,
+                maxLife: 0.38,
+                color: '#fde047'
+              });
+            }
             AudioFX.coinLoot(true);
           }
           if (nt.y > 1.2 || nt.got) ns.nitros.splice(i, 1);
@@ -14838,23 +14949,65 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.save();
         if (ns.shake > 0.2) ctx.translate((Math.random() - 0.5) * ns.shake, (Math.random() - 0.5) * ns.shake);
 
-        // 1986 Miramar Sunset Desert Backdrop
+        // 1986 Miramar Sunset Desert Backdrop + Horizon Mesa Glow
         const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-        bgGrad.addColorStop(0, '#1e1b4b');
-        bgGrad.addColorStop(0.28, '#9a3412');
-        bgGrad.addColorStop(0.55, '#b45309');
-        bgGrad.addColorStop(1, '#78350f');
+        bgGrad.addColorStop(0, '#17123b');
+        bgGrad.addColorStop(0.22, '#9a3412');
+        bgGrad.addColorStop(0.45, '#c2410c');
+        bgGrad.addColorStop(1, '#5c280b');
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Layout: Perimeter Road (Left) + Chain-Link Fence + Parallel Runway 24R (Right)
-        const roadLeft = W * 0.07;
-        const roadW = Math.min(W * 0.50, 380);
+        // Warm sunset glow halo near top horizon
+        const sunGlow = ctx.createRadialGradient(W * 0.62, 74, 8, W * 0.62, 74, Math.min(W, H) * 0.35);
+        sunGlow.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+        sunGlow.addColorStop(0.45, 'rgba(251, 146, 60, 0.22)');
+        sunGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = sunGlow;
+        ctx.fillRect(0, 54, W, H * 0.45);
+
+        // Layout: Left Desert Shoulder + Perimeter Road + Chain-Link Fence + Parallel Runway 24R + Right Progress Bar
+        const roadLeft = Math.max(46, W * 0.11);
+        const roadW = Math.min(W * 0.45, 380);
         const roadCenter = roadLeft + roadW * 0.5;
         const fenceX = roadLeft + roadW + 10;
         const rwyLeft = fenceX + 16;
-        const rwyW = Math.max(96, W - rwyLeft - W * 0.05);
+        const rightMargin = 46;
+        const rwyW = Math.max(94, W - rwyLeft - rightMargin);
         const rwyCenter = rwyLeft + rwyW * 0.5;
+
+        // Scrolling NAS Miramar Desert Palms & Hangar Silhouettes along Left Shoulder
+        const propOff = (ns.dist * 11) % 210;
+        for (let y = -160 + propOff; y < H + 160; y += 210) {
+          const px = roadLeft * 0.45;
+          // Palm tree silhouette
+          ctx.save();
+          ctx.translate(px, y);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+          ctx.beginPath(); ctx.ellipse(0, 6, 16, 8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#3f2010';
+          ctx.fillRect(-3, -12, 6, 16);
+          ctx.fillStyle = '#14532d';
+          for (let a = 0; a < 6; a++) {
+            const ang = (a / 6) * Math.PI * 2 + 0.3;
+            ctx.beginPath();
+            ctx.ellipse(Math.cos(ang) * 11, -12 + Math.sin(ang) * 7, 10, 3.2, ang, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+          // Hangar / Control Tower silhouette alternating on every other interval
+          if (Math.floor((y - propOff) / 210) % 2 === 0 && roadLeft > 64) {
+            ctx.save();
+            ctx.translate(px - 4, y + 102);
+            ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+            ctx.fillRect(-20, -24, 38, 48);
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.45)';
+            ctx.fillRect(-16, -20, 30, 5);
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+            ctx.fillRect(-14, -8, 26, 4);
+            ctx.restore();
+          }
+        }
 
         // Scrolling Asphalt Perimeter Road
         ctx.fillStyle = '#1e293b';
@@ -14870,6 +15023,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const lx = roadLeft + (roadW * l) / 3;
           for (let y = -64 + dashOff; y < H + 64; y += 64) {
             ctx.fillRect(lx - 2, y, 4, 30);
+          }
+        }
+
+        // High-speed motion streaks on road shoulders above 150 MPH
+        if (ns.speed > 150) {
+          const streakAlpha = Math.min(0.45, (ns.speed - 150) / 100);
+          ctx.strokeStyle = `rgba(224, 242, 254, ${streakAlpha})`;
+          ctx.lineWidth = 1.6;
+          const stOff = (ns.time * 920) % 120;
+          for (let s = 0; s < 8; s++) {
+            const sy = ((s * 115 + stOff) % (H + 90)) - 45;
+            const sx = (s % 2 === 0) ? roadLeft + 14 + (s * 7) % 24 : roadLeft + roadW - 18 - (s * 5) % 22;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy + 36); ctx.stroke();
           }
         }
 
@@ -14892,6 +15058,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         for (let y = -90 + rDash; y < H + 90; y += 90) {
           ctx.fillRect(rwyCenter - 3, y, 6, 42);
         }
+        // Subtle runway 24R stencil mark
+        ctx.save();
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.14)';
+        ctx.font = '900 18px Orbitron, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('24R', rwyCenter, H - 24);
+        ctx.restore();
 
         // Checkered Finish Line on Road & Runway as player approaches 1,200m!
         const remM = ns.goalDist - ns.dist;
@@ -14905,11 +15078,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // Draw Golden NITRO Chevrons
+        // Draw Golden NITRO Chevrons with pulsing glow
+        const chevPulse = 0.65 + 0.35 * Math.sin(ns.time * 12);
         for (const nt of ns.nitros) {
           const nx = roadCenter + nt.lane * (roadW * 0.44);
           const ny = nt.y * H;
           ctx.save(); ctx.translate(nx, ny);
+          ctx.fillStyle = `rgba(250, 204, 21, ${0.14 * chevPulse})`;
+          ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
           for (let c = -1; c <= 1; c++) {
             ctx.beginPath();
@@ -14925,6 +15101,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const oy = ob.y * H;
           ctx.save(); ctx.translate(ox, oy);
           if (ob.kind === 'truck') {
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.45)'; ctx.fillRect(-16, -24, 38, 58);
             ctx.fillStyle = '#0f172a'; ctx.fillRect(-19, -28, 38, 58);
             ctx.fillStyle = '#facc15'; ctx.fillRect(-16, -24, 32, 48);
             ctx.fillStyle = '#1e293b'; ctx.fillRect(-13, -18, 26, 11);
@@ -14940,8 +15117,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           } else {
             ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
             ctx.beginPath(); ctx.ellipse(0, 0, 22, 11, 0.15, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)'; ctx.lineWidth = 2; ctx.stroke();
           }
+          ctx.restore();
+        }
+
+        // Draw exhaust/boost sparks
+        for (const sp of ns.sparks) {
+          const sx = roadCenter + sp.x * (roadW * 0.44);
+          const sy = sp.y * H;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+          ctx.fillStyle = sp.color;
+          ctx.beginPath(); ctx.arc(sx, sy, 3.2, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
 
@@ -14953,11 +15141,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.translate(rwyCenter, f14Y);
           const fScale = 1 + ns.f14Lift * 0.45;
           ctx.scale(fScale, fScale);
+          // Ground shadow offset as it lifts off
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.34)';
+          ctx.beginPath(); ctx.ellipse(10 + ns.f14Lift * 18, 10 + ns.f14Lift * 24, 34, 42, 0, 0, Math.PI * 2); ctx.fill();
           // Twin Afterburner Plumes!
           const flk = 0.75 + Math.sin(ns.time * 48) * 0.25;
           for (const ex of [-11, 11]) {
             ctx.fillStyle = '#38bdf8';
-            ctx.beginPath(); ctx.moveTo(ex - 5, 36); ctx.lineTo(ex + 5, 36); ctx.lineTo(ex, 36 + 38 * flk); ctx.closePath(); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(ex - 5, 36); ctx.lineTo(ex + 5, 36); ctx.lineTo(ex, 36 + 40 * flk); ctx.closePath(); ctx.fill();
             ctx.fillStyle = '#fef08a';
             ctx.beginPath(); ctx.moveTo(ex - 2.5, 36); ctx.lineTo(ex + 2.5, 36); ctx.lineTo(ex, 36 + 22 * flk); ctx.closePath(); ctx.fill();
           }
@@ -14977,16 +15168,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.rotate(ns.bikeVx * 0.14);
         const wScale = 1 + ns.wheelie * 0.14;
         ctx.scale(wScale, wScale);
+        // Bike ground shadow
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.44)';
+        ctx.beginPath(); ctx.ellipse(3, 5, 11, 24, 0, 0, Math.PI * 2); ctx.fill();
         // Headlight cone
         const hlGrad = ctx.createLinearGradient(0, -18, 0, -110);
-        hlGrad.addColorStop(0, 'rgba(254, 249, 195, 0.42)');
+        hlGrad.addColorStop(0, 'rgba(254, 249, 195, 0.45)');
         hlGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
         ctx.fillStyle = hlGrad;
         ctx.beginPath(); ctx.moveTo(-6, -18); ctx.lineTo(6, -18); ctx.lineTo(26, -110); ctx.lineTo(-26, -110); ctx.closePath(); ctx.fill();
         // Turbo exhaust flame on wheelie!
         if (ns.boosting) {
           ctx.fillStyle = '#38bdf8';
-          ctx.beginPath(); ctx.moveTo(-4, 24); ctx.lineTo(4, 24); ctx.lineTo(0, 48 + Math.random() * 14); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(-5, 24); ctx.lineTo(5, 24); ctx.lineTo(0, 50 + Math.random() * 16); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath(); ctx.moveTo(-2.5, 24); ctx.lineTo(2.5, 24); ctx.lineTo(0, 36 + Math.random() * 8); ctx.closePath(); ctx.fill();
         }
         // Rear & Front Tires
         ctx.fillStyle = '#0f172a';
@@ -14999,17 +15195,46 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#111827';
         ctx.fillRect(-6, -12, 12, 7);
-        // Maverick (Leather Jacket + Aviator Helmet / Fist-Pump on win!)
+        // Maverick (Leather Jacket + Aviator Shades + Victory Fist-Pump on Win!)
         ctx.fillStyle = '#78350f';
         ctx.beginPath(); ctx.ellipse(0, 2, 8, 9, 0, 0, Math.PI * 2); ctx.fill();
+        if (ns.finished && ns.won) {
+          const pumpWave = Math.sin(ns.finishTimer * 18) * 3;
+          ctx.strokeStyle = '#78350f'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(15, -15 + pumpWave); ctx.stroke();
+          ctx.fillStyle = '#f0b27a';
+          ctx.beginPath(); ctx.arc(16, -17 + pumpWave, 3.8, 0, Math.PI * 2); ctx.fill();
+        }
         ctx.fillStyle = '#f8fafc';
         ctx.beginPath(); ctx.arc(0, -3, 5.5, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(-4, -6, 8, 3);
         ctx.restore();
 
-        // Retro Arcade Top HUD Strip
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+        // Vertical Right-Margin Race Progress Tracker (BIKE vs F-14A -> 1,200m)
+        const trkX = W - 24;
+        const trkTop = 76;
+        const trkBot = H - 30;
+        const trkH = Math.max(80, trkBot - trkTop);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.roundRect(trkX - 11, trkTop - 10, 22, trkH + 20, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.85)';
+        ctx.fillRect(trkX - 7, trkTop - 3, 14, 3);
+        const bikeP = Math.max(0, Math.min(1, ns.dist / ns.goalDist));
+        const jetP = Math.max(0, Math.min(1, ns.f14Dist / ns.goalDist));
+        const bikeMarkY = trkBot - bikeP * trkH;
+        const jetMarkY = trkBot - jetP * trkH;
+        // F-14 cyan dot
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(trkX + 4, jetMarkY, 4.5, 0, Math.PI * 2); ctx.fill();
+        // Bike gold dot
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(trkX - 4, bikeMarkY, 4.8, 0, Math.PI * 2); ctx.fill();
+
+        // Retro Arcade Top HUD Strip (cleared of top-right #minigameExitBtn)
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
         ctx.fillRect(0, 0, W, 54);
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
         ctx.lineWidth = 2;
@@ -15024,21 +15249,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const gap = Math.round(ns.dist - ns.f14Dist);
         ctx.fillText(`DIST: ${Math.min(ns.goalDist, Math.round(ns.dist))}/${ns.goalDist}m  •  VS F-14: ${gap >= 0 ? '+' : ''}${gap}m`, 14, 41);
 
-        // Nitro Bar (Top Right)
-        const nbW = Math.min(130, W * 0.28);
-        const nbX = W - nbW - 14;
-        ctx.fillStyle = '#0f172a'; ctx.fillRect(nbX, 16, nbW, 12);
+        // Nitro Bar positioned safely left of #minigameExitBtn
+        const nbW = Math.min(126, W * 0.22);
+        const nbX = W - nbW - 142;
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(nbX, 14, nbW, 12);
         ctx.fillStyle = ns.boosting ? '#f43f5e' : '#38bdf8';
-        ctx.fillRect(nbX, 16, nbW * (ns.nitro / 100), 12);
-        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.5; ctx.strokeRect(nbX, 16, nbW, 12);
+        ctx.fillRect(nbX, 14, nbW * (ns.nitro / 100), 12);
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.5; ctx.strokeRect(nbX, 14, nbW, 12);
         ctx.font = '800 9px Orbitron, sans-serif';
         ctx.textAlign = 'right';
         ctx.fillStyle = '#e2e8f0';
         const _njG = getActiveGlyphs();
-        ctx.fillText(_njG.scheme === 'kbm' ? 'NITRO (SHIFT / SPACE)' : `NITRO (${_njG.afterburner} / ${_njG.confirm})`, W - 14, 42);
+        ctx.fillText(_njG.scheme === 'kbm' ? 'NITRO (SHIFT / SPACE)' : `NITRO (${_njG.afterburner} / ${_njG.confirm})`, nbX + nbW, 41);
 
         if (ns.finished) {
-          ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
           ctx.fillRect(0, H * 0.36, W, 92);
           ctx.font = '900 24px Orbitron, sans-serif';
           ctx.textAlign = 'center';
@@ -15051,13 +15276,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function finishNinjaMiniGame() {
         const ns = ninjaState;
         const won = !!(ns && ns.won);
-        const nh = document.getElementById('ninjaControlsHud');
-        if (nh) nh.classList.add('hidden');
+        syncMiniGameTouchHud(null);
         const ex = document.getElementById('minigameExitBtn');
         if (ex) ex.classList.add('hidden');
         if (state) state.mode = 'title';
         const sp = getStoryProgress();
-        const grade = won ? (ns.dist - ns.f14Dist > 45 ? 'GOLD ACE' : 'SILVER') : 'BRONZE';
+        const leadDist = ns ? (ns.dist - ns.f14Dist) : 0;
+        const grade = computeNinjaGrade({ won, leadDist, nitroCount: ns ? (ns.nitroCount || 0) : 0 });
         sp.mg1Best = pickBestStoryGrade(sp.mg1Best, grade);
         saveProfile();
 
@@ -15068,7 +15293,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           desc: won
             ? 'Maverick pumps his fist as the F-14A roars overhead into the Miramar sunset! Welcome to Fightertown USA.'
             : 'The Tomcat rotated just ahead of your GPZ900R! Hit those golden Nitro chevrons and pop Turbo Wheelies to beat it to liftoff!',
-          stats: `TOP RUN: 1,200m • VS F-14 MARGIN: ${Math.round(ns.dist - ns.f14Dist)}m • RANK: ${grade}`,
+          stats: `TOP RUN: 1,200m • VS F-14 MARGIN: ${Math.round(leadDist)}m • NITROS: ${ns ? (ns.nitroCount || 0) : 0} • RANK: ${grade}`,
           primaryText: 'NEXT: MISSION 2 (FIGHTERTOWN HOP 1) ▶',
           onPrimary: () => startStoryMission2(),
           replayText: '↺ RACE AGAIN',
@@ -15092,11 +15317,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         vballState = {
           time: 0,
           scoreL: 0, scoreR: 0, goalPts: 5,
+          spikes: 0,
+          puffs: [],
           serveTimer: 0.9, serveSide: -1,
-          mav: { x: -0.45, y: 0, vy: 0, hitAnim: 0 },
-          goose: { x: -0.78, y: 0, vy: 0, hitAnim: 0 },
-          ice: { x: 0.45, y: 0, vy: 0, hitAnim: 0 },
-          slider: { x: 0.78, y: 0, vy: 0, hitAnim: 0 },
+          mav: { x: -0.45, y: 0, vy: 0, hitAnim: 0, facing: 1 },
+          goose: { x: -0.78, y: 0, vy: 0, hitAnim: 0, facing: 1 },
+          ice: { x: 0.45, y: 0, vy: 0, hitAnim: 0, facing: -1 },
+          slider: { x: 0.78, y: 0, vy: 0, hitAnim: 0, facing: -1 },
           ball: { x: -0.45, y: 0.55, vx: 0, vy: 0, spin: 0, spike: false, trail: [] },
           banner: 'FIRST TO 5! A/D MOVE • SPACE/W JUMP & POWER SPIKE!',
           bannerTimer: 2.8,
@@ -15104,12 +15331,27 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           finished: false,
           finishTimer: 0
         };
-        const nh = document.getElementById('ninjaControlsHud');
-        if (nh) nh.classList.remove('hidden');
+        syncMiniGameTouchHud('minigame_volleyball');
         const ex = document.getElementById('minigameExitBtn');
         if (ex) ex.classList.remove('hidden');
         AudioFX.playTrack('miramar', false);
         AudioFX.armed();
+      }
+
+      function spawnVballPuff(vs, nx, ny, color, count = 6) {
+        if (!vs || !vs.puffs) return;
+        for (let i = 0; i < count && vs.puffs.length < 48; i++) {
+          vs.puffs.push({
+            x: nx + (Math.random() - 0.5) * 0.04,
+            y: ny,
+            vx: (Math.random() - 0.5) * 0.55,
+            vy: 0.18 + Math.random() * 0.35,
+            r: 3 + Math.random() * 4,
+            life: 0.38,
+            maxLife: 0.38,
+            color
+          });
+        }
       }
 
       function updateVolleyballMiniGame(dt) {
@@ -15118,6 +15360,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         vs.time += dt;
         if (vs.shake > 0) vs.shake = Math.max(0, vs.shake - dt * 28);
         if (vs.bannerTimer > 0) vs.bannerTimer = Math.max(0, vs.bannerTimer - dt);
+        for (let i = vs.puffs.length - 1; i >= 0; i--) {
+          const pf = vs.puffs[i];
+          pf.x += pf.vx * dt;
+          pf.y += pf.vy * dt;
+          pf.vy -= 0.9 * dt;
+          pf.life -= dt;
+          if (pf.life <= 0) vs.puffs.splice(i, 1);
+        }
         if (vs.finished) {
           vs.finishTimer -= dt;
           if (vs.finishTimer <= 0) finishVolleyballMiniGame();
@@ -15126,10 +15376,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         const rawSteer = (keys['ArrowRight'] || keys['KeyD'] ? 1 : 0) - (keys['ArrowLeft'] || keys['KeyA'] ? 1 : 0) + ninjaTouchSteer + (gpFrame.connected ? gpFrame.moveX : 0);
         const steer = Math.max(-1, Math.min(1, rawSteer));
-        const wantJump = !!(keys['Space'] || keys['KeyW'] || keys['ArrowUp'] || ninjaTouchBoost || (gpFrame.connected && gpFrame.held.jump));
+        const wantJump = !!(keys['Space'] || keys['KeyW'] || keys['ArrowUp'] || ninjaTouchBoost || (gpFrame.connected && (gpFrame.held.jump || gpFrame.held.boost || gpFrame.pressed.confirm)));
         vs.mav.x = Math.max(-0.92, Math.min(-0.08, vs.mav.x + steer * 1.15 * dt));
         if (wantJump && vs.mav.y <= 0.001) {
           vs.mav.vy = 1.65;
+          spawnVballPuff(vs, vs.mav.x, 0.01, '#f3d9a4', 6);
           AudioFX.click();
         }
 
@@ -15148,10 +15399,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         for (const pl of [vs.mav, vs.goose, vs.ice, vs.slider]) {
           if (pl.hitAnim > 0) pl.hitAnim = Math.max(0, pl.hitAnim - dt * 4);
+          const wasAir = pl.y > 0.02;
           if (pl.y > 0 || pl.vy > 0) {
             pl.y += pl.vy * dt;
             pl.vy -= 4.4 * dt;
-            if (pl.y <= 0) { pl.y = 0; pl.vy = 0; }
+            if (pl.y <= 0) {
+              pl.y = 0; pl.vy = 0;
+              if (wasAir) spawnVballPuff(vs, pl.x, 0.01, '#e7c68c', 5);
+            }
           }
         }
 
@@ -15173,8 +15428,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         b.vy -= 2.35 * dt;
         b.spin += b.vx * dt * 10;
         if (b.spike) {
-          b.trail.push({ x: b.x, y: b.y, life: 0.22 });
-          if (b.trail.length > 12) b.trail.shift();
+          b.trail.push({ x: b.x, y: b.y, life: 0.24 });
+          if (b.trail.length > 14) b.trail.shift();
         }
         for (let i = b.trail.length - 1; i >= 0; i--) {
           b.trail[i].life -= dt;
@@ -15204,9 +15459,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             b.y = Math.max(b.y, pl.y + 0.25);
             b.spike = powerSpike;
             if (powerSpike) {
+              vs.spikes = (vs.spikes || 0) + 1;
               vs.shake = 10;
               vs.banner = '★ POWER SPIKE! ★';
               vs.bannerTimer = 1.2;
+              spawnVballPuff(vs, b.x, b.y, '#fde047', 10);
               AudioFX.hit('missile');
             } else {
               AudioFX.hit('gun');
@@ -15219,6 +15476,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         hitCheck(vs.slider, false, false);
 
         if (b.y <= 0.05) {
+          spawnVballPuff(vs, b.x, 0.02, '#fef08a', 8);
           if (b.x > 0) {
             vs.scoreL++;
             vs.serveSide = -1;
@@ -15250,23 +15508,69 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const sandY = H * 0.76;
         const skyG = ctx.createLinearGradient(0, 0, 0, sandY);
         skyG.addColorStop(0, '#0f172a');
-        skyG.addColorStop(0.42, '#1d4ed8');
-        skyG.addColorStop(0.76, '#f97316');
+        skyG.addColorStop(0.38, '#1e3a8a');
+        skyG.addColorStop(0.72, '#ea580c');
         skyG.addColorStop(1, '#fde047');
         ctx.fillStyle = skyG;
         ctx.fillRect(0, 0, W, sandY);
 
-        const sunX = W * 0.5, sunY = sandY * 0.68, sunR = Math.min(W, H) * 0.14;
-        ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+        // Retro Synthwave Sunset Sun
+        const sunX = W * 0.5, sunY = sandY * 0.66, sunR = Math.min(W, H) * 0.145;
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.88)';
         ctx.beginPath(); ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#f97316';
-        for (let s = 0; s < 4; s++) ctx.fillRect(sunX - sunR, sunY + s * 12, sunR * 2, 4);
+        ctx.fillStyle = '#ea580c';
+        for (let s = 0; s < 4; s++) ctx.fillRect(sunX - sunR, sunY + s * 11, sunR * 2, 3.5);
 
-        ctx.fillStyle = '#0c4a6e';
-        ctx.fillRect(0, sandY - 26, W, 26);
-        ctx.fillStyle = '#e7c68c';
+        // Animated Pacific Ocean Surf Band + Golden Sun Glints
+        const seaTop = sandY - 30;
+        const seaG = ctx.createLinearGradient(0, seaTop, 0, sandY);
+        seaG.addColorStop(0, '#0c4a6e');
+        seaG.addColorStop(1, '#0284c7');
+        ctx.fillStyle = seaG;
+        ctx.fillRect(0, seaTop, W, 30);
+        for (let r = 0; r < 14; r++) {
+          const rx = ((r * 97 + vs.time * (18 + (r % 3) * 8)) % (W + 80)) - 40;
+          const ry = seaTop + 6 + (r % 4) * 5;
+          ctx.fillStyle = r % 2 === 0 ? 'rgba(254, 240, 138, 0.45)' : 'rgba(186, 230, 253, 0.35)';
+          ctx.fillRect(rx, ry, 28 + (r % 3) * 14, 2);
+        }
+        // White ocean foam line lapping onto sand
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.55)';
+        const foamWave = Math.sin(vs.time * 2.6) * 2.5;
+        ctx.fillRect(0, sandY - 3 + foamWave, W, 3);
+
+        // Swaying Coastal Palm Tree Silhouettes flanking the beach
+        const drawBeachPalm = (px, dir, heightScale) => {
+          const sway = Math.sin(vs.time * 1.9 + px * 0.01) * 7;
+          const topX = px + dir * 24 + sway;
+          const topY = sandY - H * 0.34 * heightScale;
+          ctx.save();
+          ctx.strokeStyle = '#1e1b4b';
+          ctx.lineWidth = 10 * heightScale;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(px, sandY + 4);
+          ctx.quadraticCurveTo(px + dir * 6, sandY - H * 0.17 * heightScale, topX, topY);
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          for (let f = 0; f < 6; f++) {
+            const ang = (f / 6) * Math.PI * 2 + sway * 0.015;
+            ctx.beginPath();
+            ctx.ellipse(topX + Math.cos(ang) * 24 * heightScale, topY + Math.sin(ang) * 12 * heightScale, 26 * heightScale, 5.5 * heightScale, ang, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        };
+        drawBeachPalm(W * 0.04, 1, 1.0);
+        drawBeachPalm(W * 0.96, -1, 0.95);
+
+        // Golden Coronado Beach Sand
+        const sandG = ctx.createLinearGradient(0, sandY, 0, H);
+        sandG.addColorStop(0, '#eab676');
+        sandG.addColorStop(1, '#c8924d');
+        ctx.fillStyle = sandG;
         ctx.fillRect(0, sandY, W, H - sandY);
-        ctx.fillStyle = '#d4a359';
+        ctx.fillStyle = 'rgba(180, 120, 48, 0.45)';
         ctx.fillRect(0, sandY, W, 6);
 
         const courtW = Math.min(W * 0.88, 760);
@@ -15274,46 +15578,115 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const toX = nx => cx + nx * (courtW * 0.5);
         const toY = ny => sandY - ny * (H * 0.56);
 
-        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+        // Court baseline tape
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(toX(-0.96), sandY + 6); ctx.lineTo(toX(0.96), sandY + 6); ctx.stroke();
+
+        // Detailed Volleyball Net (post + mesh grid + bright yellow top tape)
         const netTop = toY(0.45);
-        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 5;
+        const netBot = toY(0.14);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+        ctx.fillRect(cx - 5, netTop, 10, netBot - netTop);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
+        ctx.lineWidth = 1;
+        for (let my = netTop + 6; my < netBot; my += 8) {
+          ctx.beginPath(); ctx.moveTo(cx - 5, my); ctx.lineTo(cx + 5, my); ctx.stroke();
+        }
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.moveTo(cx, sandY + 4); ctx.lineTo(cx, netTop); ctx.stroke();
-        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.moveTo(cx - 4, netTop); ctx.lineTo(cx + 4, netTop); ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(cx - 6, netTop - 2, 12, 5);
 
-        const drawPlayer = (pl, label, shortsCol, skinCol, shades) => {
+        // Athletic 16-Bit Silhouette Volleyball Players (tapered torso, dynamic jump/spike arms, aviator shades)
+        const drawPlayer = (pl, label, shortsCol, accentCol, skinCol, facing) => {
           const px = toX(pl.x), py = toY(pl.y);
+          const airborne = pl.y > 0.04;
+          const spiking = pl.hitAnim > 0.25 || pl.y > 0.18;
+          // Sand shadow
           ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-          ctx.beginPath(); ctx.ellipse(px, sandY + 4, Math.max(8, 18 - pl.y * 10), 5, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = skinCol;
-          ctx.fillRect(px - 8, py - 16, 5, 16); ctx.fillRect(px + 3, py - 16, 5, 16);
-          ctx.fillStyle = shortsCol;
-          ctx.fillRect(px - 10, py - 26, 20, 12);
-          ctx.fillStyle = skinCol;
-          ctx.fillRect(px - 9, py - 44, 18, 18);
-          const armUp = (pl.y > 0.08 || pl.hitAnim > 0.2) ? -14 : 4;
-          ctx.fillRect(px - 14, py - 42 + armUp, 5, 16);
-          ctx.fillRect(px + 9, py - 42 + armUp, 5, 16);
-          ctx.beginPath(); ctx.arc(px, py - 52, 8.5, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = shades;
-          ctx.fillRect(px - 6, py - 55, 12, 4);
-          ctx.font = '800 9px Orbitron, sans-serif'; ctx.textAlign = 'center';
-          fillOutlinedText(label, px, py - 66, shortsCol === '#2563eb' ? '#fde047' : '#bae6fd', '#000', 2.5);
-        };
-        drawPlayer(vs.goose, 'GOOSE', '#2563eb', '#f5cba7', '#0f172a');
-        drawPlayer(vs.mav, 'MAVERICK', '#2563eb', '#f0b27a', '#0f172a');
-        drawPlayer(vs.ice, 'ICEMAN', '#dc2626', '#f5cba7', '#0f172a');
-        drawPlayer(vs.slider, 'SLIDER', '#dc2626', '#f0b27a', '#0f172a');
+          ctx.beginPath(); ctx.ellipse(px, sandY + 5, Math.max(8, 19 - pl.y * 11), 5, 0, 0, Math.PI * 2); ctx.fill();
 
+          ctx.save();
+          ctx.translate(px, py);
+          // Legs (spread slightly when jumping!)
+          ctx.strokeStyle = skinCol;
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-4, -18); ctx.lineTo(airborne ? -8 : -6, airborne ? -2 : 0);
+          ctx.moveTo(4, -18); ctx.lineTo(airborne ? 8 : 6, airborne ? -3 : 0);
+          ctx.stroke();
+
+          // Boardshorts
+          ctx.fillStyle = shortsCol;
+          ctx.beginPath(); ctx.roundRect(-10, -28, 20, 13, 3); ctx.fill();
+          ctx.fillStyle = accentCol;
+          ctx.fillRect(-10, -28, 20, 3);
+
+          // Athletic tapered torso + dog tags glint
+          ctx.fillStyle = skinCol;
+          ctx.beginPath();
+          ctx.moveTo(-11, -46); ctx.lineTo(11, -46); ctx.lineTo(8, -27); ctx.lineTo(-8, -27);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+          ctx.fillRect(-1, -42, 2, 7);
+
+          // Dynamic Arms (overhead spike pose or ready-bump stance)
+          ctx.strokeStyle = skinCol;
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          if (spiking) {
+            ctx.moveTo(-9, -44); ctx.lineTo(-13, -61);
+            ctx.moveTo(9, -44); ctx.lineTo(9 + facing * 7, -64);
+          } else {
+            ctx.moveTo(-9, -44); ctx.lineTo(-14, -31);
+            ctx.moveTo(9, -44); ctx.lineTo(13 + facing * 4, -33);
+          }
+          ctx.stroke();
+
+          // Head + Hair + Aviator Sunglasses
+          ctx.fillStyle = skinCol;
+          ctx.beginPath(); ctx.arc(0, -54, 8.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = label === 'ICEMAN' ? '#fde047' : '#3b2414';
+          ctx.beginPath(); ctx.arc(0, -57, 8.2, Math.PI, 0); ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(-5.5 + facing * 1.5, -56, 11, 3.6);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+          ctx.fillRect(-4.5 + facing * 1.5, -55.3, 3.5, 1.6);
+          ctx.fillRect(1 + facing * 1.5, -55.3, 3.5, 1.6);
+          ctx.restore();
+
+          ctx.font = '800 9px Orbitron, sans-serif'; ctx.textAlign = 'center';
+          fillOutlinedText(label, px, py - 70, shortsCol === '#2563eb' ? '#fde047' : '#bae6fd', '#000', 2.5);
+        };
+        drawPlayer(vs.goose, 'GOOSE', '#2563eb', '#fde047', '#f5cba7', 1);
+        drawPlayer(vs.mav, 'MAVERICK', '#2563eb', '#38bdf8', '#f0b27a', 1);
+        drawPlayer(vs.ice, 'ICEMAN', '#dc2626', '#f8fafc', '#f5cba7', -1);
+        drawPlayer(vs.slider, 'SLIDER', '#dc2626', '#fbbf24', '#f0b27a', -1);
+
+        // Sand-kick & Spike Puffs
+        for (const pf of vs.puffs) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, pf.life / pf.maxLife) * 0.85;
+          ctx.fillStyle = pf.color;
+          ctx.beginPath(); ctx.arc(toX(pf.x), toY(pf.y), pf.r, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+
+        // Ball + Flaming Power-Spike Trail + Landing Target Ring on Sand!
         const b = vs.ball;
         for (const tr of b.trail) {
-          ctx.fillStyle = `rgba(251, 146, 60, ${Math.min(0.8, tr.life * 3.5)})`;
-          ctx.beginPath(); ctx.arc(toX(tr.x), toY(tr.y), 11, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `rgba(251, 146, 60, ${Math.min(0.82, tr.life * 3.6)})`;
+          ctx.beginPath(); ctx.arc(toX(tr.x), toY(tr.y), 11 * (tr.life / 0.24), 0, Math.PI * 2); ctx.fill();
         }
         const bx = toX(b.x), by = toY(b.y);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-        ctx.beginPath(); ctx.ellipse(bx, sandY + 4, 10, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+        // Sand landing target ring
+        ctx.strokeStyle = b.spike ? 'rgba(251, 113, 133, 0.78)' : 'rgba(254, 240, 138, 0.58)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(bx, sandY + 5, 13, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.26)';
+        ctx.beginPath(); ctx.ellipse(bx, sandY + 5, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
+
         ctx.save(); ctx.translate(bx, by); ctx.rotate(b.spin);
         ctx.fillStyle = b.spike ? '#fef08a' : '#f8fafc';
         ctx.strokeStyle = b.spike ? '#ef4444' : '#334155';
@@ -15322,19 +15695,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(11, 0); ctx.moveTo(0, -11); ctx.lineTo(0, 11); ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+        // Top Scoreboard (centered, clear of top-right #minigameExitBtn)
+        const sbW = Math.min(350, W - 260);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
         ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.roundRect(cx - 175, 14, 350, 50, 10); ctx.fill(); ctx.stroke();
-        ctx.font = '900 13px Orbitron, sans-serif'; ctx.textAlign = 'center';
-        fillOutlinedText(`MAV & GOOSE  ${vs.scoreL}  —  ${vs.scoreR}  ICE & SLIDER`, cx, 36, '#fde047', '#000', 3);
-        ctx.font = '700 9px Orbitron, sans-serif';
+        ctx.beginPath(); ctx.roundRect(cx - sbW * 0.5, 12, sbW, 50, 10); ctx.fill(); ctx.stroke();
+        ctx.font = `900 ${sbW < 300 ? 11 : 13}px Orbitron, sans-serif`; ctx.textAlign = 'center';
+        fillOutlinedText(`MAV & GOOSE  ${vs.scoreL}  -  ${vs.scoreR}  ICE & SLIDER`, cx, 34, '#fde047', '#000', 3);
+        ctx.font = '700 8.5px Orbitron, sans-serif';
         const _vbG = getActiveGlyphs();
-        fillOutlinedText(`MIRAMAR BEACH VOLLEYBALL • FIRST TO 5 • ${_vbG.scheme === 'kbm' ? 'A/D MOVE • SPACE JUMP/SPIKE' : `${_vbG.move} • ${_vbG.confirm} JUMP/SPIKE`}`, cx, 54, '#bae6fd', '#000', 2);
+        fillOutlinedText(`MIRAMAR BEACH • FIRST TO 5 • ${_vbG.scheme === 'kbm' ? 'A/D MOVE • SPACE SPIKE' : `${_vbG.move} • ${_vbG.confirm} SPIKE`}`, cx, 52, '#bae6fd', '#000', 2);
 
         if (vs.bannerTimer > 0 && vs.banner) {
           ctx.font = '900 16px Orbitron, sans-serif'; ctx.textAlign = 'center';
-          fillOutlinedText(vs.banner, cx, H * 0.28, '#fde047', '#000', 4);
+          fillOutlinedText(vs.banner, cx, H * 0.27, '#fde047', '#000', 4);
         }
         ctx.restore();
       }
@@ -15342,13 +15717,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function finishVolleyballMiniGame() {
         const vs = vballState;
         const won = !!(vs && vs.scoreL > vs.scoreR);
-        const nh = document.getElementById('ninjaControlsHud');
-        if (nh) nh.classList.add('hidden');
+        syncMiniGameTouchHud(null);
         const ex = document.getElementById('minigameExitBtn');
         if (ex) ex.classList.add('hidden');
         if (state) state.mode = 'title';
         const sp = getStoryProgress();
-        const grade = won ? (vs.scoreR <= 2 ? 'GOLD ACE' : 'SILVER') : 'BRONZE';
+        const grade = computeVolleyballGrade({
+          mavPts: vs ? vs.scoreL : 0,
+          icePts: vs ? vs.scoreR : 0,
+          spikes: vs ? (vs.spikes || 0) : 0
+        });
         sp.mg2Best = pickBestStoryGrade(sp.mg2Best, grade);
         const cDebrief = flushPendingCareerXP(won ? 180 : 90);
         saveProfile();
@@ -15360,7 +15738,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           desc: won
             ? "High-fives in the Miramar sunset! Maverick & Goose owned the sand courts. Next up: Viper's Canyon over China Lake!"
             : 'Iceman & Slider edged out the set. Jump at the peak of your leap to slam blazing Power Spikes past them!',
-          stats: `FINAL SET: ${vs.scoreL}-${vs.scoreR} • RANK: ${grade} • +${cDebrief ? cDebrief.awarded : 150} CAREER XP`,
+          stats: `FINAL SET: ${vs.scoreL}-${vs.scoreR} • POWER SPIKES: ${vs ? (vs.spikes || 0) : 0} • RANK: ${grade} • +${cDebrief ? cDebrief.awarded : 150} CAREER XP`,
           primaryText: "NEXT: MISSION 3 (VIPER'S CANYON) ▶",
           onPrimary: () => startStoryMission3(),
           replayText: '↺ PLAY REMATCH',
@@ -15401,11 +15779,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           misses: 0,
           hype: 50,
           laneFlash: [0, 0, 0, 0],
+          hitSparks: [],
           judgeText: `PRESS ${getActiveGlyphs().oclubLanes} ON THE BEAT!`,
           judgeColor: '#fde047',
           judgeTimer: 2.6,
           finished: false
         };
+        syncMiniGameTouchHud(null);
         const ex = document.getElementById('minigameExitBtn');
         if (ex) ex.classList.remove('hidden');
         AudioFX.playTrack('dangerzone', false);
@@ -15416,6 +15796,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const os = oclubState;
         if (!os || os.finished || lane < 0 || lane > 3) return;
         os.laneFlash[lane] = 1.0;
+        const laneCols = ['#f43f5e', '#38bdf8', '#4ade80', '#fde047'];
         let best = null, bestErr = 999;
         for (const n of os.notes) {
           if (n.hit || n.missed || n.lane !== lane) continue;
@@ -15433,6 +15814,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           os.judgeText = perfect ? `★ PERFECT! (${os.combo}×) ★` : `GOOD! (${os.combo}×)`;
           os.judgeColor = perfect ? '#4ade80' : '#38bdf8';
           os.judgeTimer = 0.65;
+          const burstCount = perfect ? 14 : 8;
+          for (let k = 0; k < burstCount && os.hitSparks.length < 72; k++) {
+            const ang = (Math.PI * 2 * k) / burstCount + (Math.random() - 0.5) * 0.4;
+            const spd = (perfect ? 130 : 85) + Math.random() * 70;
+            os.hitSparks.push({
+              lane,
+              ox: 0,
+              oy: 0,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 35,
+              life: 0.42,
+              maxLife: 0.42,
+              color: perfect && k % 2 === 0 ? '#ffffff' : laneCols[lane]
+            });
+          }
           AudioFX.pickup(lane + (perfect ? 2 : 0));
         } else {
           os.combo = 0;
@@ -15450,6 +15846,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         os.time += dt;
         if (os.judgeTimer > 0) os.judgeTimer = Math.max(0, os.judgeTimer - dt);
         for (let i = 0; i < 4; i++) os.laneFlash[i] = Math.max(0, os.laneFlash[i] - dt * 5.5);
+        for (let i = os.hitSparks.length - 1; i >= 0; i--) {
+          const sp = os.hitSparks[i];
+          sp.ox += sp.vx * dt;
+          sp.oy += sp.vy * dt;
+          sp.vy += 220 * dt;
+          sp.life -= dt;
+          if (sp.life <= 0) os.hitSparks.splice(i, 1);
+        }
 
         for (const n of os.notes) {
           if (!n.hit && !n.missed && os.time - n.hitTime > 0.24) {
@@ -15475,54 +15879,94 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const bgG = ctx.createLinearGradient(0, 0, 0, H);
         bgG.addColorStop(0, '#090418');
         bgG.addColorStop(0.55, '#1e1038');
-        bgG.addColorStop(1, '#0b0816');
+        bgG.addColorStop(1, '#070510');
         ctx.fillStyle = bgG;
         ctx.fillRect(0, 0, W, H);
 
         const beat = 0.5 + 0.5 * Math.sin(os.time * 8.2);
+        const hypeFrac = Math.max(0.15, os.hype / 100);
+
+        // Sweeping O-Club Neon Stage Spotlights
         for (let s = 0; s < 2; s++) {
           ctx.save();
-          ctx.translate(s === 0 ? W * 0.2 : W * 0.8, 0);
+          ctx.translate(s === 0 ? W * 0.18 : W * 0.82, 0);
           ctx.rotate((s === 0 ? 0.35 : -0.35) + Math.sin(os.time * 1.4 + s) * 0.22);
-          ctx.fillStyle = s === 0 ? `rgba(244, 63, 94, ${0.10 + beat * 0.08})` : `rgba(56, 189, 248, ${0.10 + beat * 0.08})`;
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-90, H); ctx.lineTo(90, H); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = s === 0 ? `rgba(244, 63, 94, ${0.10 + beat * 0.09})` : `rgba(56, 189, 248, ${0.10 + beat * 0.09})`;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-96, H); ctx.lineTo(96, H); ctx.closePath(); ctx.fill();
           ctx.restore();
         }
 
-        const boardW = Math.min(W * 0.86, 400);
+        // Pulsing 16-Bar Retro Audio Equalizer Spectrum flanking the jukebox stage
+        const eqBars = 16;
+        const eqBarW = Math.max(8, (W - 40) / eqBars - 6);
+        for (let i = 0; i < eqBars; i++) {
+          const phase = os.time * (5.5 + (i % 5) * 1.1) + i * 0.72;
+          const amp = (0.28 + 0.72 * Math.abs(Math.sin(phase))) * hypeFrac;
+          const bh = Math.max(12, amp * H * 0.32);
+          const ex = 20 + i * ((W - 40) / eqBars);
+          const ey = H - 36 - bh;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(244, 63, 94, 0.20)' : 'rgba(56, 189, 248, 0.20)';
+          ctx.fillRect(ex, ey, eqBarW, bh);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 191, 36, 0.45)' : 'rgba(74, 222, 128, 0.45)';
+          ctx.fillRect(ex, ey, eqBarW, 3);
+        }
+
+        const boardW = Math.min(W * 0.84, 412);
         const laneW = boardW / 4;
         const bx = W * 0.5 - boardW * 0.5;
-        const hitY = H * 0.78;
+        const hitY = H * 0.77;
         const laneCols = ['#f43f5e', '#38bdf8', '#4ade80', '#fde047'];
         const laneKeys = activeScheme !== 'kbm'
           ? (gpFrame.brand === 'playstation' ? ['□ / ←', '✕ / ↓', '○ / ↑', '△ / →'] : ['X / ←', 'A / ↓', 'B / ↑', 'Y / →'])
           : ['A / ←', 'S / ↓', 'D / ↑', 'F / →'];
 
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.7)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.roundRect(bx - 6, 74, boardW + 12, H - 96, 12); ctx.fill(); ctx.stroke();
+        // 1986 Neon Jukebox Arch Cabinet Frame + Combo Aura Glow!
+        const auraCol = os.combo >= 10
+          ? `rgba(251, 191, 36, ${0.42 + beat * 0.25})`
+          : (os.combo >= 5 ? `rgba(56, 189, 248, ${0.34 + beat * 0.2})` : 'rgba(244, 63, 94, 0.30)');
+        ctx.save();
+        ctx.strokeStyle = auraCol;
+        ctx.lineWidth = os.combo >= 5 ? 8 : 5;
+        ctx.beginPath(); ctx.roundRect(bx - 12, 70, boardW + 24, H - 86, [28, 28, 12, 12]); ctx.stroke();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.90)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.82)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.roundRect(bx - 6, 74, boardW + 12, H - 94, [24, 24, 10, 10]); ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // Subtle scrolling beat grid lines inside highway
+        const scrollSpeed = (hitY - 90) / 1.45;
+        const beatStep = scrollSpeed * 0.48;
+        const beatOff = (os.time * scrollSpeed) % beatStep;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+        ctx.lineWidth = 1;
+        for (let gy = 84 + beatOff; gy < hitY; gy += beatStep) {
+          ctx.beginPath(); ctx.moveTo(bx, gy); ctx.lineTo(bx + boardW, gy); ctx.stroke();
+        }
 
         for (let i = 0; i < 4; i++) {
           const lx = bx + i * laneW;
           if (os.laneFlash[i] > 0.02) {
             ctx.fillStyle = laneCols[i];
-            ctx.globalAlpha = os.laneFlash[i] * 0.28;
-            ctx.fillRect(lx + 2, 78, laneW - 4, H - 104);
+            ctx.globalAlpha = os.laneFlash[i] * 0.32;
+            ctx.fillRect(lx + 2, 78, laneW - 4, H - 102);
             ctx.globalAlpha = 1;
           }
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)'; ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.moveTo(lx, 78); ctx.lineTo(lx, H - 24); ctx.stroke();
+          if (i > 0) {
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)'; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(lx, 78); ctx.lineTo(lx, H - 24); ctx.stroke();
+          }
 
-          ctx.fillStyle = os.laneFlash[i] > 0.2 ? laneCols[i] : 'rgba(15, 23, 42, 0.92)';
+          // Glowing strike receptor pad
+          ctx.fillStyle = os.laneFlash[i] > 0.2 ? laneCols[i] : 'rgba(15, 23, 42, 0.94)';
           ctx.strokeStyle = laneCols[i]; ctx.lineWidth = 2.6;
           ctx.beginPath(); ctx.roundRect(lx + 8, hitY - 18, laneW - 16, 36, 8); ctx.fill(); ctx.stroke();
-          ctx.font = '900 11px Orbitron, sans-serif'; ctx.textAlign = 'center';
+          ctx.font = '900 10.5px Orbitron, sans-serif'; ctx.textAlign = 'center';
           ctx.fillStyle = os.laneFlash[i] > 0.2 ? '#020617' : laneCols[i];
           ctx.fillText(laneKeys[i], lx + laneW * 0.5, hitY + 4);
         }
 
-        const scrollSpeed = (hitY - 90) / 1.45;
+        // Falling Neon Synth Notes
         for (const n of os.notes) {
           if (n.hit || n.missed) continue;
           const dtHit = n.hitTime - os.time;
@@ -15535,30 +15979,57 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.fillRect(lx + 16, ny - 3, laneW - 32, 4);
         }
 
+        // Hit-Burst Particle Sparks!
+        for (const sp of os.hitSparks) {
+          const sx = bx + (sp.lane + 0.5) * laneW + sp.ox;
+          const sy = hitY + sp.oy;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+          ctx.fillStyle = sp.color;
+          ctx.beginPath(); ctx.arc(sx, sy, 3.4, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+
+        // Animated O-Club Crowd Silhouettes bouncing to the beat along left & right stage floor
+        const crowdCount = Math.max(6, Math.floor(W / 68));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        for (let c = 0; c < crowdCount; c++) {
+          const cxPos = (c + 0.5) * (W / crowdCount);
+          if (cxPos > bx - 18 && cxPos < bx + boardW + 18) continue;
+          const bounce = Math.abs(Math.sin(os.time * 8.2 + c * 1.1)) * (5 + hypeFrac * 9);
+          const cyPos = H - 10 - bounce;
+          ctx.beginPath(); ctx.arc(cxPos, cyPos - 18, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(cxPos, cyPos + 4, 15, 16, 0, Math.PI, 0); ctx.fill();
+        }
+
+        // Top Jukebox Scoreboard & Hype Meter (cleared of #minigameExitBtn)
+        const sbW = Math.min(370, W - 260);
         ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
         ctx.strokeStyle = 'rgba(244, 63, 94, 0.72)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.roundRect(W * 0.5 - 190, 12, 380, 52, 10); ctx.fill(); ctx.stroke();
-        ctx.font = '900 12px Orbitron, sans-serif'; ctx.textAlign = 'center';
-        fillOutlinedText(`O-CLUB JUKEBOX • ${os.score.toLocaleString()} PTS • ${os.combo}× COMBO`, W * 0.5, 34, '#fde047', '#000', 3);
-        ctx.fillStyle = '#1e293b'; ctx.fillRect(W * 0.5 - 120, 44, 240, 10);
+        ctx.beginPath(); ctx.roundRect(W * 0.5 - sbW * 0.5, 10, sbW, 52, 10); ctx.fill(); ctx.stroke();
+        ctx.font = `900 ${sbW < 310 ? 10 : 12}px Orbitron, sans-serif`; ctx.textAlign = 'center';
+        fillOutlinedText(`O-CLUB JUKEBOX • ${os.score.toLocaleString()} PTS • ${os.combo}×`, W * 0.5, 32, '#fde047', '#000', 3);
+        const hmW = Math.min(220, sbW - 40);
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(W * 0.5 - hmW * 0.5, 42, hmW, 10);
         ctx.fillStyle = os.hype >= 75 ? '#4ade80' : (os.hype >= 40 ? '#38bdf8' : '#f43f5e');
-        ctx.fillRect(W * 0.5 - 120, 44, 2.4 * os.hype, 10);
+        ctx.fillRect(W * 0.5 - hmW * 0.5, 42, (hmW * os.hype) / 100, 10);
 
         if (os.judgeTimer > 0 && os.judgeText) {
           ctx.font = '900 15px Orbitron, sans-serif'; ctx.textAlign = 'center';
-          fillOutlinedText(os.judgeText, W * 0.5, hitY - 46, os.judgeColor, '#000', 3.5);
+          fillOutlinedText(os.judgeText, W * 0.5, hitY - 48, os.judgeColor, '#000', 3.5);
         }
         ctx.restore();
       }
 
       function finishOClubMiniGame() {
         const os = oclubState;
+        syncMiniGameTouchHud(null);
         const ex = document.getElementById('minigameExitBtn');
         if (ex) ex.classList.add('hidden');
         if (state) state.mode = 'title';
         const total = Math.max(1, os.notes.length);
         const acc = Math.round((os.hits / total) * 100);
-        const grade = acc >= 82 ? 'GOLD ACE' : (acc >= 60 ? 'SILVER' : 'BRONZE');
+        const grade = computeOClubGrade({ accuracyPct: acc, maxCombo: os.maxCombo, score: os.score });
         const sp = getStoryProgress();
         sp.mg3Best = pickBestStoryGrade(sp.mg3Best, grade);
         const cDebrief = flushPendingCareerXP(acc >= 60 ? 190 : 100);
@@ -15588,7 +16059,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || state.mode !== 'minigame_oclub') return;
         const rect = canvas.getBoundingClientRect();
         const cx = (e.clientX - rect.left) / camZoom;
-        const boardW = Math.min(W * 0.86, 400);
+        const boardW = Math.min(W * 0.84, 412);
         const bx = W * 0.5 - boardW * 0.5;
         const lane = Math.floor((cx - bx) / (boardW / 4));
         if (lane >= 0 && lane <= 3) triggerOClubLane(lane);

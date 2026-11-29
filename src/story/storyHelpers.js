@@ -143,7 +143,7 @@ export function stepIcemanWingman(iceman, player, enemies, phase, dt) {
  */
 export function computeNinjaGrade({ won = false, leadDist = 0, nitroCount = 0 } = {}) {
   if (!won) return 'BRONZE';
-  if (leadDist >= 90 || nitroCount >= 4) return 'GOLD';
+  if (leadDist >= 45 || nitroCount >= 4) return 'GOLD ACE';
   return 'SILVER';
 }
 
@@ -154,7 +154,7 @@ export function computeVolleyballGrade({ mavPts = 0, icePts = 0, spikes = 0 } = 
   const won = mavPts > icePts;
   if (!won) return 'BRONZE';
   const margin = mavPts - icePts;
-  if (margin >= 3 || spikes >= 4) return 'GOLD';
+  if (margin >= 3 || spikes >= 4) return 'GOLD ACE';
   return 'SILVER';
 }
 
@@ -162,7 +162,7 @@ export function computeVolleyballGrade({ mavPts = 0, icePts = 0, spikes = 0 } = 
  * Computes arcade medal grade for O-Club Jukebox Rhythm.
  */
 export function computeOClubGrade({ accuracyPct = 0, maxCombo = 0, score = 0 } = {}) {
-  if (accuracyPct >= 85 || (accuracyPct >= 75 && maxCombo >= 10) || score >= 14000) return 'GOLD';
+  if (accuracyPct >= 82 || (accuracyPct >= 72 && maxCombo >= 10) || score >= 13500) return 'GOLD ACE';
   if (accuracyPct >= 60 || score >= 8000) return 'SILVER';
   return 'BRONZE';
 }
