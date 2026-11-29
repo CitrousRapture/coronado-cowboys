@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-CiG72jXK.js"></script>
-  <link rel="stylesheet" crossorigin href="./bundle/index-UzUfgQFL.css">
+  <script type="module" crossorigin src="./bundle/index-C-cdyIM8.js"></script>
+  <link rel="stylesheet" crossorigin href="./bundle/index-CaXeNBXG.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -1160,6 +1160,18 @@
               <div class="text-[11px] text-slate-400">Mobile &amp; controller pulse</div>
             </div>
             <button id="settingsHapticsToggleBtn" type="button" class="px-3 py-1 rounded-md font-arcade text-[10px] font-black cursor-pointer">ON</button>
+          </div>
+
+          <div class="pt-2 border-t border-slate-700/60">
+            <div class="flex items-center justify-between font-arcade text-[10px] text-slate-200 mb-1.5">
+              <span>GRAPHICS QUALITY</span>
+              <span id="settingsQualityDesc" class="text-[9px] text-amber-300 font-bold">MAX DPR • FULL BLOOM</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Graphics quality preset">
+              <button type="button" data-quality-preset="high" class="py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer">HIGH</button>
+              <button type="button" data-quality-preset="balanced" class="py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer">BALANCED</button>
+              <button type="button" data-quality-preset="eco" class="py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer">ECO</button>
+            </div>
           </div>
 
           <div class="pt-1 border-t border-slate-700/60">
