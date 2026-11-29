@@ -55,6 +55,13 @@ import {
   evaluateCarrierTrap as evaluateCarrierTrapGrade
 } from "../engine/carrierOps.js";
 import { createRelicSimulation } from "../engine/relicSimulation.js";
+import {
+  ALTITUDE_CONFIG,
+  getPlaneTimeScale,
+  getPlaneDelta,
+  isPlaneTimeDilated,
+  getSwapCooldownProgress
+} from "../engine/altitudeSystem.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   THEATER_PALETTES,
@@ -1782,7 +1789,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             level: startLvl, xp: 0, xpNext: Math.round(58 * Math.pow(1.45, Math.max(0, startLvl - 1))),
             fuel: baseMaxFuel, maxFuel: baseMaxFuel, bingoBeepTimer: 0,
             invuln: 2.0,
-            rollTimer: 0, rollDir: 1, swapCooldown: 0,
+            rollTimer: 0, rollDir: 1, swapCooldown: 0, swapCooldownMax: ALTITUDE_CONFIG.swapCooldownSec,
 
             burnCharge: pt.startSuperCharge || 0, aceStreak: 0,
             killCounter: 0, hitCounter: 0, overdriveTimer: 0, retaliateTimer: 0,
@@ -2989,7 +2996,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         p.superArmed = false;
         p.burnCharge = 0;
         p.plane = next;
-        p.swapCooldown = 0.32;
+        p.swapCooldownMax = ALTITUDE_CONFIG.exitSuperCooldownSec;
+        p.swapCooldown = p.swapCooldownMax;
         p.rollTimer = 0.38;
         p.invuln = Math.max(p.invuln, opts.expired ? 2.0 : 1.35);
         AudioFX.planeSwap(next === 1);
@@ -3038,7 +3046,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || state.mode !== 'playing') return;
         if (!sessionUnlocks.altitude) return;
         const p = state.player;
-        if (p.swapCooldown > 0) return;
+        if (p.swapCooldown > 0) {
+          if (!p._swapCdClickAt || (state.time - p._swapCdClickAt) > 0.28) {
+            p._swapCdClickAt = state.time;
+            AudioFX.click();
+          }
+          return;
+        }
         if (p.superActive) {
           exitSuperState(0); // Shift / tap jet drops straight onto Hard Deck so you can trap!
           return;
@@ -3053,7 +3067,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         p.plane = next;
-        p.swapCooldown = 0.32;
+        p.swapCooldownMax = ALTITUDE_CONFIG.swapCooldownSec;
+        p.swapCooldown = p.swapCooldownMax;
         updateAltSwapBtnHud(p);
         triggerRelicOnSwap(next);
         // Punch-through Cloud Deck vapor burst so altitude transition feels tactile!
@@ -6440,12 +6455,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // Zone Bosses now spawn strictly after splashing that zone's normal-enemy kill target!
 
-        // Update Enemies
+        // Update Enemies (off-altitude plane runs in near-stasis time dilation!)
         for (let i = state.enemies.length - 1; i >= 0; i--) {
           const e = state.enemies[i];
           if (e.hp <= 0) { swapRemove(state.enemies, i); continue; }
+          const eTimeScale = getPlaneTimeScale(e.plane, p);
+          const eDt = dt * eTimeScale;
           e.hitFlash = Math.max(0, e.hitFlash - dt);
-          e.phaseTimer += dt;
+          e.phaseTimer += eDt;
 
           const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy) || 1;
           // Despawn enemies left far behind across the ocean
@@ -6463,7 +6480,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           if (e.type === 'boss') {
             const bk = e.bossKey || 'bear';
-            if ((e.bossPhase || 1) >= 2 && Math.random() < ((e.bossPhase || 1) >= 3 ? 0.65 : 0.35)) {
+            if ((e.bossPhase || 1) >= 2 && Math.random() < ((e.bossPhase || 1) >= 3 ? 0.65 : 0.35) * eTimeScale) {
               pushParticle({
                 x: e.x + (Math.random() - 0.5) * e.r * 1.1, y: e.y + (Math.random() - 0.5) * e.r * 1.1,
                 plane: e.plane, vx: (Math.random() - 0.5) * 28, vy: (Math.random() - 0.5) * 28,
@@ -6478,7 +6495,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               let aDiff = desiredAngle - e.angle;
               while (aDiff > Math.PI) aDiff -= Math.PI * 2;
               while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-              const maxTurn = (e.isNaval ? 0.55 : 0.85) * dt;
+              const maxTurn = (e.isNaval ? 0.55 : 0.85) * eDt;
               e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
               const lookD = e.r + 22;
               const _surfMaxR = getBossMaxRadius(getActiveRoeMaxPx(), e.r || 44, SAFE_ZONE_PX + (e.r || 44) + 36);
@@ -6490,20 +6507,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   if (okAt(e.x + Math.cos(ca) * lookD, e.y + Math.sin(ca) * lookD)) { e.angle = ca; break; }
                 }
               }
-              const nx = e.x + Math.cos(e.angle) * e.speed * dt;
-              const ny = e.y + Math.sin(e.angle) * e.speed * dt;
+              const nx = e.x + Math.cos(e.angle) * e.speed * eDt;
+              const ny = e.y + Math.sin(e.angle) * e.speed * eDt;
               if (okAt(nx, ny)) { e.x = nx; e.y = ny; }
-              if (e.isNaval && Math.random() < 0.45) {
+              if (e.isNaval && Math.random() < 0.45 * eTimeScale) {
                 const bx = e.x - Math.cos(e.angle) * (e.r * 1.15);
                 const by = e.y - Math.sin(e.angle) * (e.r * 1.15);
                 pushParticle({ x: bx, y: by, plane: 0, vx: (Math.random()-0.5)*16, vy: (Math.random()-0.5)*16, life: 0.75, maxLife: 0.75, size: 7 + Math.random()*5, color: 'rgba(224,242,254,0.45)' });
               }
             } else if (bk === 'kosmos' || bk === 'zetaPrime' || bk === 'overlordCore') {
               // Massive Orbital Station / Area 51 Mothership slowly drifts and rotates its weapons ring!
-              e.spinAngle = (e.spinAngle || 0) + dt * 0.55;
+              e.spinAngle = (e.spinAngle || 0) + eDt * 0.55;
               const driftAng = Math.atan2(dy, dx);
-              if (dist > 220) { e.x += Math.cos(driftAng) * e.speed * dt; e.y += Math.sin(driftAng) * e.speed * dt; }
-              if (Math.floor(e.phaseTimer / 7.5) > Math.floor((e.phaseTimer - dt) / 7.5)) {
+              if (dist > 220) { e.x += Math.cos(driftAng) * e.speed * eDt; e.y += Math.sin(driftAng) * e.speed * eDt; }
+              if (Math.floor(e.phaseTimer / 7.5) > Math.floor((e.phaseTimer - eDt) / 7.5)) {
                 e.plane = e.plane === 0 ? 1 : 0;
                 spawnRing(e.x, e.y, PLANE_CFG[e.plane].color, 26, 110, e.plane);
                 addFloatingText(e.x, e.y - 54, 'KOSMOS-86 → ' + PLANE_CFG[e.plane].name, '#f43f5e', 11);
@@ -6512,9 +6529,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               // High-speed Mach-3 prototype interceptor swooping strafe dashes & frequent plane swaps!
               const orbitAng = Math.atan2(dy, dx) + (dist < 240 ? Math.PI * 0.52 : 0.18);
               const dashBoost = (Math.sin(e.phaseTimer * 2.2) > 0.55) ? 1.65 : 1.0;
-              e.x += Math.cos(orbitAng) * e.speed * dashBoost * dt;
-              e.y += Math.sin(orbitAng) * e.speed * dashBoost * dt;
-              if (Math.floor(e.phaseTimer / 4.8) > Math.floor((e.phaseTimer - dt) / 4.8)) {
+              e.x += Math.cos(orbitAng) * e.speed * dashBoost * eDt;
+              e.y += Math.sin(orbitAng) * e.speed * dashBoost * eDt;
+              if (Math.floor(e.phaseTimer / 4.8) > Math.floor((e.phaseTimer - eDt) / 4.8)) {
                 e.plane = e.plane === 0 ? 1 : 0;
                 spawnRing(e.x, e.y, PLANE_CFG[e.plane].color, 18, 80, e.plane);
                 addFloatingText(e.x, e.y - 38, 'FOXBAT → ' + PLANE_CFG[e.plane].name, '#38bdf8', 11);
@@ -6530,7 +6547,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 e.bearSide = Math.random() < 0.5 ? 1 : -1;
                 e.angle = Math.atan2(dy, dx) + e.bearSide * 0.28;
               }
-              e.bearTimer += dt;
+              e.bearTimer += eDt;
               const toP = Math.atan2(dy, dx);
               const fwdX = Math.cos(e.angle), fwdY = Math.sin(e.angle);
               const alongDot = dx * fwdX + dy * fwdY; // >0 player ahead, <0 passed player!
@@ -6544,7 +6561,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 let aDiff = desired - e.angle;
                 while (aDiff > Math.PI) aDiff -= Math.PI * 2;
                 while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-                const maxTurn = (phB >= 3 ? 0.46 : 0.34) * dt;
+                const maxTurn = (phB >= 3 ? 0.46 : 0.34) * eDt;
                 e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
                 // Once we fly past the player's beam (or finish a 5.2s leg), commit and extend off-screen!
                 if ((alongDot < -70 && dist < 440) || e.bearTimer > 5.4) {
@@ -6553,7 +6570,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 }
               } else if (e.bearState === 'egress') {
                 // Hold steady bomber heading and extend cleanly off-screen!
-                const gentle = e.bearSide * 0.08 * dt;
+                const gentle = e.bearSide * 0.08 * eDt;
                 e.angle += gentle;
                 if (dist > offscreenRange || e.bearTimer > 4.2) {
                   e.bearState = 'bank_turn';
@@ -6572,7 +6589,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 let aDiff = targetAng - e.angle;
                 while (aDiff > Math.PI) aDiff -= Math.PI * 2;
                 while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-                const bankTurn = (phB >= 3 ? 0.72 : (phB === 2 ? 0.62 : 0.54)) * dt;
+                const bankTurn = (phB >= 3 ? 0.72 : (phB === 2 ? 0.62 : 0.54)) * eDt;
                 e.angle += Math.max(-bankTurn, Math.min(bankTurn, aDiff));
                 if (Math.abs(aDiff) < 0.32 || e.bearTimer > 5.0) {
                   e.bearState = 'pass';
@@ -6587,14 +6604,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 let cDiff = awayC - e.angle;
                 while (cDiff > Math.PI) cDiff -= Math.PI * 2;
                 while (cDiff < -Math.PI) cDiff += Math.PI * 2;
-                e.angle += Math.max(-1.1 * dt, Math.min(1.1 * dt, cDiff));
+                e.angle += Math.max(-1.1 * eDt, Math.min(1.1 * eDt, cDiff));
               }
 
-              e.x += Math.cos(e.angle) * cruiseSpd * dt;
-              e.y += Math.sin(e.angle) * cruiseSpd * dt;
+              e.x += Math.cos(e.angle) * cruiseSpd * eDt;
+              e.y += Math.sin(e.angle) * cruiseSpd * eDt;
 
               // Subtle 4-engine turboprop contrail wisps off the swept wings!
-              if (Math.random() < 0.42) {
+              if (Math.random() < 0.42 * eTimeScale) {
                 const perp = e.angle + Math.PI / 2;
                 const wOff = (Math.random() < 0.5 ? -1 : 1) * (Math.random() < 0.5 ? 26 : 50);
                 pushParticle({
@@ -6607,10 +6624,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             } else {
               // Buran-X Space Plane & other aerial bosses steady mid-range orbital sweep
               const orbitAng = Math.atan2(dy, dx) + (dist < 230 ? Math.PI * 0.45 : 0);
-              e.x += Math.cos(orbitAng) * e.speed * dt;
-              e.y += Math.sin(orbitAng) * e.speed * dt;
+              e.x += Math.cos(orbitAng) * e.speed * eDt;
+              e.y += Math.sin(orbitAng) * e.speed * eDt;
               const swapInt = bk === 'buran' ? 5.5 : 8.5;
-              if (Math.floor(e.phaseTimer / swapInt) > Math.floor((e.phaseTimer - dt) / swapInt)) {
+              if (Math.floor(e.phaseTimer / swapInt) > Math.floor((e.phaseTimer - eDt) / swapInt)) {
                 e.plane = e.plane === 0 ? 1 : 0;
                 spawnRing(e.x, e.y, PLANE_CFG[e.plane].color, 20, 88, e.plane);
                 addFloatingText(e.x, e.y - 42, `${e.bossCfg ? e.bossCfg.shortName : 'BOSS'} → ${PLANE_CFG[e.plane].name}`, '#facc15', 11);
@@ -6624,7 +6641,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             let aDiff = (toPlayer + flank) - e.angle;
             while (aDiff > Math.PI) aDiff -= Math.PI * 2;
             while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-            const maxTurn = (e.isNaval ? 0.75 : (e.type === 'tank' ? 1.1 : 1.55)) * dt;
+            const maxTurn = (e.isNaval ? 0.75 : (e.type === 'tank' ? 1.1 : 1.55)) * eDt;
             e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
             const lookD = e.r + 18;
             const okAt = (tx, ty) => (e.isAmphibious || e.type === 'hind' || e.type === 'ka50') ? true : (isOceanAt(tx, ty) === !!e.isNaval);
@@ -6635,10 +6652,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 if (okAt(e.x + Math.cos(ca) * lookD, e.y + Math.sin(ca) * lookD)) { e.angle = ca; break; }
               }
             }
-            const nx = e.x + Math.cos(e.angle) * e.speed * dt;
-            const ny = e.y + Math.sin(e.angle) * e.speed * dt;
+            const nx = e.x + Math.cos(e.angle) * e.speed * eDt;
+            const ny = e.y + Math.sin(e.angle) * e.speed * eDt;
             if (okAt(nx, ny)) { e.x = nx; e.y = ny; }
-            if (e.isNaval && Math.random() < 0.32) {
+            if (e.isNaval && Math.random() < 0.32 * eTimeScale) {
               const bx = e.x - Math.cos(e.angle) * (e.r * 0.95);
               const by = e.y - Math.sin(e.angle) * (e.r * 0.95);
               pushParticle({ x: bx, y: by, plane: 0, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 0.55, maxLife: 0.55, size: 4.5, color: 'rgba(224,242,254,0.4)' });
@@ -6673,14 +6690,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             let aDiff = desiredAngle - e.angle;
             while (aDiff > Math.PI) aDiff -= Math.PI * 2;
             while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-            const maxTurn = (e.type === 'bomber' ? 1.4 : 2.8) * dt;
+            const maxTurn = (e.type === 'bomber' ? 1.4 : 2.8) * eDt;
             e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
 
-            e.x += Math.cos(e.angle) * spd * dt;
-            e.y += Math.sin(e.angle) * spd * dt;
+            e.x += Math.cos(e.angle) * spd * eDt;
+            e.y += Math.sin(e.angle) * spd * eDt;
           }
           if (e.type !== 'boss' && e.minZoneRadiusPx > 0) {
-            enforceEnemyMinZoneBoundary(e, dt);
+            enforceEnemyMinZoneBoundary(e, eDt);
           }
           if (e.type === 'boss') {
             // Keep bosses strictly outside Carrier CIWS and all 4 Aegis Escort CIWS bubbles!
@@ -6706,12 +6723,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
             }
             // Keep bosses strictly inside the player's AWACS ROE cleared-airspace outer boundary!
-            enforceBossAirspaceBoundary(e, getActiveRoeMaxPx(), dt, minC);
-            const _bkAng = e.bossKey || 'bear'; if (!e.isSurface && !['bear','backfire','blackjackBoss','mriya','candid','albatross','tu2000'].includes(_bkAng)) e.angle = Math.atan2(p.y - e.y, p.x - e.x);
+            enforceBossAirspaceBoundary(e, getActiveRoeMaxPx(), eDt, minC);
+            const _bkAng = e.bossKey || 'bear'; if (!e.isSurface && !['bear','backfire','blackjackBoss','mriya','candid','albatross','tu2000'].includes(_bkAng) && eTimeScale > 0.25) e.angle = Math.atan2(p.y - e.y, p.x - e.x);
           }
 
           if (e.type === 'boss' && (e.phaseShieldTimer || 0) > 0) {
-            e.phaseShieldTimer = Math.max(0, e.phaseShieldTimer - dt);
+            e.phaseShieldTimer = Math.max(0, e.phaseShieldTimer - eDt);
           }
 
           // ★ LEVEL 1 EPIC BOSSES: MUSIC-SYNCED BEAT FIRE & MUSIC-PEAK CRESCENDO SUPER ATTACKS ★
@@ -6721,7 +6738,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const bkE = e.bossKey;
             if (e.crescendoCd === undefined) e.crescendoCd = 6.2;
             if ((e.crescendoCharge || 0) > 0) {
-              e.crescendoCharge -= dt;
+              e.crescendoCharge -= eDt;
               if (e.crescendoCharge <= 0) {
                 e.crescendoCharge = 0;
                 e.crescendoCd = phB >= 3 ? 4.5 : (phB === 2 ? 5.3 : 6.2);
@@ -6886,7 +6903,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 }
               }
             } else {
-              e.crescendoCd -= dt;
+              e.crescendoCd -= eDt;
               if (e.crescendoCd <= 0) {
                 e.crescendoCharge = 1.15;
                 AudioFX.dodgeBonus();
@@ -6896,7 +6913,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
 
           if (e.fireRate > 0 && dist < Math.max(W, H) * 0.65 && !((state.empJamTimer || 0) > 0)) {
-            e.fireTimer -= dt;
+            e.fireTimer -= eDt;
             let _readyToFire = e.fireTimer <= 0;
             if (_readyToFire && _isL1EpicBoss && (e.crescendoCharge || 0) > 0) {
               _readyToFire = false;
@@ -7054,13 +7071,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (hit) swapRemove(state.bullets, i);
         }
 
-        // Update Enemy Bullets (capped for smooth late-game FPS)
+        // Update Enemy Bullets (capped for smooth late-game FPS; off-altitude bullets slow to near-stasis!)
         while (state.enemyBullets.length > ENGINE_CFG.maxEnemyBullets) swapRemove(state.enemyBullets, 0);
         const _hasEwJam = !!getSelectedAircraftCfg().hasEwJammer;
         for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
           const b = state.enemyBullets[i];
+          const bDt = getPlaneDelta(dt, b.plane, p);
           const _ewSlow = (_hasEwJam && ((b.x - p.x) * (b.x - p.x) + (b.y - p.y) * (b.y - p.y)) < 57600) ? 0.72 : 1.0;
-          b.life -= dt; b.x += b.vx * dt * _ewSlow; b.y += b.vy * dt * _ewSlow;
+          b.life -= bDt; b.x += b.vx * bDt * _ewSlow; b.y += b.vy * bDt * _ewSlow;
           if (b.life <= 0) { swapRemove(state.enemyBullets, i); continue; }
           if (!p.superActive && b.plane === p.plane) {
             const edx = b.x - p.x, edy = b.y - p.y, er = b.r + 12;
@@ -7072,13 +7090,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // Update Pickups (capped + squared-distance cull)
+        // Update Pickups (capped + squared-distance cull; off-altitude pickup timers slow with their plane)
         while (state.pickups.length > ENGINE_CFG.maxPickups) swapRemove(state.pickups, 0);
         const magnetR = (130 + p.weapons.sweep * 34 + (p.superActive ? 150 : 0)) * (1 + profile.upgrades.salvageRig * 0.25) * (_ptMov.magnetMult || 1) * (hasRelicOpt('salvage_vortex') ? 2.10 : 1.0);
         const magnetRSq = magnetR * magnetR;
         for (let i = state.pickups.length - 1; i >= 0; i--) {
           const g = state.pickups[i];
-          g.life -= dt;
+          g.life -= getPlaneDelta(dt, g.plane, p);
           if (g.life <= 0) { swapRemove(state.pickups, i); continue; }
           const dx = p.x - g.x, dy = p.y - g.y;
           const distSq = dx * dx + dy * dy;
@@ -7250,7 +7268,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const showAltBtn = !!(sessionUnlocks.altitude && isMobileTouchViewport() && !gpFrame.connected);
         setHudHidden(altSwapBtn, !showAltBtn);
         if (!showAltBtn) return;
-        const cdReadyPct = p.swapCooldown > 0 ? Math.max(0, Math.min(100, (1 - p.swapCooldown / 0.32) * 100)) : 100;
+        const swapCd = getSwapCooldownProgress(p);
+        const cdReadyPct = swapCd.readyRatio * 100;
         if (altSwapFill) setHudWidth(altSwapFill, cdReadyPct.toFixed(0) + '%');
         if (p.superActive) {
           setHudText(altSwapModeText, 'DECK EXIT');
@@ -7258,6 +7277,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (altSwapFill) setHudClass(altSwapFill, 'absolute inset-y-0 left-0 bg-gradient-to-r from-amber-600/85 via-orange-500/80 to-yellow-300/85 opacity-80 transition-all duration-75');
           if (altSwapModeText) setHudClass(altSwapModeText, 'font-arcade text-[7px] sm:text-[8px] font-bold text-amber-100 leading-tight drop-shadow truncate');
           if (altSwapIcon) setHudColor(altSwapIcon, '#fde68a');
+        } else if (swapCd.onCooldown) {
+          setHudText(altSwapModeText, `CD ${swapCd.remainingSec.toFixed(1)}s`);
+          setHudClass(altSwapBtn, 'relative overflow-hidden rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 border border-slate-500/75 bg-slate-950/90 min-w-[74px] sm:min-w-[100px] transition cursor-pointer text-left select-none opacity-90');
+          if (altSwapFill) setHudClass(altSwapFill, 'absolute inset-y-0 left-0 bg-gradient-to-r from-amber-600/70 via-amber-400/65 to-sky-400/75 opacity-75 transition-all duration-75');
+          if (altSwapModeText) setHudClass(altSwapModeText, 'font-arcade text-[7px] sm:text-[8px] font-bold text-amber-200 tabular-nums leading-tight drop-shadow truncate');
+          if (altSwapIcon) setHudColor(altSwapIcon, '#fcd34d');
         } else if (p.plane === 1) {
           setHudText(altSwapModeText, 'ANGELS 20');
           setHudClass(altSwapBtn, 'relative overflow-hidden rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 border border-sky-400/75 bg-slate-950/85 min-w-[74px] sm:min-w-[100px] transition cursor-pointer text-left select-none');
@@ -7460,8 +7485,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           setHudText(superKeyHint, 'LOCKED'); setHudClassFlag(superBtn, 'super-pulse', false);
         }
         if (altInlineBadge) {
-          setHudText(altInlineBadge, p.superActive ? _sName : (p.plane === 1 ? 'ANGELS 20' : 'HARD DECK'));
-          setHudColor(altInlineBadge, PLANE_CFG[p.plane].color);
+          const swapCd = getSwapCooldownProgress(p);
+          const baseAlt = p.superActive ? _sName : (p.plane === 1 ? 'ANGELS 20' : 'HARD DECK');
+          setHudText(altInlineBadge, (!p.superActive && swapCd.onCooldown) ? `${baseAlt} ${swapCd.remainingSec.toFixed(1)}s` : baseAlt);
+          setHudColor(altInlineBadge, (!p.superActive && swapCd.onCooldown) ? '#fcd34d' : PLANE_CFG[p.plane].color);
         }
         updateAltSwapBtnHud(p);
 
@@ -9056,7 +9083,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         ctx.save();
-        const ebAlpha = (!p.superActive && planeIdx === p.plane) ? 1.0 : 0.25;
+        const isDilatedPlane = isPlaneTimeDilated(planeIdx, p);
+        const ebAlpha = (!p.superActive && planeIdx === p.plane) ? 1.0 : 0.28;
         ctx.globalAlpha = ebAlpha;
         const _bBeatScale = 1;
         for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
@@ -9075,6 +9103,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.arc(b.x, b.y, cr, 0, Math.PI * 2);
         }
         ctx.fill();
+        if (isDilatedPlane) {
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+          ctx.lineWidth = 1.15;
+          ctx.beginPath();
+          for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
+            const b = state.enemyBullets[i];
+            if (b.plane !== planeIdx || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
+            const sr = b.r * scale * _bBeatScale + 2.4;
+            ctx.moveTo(b.x + sr, b.y);
+            ctx.arc(b.x, b.y, sr, 0, Math.PI * 2);
+          }
+          ctx.stroke();
+        }
         ctx.restore();
 
         // Hitscan 20mm Vulcan Tracer Streaks (rendered via PixiJS WebGL when ready; Canvas 2D fallback otherwise)
@@ -9251,10 +9292,35 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.restore();
         }
         drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, getSelectedAircraftCfg());
-        ctx.strokeStyle = accent; ctx.globalAlpha = p.superActive ? 0.68 : 0.28; ctx.lineWidth = p.superActive ? 2.6 : 1.5;
-        ctx.beginPath(); ctx.arc(p.x, p.y, 32 * sc, 0, Math.PI * 2); ctx.stroke();
+        const haloR = 32 * sc;
+        const swapCd = getSwapCooldownProgress(p);
+        if (!p.superActive && swapCd.onCooldown) {
+          // Subtle backing track + crisp clockwise radial altitude-swap cooldown arc
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2); ctx.stroke();
+
+          const startAng = -Math.PI * 0.5;
+          const endAng = startAng + Math.PI * 2 * swapCd.readyRatio;
+          ctx.strokeStyle = '#fcd34d';
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(p.x, p.y, haloR, startAng, endAng); ctx.stroke();
+
+          // Leading recharge pip
+          ctx.fillStyle = '#fef9c3';
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath();
+          ctx.arc(p.x + Math.cos(endAng) * haloR, p.y + Math.sin(endAng) * haloR, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = accent; ctx.globalAlpha = p.superActive ? 0.68 : 0.28; ctx.lineWidth = p.superActive ? 2.6 : 1.5;
+          ctx.beginPath(); ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2); ctx.stroke();
+        }
         if (state.mode === 'playing' && !p.superActive && _aimWorld.active) {
-          drawJetSlewChevron(ctx, p.x, p.y, 32 * sc, _aimWorld);
+          drawJetSlewChevron(ctx, p.x, p.y, haloR, _aimWorld);
         }
         ctx.restore();
       }
