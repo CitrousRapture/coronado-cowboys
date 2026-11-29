@@ -375,12 +375,14 @@ export class PixiWeaponRenderer {
     if (!this.ready || !this.app) return;
 
     const {
-      W, H, dt, time,
+      W, H, viewW, viewH, camZoom = 1, dt, time,
       camX, camY, shakeX, shakeY,
       state, aircraftId, aim, active
     } = frame;
 
-    this.resize(W, H);
+    this.resize(viewW || W, viewH || H);
+    const z = Number.isFinite(camZoom) && camZoom > 0 ? camZoom : 1;
+    if (this.app.stage) this.app.stage.scale.set(z);
     this.elapsed = time || (this.elapsed + dt);
 
     // Clear per-frame pooled sprites and graphics

@@ -14,10 +14,22 @@ import {
 } from '../src/platform/saveService.js';
 import { createPlatformBridge } from '../src/platform/platformBridge.js';
 import { createSettingsView } from '../src/ui/settingsView.js';
+import { computeCameraZoom } from '../src/input/controlSchemes.js';
 import capacitorConfig from '../capacitor.config.ts';
 
 const require = createRequire(import.meta.url);
 const { createSteamworksBridge } = require('../electron/steamworksBridge.cjs');
+
+test('computeCameraZoom pulls camera higher on mobile viewports while keeping Desktop and Steam Deck at 1.0', () => {
+  assert.equal(computeCameraZoom(1440, 900, false), 1.0);
+  assert.equal(computeCameraZoom(1280, 800, false), 1.0);
+  const mobileLand = computeCameraZoom(844, 390, true);
+  assert.ok(mobileLand > 0.70 && mobileLand < 0.75, `Expected ~0.722 zoom on 844x390, got ${mobileLand}`);
+  const mobilePort = computeCameraZoom(390, 844, true);
+  assert.equal(mobilePort, mobileLand);
+  const smallPhone = computeCameraZoom(667, 375, true);
+  assert.ok(smallPhone >= 0.66 && smallPhone < 0.72);
+});
 
 test('SaveService normalizes graphicsQuality presets safely', () => {
   assert.equal(DEFAULT_SETTINGS.graphicsQuality, 'high');

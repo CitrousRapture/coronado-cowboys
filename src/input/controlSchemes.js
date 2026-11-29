@@ -67,6 +67,20 @@ export function normalizeControlSettings(raw) {
 }
 
 /**
+ * Computes responsive world camera zoom.
+ * Desktop & Steam Deck stay at 1.0x; compact mobile viewports pull the camera higher
+ * (~0.66x to 0.84x) so players see ~40% more ocean, carrier deck, and threats around their jet.
+ */
+export function computeCameraZoom(viewW, viewH, mobileTouch = false) {
+  const w = Math.max(1, Number(viewW) || 1);
+  const h = Math.max(1, Number(viewH) || 1);
+  const minDim = Math.min(w, h);
+  if (!mobileTouch && minDim >= 620) return 1.0;
+  if (minDim >= 620) return 1.0;
+  return Math.max(0.66, Math.min(0.84, minDim / 540));
+}
+
+/**
  * Returns user-facing control glyph strings for HUD, menus, and tactical cues.
  * Strictly avoids em dashes and prohibited phrasing.
  */

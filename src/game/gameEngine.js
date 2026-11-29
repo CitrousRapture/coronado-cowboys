@@ -3,6 +3,7 @@ import {
   isMobileTouchViewport,
   resolveActiveScheme,
   normalizeControlSettings,
+  computeCameraZoom,
   getGlyphs
 } from '../input/controlSchemes.js';
 import { createGamepadManager } from '../input/gamepadManager.js';
@@ -81,8 +82,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // ============================================================
       const canvas = document.getElementById('gameCanvas');
       const ctx = canvas.getContext('2d', { alpha: false });
-      let W = window.innerWidth;
-      let H = window.innerHeight;
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let camZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
+      let W = viewW / camZoom;
+      let H = viewH / camZoom;
       // ============================================================
       // ENGINE PERFORMANCE CONFIG & PRE-BAKED FX CACHE (FUTURE-READY)
       // ============================================================
@@ -236,7 +240,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           blitBossVignette(alpha) {
             if (alpha <= 0.01) return;
             ctx.save();
-            ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+            ctx.setTransform(DPR * camZoom, 0, 0, DPR * camZoom, 0, 0);
             ctx.globalAlpha = Math.min(0.45, alpha);
             ctx.drawImage(ensureBossVig(W, H), 0, 0, W, H);
             ctx.restore();
@@ -264,11 +268,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function applyCanvasScale() {
         const baseDpr = Math.min(window.devicePixelRatio || 1, ENGINE_CFG.maxDpr);
         DPR = Math.max(0.5, baseDpr * ENGINE_CFG.renderScales[renderScaleIdx]);
-        canvas.width = Math.max(1, Math.floor(W * DPR));
-        canvas.height = Math.max(1, Math.floor(H * DPR));
-        canvas.style.width = W + 'px';
-        canvas.style.height = H + 'px';
-        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        canvas.width = Math.max(1, Math.floor(viewW * DPR));
+        canvas.height = Math.max(1, Math.floor(viewH * DPR));
+        canvas.style.width = viewW + 'px';
+        canvas.style.height = viewH + 'px';
+        ctx.setTransform(DPR * camZoom, 0, 0, DPR * camZoom, 0, 0);
       }
 
       let activeQualityPreset = GRAPHICS_QUALITY_PRESETS.high;
@@ -316,8 +320,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function resizeCanvas() {
-        W = window.innerWidth;
-        H = window.innerHeight;
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        camZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
+        W = viewW / camZoom;
+        H = viewH / camZoom;
         applyCanvasScale();
         BgCache.invalidate();
         if (typeof manualAim !== 'undefined' && manualAim) {
@@ -11452,7 +11459,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
         if (state && (state.mode === 'story_cutscene' || state.mode === 'minigame_ninja' || state.mode === 'minigame_volleyball' || state.mode === 'minigame_oclub')) {
-          if (hasPixi()) pixiVfx.syncFrame({ W, H, dt: frameDt, time: state.time, active: false });
+          if (hasPixi()) pixiVfx.syncFrame({ W, H, viewW, viewH, camZoom, dt: frameDt, time: state.time, active: false });
           if (state.mode === 'story_cutscene') { renderStoryCutscene(); return; }
           if (state.mode === 'minigame_ninja') { renderNinjaMiniGame(); return; }
           if (state.mode === 'minigame_volleyball') { renderVolleyballMiniGame(); return; }
@@ -11864,7 +11871,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         if (hasPixi()) {
           pixiVfx.syncFrame({
-            W, H,
+            W, H, viewW, viewH, camZoom,
             dt: frameDt,
             time: state.time,
             camX: state.camX,
@@ -12297,7 +12304,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           canvas.classList.remove('manual-aim-cursor');
           const jetScreenX = W * 0.5 + (state.player.x - state.camX);
           const jetScreenY = H * 0.5 + (state.player.y - state.camY);
-          if (Math.hypot(e.clientX - jetScreenX, e.clientY - jetScreenY) < 64) {
+          const tapX = e.clientX / camZoom;
+          const tapY = e.clientY / camZoom;
+          if (Math.hypot(tapX - jetScreenX, tapY - jetScreenY) < 64 / camZoom) {
             swapPlane();
             return;
           }
@@ -12312,7 +12321,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Desktop Mouse / Pen (or Steam Deck Trackpad): Manual Full-Screen Gun Aiming & Fire
         if (e.button === 0 && (!isMobileTouchViewport() || gpFrame.connected)) {
           lastInputDevice = 'kbm';
-          manualAim.onMouseMove(e.clientX, e.clientY, W, H);
+          manualAim.onMouseMove(e.clientX / camZoom, e.clientY / camZoom, W, H);
           manualAim.onMouseButton(0, true);
           emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
           syncGunControlHudPill(true);
@@ -12345,7 +12354,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
           if (_mouseOverCanvas) {
-            manualAim.onMouseMove(e.clientX, e.clientY, W, H);
+            manualAim.onMouseMove(e.clientX / camZoom, e.clientY / camZoom, W, H);
             emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
           }
         }
@@ -15341,7 +15350,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       canvas.addEventListener('pointerdown', (e) => {
         if (!state || state.mode !== 'minigame_oclub') return;
         const rect = canvas.getBoundingClientRect();
-        const cx = e.clientX - rect.left;
+        const cx = (e.clientX - rect.left) / camZoom;
         const boardW = Math.min(W * 0.86, 400);
         const bx = W * 0.5 - boardW * 0.5;
         const lane = Math.floor((cx - bx) / (boardW / 4));
@@ -16419,6 +16428,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getState: () => state,
         getProfile: () => profile,
         getAircraft: () => getSelectedAircraftCfg(),
+        getCameraZoom: () => ({ camZoom, W, H, viewW, viewH }),
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),
