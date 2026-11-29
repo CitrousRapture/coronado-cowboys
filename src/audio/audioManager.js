@@ -423,15 +423,19 @@ export function createAudioManager(options = {}) {
       if (!this._bands) this._bands = new Float32Array(16);
       const bands = this._bands;
       const now = performance.now();
+      const rateMult = Math.max(0.5, Math.min(2.0, bgmSpeedMult || 1.0));
+      const minBeatGapMs = Math.max(130, Math.round(235 / rateMult));
+      const maxFallbackGapMs = Math.max(240, Math.round(520 / rateMult));
       let energy = 0;
       let hit = false;
       let gotRealSignal = false;
       if (bgmAnalyser && bgmFreqData && !muted && bgmEl && !bgmEl.paused) {
         try {
           bgmAnalyser.getByteFrequencyData(bgmFreqData);
+          // Focus on punchy sub-bass + kick-drum bins (0..6 @ 256 FFT ≈ 0–1.0kHz)
           let lowSum = 0;
-          for (let i = 0; i < 14; i++) lowSum += bgmFreqData[i];
-          energy = lowSum / (14 * 255);
+          for (let i = 0; i < 7; i++) lowSum += bgmFreqData[i];
+          energy = lowSum / (7 * 255);
           if (energy > 0.025) {
             gotRealSignal = true;
             for (let b = 0; b < 16; b++) {
@@ -439,33 +443,40 @@ export function createAudioManager(options = {}) {
               let s = 0;
               for (let j = 0; j < 4; j++) s += (bgmFreqData[start + j] || 0);
               const target = Math.min(1, (s / (4 * 255)) * 1.28);
-              bands[b] = Math.max(target, bands[b] - dt * 3.2);
+              bands[b] = Math.max(target, bands[b] - dt * 3.4);
             }
-            if ((energy > beatAvg * 1.07 && energy > 0.24 && (now - lastBeatDropMs) > 220) || (now - lastBeatDropMs) > 480) {
+            const strongKick = energy > beatAvg * 1.13 && energy > 0.25 && (now - lastBeatDropMs) > minBeatGapMs;
+            const steadyDrop = energy > 0.34 && (now - lastBeatDropMs) > maxFallbackGapMs;
+            if (strongKick || steadyDrop) {
               beatPulseVal = 1.0;
               lastBeatDropMs = now;
               hit = true;
             }
-            beatAvg = beatAvg * 0.90 + energy * 0.10;
+            beatAvg = beatAvg * 0.91 + energy * 0.09;
           }
         } catch (_) {}
       }
       if (!gotRealSignal) {
-        // Crisp 136 BPM fallback clock if muted or analyser is silent
+        // Speed-synced fallback clock (scales cleanly with RA-RA-RASPUTIN BGM acceleration)
+        const bpm = 132 * rateMult;
         const tSec = now * 0.001;
-        const cyc = (tSec * (136 / 60)) % 1;
-        energy = Math.pow(Math.max(0, 1 - cyc * 2.0), 1.8) * 0.85;
-        if (cyc < 0.08 && (now - lastBeatDropMs) > 360) {
-          beatPulseVal = 1.0; lastBeatDropMs = now; hit = true;
+        const cyc = (tSec * (bpm / 60)) % 1;
+        energy = Math.pow(Math.max(0, 1 - cyc * 2.2), 2.0) * 0.88;
+        if (cyc < 0.09 && (now - lastBeatDropMs) > minBeatGapMs) {
+          beatPulseVal = 1.0;
+          lastBeatDropMs = now;
+          hit = true;
         }
         for (let b = 0; b < 16; b++) {
-          const wave = 0.25 + 0.75 * Math.abs(Math.sin(tSec * (4.2 + b * 0.55) + b * 0.7));
+          const wave = 0.25 + 0.75 * Math.abs(Math.sin(tSec * (4.2 * rateMult + b * 0.55) + b * 0.7));
           const target = Math.min(1, (b < 4 ? energy * 1.15 : energy * 0.72 * wave + 0.12));
-          bands[b] = Math.max(target, bands[b] - dt * 3.0);
+          bands[b] = Math.max(target, bands[b] - dt * 3.2);
         }
       }
-      beatPulseVal = Math.max(energy * 0.92, beatPulseVal - dt * 2.9);
-      return { energy, pulse: Math.min(1, beatPulseVal), hit, bands };
+      // Snappy exponential decay so strong beats pop like an additive lighting strobe
+      const decay = Math.exp(-Math.max(0, dt) * 6.8 * rateMult);
+      beatPulseVal = Math.max(energy * 0.28, beatPulseVal * decay);
+      return { energy, pulse: Math.max(0, Math.min(1, beatPulseVal)), hit, bands };
     },
     catapult() {
       playSubPunch(125, 30, 0.42, 0.42, 0, true);

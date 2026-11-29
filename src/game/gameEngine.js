@@ -134,6 +134,11 @@ import {
   drawSokolDeathCinematic,
   drawSunkSokolLandmark
 } from "../vfx/sokolBossRenderer.js";
+import {
+  drawBossShotBeatLighting,
+  drawBossParticleBeatLighting,
+  drawSokolWaveBeatLighting
+} from "../vfx/bossBeatLighting.js";
 import { drawTowerBuzzWorldGuide } from "../vfx/towerBuzzRenderer.js";
 import {
   THEATER_PALETTES,
@@ -7356,8 +7361,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         const bossActiveNow = !!activeBossObj;
         state._hasActiveBoss = bossActiveNow;
-        state.bossBeatPulse = 0;
-        state.bossBeatHit = false;
+        if (bossActiveNow) {
+          const beat = AudioFX.sampleBossBeat(dt);
+          state.bossBeatPulse = beat.pulse;
+          state.bossBeatHit = beat.hit;
+          state.bossBeatEnergy = beat.energy;
+        } else {
+          state.bossBeatPulse = Math.max(0, (state.bossBeatPulse || 0) - dt * 4.5);
+          state.bossBeatHit = false;
+          state.bossBeatEnergy = 0;
+        }
         if (state.storyMode && state.storyMode.active) {
           updateStoryMode(dt);
         } else if (threat.spawnMult > 0 && !state.allBossesCleared && !bossActiveNow) {
@@ -10265,6 +10278,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (planeIdx === 0 && state.sokolWaves && state.sokolWaves.length > 0) {
           drawSokolWaves(ctx, state.sokolWaves, state.time, p.plane);
+          if (state._hasActiveBoss && (state.bossBeatPulse || 0) > 0.04) {
+            drawSokolWaveBeatLighting(ctx, state.sokolWaves, state.bossBeatPulse, p.plane);
+          }
         }
         if (planeIdx === 1 && p.flatSpin && p.flatSpin.phase === 'pull' && p.flatSpin.bear) {
           const fsProg = Math.min(1, p.flatSpin.timer / BEAR_BOSS_CONFIG.flatSpin.pullDurationSec);
@@ -10306,6 +10322,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.stroke();
         }
         ctx.restore();
+        if (state._hasActiveBoss && (state.bossBeatPulse || 0) > 0.04) {
+          drawBossShotBeatLighting(ctx, state.enemyBullets, planeIdx, camX, camY, cullX, cullY, scale, state.bossBeatPulse, ebAlpha);
+          drawBossParticleBeatLighting(ctx, state.particles, planeIdx, camX, camY, cullX, cullY, state.bossBeatPulse, alpha);
+        }
 
         // Hitscan 20mm Vulcan Tracer Streaks (rendered via PixiJS WebGL when ready; Canvas 2D fallback otherwise)
         if (!hasPixi()) {
