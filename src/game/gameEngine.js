@@ -78,6 +78,13 @@ import {
   summarizeStoryCampaign,
   formatStoryDuration
 } from "../data/storyMissions.js";
+import {
+  wrapCanvasText,
+  stepIcemanWingman,
+  computeNinjaGrade,
+  computeVolleyballGrade,
+  computeOClubGrade
+} from "../story/storyHelpers.js";
 
 export function startCoronadoGame(pixiVfx, services = {}) {
   const saveService = services.saveService || createSaveService();
@@ -508,6 +515,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       });
       function spriteReady(key) {
         const im = SPRITES[key];
+        return im && im.complete && im.naturalWidth > 0;
+      }
+      const PORTRAIT_IMGS = {};
+      Object.keys(PORTRAIT_URLS).forEach((k) => {
+        const img = new Image();
+        img.src = PORTRAIT_URLS[k];
+        PORTRAIT_IMGS[k] = img;
+      });
+      function portraitReady(key) {
+        const im = PORTRAIT_IMGS[key];
         return im && im.complete && im.naturalWidth > 0;
       }
 
@@ -11668,16 +11685,60 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         renderCombatPlaneWorld(1);
         if (state.storyMode && state.storyMode.active && state.storyMode.cougar && !state.storyMode.cougarLanded) {
           const cg = state.storyMode.cougar;
+          const distToBoatNM = (Math.hypot(cg.x, cg.y) / 140).toFixed(1);
+          const escortPulse = 0.5 + 0.5 * Math.sin(state.time * 5.2);
+          const nearPlayer = Math.hypot(p.x - cg.x, p.y - cg.y) < 420;
           ctx.save();
           ctx.translate(cg.x, cg.y);
+          // Escort radius halo
+          ctx.strokeStyle = nearPlayer ? `rgba(56, 189, 248, ${0.42 + escortPulse * 0.25})` : `rgba(251, 191, 36, ${0.35 + escortPulse * 0.2})`;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 44 + escortPulse * 4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
           ctx.save();
           ctx.rotate(cg.heading + Math.PI / 2);
+          // Twin jet exhaust plumes
+          const plLen = 14 + Math.sin(state.time * 36) * 3;
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.72)';
+          ctx.beginPath(); ctx.ellipse(-6, 32, 3.2, plLen, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(6, 32, 3.2, plLen, 0, 0, Math.PI * 2); ctx.fill();
+          if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -30, -32, 60, 64);
+          ctx.restore();
+          ctx.font = '900 9px Orbitron, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = nearPlayer ? '#38bdf8' : '#fde047';
+          ctx.fillText(`★ COUGAR • ${distToBoatNM} NM TO BOAT`, 0, -44);
+          ctx.restore();
+        }
+        if (state.storyMode && state.storyMode.active && state.storyMode.iceman) {
+          const ic = state.storyMode.iceman;
+          const wingPulse = 0.5 + 0.5 * Math.sin(state.time * 6.0);
+          ctx.save();
+          ctx.translate(ic.x, ic.y);
+          // Subtle cyan allied wingman halo
+          ctx.strokeStyle = `rgba(56, 189, 248, ${0.32 + wingPulse * 0.22})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 36 + wingPulse * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.save();
+          ctx.rotate(ic.heading + Math.PI / 2);
+          const abLen = (ic.abOn ? 20 : 12) + Math.sin(state.time * 42) * 3.5;
+          ctx.fillStyle = ic.abOn ? 'rgba(56, 189, 248, 0.85)' : 'rgba(251, 146, 60, 0.7)';
+          ctx.beginPath(); ctx.ellipse(-6.5, 32, 3.4, abLen, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(6.5, 32, 3.4, abLen, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(240, 249, 255, 0.92)';
+          ctx.beginPath(); ctx.ellipse(-6.5, 29, 1.5, abLen * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(6.5, 29, 1.5, abLen * 0.45, 0, 0, Math.PI * 2); ctx.fill();
           if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -30, -32, 60, 64);
           ctx.restore();
           ctx.font = '900 9px Orbitron, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = '#38bdf8';
-          ctx.fillText('★ COUGAR (ESCORT TO BOAT)', 0, -40);
+          ctx.fillText('★ ICEMAN (WINGMAN)', 0, -40);
           ctx.restore();
         }
 
@@ -13218,6 +13279,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
       }
 
+      function drawCutsceneBurnerPlume(x, y, t, blue = false, scale = 1) {
+        const flicker = Math.sin(t * 44 + x * 0.2) * 3.5;
+        const outerLen = (16 + flicker) * scale;
+        const innerLen = (8 + flicker * 0.45) * scale;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = blue ? 'rgba(56, 189, 248, 0.82)' : 'rgba(251, 146, 60, 0.80)';
+        ctx.beginPath();
+        ctx.ellipse(0, outerLen * 0.5, 4.2 * scale, outerLen * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = blue ? 'rgba(224, 242, 254, 0.95)' : 'rgba(254, 240, 138, 0.94)';
+        ctx.beginPath();
+        ctx.ellipse(0, innerLen * 0.45, 2.0 * scale, innerLen * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       function renderStoryCutscene() {
         const sc = storyCutscene;
         if (!sc) return;
@@ -13232,6 +13310,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         let speaker = '';
         let line = '';
         let speakerColor = '#38bdf8';
+        let portraitKey = 'maverick';
 
         if (mid === 'm1') {
           if (sc.timer < 5.8) {
@@ -13256,35 +13335,43 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               ctx.restore();
             }
             ctx.save(); ctx.translate(sc.cougarX, sc.cougarY);
+            drawCutsceneBurnerPlume(-7, 30, sc.timer, true, 0.95);
+            drawCutsceneBurnerPlume(7, 30, sc.timer + 0.4, true, 0.95);
             if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -36, -38, 72, 76);
             ctx.font = '900 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#38bdf8';
-            ctx.fillText('COUGAR (F-14A)', 0, 50);
+            ctx.fillText('COUGAR (F-14A)', 0, 56);
             ctx.restore();
             [[sc.mig1X, sc.mig1Y, 'MiG-28 LEAD'], [sc.mig2X, sc.mig2Y, 'MiG-28 #2']].forEach(([mx, my, lbl]) => {
               ctx.save(); ctx.translate(mx, my);
+              drawCutsceneBurnerPlume(0, 24, sc.timer, false, 0.9);
               if (spriteReady('mig28')) ctx.drawImage(SPRITES.mig28, -28, -30, 56, 60);
               ctx.font = '800 8px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fb7185';
-              ctx.fillText(lbl, 0, 38);
+              ctx.fillText(lbl, 0, 44);
               ctx.restore();
             });
           } else {
             drawCatShotDeckCrewWorld();
             ctx.save(); ctx.translate(0, -10);
+            drawCutsceneBurnerPlume(-7, 32, sc.timer, false, 0.8);
+            drawCutsceneBurnerPlume(7, 32, sc.timer + 0.3, false, 0.8);
             if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -36, -38, 72, 76);
             ctx.font = '900 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fde047';
-            ctx.fillText('MAVERICK • ALERT 5 READY', 0, 52);
+            ctx.fillText('MAVERICK • ALERT 5 READY', 0, 56);
             ctx.restore();
           }
           topTitle = sc.timer < 5.8 ? 'INDIAN OCEAN • 4.2 NM NORTH OF USS ENTERPRISE (CVN-65)' : 'USS ENTERPRISE (CVN-65) • ALERT 5 CATAPULT 1';
           speaker = 'UHF 243.0 • LTJG "COUGAR"';
-          line = '"Mustang, I got two unidentified bogeys closing fast from the north—those are MiG-28s!"';
+          portraitKey = 'hollywood';
+          line = '"Mustang, I got two unidentified bogeys closing fast from the north. Those are MiG-28s!"';
           if (sc.timer >= 2.5 && sc.timer < 5.6) {
             speaker = 'UHF 243.0 • LTJG "COUGAR" (DISTRESS)';
-            line = '"He\'s right on my tail—HARD RADAR LOCK! I can\'t shake him! Requesting immediate backup!"';
+            line = '"He\'s right on my tail! HARD RADAR LOCK! I can\'t shake him, requesting immediate backup!"';
             speakerColor = '#fb7185';
           } else if (sc.timer >= 5.6) {
-            speaker = 'UHF 255.4 • AIR BOSS — USS ENTERPRISE';
-            line = '"Alert 5! Maverick, you\'re prefueled and hot on Catapult 1—LAUNCH IMMEDIATELY and save Cougar!"';
+            speaker = 'UHF 255.4 • AIR BOSS • USS ENTERPRISE';
+            portraitKey = 'paddles';
+            speakerColor = '#fde047';
+            line = '"Alert 5! Maverick, you\'re prefueled and hot on Catapult 1. LAUNCH IMMEDIATELY and save Cougar!"';
           }
         } else if (mid === 'm2') {
           // M2: NAS MIRAMAR — Golden-hour tandem takeoff & Jester's A-4 bounce!
@@ -13292,88 +13379,98 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.fillStyle = 'rgba(251, 146, 60, 0.14)';
           ctx.fillRect(state.camX - W, state.camY - H, W * 2, H * 2);
           ctx.restore();
-          // Tandem F-14s with burner plumes
-          [[sc.jet1X, sc.jet1Y, 'MAVERICK / GOOSE', '#fde047'], [sc.jet2X, sc.jet2Y, 'ICEMAN / SLIDER', '#38bdf8']].forEach(([jx, jy, lbl, col]) => {
+          [[sc.jet1X, sc.jet1Y, 'MAVERICK / GOOSE', '#fde047', false], [sc.jet2X, sc.jet2Y, 'ICEMAN / SLIDER', '#38bdf8', true]].forEach(([jx, jy, lbl, col, blue]) => {
             ctx.save(); ctx.translate(jx, jy);
-            ctx.fillStyle = 'rgba(251, 146, 60, 0.72)';
-            ctx.beginPath(); ctx.ellipse(-7, 36, 4, 14 + Math.sin(sc.timer * 35) * 4, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.beginPath(); ctx.ellipse(7, 36, 4, 14 + Math.cos(sc.timer * 35) * 4, 0, 0, Math.PI * 2); ctx.fill();
+            drawCutsceneBurnerPlume(-7, 30, sc.timer, blue, 1.0);
+            drawCutsceneBurnerPlume(7, 30, sc.timer + 0.35, blue, 1.0);
             if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -34, -36, 68, 72);
             ctx.font = '900 8px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = col;
-            ctx.fillText(lbl, 0, 56);
+            ctx.fillText(lbl, 0, 58);
             ctx.restore();
           });
           if (sc.timer >= 2.0) {
             const pulse = 0.5 + 0.5 * Math.sin(sc.timer * 14);
             ctx.save(); ctx.translate(sc.bogeyX, sc.bogeyY);
+            drawCutsceneBurnerPlume(0, 22, sc.timer, false, 0.85);
             if (spriteReady('mig28')) ctx.drawImage(SPRITES.mig28, -26, -28, 52, 56);
-            ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.arc(0, 0, 32 + pulse * 5, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.2;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath(); ctx.arc(0, 0, 32 + pulse * 6, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
             ctx.font = '900 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fbbf24';
-            ctx.fillText('JESTER (AGGRESSOR A-4)', 0, 44);
+            ctx.fillText('JESTER (AGGRESSOR A-4)', 0, 48);
             ctx.restore();
             ctx.font = '900 11px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fde047';
-            ctx.fillText('★ HARD DECK IS 10,000 FEET — FIGHT\'S ON! ★', sc.jet1X, sc.jet1Y - 56);
+            ctx.fillText('★ HARD DECK IS 10,000 FEET • FIGHT\'S ON! ★', sc.jet1X, sc.jet1Y - 56);
           }
-          topTitle = 'NAS MIRAMAR, SAN DIEGO • FIGHTERTOWN USA — HOP 1';
-          speaker = sc.timer < 2.2 ? 'UHF 255.4 • CDR "VIPER" — TOP GUN CO' : 'UHF 243.0 • LCDR "JESTER" (AGGRESSOR)';
+          topTitle = 'NAS MIRAMAR, SAN DIEGO • FIGHTERTOWN USA • HOP 1';
+          speaker = sc.timer < 2.2 ? 'UHF 255.4 • CDR "VIPER" • TOP GUN CO' : 'UHF 243.0 • LCDR "JESTER" (AGGRESSOR)';
+          portraitKey = sc.timer < 2.2 ? 'viper' : 'hollywood';
           speakerColor = sc.timer < 2.2 ? '#38bdf8' : '#fbbf24';
           line = sc.timer < 2.2
-            ? '"Gentlemen, welcome to Fightertown. Two Tomcats off Runway 24R—keep your heads on a swivel!"'
-            : '"Right out of the sun, Maverick! Hard deck is 10,000 feet—let\'s see if you\'re as hot as they say. FIGHT\'S ON!"';
+            ? '"Gentlemen, welcome to Fightertown. Two Tomcats off Runway 24R. Keep your heads on a swivel!"'
+            : '"Right out of the sun, Maverick! Hard deck is 10,000 feet. Let\'s see if you\'re as hot as they say. FIGHT\'S ON!"';
         } else if (mid === 'm3') {
           // M3: CHINA LAKE — Canyon fly-through + Mach-5 SNORT rocket sled + Viper inverted roll!
-          // SNORT Rocket Sled track & fire trail
           ctx.save();
           ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)'; ctx.lineWidth = 4;
           ctx.beginPath(); ctx.moveTo(-600, sc.sledY); ctx.lineTo(600, sc.sledY); ctx.stroke();
-          ctx.fillStyle = 'rgba(249, 115, 22, 0.8)';
-          ctx.fillRect(sc.sledX - 180, sc.sledY - 6, 180, 12);
-          ctx.fillStyle = '#fef08a';
-          ctx.fillRect(sc.sledX - 45, sc.sledY - 4, 45, 8);
+          const sledGrad = ctx.createLinearGradient(sc.sledX - 210, sc.sledY, sc.sledX, sc.sledY);
+          sledGrad.addColorStop(0, 'rgba(249, 115, 22, 0)');
+          sledGrad.addColorStop(0.6, 'rgba(249, 115, 22, 0.85)');
+          sledGrad.addColorStop(1, '#fef08a');
+          ctx.fillStyle = sledGrad;
+          ctx.fillRect(sc.sledX - 210, sc.sledY - 7, 210, 14);
           ctx.fillStyle = '#e2e8f0';
           ctx.fillRect(sc.sledX, sc.sledY - 7, 28, 14);
           ctx.font = '800 8px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fdba74';
           ctx.fillText('SNORT MACH-5 SLED', sc.sledX, sc.sledY - 14);
           ctx.restore();
-          // Maverick low through canyon
           ctx.save(); ctx.translate(sc.jet1X, sc.jet1Y);
+          drawCutsceneBurnerPlume(-7, 30, sc.timer, true, 1.05);
+          drawCutsceneBurnerPlume(7, 30, sc.timer + 0.3, true, 1.05);
           if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -34, -36, 68, 72);
           ctx.font = '900 8px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#38bdf8';
-          ctx.fillText('MAVERICK (HARD DECK)', 0, 48);
+          ctx.fillText('MAVERICK (HARD DECK)', 0, 56);
           ctx.restore();
-          // Viper rolls inverted right over canopy!
           if (sc.timer >= 2.3) {
             const rollScale = Math.cos((sc.timer - 2.3) * 4.5);
-            ctx.save(); ctx.translate(sc.bogeyX, sc.bogeyY); ctx.scale(Math.max(0.28, Math.abs(rollScale)) * (rollScale < 0 ? -1 : 1), 1);
+            const pulse = 0.5 + 0.5 * Math.sin(sc.timer * 14);
+            ctx.save(); ctx.translate(sc.bogeyX, sc.bogeyY);
+            ctx.strokeStyle = '#fb7185'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(0, 0, 34 + pulse * 5, 0, Math.PI * 2); ctx.stroke();
+            ctx.scale(Math.max(0.28, Math.abs(rollScale)) * (rollScale < 0 ? -1 : 1), 1);
+            drawCutsceneBurnerPlume(0, 24, sc.timer, false, 0.9);
             if (spriteReady('mig28')) ctx.drawImage(SPRITES.mig28, -28, -30, 56, 60);
             ctx.restore();
             ctx.font = '900 10px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fde047';
-            ctx.fillText('VIPER (INVERTED PASS!)', sc.bogeyX, sc.bogeyY - 40);
+            ctx.fillText('VIPER (INVERTED PASS!)', sc.bogeyX, sc.bogeyY - 42);
           }
           topTitle = 'NAWS CHINA LAKE • MOJAVE CANYON GRADUATION HOP';
-          speaker = 'UHF 255.4 • CDR "VIPER" — TOP GUN CO';
+          speaker = 'UHF 255.4 • CDR "VIPER" • TOP GUN CO';
+          portraitKey = 'viper';
           speakerColor = '#fbbf24';
           line = sc.timer < 2.6
             ? '"Down in the dirt, Maverick! Thread the Mojave canyon past the SNORT rocket track and stay sharp."'
-            : '"Welcome to the canyon, kid—don\'t lose sight. Today you\'re flying against me!"';
+            : '"Welcome to the canyon, kid. Don\'t lose sight. Today you\'re flying against me!"';
         } else if (mid === 'm4') {
           // M4: CORONADO NIGHT OPS — Midnight bridge, rotating searchlight, Bear-H & Backfire blips!
           const klaxon = sc.timer >= 2.0 ? (0.5 + 0.5 * Math.sin(sc.timer * 14)) : 0;
-          // Rotating Point Loma coastal searchlight
           ctx.save();
           const slAng = -0.8 + Math.sin(sc.timer * 1.4) * 0.7;
           ctx.translate(-180, 90);
           ctx.rotate(slAng);
-          ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(480, -70); ctx.lineTo(480, 70); ctx.closePath(); ctx.fill();
+          const beamG = ctx.createLinearGradient(0, 0, 520, 0);
+          beamG.addColorStop(0, 'rgba(253, 224, 71, 0.34)');
+          beamG.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = beamG;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(520, -74); ctx.lineTo(520, 74); ctx.closePath(); ctx.fill();
           ctx.restore();
-          // Incoming Soviet Bear-H + Backfire radar blips crossing coastline
           [[sc.bogeyX, sc.bogeyY, 'BEAR-H BOMBER', 'bear'], [sc.bogeyX + 85, sc.bogeyY - 55, 'BACKFIRE #1', 'backfire'], [sc.bogeyX - 70, sc.bogeyY - 45, 'BACKFIRE #2', 'backfire']].forEach(([bx, by, lbl, sp]) => {
             ctx.save(); ctx.translate(bx, by);
             if (spriteReady(sp)) ctx.drawImage(SPRITES[sp], -32, -32, 64, 64);
             ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + klaxon * 0.55})`; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, 38 + klaxon * 5, 0, Math.PI * 2); ctx.stroke();
             ctx.font = '800 8px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fca5a5';
             ctx.fillText(lbl, 0, 44);
             ctx.restore();
@@ -13384,71 +13481,79 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             ctx.fillText('⚠ SCRAMBLE! DEFEND SAN DIEGO BAY! ⚠', state.camX, state.camY - 90);
           }
           topTitle = 'NAS NORTH ISLAND • CORONADO MIDNIGHT ALERT (NIGHT OPS)';
-          speaker = sc.timer < 2.5 ? 'UHF 255.4 • NORAD COASTAL RADAR' : 'UHF 255.4 • NASNI TOWER — RED ALERT';
+          speaker = sc.timer < 2.5 ? 'UHF 255.4 • NORAD COASTAL RADAR' : 'UHF 255.4 • NASNI TOWER • RED ALERT';
+          portraitKey = sc.timer < 2.5 ? 'sparks' : 'viper';
           speakerColor = '#fb7185';
           line = sc.timer < 2.5
-            ? '"Multiple heavy radar contacts crossing the 12-mile line off Point Loma—Bear-H bombers and Backfire escorts!"'
+            ? '"Multiple heavy radar contacts crossing the 12-mile line off Point Loma: Bear-H bombers and Backfire escorts!"'
             : '"SCRAMBLE! THIS IS NOT A DRILL! Launch off North Island and hold the Coronado Line!"';
         } else if (mid === 'm5') {
           // M5: CRISIS IN THE INDIAN OCEAN — Iceman 6-on-1 over Moskva cruiser -> cut to Enterprise!
           if (sc.timer < 5.2) {
-            // Moskva cruiser steaming below
             ctx.save(); ctx.translate(sc.jet1X + 40, sc.jet1Y + 130);
             if (spriteReady('moskva')) ctx.drawImage(SPRITES.moskva, -46, -90, 92, 180);
             ctx.font = '900 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fb923c';
             ctx.fillText('MOSKVA MISSILE CRUISER', 0, 104);
             ctx.restore();
-            // Iceman's F-14 weaving
             ctx.save(); ctx.translate(sc.jet1X, sc.jet1Y);
+            drawCutsceneBurnerPlume(-7, 30, sc.timer, true, 1.05);
+            drawCutsceneBurnerPlume(7, 30, sc.timer + 0.3, true, 1.05);
             if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -34, -36, 68, 72);
             ctx.font = '900 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#38bdf8';
-            ctx.fillText('ICEMAN (ENGAGED 6-ON-1)', 0, 48);
+            ctx.fillText('ICEMAN (ENGAGED 6-ON-1)', 0, 56);
             ctx.restore();
-            // 4 MiG-28s closing in with red radar cones
             const pulse = 0.5 + 0.5 * Math.sin(sc.timer * 18);
-            [[-90, 85], [90, 85], [-130, 130], [130, 130]].forEach(([ox, oy], idx) => {
+            [[-90, 85], [90, 85], [-130, 130], [130, 130]].forEach(([ox, oy]) => {
               const mx = sc.jet1X + ox * (1 - Math.min(0.35, sc.timer * 0.08));
               const my = sc.jet1Y + oy;
               ctx.save();
               ctx.fillStyle = `rgba(239, 68, 68, ${0.10 + pulse * 0.12})`;
               ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(sc.jet1X - 18, sc.jet1Y); ctx.lineTo(sc.jet1X + 18, sc.jet1Y); ctx.closePath(); ctx.fill();
               ctx.translate(mx, my);
+              drawCutsceneBurnerPlume(0, 22, sc.timer, false, 0.8);
               if (spriteReady('mig28')) ctx.drawImage(SPRITES.mig28, -24, -26, 48, 52);
               ctx.restore();
             });
           } else {
             drawCatShotDeckCrewWorld();
             ctx.save(); ctx.translate(0, -10);
+            drawCutsceneBurnerPlume(-7, 32, sc.timer, true, 0.9);
+            drawCutsceneBurnerPlume(7, 32, sc.timer + 0.2, true, 0.9);
             if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -36, -38, 72, 76);
             ctx.font = '900 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fde047';
-            ctx.fillText('MAVERICK • WEAPONS FREE!', 0, 52);
+            ctx.fillText('MAVERICK • WEAPONS FREE!', 0, 56);
             ctx.restore();
           }
           topTitle = sc.timer < 5.2 ? 'INDIAN OCEAN CRISIS ZONE • 18 NM NORTH OF CVN-65' : 'USS ENTERPRISE (CVN-65) • LAUNCH THE ALERT FIVE!';
-          speaker = sc.timer < 5.0 ? 'UHF 243.0 • LT "ICEMAN" (ENGAGED)' : 'UHF 255.4 • AIR BOSS — USS ENTERPRISE';
+          speaker = sc.timer < 5.0 ? 'UHF 243.0 • LT "ICEMAN" (ENGAGED)' : 'UHF 255.4 • AIR BOSS • USS ENTERPRISE';
+          portraitKey = sc.timer < 5.0 ? 'iceman' : 'paddles';
           speakerColor = sc.timer < 5.0 ? '#fb7185' : '#fde047';
           line = sc.timer < 5.0
-            ? '"Hollywood\'s down and Moskva\'s locking radar—I\'ve got six MiGs on my tail! Maverick, I need a wingman NOW!"'
-            : '"Launch the Alert Five! Maverick, take the cat shot—WEAPONS FREE! Relieve Iceman and sink that cruiser!"';
+            ? '"Hollywood\'s down and Moskva\'s locking radar! I\'ve got six MiGs on my tail. Maverick, I need a wingman NOW!"'
+            : '"Launch the Alert Five! Maverick, take the cat shot, WEAPONS FREE! Relieve Iceman and sink that cruiser!"';
         } else if (mid === 'm6') {
           // M6: GROOM LAKE EPILOGUE — Hangar 18 / Sector S-4 emerald tractor beam & Zeta Mothership decloak!
           const beamPulse = 0.65 + 0.35 * Math.sin(sc.timer * 12);
-          // Emerald tractor beam tearing down from sky
           if (sc.timer >= 1.2) {
             ctx.save();
-            ctx.fillStyle = `rgba(52, 211, 153, ${0.22 * beamPulse})`;
-            ctx.fillRect(-52, -700, 104, 620);
-            ctx.fillStyle = `rgba(167, 243, 208, ${0.42 * beamPulse})`;
-            ctx.fillRect(-18, -700, 36, 620);
+            const beamG = ctx.createLinearGradient(-72, 0, 72, 0);
+            beamG.addColorStop(0, 'rgba(52, 211, 153, 0)');
+            beamG.addColorStop(0.5, `rgba(110, 231, 183, ${0.45 * beamPulse})`);
+            beamG.addColorStop(1, 'rgba(52, 211, 153, 0)');
+            ctx.fillStyle = beamG;
+            ctx.fillRect(-72, -700, 144, 640);
+            ctx.fillStyle = `rgba(236, 253, 245, ${0.38 * beamPulse})`;
+            ctx.fillRect(-14, -700, 28, 640);
             ctx.restore();
           }
-          // Decloaking Zeta Mothership Prime
           if (sc.ufoAlpha > 0.02) {
             ctx.save();
             ctx.globalAlpha = sc.ufoAlpha;
             ctx.translate(0, -210 + Math.sin(sc.timer * 3) * 10);
             ctx.strokeStyle = '#34d399'; ctx.lineWidth = 3;
             ctx.beginPath(); ctx.arc(0, 0, 88 + Math.sin(sc.timer * 10) * 6, 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = 'rgba(110, 231, 183, 0.45)'; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(0, 0, 108 - Math.sin(sc.timer * 8) * 5, 0, Math.PI * 2); ctx.stroke();
             if (spriteReady('ufoBoss')) {
               ctx.drawImage(SPRITES.ufoBoss, -74, -74, 148, 148);
             } else {
@@ -13461,30 +13566,97 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           topTitle = 'AREA 51 • GROOM LAKE / SECTOR S-4 (EYES ONLY)';
           speaker = sc.timer < 3.4 ? 'UHF 311.0 • HANGAR 18 RADAR' : 'UHF 311.0 • SECTOR S-4 COMMAND';
+          portraitKey = sc.timer < 3.4 ? 'ghost' : 'viper';
           speakerColor = '#34d399';
           line = sc.timer < 3.4
-            ? '"Massive gravitational spike directly above Sector S-4—emerald tractor beam locked on the dry lakebed!"'
-            : '"EYES ONLY, Maverick—intercept unknown craft immediately and keep Groom Lake off the evening news!"';
+            ? '"Massive gravitational spike directly above Sector S-4. Emerald tractor beam locked on the dry lakebed!"'
+            : '"EYES ONLY, Maverick. Intercept unknown craft immediately and keep Groom Lake off the evening news!"';
         }
         ctx.restore();
 
-        // Cinematic Letterbox Bars + Scripted UHF Dialogue Subtitle
-        const barH = Math.max(54, H * 0.13);
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
-        ctx.fillRect(0, 0, W, barH * 0.72);
-        ctx.fillRect(0, H - barH, W, barH);
+        // Cinematic Letterbox Bars + Pilot Portrait UHF Dialogue Panel + Wrapped Subtitles
+        const topBarH = Math.max(38, Math.min(54, H * 0.085));
+        const botBarH = Math.max(78, Math.min(104, H * 0.175));
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.94)';
+        ctx.fillRect(0, 0, W, topBarH);
+        ctx.fillRect(0, H - botBarH, W, botBarH);
 
-        ctx.font = '900 11px Orbitron, sans-serif';
+        // Thin brass/cyan telemetry accent seams on letterbox borders
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+        ctx.fillRect(0, topBarH - 1, W, 1);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
+        ctx.fillRect(0, H - botBarH, W, 1);
+
+        // Top theater title (clipped/wrapped safely away from top-right Skip button)
+        ctx.font = `900 ${W < 760 ? 10 : 11}px Orbitron, sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fde047';
-        ctx.fillText(topTitle, W * 0.5, barH * 0.44);
+        const titleMaxW = Math.max(180, W - 260);
+        const titleLines = wrapCanvasText(ctx, topTitle, titleMaxW, 1);
+        ctx.fillText(titleLines[0] || topTitle, W * 0.5, topBarH * 0.58);
 
-        ctx.font = '900 10px Orbitron, sans-serif';
+        // Bottom UHF Dialogue Card centered cleanly inside bottom letterbox
+        const cardW = Math.min(760, W - 28);
+        const cardX = (W - cardW) * 0.5;
+        const portraitSize = Math.max(46, Math.min(62, botBarH - 20));
+        const hasPortrait = portraitReady(portraitKey);
+        const textLeft = hasPortrait ? cardX + portraitSize + 14 : cardX + 8;
+        const textMaxW = Math.max(160, cardX + cardW - textLeft - 8);
+        const cardTop = H - botBarH + (botBarH - portraitSize) * 0.5 - 2;
+
+        if (hasPortrait) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(cardX, cardTop, portraitSize, portraitSize, 8);
+          ctx.clip();
+          ctx.drawImage(PORTRAIT_IMGS[portraitKey], cardX, cardTop, portraitSize, portraitSize);
+          ctx.restore();
+          ctx.strokeStyle = speakerColor;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(cardX, cardTop, portraitSize, portraitSize, 8);
+          ctx.stroke();
+        }
+
+        // Speaker line + live 4-bar UHF radio equalizer
+        ctx.textAlign = 'left';
+        ctx.font = `900 ${W < 760 ? 9 : 10}px Orbitron, sans-serif`;
         ctx.fillStyle = speakerColor;
-        ctx.fillText(speaker, W * 0.5, H - barH + 22);
-        ctx.font = '600 12px Inter, sans-serif';
+        const speakerY = cardTop + 13;
+        ctx.fillText(speaker, textLeft, speakerY);
+        const speakerW = ctx.measureText(speaker).width;
+        const eqX = Math.min(cardX + cardW - 28, textLeft + speakerW + 10);
+        for (let b = 0; b < 4; b++) {
+          const bh = 3 + Math.abs(Math.sin(sc.timer * (11 + b * 3.1) + b * 1.3)) * 8;
+          ctx.fillStyle = speakerColor;
+          ctx.fillRect(eqX + b * 4.5, speakerY - bh + 1, 2.8, bh);
+        }
+
+        // Wrapped subtitle lines (never clip off screen on mobile or desktop!)
+        const subFontSize = W < 760 ? 11 : 12.5;
+        ctx.font = `600 ${subFontSize}px Inter, sans-serif`;
         ctx.fillStyle = '#f8fafc';
-        ctx.fillText(line, W * 0.5, H - barH + 44);
+        const wrappedLines = wrapCanvasText(ctx, line, textMaxW, 2);
+        const lineStep = subFontSize + 5;
+        wrappedLines.forEach((wl, idx) => {
+          ctx.fillText(wl, textLeft, speakerY + 18 + idx * lineStep);
+        });
+
+        // Subtle cutscene timeline progress bar along very bottom edge
+        const progress = Math.max(0, Math.min(1, sc.timer / Math.max(0.1, sc.duration)));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(0, H - 3, W, 3);
+        ctx.fillStyle = speakerColor;
+        ctx.fillRect(0, H - 3, W * progress, 3);
+
+        // Smooth cinema fade-in (0.42s) and fade-out (0.32s)
+        let fadeAlpha = 0;
+        if (sc.timer < 0.42) fadeAlpha = 1 - sc.timer / 0.42;
+        else if (sc.timer > sc.duration - 0.32) fadeAlpha = Math.min(1, (sc.timer - (sc.duration - 0.32)) / 0.32);
+        if (fadeAlpha > 0.01) {
+          ctx.fillStyle = `rgba(2, 6, 23, ${fadeAlpha.toFixed(3)})`;
+          ctx.fillRect(0, 0, W, H);
+        }
       }
 
       function handleStoryKill(e) {
@@ -13814,6 +13986,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
         if (sm.missionId === 'm5') {
+          if (sm.iceman) {
+            const { fireTarget } = stepIcemanWingman(sm.iceman, p, state.enemies, sm.phase, dt);
+            if (fireTarget && fireTarget.hp > 0) {
+              const ic = sm.iceman;
+              const perpX = Math.cos(ic.heading + Math.PI / 2) * 8;
+              const perpY = Math.sin(ic.heading + Math.PI / 2) * 8;
+              pushTracer(ic.x + perpX, ic.y + perpY, fireTarget.x, fireTarget.y, '#38bdf8', 2.4, 1, 0.14);
+              pushTracer(ic.x - perpX, ic.y - perpY, fireTarget.x, fireTarget.y, '#fde047', 1.8, 1, 0.12);
+              damageEnemy(fireTarget, 28, false, 'gun');
+            }
+          }
           if (sm.phase === 1 || sm.phase === 2) {
             const alive = state.enemies.filter(en => en.hp > 0 && !en.fleeing).length;
             sm.spawnTimer -= dt;
@@ -14118,7 +14301,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           phaseKills: 0,
           phaseTarget: 8,
           spawnTimer: 1.35,
-          completed: false
+          completed: false,
+          iceman: { x: 88, y: -140, heading: -Math.PI / 2, fireCd: 0.45, abOn: true, orbitAngle: 0 }
         };
         state.catShot = { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null };
         state.launchTimer = 1.2;
@@ -14126,11 +14310,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         AudioFX.playTrack('ocean', false);
         startMissionIntroCutscene('m5', () => {
-          showBanner('★ CRISIS ALERT 5 — LAUNCH OFF CVN-65 TO RELIEVE ICEMAN! ★', 'border-amber-400 text-amber-200');
+          showBanner('★ CRISIS ALERT 5 • LAUNCH OFF CVN-65 TO RELIEVE ICEMAN! ★', 'border-amber-400 text-amber-200');
           queueInstructorNote(
             'iceman',
-            'UHF 243.0 • LT "ICEMAN" — ENGAGED 6-ON-1',
-            `"Hollywood's hit and I've got six MiGs on my tail! Maverick, get off that catapult and get in here—I need a wingman NOW!"`,
+            'UHF 243.0 • LT "ICEMAN" • ENGAGED 6-ON-1',
+            `"Hollywood's hit and I've got six MiGs on my tail! Maverick, get off that catapult and get in here, I need a wingman NOW!"`,
             '★ STORY MISSION 5: CRISIS IN THE INDIAN OCEAN ★',
             false
           );
