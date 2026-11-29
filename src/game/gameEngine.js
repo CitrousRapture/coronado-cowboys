@@ -354,6 +354,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           st.screenX = Math.max(0, Math.min(W, st.screenX));
           st.screenY = Math.max(0, Math.min(H, st.screenY));
         }
+        if (altSwapBtn) {
+          altSwapBtn.classList.toggle('hidden', !(sessionUnlocks.altitude && isMobileTouchViewport() && !gpFrame.connected));
+        }
         if (state && state.mode === 'title') render();
       }
 
@@ -2080,6 +2083,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function syncUnlockHud() {
         if (afterburnerBtn) afterburnerBtn.classList.toggle('hidden', !sessionUnlocks.afterburner);
+        if (altSwapBtn) altSwapBtn.classList.toggle('hidden', !(sessionUnlocks.altitude && isMobileTouchViewport() && !gpFrame.connected));
         if (superBtn) superBtn.classList.toggle('hidden', !sessionUnlocks.superState);
         if (streakPill) streakPill.classList.toggle('hidden', !sessionUnlocks.superState);
         if (altInlineBadge) altInlineBadge.classList.toggle('hidden', !sessionUnlocks.altitude);
@@ -2466,6 +2470,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const killsText = document.getElementById('killsText');
       const superBtn = document.getElementById('superBtn');
       const afterburnerBtn = document.getElementById('afterburnerBtn');
+      const altSwapBtn = document.getElementById('altSwapBtn');
+      const altSwapFill = document.getElementById('altSwapFill');
+      const altSwapModeText = document.getElementById('altSwapModeText');
+      const altSwapIcon = document.getElementById('altSwapIcon');
       const skyhookBtn = document.getElementById('skyhookBtn');
       const skyhookFill = document.getElementById('skyhookFill');
       const skyhookStatus = document.getElementById('skyhookStatus');
@@ -3634,13 +3642,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // ============================================================
       // 1-BUTTON HIGH <-> LOW PLANE SWAP + SUPER STATE
       // ============================================================
-      function checkSuperArmed() {
+      function checkSuperArmed(suppressAudio = false) {
         if (!sessionUnlocks.superState) return;
         const p = state.player;
         if (p.superActive || p.superArmed || p.superCooldown > 0) return;
         if (p.burnCharge >= 100 && p.aceStreak >= 10) {
           p.superArmed = true;
-          AudioFX.armed();
+          if (!suppressAudio) AudioFX.armed();
           const sName = (getSelectedAircraftCfg().superName || '★ INVERTED').replace(/^★\s*/, '');
           showBanner(`★ ${sName} ARMED — PRESS SPACE! ★`, 'border-amber-400 text-amber-300');
           addFloatingText(p.x, p.y - 34, `${sName} READY!`, '#fde047', 12);
@@ -4402,6 +4410,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         p.plane = next;
         p.swapCooldown = 0.32;
+        updateAltSwapBtnHud(p);
         triggerRelicOnSwap(next);
         // Punch-through Cloud Deck vapor burst so altitude transition feels tactile!
         for (let vi = 0; vi < 14; vi++) {
@@ -4458,7 +4467,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         if (ballisticHits > 0) {
-          AudioFX.goingBallistic();
+          AudioFX.goingBallistic(getSelectedAircraftCfg().id);
           state.screenShake = 14;
           spawnRing(p.x, p.y, '#fde047', 16, 150, next);
           spawnRing(p.x, p.y, '#38bdf8', 10, 110, next);
@@ -5965,7 +5974,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state.enemyBullets.length = 0; // Dramatic phase-break bullet clear!
             spawnBossBreakoffDebris(e, 14, '#cbd5e1');
             spawnRing(e.x, e.y, '#fbbf24', 24, 240, e.plane);
-            AudioFX.superIgnite();
+            AudioFX.bossPhaseHorn();
             const p2Msg = e.isSurface ? 'TURRET DESTROYED — PHASE 2!' : 'ARMOR SHEARED & ENGINE ON FIRE — PHASE 2!';
             showBanner(`🔥 ${e.bossCfg ? e.bossCfg.shortName : 'BOSS'}: ${p2Msg}`, 'border-amber-400 text-amber-200');
             addFloatingText(e.x, e.y - 52, '★ PHASE 2/3 • ARMOR BREACHED! ★', '#fbbf24', 15);
@@ -5979,7 +5988,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state.enemyBullets.length = 0; // Dramatic phase-break bullet clear!
             spawnBossBreakoffDebris(e, 18, '#f43f5e');
             spawnRing(e.x, e.y, '#f43f5e', 28, 280, e.plane);
-            AudioFX.superIgnite();
+            AudioFX.bossPhaseHorn();
             showBanner(`☠ ${e.bossCfg ? e.bossCfg.shortName : 'BOSS'}: CRITICAL OVERDRIVE — PHASE 3!`, 'border-rose-500 text-rose-200');
             addFloatingText(e.x, e.y - 56, '☠ PHASE 3/3 • CRITICAL OVERDRIVE! ☠', '#f43f5e', 16);
           }
@@ -6219,8 +6228,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           p.aceStreak += (_ptKill.streakPerKill || 1);
           const chargeBoost = (1 + p.weapons.afterburner * 0.3 + profile.upgrades.engines * 0.15) * _ptKill.superChargeMult * (hasRelicOpt('overcharge_super') ? 1.65 : 1.0) * (hasRelicOpt('cooldown_warp') ? 1.65 : 1.0);
           p.burnCharge = Math.min(100, p.burnCharge + (isBig ? 5.5 : 1.9) * chargeBoost);
+          const poppedStreak = sessionUnlocks.superState && prevSt < 10 && p.aceStreak >= 10 && !p.superArmed;
+          if (sessionUnlocks.superState && prevSt < 10 && !p.superArmed) {
+            AudioFX.streakStep(Math.min(10, p.aceStreak), 10);
+          }
           if (prevSt < 10 && p.aceStreak >= 10 && !p.superArmed) addFloatingText(p.x, p.y - 30, '10× ACE STREAK!', '#4ade80', 11);
-          checkSuperArmed();
+          checkSuperArmed(poppedStreak);
         }
       }
 
@@ -7077,7 +7090,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             tb.boomPlayed = true;
             state.screenShake = 18;
             AudioFX.superIgnite();
-            AudioFX.goingBallistic();
+            AudioFX.goingBallistic(getSelectedAircraftCfg().id);
           }
           if (!tb.spillPlayed && tb.timer >= 1.55) {
             tb.spillPlayed = true;
@@ -7512,10 +7525,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           // 🛑 AWACS ROE CLEARED-AIRSPACE BOUNDARY (Walls off locked outer zones until current zone's bosses are cleared!)
           const _dfRun = getDevFlags();
           if (_dfRun && _dfRun.unlockAllSystems) {
+            const _changedUnlock = !sessionUnlocks.altitude || !sessionUnlocks.missiles || !sessionUnlocks.afterburner || !sessionUnlocks.superState;
             sessionUnlocks.altitude = true;
             sessionUnlocks.missiles = true;
             sessionUnlocks.afterburner = true;
             sessionUnlocks.superState = true;
+            if (_changedUnlock) syncUnlockHud();
           }
           if (_dfRun && _dfRun.instantSuper && !p.superActive) {
             p.burnCharge = 100;
@@ -8984,6 +8999,34 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           || null;
       }
 
+      function updateAltSwapBtnHud(p) {
+        if (!altSwapBtn || !p) return;
+        const showAltBtn = !!(sessionUnlocks.altitude && isMobileTouchViewport() && !gpFrame.connected);
+        setHudHidden(altSwapBtn, !showAltBtn);
+        if (!showAltBtn) return;
+        const cdReadyPct = p.swapCooldown > 0 ? Math.max(0, Math.min(100, (1 - p.swapCooldown / 0.32) * 100)) : 100;
+        if (altSwapFill) setHudWidth(altSwapFill, cdReadyPct.toFixed(0) + '%');
+        if (p.superActive) {
+          setHudText(altSwapModeText, 'DECK EXIT');
+          setHudClass(altSwapBtn, 'relative overflow-hidden rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 border border-amber-400/80 bg-slate-950/85 min-w-[74px] sm:min-w-[100px] transition cursor-pointer text-left select-none');
+          if (altSwapFill) setHudClass(altSwapFill, 'absolute inset-y-0 left-0 bg-gradient-to-r from-amber-600/85 via-orange-500/80 to-yellow-300/85 opacity-80 transition-all duration-75');
+          if (altSwapModeText) setHudClass(altSwapModeText, 'font-arcade text-[7px] sm:text-[8px] font-bold text-amber-100 leading-tight drop-shadow truncate');
+          if (altSwapIcon) setHudColor(altSwapIcon, '#fde68a');
+        } else if (p.plane === 1) {
+          setHudText(altSwapModeText, 'ANGELS 20');
+          setHudClass(altSwapBtn, 'relative overflow-hidden rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 border border-sky-400/75 bg-slate-950/85 min-w-[74px] sm:min-w-[100px] transition cursor-pointer text-left select-none');
+          if (altSwapFill) setHudClass(altSwapFill, 'absolute inset-y-0 left-0 bg-gradient-to-r from-sky-600/80 via-cyan-500/75 to-sky-300/80 opacity-75 transition-all duration-75');
+          if (altSwapModeText) setHudClass(altSwapModeText, 'font-arcade text-[7px] sm:text-[8px] font-bold text-sky-100 leading-tight drop-shadow truncate');
+          if (altSwapIcon) setHudColor(altSwapIcon, '#bae6fd');
+        } else {
+          setHudText(altSwapModeText, 'HARD DECK');
+          setHudClass(altSwapBtn, 'relative overflow-hidden rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 border border-emerald-400/75 bg-slate-950/85 min-w-[74px] sm:min-w-[100px] transition cursor-pointer text-left select-none');
+          if (altSwapFill) setHudClass(altSwapFill, 'absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-600/80 via-teal-500/75 to-emerald-300/80 opacity-75 transition-all duration-75');
+          if (altSwapModeText) setHudClass(altSwapModeText, 'font-arcade text-[7px] sm:text-[8px] font-bold text-emerald-100 leading-tight drop-shadow truncate');
+          if (altSwapIcon) setHudColor(altSwapIcon, '#a7f3d0');
+        }
+      }
+
       function updateHud(distNM, threat) {
         const p = state.player;
         setHudWidth(hpBar, Math.max(0, (p.hp / p.maxHp) * 100).toFixed(1) + '%');
@@ -9174,6 +9217,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           setHudText(altInlineBadge, p.superActive ? _sName : (p.plane === 1 ? 'ANGELS 20' : 'HARD DECK'));
           setHudColor(altInlineBadge, PLANE_CFG[p.plane].color);
         }
+        updateAltSwapBtnHud(p);
 
         syncGunControlHudPill(false);
         updateNextUnlockPill();
@@ -12377,7 +12421,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!autopilotBtn || !autopilotModeText) return;
         const labels = ['OFF', 'EVADE', 'SMART'];
         autopilotModeText.textContent = labels[mobileAutopilotMode] || 'OFF';
-        autopilotBtn.className = 'sm:hidden relative overflow-hidden rounded-lg px-2 py-1 border bg-slate-950/85 min-w-[66px] transition cursor-pointer text-left ' + (
+        autopilotBtn.className = 'sm:hidden relative overflow-hidden rounded-lg px-1.5 py-1 border bg-slate-950/85 min-w-[56px] transition cursor-pointer text-left ' + (
           mobileAutopilotMode === 2 ? 'border-emerald-400/80 shadow-md shadow-emerald-500/20'
           : (mobileAutopilotMode === 1 ? 'border-sky-400/80 shadow-md shadow-sky-500/20' : 'border-slate-500/60')
         );
@@ -12395,6 +12439,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           updateAutopilotBtnUI();
           const msgs = ['AUTOPILOT: OFF (MANUAL STICK)', 'AUTOPILOT: EVADE (FLY AWAY FROM THREATS)', 'AUTOPILOT: SMART TACTICAL NAV'];
           showBanner(msgs[mobileAutopilotMode], mobileAutopilotMode === 2 ? 'border-emerald-400 text-emerald-200' : (mobileAutopilotMode === 1 ? 'border-sky-400 text-sky-200' : 'border-slate-500 text-slate-200'));
+        });
+      }
+      if (altSwapBtn) {
+        altSwapBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          AudioFX.unlock();
+          swapPlane();
+        });
+        altSwapBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (e.detail === 0) {
+            AudioFX.unlock();
+            swapPlane();
+          }
         });
       }
       if (afterburnerBtn) {

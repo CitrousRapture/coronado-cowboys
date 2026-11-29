@@ -19,6 +19,55 @@ export const BGM_TRACKS = Object.freeze({
   boss_naval4: 'assets/bgm_boss_naval4.mp3'
 });
 
+export const STREAK_ARPEGGIO_SCALE = Object.freeze([
+  293.66, // 1: D4
+  329.63, // 2: E4
+  369.99, // 3: F#4
+  440.00, // 4: A4
+  493.88, // 5: B4
+  587.33, // 6: D5
+  659.25, // 7: E5
+  739.99, // 8: F#5
+  880.00, // 9: A5
+  987.77  // 10: B5 (Pop!)
+]);
+
+/**
+ * Computes the ascending harmonic arpeggio pitch for a given streak step (1..maxStep).
+ */
+export function getStreakArpeggioStep(step, maxStep = 10) {
+  const safeMax = Math.max(1, Math.floor(maxStep) || 10);
+  const clamped = Math.max(1, Math.min(safeMax, Math.floor(step) || 1));
+  const ratio = clamped / safeMax;
+  const idx = Math.min(STREAK_ARPEGGIO_SCALE.length - 1, Math.floor(((clamped - 1) / Math.max(1, safeMax - 1)) * (STREAK_ARPEGGIO_SCALE.length - 1)));
+  const freq = STREAK_ARPEGGIO_SCALE[idx];
+  return {
+    step: clamped,
+    ratio,
+    freq,
+    harmonicFreq: clamped >= Math.max(2, safeMax - 3) ? freq * 1.5 : freq * 2.0,
+    isPop: clamped >= safeMax
+  };
+}
+
+/**
+ * Airframe-tailored Going Ballistic sound profiles for all 12 aircraft.
+ */
+export const BALLISTIC_AUDIO_PROFILES = Object.freeze({
+  f14:   { label: 'Twin-F110 Sweep Crack',     subStart: 120, subEnd: 30, noiseHi: 2200, noiseLo: 340, sweepStart: 165, sweepEnd: 740, wave: 'sawtooth', chord: [587.33, 739.99, 880.0, 1174.66] },
+  f18:   { label: 'Twin-F404 High-Alpha Bark', subStart: 145, subEnd: 38, noiseHi: 2800, noiseLo: 460, sweepStart: 220, sweepEnd: 920, wave: 'sawtooth', chord: [659.25, 830.61, 987.77, 1318.51] },
+  a6:    { label: 'J52 Iron-Bomb Thump',       subStart: 92,  subEnd: 22, noiseHi: 1100, noiseLo: 150, sweepStart: 110, sweepEnd: 360, wave: 'sawtooth', chord: [293.66, 440.0, 587.33] },
+  f35:   { label: 'F135 Lift-Fan Vector Snap', subStart: 155, subEnd: 46, noiseHi: 3600, noiseLo: 680, sweepStart: 320, sweepEnd: 1240, wave: 'triangle', chord: [739.99, 987.77, 1174.66, 1479.98] },
+  f22:   { label: 'Twin-F119 Vector Mach Roar',subStart: 130, subEnd: 28, noiseHi: 3400, noiseLo: 380, sweepStart: 195, sweepEnd: 1080, wave: 'sawtooth', chord: [587.33, 880.0, 1174.66, 1479.98] },
+  ea6b:  { label: 'ALQ-99 EMP Jammer Discharge',subStart: 135,subEnd: 44, noiseHi: 4800, noiseLo: 950, sweepStart: 960, sweepEnd: 240, wave: 'square',   chord: [523.25, 783.99, 1046.5, 1567.98] },
+  sr71:  { label: 'J58 Mach-3.2 Double N-Wave',subStart: 105, subEnd: 20, noiseHi: 4200, noiseLo: 260, sweepStart: 240, sweepEnd: 1480, wave: 'sawtooth', chord: [880.0, 1174.66, 1760.0], doubleBoom: true },
+  s4:    { label: 'Element-115 Gravity Warp',  subStart: 88,  subEnd: 18, noiseHi: 2600, noiseLo: 190, sweepStart: 640, sweepEnd: 115, wave: 'sine',     chord: [440.0, 659.25, 987.77, 1318.51, 1975.53], alienWarp: true },
+  e2c:   { label: 'AWACS Rotodome Ping Surge', subStart: 108, subEnd: 34, noiseHi: 1800, noiseLo: 420, sweepStart: 280, sweepEnd: 620, wave: 'triangle', chord: [783.99, 1046.5, 1567.98], radarPing: true },
+  s3b:   { label: 'TF34 Hoover Sonar Ping',    subStart: 114, subEnd: 32, noiseHi: 2400, noiseLo: 540, sweepStart: 420, sweepEnd: 880, wave: 'sine',     chord: [1318.51, 1567.98], sonarPing: true },
+  x29:   { label: 'Forward-Swept Mach Whip',   subStart: 140, subEnd: 34, noiseHi: 3800, noiseLo: 480, sweepStart: 280, sweepEnd: 1340, wave: 'sawtooth', chord: [659.25, 987.77, 1318.51, 1760.0] },
+  ac130: { label: '105mm Howitzer Shock Boom', subStart: 82,  subEnd: 18, noiseHi: 1400, noiseLo: 110, sweepStart: 140, sweepEnd: 58,  wave: 'sawtooth', chord: [220.0, 329.63, 440.0], doubleBoom: true }
+});
+
 function clamp01(v, fallback = 1) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
@@ -477,15 +526,82 @@ export function createAudioManager(options = {}) {
       });
     },
     planeSwap(toHigh) {
-      playSweepNoise(0.24, 0.22, toHigh ? 1850 : 620, toHigh ? 520 : 190, 'bandpass', 0.9, 'sfx', 0, 'pink', false, true);
-      playTone(toHigh ? 220 : 540, toHigh ? 680 : 190, 0.22, 'triangle', 0.11, 'sfx', 1400, 0, false);
+      playSweepNoise(0.24, 0.24, toHigh ? 1950 : 680, toHigh ? 540 : 185, 'bandpass', 0.95, 'sfx', 0, 'pink', false, true);
+      playSubPunch(toHigh ? 110 : 145, toHigh ? 48 : 34, 0.14, 0.20, 0, false);
+      playTone(toHigh ? 240 : 560, toHigh ? 720 : 195, 0.22, 'triangle', 0.12, 'sfx', 1500, 0, false);
     },
-    dodgeBonus() { playTone(659.25, 987.77, 0.13, 'triangle', 0.09); },
-    goingBallistic() {
-      playSubPunch(115, 32, 0.32, 0.38, 0, true);
-      playSweepNoise(0.36, 0.30, 1600, 320, 'lowpass', 0.9, 'sfx', 0, 'pink', true, true);
-      playTone(150, 720, 0.26, 'sawtooth', 0.15, 'sfx', 1800, 0, true);
-      [523.25, 659.25, 783.99, 1046.5].forEach((n, i) => playChime(n, 0.18, 0.13, 'triangle', i * 0.042));
+    dodgeBonus() {
+      playChime(659.25, 0.11, 0.09, 'triangle', 0);
+      playChime(987.77, 0.16, 0.11, 'triangle', 0.055);
+      playTone(1318.51, 1480, 0.11, 'sine', 0.065, 'sfx', 0, 0.09, false);
+    },
+    streakStep(step = 1, maxStep = 10) {
+      if (!this._allowSfx('streakStep', 65)) return;
+      const st = getStreakArpeggioStep(step, maxStep);
+      if (st.isPop) {
+        this.streakFull();
+        return;
+      }
+      const vol = 0.075 + st.ratio * 0.055;
+      // Crisp ascending synth-bell + brass harmonic staircase as streak bar climbs
+      playTone(st.freq, st.freq * 1.015, 0.15, 'triangle', vol, 'sfx', 2400, 0, false);
+      playChime(st.harmonicFreq, 0.14, vol * 0.52, 'sine', 0.025);
+      if (st.step >= Math.max(2, maxStep - 3)) {
+        // Excitement shimmer as bar approaches full!
+        playChime(st.freq * 1.25, 0.16, vol * 0.45, 'triangle', 0.05);
+      }
+    },
+    streakFull() {
+      if (!this._allowSfx('streakFull', 220)) return;
+      // Iconic Full-Bar Pop: crisp sub-pressure pop + cockpit latch + heroic D-maj9 shimmer chord!
+      playSubPunch(170, 42, 0.20, 0.38, 0, true);
+      playSweepNoise(0.06, 0.26, 4800, 1400, 'bandpass', 1.4, 'sfx', 0, 'white', false, true);
+      playTone(587.33, 1174.66, 0.18, 'triangle', 0.14, 'sfx', 2800, 0.02, false);
+      const fanfare = [587.33, 739.99, 880.0, 1108.73, 1174.66, 1479.98];
+      fanfare.forEach((n, i) => {
+        const d = 0.045 + i * 0.036;
+        playTone(n, n * 1.008, 0.34, i < 3 ? 'sawtooth' : 'triangle', 0.095, 'sfx', 2600, d, false);
+        playChime(n * 2, 0.28, 0.042, 'sine', d + 0.015);
+      });
+    },
+    bossPhaseHorn() {
+      if (!this._allowSfx('bossPhaseHorn', 450)) return;
+      // Ominous 2-pulse naval combat klaxon + sub rumble
+      [0, 0.22].forEach((d) => {
+        playSubPunch(96, 36, 0.24, 0.36, d, true);
+        playTone(233.08, 220.0, 0.20, 'sawtooth', 0.16, 'sfx', 1100, d, true);
+        playTone(311.13, 293.66, 0.20, 'sawtooth', 0.11, 'sfx', 1300, d, true);
+      });
+    },
+    goingBallistic(aircraftId = 'f14') {
+      const prof = BALLISTIC_AUDIO_PROFILES[aircraftId] || BALLISTIC_AUDIO_PROFILES.f14;
+      playSubPunch(prof.subStart, prof.subEnd, 0.34, 0.42, 0, true);
+      playSweepNoise(0.36, 0.32, prof.noiseHi, prof.noiseLo, 'lowpass', 0.9, 'sfx', 0, 'pink', true, true);
+      playTone(prof.sweepStart, prof.sweepEnd, 0.28, prof.wave, 0.15, 'sfx', 2100, 0, true);
+
+      if (prof.doubleBoom) {
+        // SR-71 Mach 3.2 N-Wave / AC-130 105mm secondary shock concussion
+        playSubPunch(prof.subStart * 0.88, prof.subEnd, 0.32, 0.40, 0.075, true);
+        playSweepNoise(0.24, 0.28, prof.noiseHi * 0.85, prof.noiseLo, 'bandpass', 1.1, 'sfx', 0.075, 'white', true, true);
+      }
+      if (prof.alienWarp) {
+        // S-4 Sport Model gravitational harmonic bend
+        playTone(180, 960, 0.34, 'sine', 0.14, 'sfx', 0, 0.04, false);
+        playTone(960, 240, 0.36, 'triangle', 0.12, 'sfx', 0, 0.09, false);
+      }
+      if (prof.radarPing) {
+        // E-2C Hawkeye AWACS dual radar ping
+        playChime(1480, 0.24, 0.14, 'sine', 0.02);
+        playChime(1975.53, 0.28, 0.12, 'sine', 0.11);
+      }
+      if (prof.sonarPing) {
+        // S-3B Viking resonant active sonar ping
+        playChime(1318.51, 0.42, 0.16, 'sine', 0.03);
+        playChime(2637.02, 0.26, 0.06, 'sine', 0.04);
+      }
+      (prof.chord || [587.33, 739.99, 880.0, 1174.66]).forEach((n, i) => {
+        playChime(n, 0.20, 0.12, 'triangle', 0.02 + i * 0.038);
+      });
     },
     hit(kind = 'gun') {
       if (kind === 'heavyMissile') {
@@ -500,11 +616,11 @@ export function createAudioManager(options = {}) {
         playSweepNoise(0.038, 0.26, 4800, 1400, 'bandpass', 1.0, 'sfx', 0, 'white', true, false);
         playSweepNoise(0.34, 0.30, 1400, 160, 'lowpass', 0.85, 'sfx', 0.008, 'brown', true, true);
       } else {
-        if (!this._allowSfx('hitGun', 58)) return;
+        if (!this._allowSfx('hitGun', 55)) return;
         const jit = 0.92 + Math.random() * 0.18;
-        playChime(1240 * jit, 0.075, 0.075, 'triangle', 0);
-        playChime(1890 * jit, 0.060, 0.055, 'sine', 0);
-        playSweepNoise(0.042, 0.14, 3800 * jit, 1100, 'bandpass', 1.4, 'sfx', 0, 'white', true, false);
+        playChime(1320 * jit, 0.072, 0.085, 'triangle', 0);
+        playChime(2040 * jit, 0.058, 0.060, 'sine', 0);
+        playSweepNoise(0.042, 0.15, 4000 * jit, 1150, 'bandpass', 1.4, 'sfx', 0, 'white', true, false);
       }
     },
     playerHit() {
@@ -524,29 +640,59 @@ export function createAudioManager(options = {}) {
     },
     coinLoot(rare = false) {
       if (rare) {
-        if (!this._allowSfx('rareLoot', 110)) return;
-        [659.25, 830.61, 987.77, 1318.5].forEach((n, i) => playChime(n, 0.18, 0.09, 'triangle', i * 0.055));
+        if (!this._allowSfx('rareLoot', 100)) return;
+        playSubPunch(165, 55, 0.14, 0.22, 0, false);
+        [587.33, 739.99, 880.0, 1174.66, 1479.98].forEach((n, i) => {
+          playChime(n, 0.24, 0.10, 'triangle', i * 0.048);
+          playChime(n * 2, 0.18, 0.038, 'sine', i * 0.048 + 0.01);
+        });
       } else {
-        if (!this._allowSfx('coin', 75)) return;
-        playChime(987.77, 0.11, 0.075, 'sine', 0);
-        playChime(1318.5, 0.15, 0.08, 'triangle', 0.05);
+        if (!this._allowSfx('coin', 70)) return;
+        playChime(987.77, 0.11, 0.08, 'sine', 0);
+        playChime(1318.5, 0.17, 0.09, 'triangle', 0.045);
       }
     },
     pickup(combo = 0) {
-      if (!this._allowSfx('xp', 65)) return;
-      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      if (!this._allowSfx('xp', 60)) return;
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
       const note = scale[Math.min(scale.length - 1, combo % scale.length)];
-      playChime(note, 0.12, 0.065, 'sine', 0);
+      playChime(note, 0.13, 0.075, 'triangle', 0);
+      playChime(note * 1.5, 0.09, 0.03, 'sine', 0.02);
     },
-    armed() { [523.25, 659.25, 783.99, 1046.5].forEach((n, i) => setTimeout(() => playTone(n, n * 1.02, 0.15, 'sawtooth', 0.13), i * 58)); },
+    armed() {
+      // Iconic Super-State Armed pop + master-arm brass triad!
+      playSubPunch(155, 38, 0.24, 0.36, 0, true);
+      playSweepNoise(0.08, 0.24, 5200, 1500, 'bandpass', 1.3, 'sfx', 0, 'white', false, true);
+      [587.33, 739.99, 880.0, 1174.66, 1479.98].forEach((n, i) => {
+        const d = i * 0.046;
+        playTone(n, n * 1.015, 0.26, 'sawtooth', 0.12, 'sfx', 2600, d, false);
+        playChime(n * 2, 0.22, 0.045, 'triangle', d + 0.015);
+      });
+    },
     carrierTrap() {
-      playNoise(0.32, 0.18, 2100);
-      [261.63, 329.63, 392.0, 523.25, 659.25, 783.99].forEach((n, i) => setTimeout(() => playTone(n, n, 0.24, 'triangle', 0.15), 180 + i * 70));
+      // Authentic 3-wire carrier deck touchdown: tire chirp + arresting wire steel twang + recovery brass!
+      playSweepNoise(0.11, 0.26, 3600, 1200, 'bandpass', 1.6, 'sfx', 0, 'white', false, true);
+      playSubPunch(130, 34, 0.24, 0.40, 0.04, true);
+      playTone(460, 148, 0.28, 'sawtooth', 0.16, 'sfx', 1900, 0.06, true); // steel arresting wire twang!
+      [293.66, 369.99, 440.0, 587.33, 739.99, 880.0].forEach((n, i) => {
+        playTone(n, n, 0.28, 'triangle', 0.13, 'sfx', 2400, 0.18 + i * 0.062, false);
+      });
     },
-    levelUp() { [440, 554.37, 659.25, 880].forEach((n, i) => setTimeout(() => playTone(n, n * 1.02, 0.16, 'triangle', 0.14), i * 70)); },
+    levelUp() {
+      playSubPunch(150, 42, 0.22, 0.30, 0, true);
+      [440, 554.37, 659.25, 880, 1108.73].forEach((n, i) => {
+        const d = i * 0.056;
+        playTone(n, n * 1.015, 0.24, 'triangle', 0.13, 'sfx', 2600, d, false);
+        playChime(n * 2, 0.20, 0.045, 'sine', d + 0.012);
+      });
+    },
     superIgnite() {
-      playNoise(0.45, 0.22, 650);
-      [329.63, 440, 554.37, 659.25, 880, 1318.5].forEach((n, i) => setTimeout(() => playTone(n, n * 1.05, 0.2, 'sawtooth', 0.14), i * 45));
+      playSubPunch(118, 24, 0.46, 0.48, 0, true);
+      playSweepNoise(0.54, 0.34, 1400, 220, 'lowpass', 0.85, 'sfx', 0, 'brown', true, true);
+      playSweepNoise(0.36, 0.24, 3400, 880, 'bandpass', 1.1, 'sfx', 0.02, 'pink', true, true);
+      [369.99, 440, 587.33, 739.99, 880, 1174.66, 1479.98].forEach((n, i) => {
+        playTone(n, n * 1.03, 0.28, 'sawtooth', 0.12, 'sfx', 2800, i * 0.038, false);
+      });
     },
     playTrack(key = 'menu', restart = false, nextLoopKey = null) {
       if (!bgmEl) return;
