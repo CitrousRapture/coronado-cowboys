@@ -4499,7 +4499,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           addFloatingText(p.x, p.y - 34, '★ OVERDRIVE! ★', '#38bdf8', 12);
         }
 
-        const isBig = e.type === 'bomber' || e.type === 'boss' || e.type === 'tank' || e.type === 'frigate' || e.type === 'berkut' || e.type === 'freestyle' || e.type === 'blackjack' || e.type === 'ekranoplan' || e.type === 'frogfoot';
+        const _isL1Arcade = (getCurrentMap().id === 'indian_ocean') && !(state.storyMode && state.storyMode.active);
+        const _isL1SwarmFodder = _isL1Arcade && e.type !== 'boss' && (e.homeZone || 1) === 1;
+        const _isL1Elite = _isL1Arcade && e.type !== 'boss' && (e.homeZone || 1) >= 2;
+        const isBig = !_isL1SwarmFodder && (e.type === 'bomber' || e.type === 'boss' || e.type === 'tank' || e.type === 'frigate' || e.type === 'berkut' || e.type === 'freestyle' || e.type === 'blackjack' || e.type === 'ekranoplan' || e.type === 'frogfoot');
         if (state.storyMode && state.storyMode.active) {
           handleStoryKill(e);
         } else if (e.type !== 'boss') {
@@ -4619,16 +4622,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           addFloatingText(e.x, e.y - 20, 'SPLASH ONE!', '#fde047', 12);
         }
 
-        // Level 1 balance pass: lower filler drop frequency with chunkier per-pickup rewards (Levels 2-6 untouched for now!)
-        const _isL1Arcade = (getCurrentMap().id === 'indian_ocean') && !(state.storyMode && state.storyMode.active);
-        const _xpDropChance = _isL1Arcade ? 0.42 : 0.72;
+        // Level 1 swarm economy tuning: Zone 1 swarm fodder drops at ~2.5x-3x lower per-kill rate to keep total drops steady,
+        // while rarer Zone 2-4 elites stay rewarding and Levels 2-6 remain completely untouched.
+        const _l1EliteTier = _isL1Elite ? Math.max(0, (e.homeZone || 2) - 2) : 0; // 0=Z2, 1=Z3, 2=Z4
+        const _xpDropChance = _isL1SwarmFodder ? 0.18 : (_isL1Elite ? 0.60 : 0.72);
         if (isBig || e.type === 'boss' || Math.random() < _xpDropChance) {
           const _z1XpBoost = (p.level <= 3 && !state.bossDefeatedStages[1]) ? 1.18 : 1.0;
-          const _fillerXpMult = (_isL1Arcade && !isBig && e.type !== 'boss') ? 1.65 : 1.0;
-          state.pickups.push({ kind: 'xp', x: e.x, y: e.y, plane: e.plane, val: Math.round(e.xp * _fillerXpMult * (p.superActive ? 2 : 1) * _z1XpBoost), r: isBig ? 9.5 : (_isL1Arcade ? 7.5 : 6), life: _isL1Arcade ? 24 : 22 });
+          const _fillerXpMult = _isL1SwarmFodder ? 1.35 : ((_isL1Elite && !isBig) ? 1.55 : 1.0);
+          state.pickups.push({ kind: 'xp', x: e.x, y: e.y, plane: e.plane, val: Math.round(e.xp * _fillerXpMult * (p.superActive ? 2 : 1) * _z1XpBoost), r: isBig ? 9.5 : (_isL1Arcade ? 7.2 : 6), life: _isL1Arcade ? 24 : 22 });
         }
 
-        // Balanced drop rates (Level 1 tuned for cleaner skies & weightier salvage; bosses still drop full jackpots!)
+        // Balanced drop rates (Level 1 tuned for large swarms & juicy elites; bosses still drop full jackpots!)
         const scan = (1 + profile.upgrades.salvageRig * 0.22) * _ptKill.dropRateMult;
         const lm = e.lootMult || 1;
         const jackMult = (_ptKill.bossJackpot && (isBig || e.type === 'boss')) ? 2 : 1;
@@ -4637,20 +4641,44 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           p.fuel = Math.min(p.maxFuel, p.fuel + p.maxFuel * 0.15);
           addFloatingText(p.x, p.y - 36, '★ JACKPOT +15% HULL/FUEL!', '#fde047', 11);
         }
-        const _crChance = isBig ? (_isL1Arcade ? 0.55 : 0.62) * _ptKill.dropRateMult : (_isL1Arcade ? 0.095 : 0.17) * scan * Math.sqrt(lm);
-        const _crBase = isBig ? (_isL1Arcade ? 32 : 24) : (_isL1Arcade ? 18 : 10);
+        const _crChance = isBig
+          ? (_isL1Arcade ? 0.55 : 0.62) * _ptKill.dropRateMult
+          : (_isL1SwarmFodder
+              ? 0.038 * scan * Math.sqrt(lm)
+              : (_isL1Elite
+                  ? (0.28 + _l1EliteTier * 0.08) * _ptKill.dropRateMult
+                  : 0.17 * scan * Math.sqrt(lm)));
+        const _crBase = isBig ? (_isL1Arcade ? 32 : 24) : (_isL1SwarmFodder ? 16 : (_isL1Elite ? (24 + _l1EliteTier * 6) : 10));
         if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, _crChance)) {
           state.pickups.push({ kind: 'credit', x: e.x + (Math.random() * 24 - 12), y: e.y - 8, plane: e.plane, val: Math.round(_crBase * lm * jackMult), r: _isL1Arcade ? 8.5 : 8, life: 25 });
         }
-        const _intelFiller = _isL1Arcade ? 0.022 : 0.035;
-        if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, (e.type === 'boss' ? 1.0 : (isBig ? 0.30 * _ptKill.dropRateMult : _intelFiller * scan * lm)))) {
+        const _intelChance = e.type === 'boss'
+          ? 1.0
+          : (isBig
+              ? (_isL1Arcade ? 0.25 : 0.30) * _ptKill.dropRateMult
+              : (_isL1SwarmFodder
+                  ? 0.008 * scan * lm
+                  : (_isL1Elite
+                      ? (0.10 + _l1EliteTier * 0.06) * _ptKill.dropRateMult
+                      : 0.035 * scan * lm)));
+        if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, _intelChance)) {
           state.pickups.push({ kind: 'intel', x: e.x - 14, y: e.y + 8, plane: e.plane, val: jackMult, r: 9, life: 25 });
         }
-        const _partFiller = _isL1Arcade ? 0.016 : 0.024;
-        if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, (e.type === 'boss' ? 1.0 : ((e.type === 'ace' || e.type === 'berkut' || e.type === 'blackjack') ? 0.24 * _ptKill.dropRateMult : _partFiller * scan * lm)))) {
+        const _partChance = e.type === 'boss'
+          ? 1.0
+          : ((e.type === 'ace' || e.type === 'berkut' || e.type === 'blackjack')
+              ? 0.24 * _ptKill.dropRateMult
+              : (_isL1SwarmFodder
+                  ? 0.006 * scan * lm
+                  : (_isL1Elite
+                      ? (0.09 + _l1EliteTier * 0.06) * _ptKill.dropRateMult
+                      : 0.024 * scan * lm)));
+        if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, _partChance)) {
           state.pickups.push({ kind: 'part', x: e.x + 14, y: e.y + 8, plane: e.plane, val: (e.type === 'boss' ? 2 : 1) * jackMult, r: 9, life: 25 });
         }
-        const _emblemChance = (_isL1Arcade && !isBig && e.type !== 'boss') ? (e.emblemDrop * 0.75) : e.emblemDrop;
+        const _emblemChance = _isL1SwarmFodder
+          ? (e.emblemDrop * 0.32)
+          : (_isL1Elite ? (e.emblemDrop * 0.90) : e.emblemDrop);
         if (Math.random() < _emblemChance) {
           state.pickups.push({ kind: 'emblem', x: e.x, y: e.y - 14, plane: e.plane, val: e.type === 'boss' ? 45 : (_isL1Arcade ? 28 : 22), r: 11, life: 25 });
         }
@@ -6396,6 +6424,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
             state.spawnTimer -= dt;
             const spawnPlan = computeArcadeSpawnPlan({
+              isLevel1: _isL1,
               isL1Z1: _isL1Z1,
               threat,
               playerLevel: p.level,

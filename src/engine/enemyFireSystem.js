@@ -298,35 +298,81 @@ export function fireEnemyWeapon({
       emit({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: k === 0 ? p.plane : e.plane, r: 5.5, color: col, life: 3.8 });
     }
   } else if (e.type === 'ka50') {
+    // Zone 4 Hard Deck Elite — Ka-50 Black Shark: 6-way dual-plane turret burst (4 wide Hard Deck flak + 2 aimed cross-plane Vikhr darts)
     const baseA = Math.atan2(dy, dx);
-    for (const off of [-0.14, 0.14]) {
-      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 265, vy: Math.sin(baseA + off) * 265, plane: p.plane, r: 5.4, color: '#f43f5e', life: 3.6 });
+    for (const off of [-0.48, -0.18, 0.18, 0.48]) {
+      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 235, vy: Math.sin(baseA + off) * 235, plane: 0, r: 5.8, color: '#fbbf24', life: 3.7 });
     }
-  } else if (e.type === 'berkut' || e.type === 'blackjack') {
-    const col = e.type === 'blackjack' ? '#e2e8f0' : '#f43f5e';
+    for (const off of [-0.12, 0.12]) {
+      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 295, vy: Math.sin(baseA + off) * 295, plane: p.plane, r: 5.4, color: '#f43f5e', life: 3.6 });
+    }
+  } else if (e.type === 'berkut') {
+    // Zone 4 Air Elite — Su-47 Berkut: 5-shot forward-swept cross-plane X-slash (3 fast Angels 20 core + 2 outer player-plane flankers)
+    const baseA = Math.atan2(dy, dx);
+    for (let k = -2; k <= 2; k++) {
+      const a = baseA + k * 0.16;
+      const isOuter = Math.abs(k) === 2;
+      const spd = isOuter ? 280 : 315;
+      emit({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: isOuter ? p.plane : e.plane, r: isOuter ? 5.6 : 5.2, color: isOuter ? '#c084fc' : '#f43f5e', life: 3.7 });
+    }
+  } else if (e.type === 'blackjack') {
+    const baseA = Math.atan2(dy, dx);
     for (const off of [-0.16, 0.16]) {
-      const a = Math.atan2(dy, dx) + off;
-      emit({ x: e.x, y: e.y, vx: Math.cos(a) * 275, vy: Math.sin(a) * 275, plane: e.plane, r: 5.2, color: col, life: 3.6 });
+      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 275, vy: Math.sin(baseA + off) * 275, plane: e.plane, r: 5.2, color: '#e2e8f0', life: 3.6 });
     }
-  } else if (e.type === 'freestyle' || e.type === 'ekranoplan' || e.type === 'frogfoot') {
+  } else if (e.type === 'ekranoplan') {
+    // Zone 3 Hard Deck Specialist — KM Ekranoplan: wide 4-missile Moskit broadside wall across the waves
     const baseA = Math.atan2(dy, dx);
-    const col = e.type === 'ekranoplan' ? '#38bdf8' : (e.type === 'frogfoot' ? '#fb923c' : '#facc15');
+    for (const off of [-0.33, -0.11, 0.11, 0.33]) {
+      const a = baseA + off;
+      emit({ x: e.x, y: e.y, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, plane: 0, r: 6.0, color: '#38bdf8', life: 3.8 });
+    }
+  } else if (e.type === 'foxhound') {
+    // Zone 3 Air Specialist — MiG-31 Foxhound: Mach-3 R-33 sniper spearhead (blistering center dart + tight wing darts)
+    const baseA = Math.atan2(dy, dx);
+    emit({ x: e.x, y: e.y, vx: Math.cos(baseA) * 365, vy: Math.sin(baseA) * 365, plane: e.plane, r: 5.2, color: '#e879f9', life: 3.5 });
+    for (const off of [-0.075, 0.075]) {
+      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 315, vy: Math.sin(baseA + off) * 315, plane: e.plane, r: 4.6, color: '#a855f7', life: 3.3 });
+    }
+  } else if (e.type === 'hind') {
+    // Zone 2 Hard Deck Flanker — Mi-24 Hind: 3-rocket S-5 pod fan across Hard Deck
+    const baseA = Math.atan2(dy, dx);
+    for (let k = -1; k <= 1; k++) {
+      const a = baseA + k * 0.22;
+      emit({ x: e.x, y: e.y, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, plane: 0, r: 5.0, color: '#a3e635', life: 3.5 });
+    }
+  } else if (e.type === 'flanker') {
+    // Zone 2 Air Flanker — Su-27 Flanker: Twin-Rail staggered lead burst (1 direct + 1 leading player heading)
+    const baseA = Math.atan2(dy, dx);
+    const leadX = p.x + Math.cos(p.heading || 0) * 85 - e.x;
+    const leadY = p.y + Math.sin(p.heading || 0) * 85 - e.y;
+    const leadA = Math.atan2(leadY, leadX);
+    emit({ x: e.x, y: e.y, vx: Math.cos(baseA) * 275, vy: Math.sin(baseA) * 275, plane: e.plane, r: 4.8, color: '#38bdf8', life: 3.4 });
+    emit({ x: e.x, y: e.y, vx: Math.cos(leadA) * 245, vy: Math.sin(leadA) * 245, plane: e.plane, r: 4.6, color: '#7dd3fc', life: 3.5 });
+  } else if (e.type === 'frigate') {
+    // Zone 1 Hard Deck Swarm — Krivak Frigate: single slow, bright orange anti-ship flak shell
+    const bEase = (currentMapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20) ? 0.88 : 1.0;
+    const spd = 185 * bEase;
+    emit({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: 0, r: 6.2, color: '#fb923c', life: 3.6 });
+  } else if (e.type === 'freestyle' || e.type === 'frogfoot') {
+    const baseA = Math.atan2(dy, dx);
+    const col = e.type === 'frogfoot' ? '#fb923c' : '#facc15';
     for (const off of [-0.11, 0.11]) {
       const a = baseA + off;
       emit({ x: e.x, y: e.y, vx: Math.cos(a) * 235, vy: Math.sin(a) * 235, plane: e.plane, r: 5, color: col, life: 3.5 });
     }
-  } else if (e.type === 'foxhound' || e.type === 'flanker' || e.type === 'hind' || e.type === 'bomber' || e.type === 'frigate') {
+  } else if (e.type === 'bomber') {
     const bEase = (currentMapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20) ? 0.85 : 1.0;
-    const spd = (e.type === 'foxhound' ? 305 : (e.type === 'flanker' ? 265 : 220)) * bEase;
-    const col = e.type === 'foxhound' ? '#c084fc' : (e.type === 'flanker' || e.type === 'frigate' ? '#38bdf8' : (e.type === 'hind' ? '#a3e635' : '#fb923c'));
-    emit({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: e.plane, r: 4.8, color: col, life: 3.5 });
+    const spd = 220 * bEase;
+    emit({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: e.plane, r: 4.8, color: '#fb923c', life: 3.5 });
   } else if (e.type === 'tank') {
     const a = Math.atan2(dy, dx);
     emit({ x: e.x, y: e.y, vx: Math.cos(a) * 245, vy: Math.sin(a) * 245, plane: 0, r: 6, color: '#fb923c', life: 3.8 });
   } else {
+    // Zone 1 Air Swarm — MiG-28 (& default): crisp single red tracer shot
     const bEase = (currentMapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20) ? 0.85 : 1.0;
-    const spd = (e.type === 'ace' ? 315 : 230) * bEase;
-    emit({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: e.plane, r: 4.5, color: e.type === 'ace' ? '#facc15' : '#f43f5e', life: 3.6 });
+    const spd = (e.type === 'ace' ? 315 : 215) * bEase;
+    emit({ x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, plane: e.plane, r: 4.5, color: e.type === 'ace' ? '#facc15' : '#f43f5e', life: 3.4 });
   }
 
   return spawned;

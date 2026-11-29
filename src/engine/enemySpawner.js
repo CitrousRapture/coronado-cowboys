@@ -20,11 +20,13 @@ export const LEVEL1_ZONE_ROSTER = Object.freeze({
   4: Object.freeze({ minNM: 76.0, air: 'berkut',   surface: 'ka50'       })
 });
 
+// Pyramid swarm weighting: Zone 1 units form the dense bulk of the swarm even in outer zones,
+// while rarer, tougher Zone 2/3/4 unique units are sprinkled throughout as priority threats!
 export const LEVEL1_ZONE_WEIGHTS = Object.freeze({
   1: Object.freeze([1.0]),
-  2: Object.freeze([0.38, 0.62]),
-  3: Object.freeze([0.20, 0.30, 0.50]),
-  4: Object.freeze([0.10, 0.18, 0.28, 0.44])
+  2: Object.freeze([0.78, 0.22]),
+  3: Object.freeze([0.66, 0.22, 0.12]),
+  4: Object.freeze([0.58, 0.22, 0.13, 0.07])
 });
 
 export function getLevel1EnemyHomeZone(type) {
@@ -258,9 +260,10 @@ export function createSpawnedEnemy({
   const ang = forwardIntercept
     ? p.heading + (rng() - 0.5) * 0.96
     : p.heading + (rng() - 0.5) * Math.PI * 1.5;
-  const spawnR = forwardIntercept
+  const spawnRBase = forwardIntercept
     ? Math.max(worldW, worldH) * 0.48 + 45
     : Math.max(worldW, worldH) * 0.56 + 60;
+  const spawnR = spawnRBase + (isLevel1 ? (rng() - 0.5) * 90 : 0);
   let x = p.x + Math.cos(ang) * spawnR;
   let y = p.y + Math.sin(ang) * spawnR;
 
@@ -296,15 +299,20 @@ export function createSpawnedEnemy({
   const turnSign = rng() < 0.5 ? -1 : 1;
 
   const mapId = currentMap.id;
+  const isL1SwarmFodder = isLevel1 && homeZone === 1;
+  const effHp = isL1SwarmFodder ? Math.max(12, Math.round(c.hp * 0.58)) : c.hp;
   const earlyL1Ease = (mapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20);
   const earlyL2Ease = (mapId === 'coronado' && threat.lvl <= 1 && state.kills < 16);
   const earlyLateEase = (mapId !== 'indian_ocean' && mapId !== 'coronado' && threat.lvl <= 1 && state.kills < 12);
+  const swarmFireEase = isL1SwarmFodder ? 1.45 : 1.0;
   const effFireRate = c.fireRate > 0
-    ? Math.max(0.75, c.fireRate * (earlyL1Ease ? 1.35 : (earlyL2Ease ? 1.22 : (earlyLateEase ? 1.15 : 1.0))))
+    ? Math.max(0.75, c.fireRate * swarmFireEase * (earlyL1Ease ? 1.35 : (earlyL2Ease ? 1.22 : (earlyLateEase ? 1.15 : 1.0))))
     : 0;
   const initFireTimer = earlyL1Ease
-    ? (1.45 + rng() * 0.95)
-    : (earlyL2Ease ? (1.15 + rng() * 0.75) : (earlyLateEase ? (0.95 + rng() * 0.65) : (0.6 + rng() * 1.0)));
+    ? (1.45 + rng() * 1.15)
+    : (isL1SwarmFodder
+        ? (0.9 + rng() * 1.4)
+        : (earlyL2Ease ? (1.15 + rng() * 0.75) : (earlyLateEase ? (0.95 + rng() * 0.65) : (0.6 + rng() * 1.0))));
 
   return {
     id: rng(),
@@ -317,8 +325,8 @@ export function createSpawnedEnemy({
     isAmphibious,
     homeZone,
     minZoneRadiusPx,
-    hp: c.hp,
-    maxHp: c.hp,
+    hp: effHp,
+    maxHp: effHp,
     speed: c.speed,
     r: c.r,
     score: c.score,

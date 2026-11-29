@@ -9,6 +9,7 @@ import {
 import {
   NM_TO_PX,
   LEVEL1_ZONE_ROSTER,
+  LEVEL1_ZONE_WEIGHTS,
   SURFACE_ENEMY_TYPES,
   getLevel1EnemyHomeZone,
   getLevel1MinZoneRadiusPx,
@@ -102,10 +103,11 @@ test('buildEnemyStats & createSpawnedEnemy produce valid entities and block CIWS
   });
   assert.equal(blocked, null);
 
-  // Far out in ocean -> spawns valid surface frigate when picking Zone 1 weight
+  // Far out in ocean -> spawns valid surface frigate with snappy Zone 1 swarm HP/fire cadence
+  const rawFrigate = buildEnemyStats('frigate', { ...threat, lvl: 1 }, 30);
   const spawned = createSpawnedEnemy({
     player: { x: 0, y: -2000, heading: -Math.PI / 2 },
-    state: { time: 30, kills: 5, zoneKills: { 1: 5 } },
+    state: { time: 30, kills: 25, zoneKills: { 1: 25 } },
     worldW: 1280,
     worldH: 720,
     selectedMapIdx: 0,
@@ -122,9 +124,11 @@ test('buildEnemyStats & createSpawnedEnemy produce valid entities and block CIWS
   assert.equal(spawned.plane, 0);
   assert.equal(spawned.isSurface, true);
   assert.equal(SURFACE_ENEMY_TYPES.has(spawned.type), true);
+  assert.ok(spawned.hp < rawFrigate.hp, 'Level 1 Zone 1 swarm units should have snappier popcorn HP');
+  assert.ok(spawned.fireRate > rawFrigate.fireRate, 'Level 1 Zone 1 swarm units should fire more calmly per unit');
 });
 
-test('Level 1 zone roster assigns 1 unique air and 1 unique surface enemy per zone cumulatively', () => {
+test('Level 1 zone roster assigns 1 unique air and 1 unique surface enemy per zone with Zone-1-heavy swarm pyramid weights', () => {
   const airSet = new Set();
   const surfSet = new Set();
   let prevMin = 0;
@@ -136,6 +140,16 @@ test('Level 1 zone roster assigns 1 unique air and 1 unique surface enemy per zo
     surfSet.add(entry.surface);
     assert.equal(getLevel1EnemyHomeZone(entry.air), z);
     assert.equal(getLevel1EnemyHomeZone(entry.surface), z);
+
+    // Weights in every multi-tier zone must strictly descend from Zone 1 -> highest zone
+    const weights = LEVEL1_ZONE_WEIGHTS[z];
+    assert.equal(weights.length, z);
+    const sum = weights.reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(sum - 1.0) < 1e-6, `Zone ${z} weights must sum to 1.0`);
+    for (let i = 1; i < weights.length; i++) {
+      assert.ok(weights[i - 1] > weights[i], `Zone ${z} weights must decrease as tier rises`);
+    }
+    assert.ok(weights[0] >= 0.55, `Zone ${z} should keep Zone 1 swarm units as the majority`);
   }
   assert.equal(airSet.size, 4);
   assert.equal(surfSet.size, 4);
@@ -145,17 +159,19 @@ test('Level 1 zone roster assigns 1 unique air and 1 unique surface enemy per zo
     assert.equal(pickLevel1ZoneEnemy(1, 1, () => r).type, 'mig28');
     assert.equal(pickLevel1ZoneEnemy(0, 1, () => r).type, 'frigate');
   }
-  // Zone 2 introduces flanker + hind while keeping mig28 + frigate
-  assert.equal(pickLevel1ZoneEnemy(1, 2, () => 0.1).type, 'mig28');
-  assert.equal(pickLevel1ZoneEnemy(1, 2, () => 0.8).type, 'flanker');
-  assert.equal(pickLevel1ZoneEnemy(0, 2, () => 0.1).type, 'frigate');
-  assert.equal(pickLevel1ZoneEnemy(0, 2, () => 0.8).type, 'hind');
+  // Zone 2: Zone 1 dominates (0..0.78), Zone 2 elite sprinkled in (0.78..1.0)
+  assert.equal(pickLevel1ZoneEnemy(1, 2, () => 0.5).type, 'mig28');
+  assert.equal(pickLevel1ZoneEnemy(1, 2, () => 0.9).type, 'flanker');
+  assert.equal(pickLevel1ZoneEnemy(0, 2, () => 0.5).type, 'frigate');
+  assert.equal(pickLevel1ZoneEnemy(0, 2, () => 0.9).type, 'hind');
 
-  // Zone 3 adds foxhound + ekranoplan; Zone 4 adds berkut + ka50
-  assert.equal(pickLevel1ZoneEnemy(1, 3, () => 0.9).type, 'foxhound');
-  assert.equal(pickLevel1ZoneEnemy(0, 3, () => 0.9).type, 'ekranoplan');
-  assert.equal(pickLevel1ZoneEnemy(1, 4, () => 0.9).type, 'berkut');
-  assert.equal(pickLevel1ZoneEnemy(0, 4, () => 0.9).type, 'ka50');
+  // Zone 3 & Zone 4: Zone 1 still dominates at 0.5, while top-tier elites sprinkle at the top slice (0.95)
+  assert.equal(pickLevel1ZoneEnemy(1, 3, () => 0.5).type, 'mig28');
+  assert.equal(pickLevel1ZoneEnemy(1, 3, () => 0.95).type, 'foxhound');
+  assert.equal(pickLevel1ZoneEnemy(0, 3, () => 0.95).type, 'ekranoplan');
+  assert.equal(pickLevel1ZoneEnemy(1, 4, () => 0.5).type, 'mig28');
+  assert.equal(pickLevel1ZoneEnemy(1, 4, () => 0.96).type, 'berkut');
+  assert.equal(pickLevel1ZoneEnemy(0, 4, () => 0.96).type, 'ka50');
 });
 
 test('Level 1 outer-zone enemies cannot cross inward, while lower-zone enemies can chase outward', () => {

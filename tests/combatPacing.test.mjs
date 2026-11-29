@@ -125,18 +125,95 @@ test('EnemyFireSystem enforces non-boss soft cap, global bullet cap, and calmer 
   assert.ok(bossCd > 1.05 && bossCd < migCd, 'Boss cooldown should be gently calmer than 1.0');
 });
 
-test('fireEnemyWeapon fires cleanly for both regular enemies and bosses', () => {
-  const state = { enemyBullets: [], kills: 30 };
-  const player = { x: 0, y: 0, plane: 1 };
-  const threat = { lvl: 2 };
+test('computeArcadeSpawnPlan scales Level 1 swarms much larger than parked levels while honoring low-HP relief', () => {
+  const parkedZ4 = computeArcadeSpawnPlan({
+    isLevel1: false,
+    isL1Z1: false,
+    threat: { lvl: 4, spawnMult: 1.4, deepFactor: 0 },
+    playerLevel: 8,
+    stateTime: 240,
+    director: { rateMult: 1.0 },
+    rng: () => 0.4
+  });
+  const l1Z1 = computeArcadeSpawnPlan({
+    isLevel1: true,
+    isL1Z1: true,
+    threat: { lvl: 1, spawnMult: 1.0, deepFactor: 0 },
+    playerLevel: 3,
+    stateTime: 90,
+    director: { rateMult: 1.0 },
+    rng: () => 0.4
+  });
+  const l1Z4 = computeArcadeSpawnPlan({
+    isLevel1: true,
+    isL1Z1: false,
+    threat: { lvl: 4, spawnMult: 1.4, deepFactor: 0 },
+    playerLevel: 8,
+    stateTime: 240,
+    director: { rateMult: 1.0 },
+    rng: () => 0.4
+  });
+  const l1Z4Relief = computeArcadeSpawnPlan({
+    isLevel1: true,
+    isL1Z1: false,
+    threat: { lvl: 4, spawnMult: 1.4, deepFactor: 0 },
+    playerLevel: 8,
+    stateTime: 240,
+    director: { rateMult: 0.5 },
+    rng: () => 0.4
+  });
 
-  const berkut = { type: 'berkut', x: 200, y: 0, plane: 1, fireRate: 1.2, fireTimer: 0 };
-  const countBerkut = fireEnemyWeapon({ enemy: berkut, player, state, dx: -200, dy: 0, dist: 200, threat });
-  assert.equal(countBerkut, 2, 'Berkut salvo trimmed to crisp 2-shot spread');
-  assert.ok(berkut.fireTimer > 1.2);
+  assert.ok(l1Z1.maxCap >= 40, `Expected dense Level 1 Zone 1 swarm cap, got ${l1Z1.maxCap}`);
+  assert.ok(l1Z4.maxCap > parkedZ4.maxCap * 1.5, 'Level 1 Zone 4 swarm cap should exceed parked levels substantially');
+  assert.ok(l1Z4.pack >= 6 && l1Z4.pack > parkedZ4.pack, 'Level 1 Zone 4 should spawn larger swarm packs');
+  assert.ok(l1Z4Relief.pack < l1Z4.pack, 'Low-HP relief should slim down Level 1 swarm packs');
+});
 
+test('fireEnemyWeapon gives all 8 unique Level 1 enemies escalating signature attack styles plus boss patterns', () => {
+  const player = { x: 0, y: 0, plane: 0, heading: Math.PI / 2 };
+  const threat = { lvl: 3 };
+
+  const expectedCounts = [
+    ['mig28', 1, 1],
+    ['frigate', 0, 1],
+    ['flanker', 1, 2],
+    ['hind', 0, 3],
+    ['foxhound', 1, 3],
+    ['ekranoplan', 0, 4],
+    ['berkut', 1, 5],
+    ['ka50', 0, 6]
+  ];
+
+  const firedBulletsByType = {};
+  for (const [type, plane, expected] of expectedCounts) {
+    const state = { enemyBullets: [], kills: 30 };
+    const enemy = { type, x: 240, y: 0, plane, fireRate: 1.2, fireTimer: 0 };
+    const count = fireEnemyWeapon({ enemy, player, state, dx: -240, dy: 0, dist: 240, threat });
+    assert.equal(count, expected, `Expected ${type} to fire ${expected} projectiles, got ${count}`);
+    assert.ok(enemy.fireTimer > 1.2, `Expected calmer cooldown for ${type}`);
+    firedBulletsByType[type] = state.enemyBullets;
+  }
+
+  // Signature behavior checks across tiers:
+  // Flanker fires 1 direct + 1 leading shot (distinct velocities/angles)
+  const [fDirect, fLead] = firedBulletsByType.flanker;
+  assert.notEqual(Math.atan2(fDirect.vy, fDirect.vx), Math.atan2(fLead.vy, fLead.vx), 'Flanker lead shot should diverge from direct shot');
+  // Foxhound center sniper dart is faster than wing darts
+  const foxSpeeds = firedBulletsByType.foxhound.map((b) => Math.hypot(b.vx, b.vy));
+  assert.ok(foxSpeeds[0] > foxSpeeds[1] + 40, 'Foxhound center sniper dart should be faster than wing darts');
+  // Berkut cross-plane X-slash hits both Angels 20 (plane 1) and player plane (plane 0)
+  const berkutPlanes = new Set(firedBulletsByType.berkut.map((b) => b.plane));
+  assert.equal(berkutPlanes.size, 2, 'Berkut should threaten both altitude planes');
+  // Ka-50 turret burst covers Hard Deck (plane 0) + targets player plane (plane 1 when player is high)
+  const stateKa = { enemyBullets: [], kills: 30 };
+  const ka50 = { type: 'ka50', x: 240, y: 0, plane: 0, fireRate: 1.2, fireTimer: 0 };
+  fireEnemyWeapon({ enemy: ka50, player: { x: 0, y: 0, plane: 1, heading: 0 }, state: stateKa, dx: -240, dy: 0, dist: 240, threat });
+  assert.equal(new Set(stateKa.enemyBullets.map((b) => b.plane)).size, 2, 'Ka-50 dual-plane burst should threaten both planes when player is high');
+
+  // Boss check remains intact
+  const bossState = { enemyBullets: [], kills: 30 };
   const kosmos = { type: 'boss', bossKey: 'kosmos', bossPhase: 2, x: 300, y: 0, plane: 1, fireRate: 0.9, fireTimer: 0, spinAngle: 0, phaseTimer: 1.0 };
-  const countKosmos = fireEnemyWeapon({ enemy: kosmos, player, state, dx: -300, dy: 0, dist: 300, threat });
+  const countKosmos = fireEnemyWeapon({ enemy: kosmos, player: { x: 0, y: 0, plane: 1 }, state: bossState, dx: -300, dy: 0, dist: 300, threat });
   assert.ok(countKosmos >= 8 && countKosmos <= 11, `Expected scaled Kosmos Phase 2 spokes (~10), got ${countKosmos}`);
   assert.ok(kosmos.fireTimer > 0.9);
 });
