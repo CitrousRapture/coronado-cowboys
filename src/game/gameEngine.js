@@ -69,6 +69,15 @@ import {
 import { renderLeaderboardTable } from "../ui/leaderboardView.js";
 import { renderShadowbox } from "../ui/shadowboxView.js";
 import { createSettingsView } from "../ui/settingsView.js";
+import {
+  STORY_CHAPTERS,
+  getStoryChapterById,
+  isStoryChapterUnlocked,
+  computeStoryMissionGrade,
+  pickBestStoryGrade,
+  summarizeStoryCampaign,
+  formatStoryDuration
+} from "../data/storyMissions.js";
 
 export function startCoronadoGame(pixiVfx, services = {}) {
   const saveService = services.saveService || createSaveService();
@@ -6682,6 +6691,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function triggerGameOver() {
+        if (state && state.storyMode && state.storyMode.active) {
+          failStoryMission();
+          return;
+        }
         state.mode = 'gameover';
         // Roguelike Death Reset: Keep Pilot Progression (Career LVL/XP, Pilot Talents, Theater/Aircraft/Pilot unlocks)
         // and Banked Vault Currency (Credits/Intel/Parts) SAFE — reset airframe upgrades, weapon trees & sortie unlocks to fresh start!
@@ -12226,6 +12239,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           return;
         }
+        if (state.mode === 'minigame_ninja' || state.mode === 'minigame_volleyball' || state.mode === 'minigame_oclub') {
+          if (!e.repeat && e.code === 'Escape') {
+            e.preventDefault();
+            AudioFX.click();
+            openStoryHub();
+            AudioFX.playTrack('menu', false);
+          }
+          return;
+        }
         if (state.mode === 'catshot') {
           if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyW' || e.code === 'ArrowUp')) {
             triggerCatapultShot();
@@ -12482,6 +12504,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       if (_stBackBtn) _stBackBtn.addEventListener('click', () => { AudioFX.click(); openModeSelect(); });
       const _skCut = document.getElementById('skipCutsceneBtn');
       if (_skCut) _skCut.addEventListener('click', () => { AudioFX.click(); finishActiveStoryCutscene(); });
+      const _mgExit = document.getElementById('minigameExitBtn');
+      if (_mgExit) _mgExit.addEventListener('click', () => {
+        AudioFX.click();
+        openStoryHub();
+        AudioFX.playTrack('menu', false);
+      });
       const _stResHub = document.getElementById('storyResultHubBtn');
       if (_stResHub) _stResHub.addEventListener('click', () => { AudioFX.click(); openStoryHub(); });
 
@@ -12518,7 +12546,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // Completely decoupled from Arcade Mode — zero zones, scripted beats!
       // ============================================================
       function getStoryProgress() {
-        if (!profileStore.storyProgress) profileStore.storyProgress = { m1Cleared: false, mg1Best: null, m2Cleared: false, mg2Best: null, m3Cleared: false, mg3Best: null, m4Cleared: false, m5Cleared: false, m6Cleared: false, campaignCleared: false };
+        if (!profileStore.storyProgress) {
+          profileStore.storyProgress = {
+            m1Cleared: false, m1Grade: null,
+            mg1Best: null,
+            m2Cleared: false, m2Grade: null,
+            mg2Best: null,
+            m3Cleared: false, m3Grade: null,
+            mg3Best: null,
+            m4Cleared: false, m4Grade: null,
+            m5Cleared: false, m5Grade: null,
+            m6Cleared: false, m6Grade: null,
+            campaignCleared: false
+          };
+        }
         return profileStore.storyProgress;
       }
 
@@ -12527,10 +12568,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const el = document.getElementById(id);
           if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
         });
-        const nh = document.getElementById('ninjaControlsHud');
-        if (nh) nh.classList.add('hidden');
-        const sh = document.getElementById('storyObjHud');
-        if (sh) sh.classList.add('hidden');
+        ['ninjaControlsHud', 'storyObjHud', 'skipCutsceneBtn', 'minigameExitBtn'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.classList.add('hidden');
+        });
       }
 
       function openModeSelect() {
@@ -12562,147 +12603,193 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
       }
 
+      function launchStoryChapterById(id) {
+        if (id === 'mg1') return startNinjaMiniGame();
+        if (id === 'mg2') return startVolleyballMiniGame();
+        if (id === 'mg3') return startOClubMiniGame();
+        return startStoryMissionById(id);
+      }
+
       function renderStoryHubUI() {
         const sp = getStoryProgress();
         const devOn = !!(profileStore && profileStore.devMode);
         const port = document.getElementById('storyMavPortrait');
         if (port) port.src = PORTRAIT_URLS.maverick;
-        const clearedCnt = [sp.m1Cleared, sp.m2Cleared, sp.m3Cleared, sp.m4Cleared, sp.m5Cleared, sp.m6Cleared].filter(Boolean).length;
+
+        const summary = summarizeStoryCampaign(sp);
         const pill = document.getElementById('storyProgressPill');
-        if (pill) pill.textContent = sp.campaignCleared ? '★ CAMPAIGN COMPLETE ★' : `${clearedCnt}/6 MISSIONS CLEARED`;
+        const medalsPill = document.getElementById('storyMedalsPill');
+        const progressBar = document.getElementById('storyProgressBar');
+        if (pill) pill.textContent = summary.campaignCleared ? '★ CAMPAIGN COMPLETE ★' : `${summary.clearedMissions}/${summary.totalMissions} MISSIONS`;
+        if (medalsPill) medalsPill.textContent = `★ ${summary.goldCount} GOLD • ${summary.medalCount}/${summary.totalChapters} RANKED`;
+        if (progressBar) progressBar.style.width = `${summary.completionPct}%`;
 
         const list = document.getElementById('storyChaptersList');
         if (!list) return;
         list.innerHTML = '';
 
-        const chapters = [
-          {
-            id: 'm1',
-            tag: 'MISSION 1 • INDIAN OCEAN (USS ENTERPRISE)',
-            title: 'CONTACT MiG-28',
-            loadout: 'F-14A TOMCAT • Vulcan Lv.2 + AIM-9L Sidewinders Lv.2 + Scripted Inverted Super',
-            desc: 'Scramble off USS Enterprise CVN-65 to investigate unidentified bogeys closing on Cougar\'s wing in the Indian Ocean.',
-            unlocked: true,
-            cleared: !!sp.m1Cleared,
-            btnText: sp.m1Cleared ? 'REPLAY MISSION 1 ▶' : 'LAUNCH MISSION 1 ▶',
-            onStart: () => startStoryMission1()
-          },
-          {
-            id: 'mg1',
-            tag: 'INTERMISSION MINI-GAME #1 • NAS MIRAMAR FLIGHTLINE',
-            title: 'GPZ900R NINJA — RUNWAY SPRINT',
-            loadout: '1986 KAWASAKI GPZ900R NINJA • OutRun / Road-Fighter Retro Arcade Throwback',
-            desc: 'Blast 1,200m down the Miramar perimeter road alongside a launching F-14A Tomcat! Dodge JP-5 trucks & cones, grab Nitro chevrons, pop Turbo Wheelies, and beat the jet to liftoff!',
-            unlocked: !!(sp.m1Cleared || devOn),
-            cleared: !!sp.mg1Best,
-            badgeExtra: sp.mg1Best ? `BEST: ${sp.mg1Best}` : null,
-            btnText: (sp.m1Cleared || devOn) ? 'RACE THE F-14 ▶' : 'LOCKED — CLEAR MISSION 1',
-            onStart: () => startNinjaMiniGame()
-          },
-          {
-            id: 'm2',
-            tag: 'MISSION 2 • NAS MIRAMAR (FIGHTERTOWN USA)',
-            title: "FIGHTERTOWN HOP 1 — JESTER'S TRAP",
-            loadout: 'F-14A TOMCAT • Vulcan Lv.2 + AIM-9L Lv.2 + AIM-7 Sparrow Lv.1 (NFWS ACM Hop)',
-            desc: 'Your first Top Gun ACM hop over Miramar! Clear the aggressor wing at Angels 20, survive Jester\'s Hard Deck bait trap, win the instructor duel against LCDR "Jester", and touch down on Runway 24R.',
-            unlocked: !!(sp.m1Cleared || devOn),
-            cleared: !!sp.m2Cleared,
-            btnText: sp.m2Cleared ? 'REPLAY MISSION 2 ▶' : 'LAUNCH MISSION 2 ▶',
-            onStart: () => startStoryMission2()
-          },
-          {
-            id: 'mg2',
-            tag: 'INTERMISSION MINI-GAME #2 • MIRAMAR SAND COURTS',
-            title: 'MIRAMAR BEACH VOLLEYBALL',
-            loadout: 'MAVERICK & GOOSE vs. ICEMAN & SLIDER • 16-Bit 2v2 Retro Arcade Rally (First to 5)',
-            desc: 'Hit the Miramar sand at 1600! Move with A/D (or Arrows), jump & unleash blazing Power Spikes with SPACE/W, and beat Iceman & Slider to 5 points!',
-            unlocked: !!(sp.m2Cleared || devOn),
-            cleared: !!sp.mg2Best,
-            badgeExtra: sp.mg2Best ? `BEST: ${sp.mg2Best}` : null,
-            btnText: (sp.m2Cleared || devOn) ? 'HIT THE SAND ▶' : 'LOCKED — CLEAR MISSION 2',
-            onStart: () => startVolleyballMiniGame()
-          },
-          {
-            id: 'm3',
-            tag: 'MISSION 3 • NAWS CHINA LAKE (MOJAVE CANYON)',
-            title: "VIPER'S CANYON",
-            loadout: 'F-14A TOMCAT • Vulcan Lv.3 + AIM-9L Lv.2 + AIM-7 Sparrow Lv.2 (Graduation Hop)',
-            desc: 'Low-level Mojave canyon run against Aggressor strike flights, an Angels 20 bounce, and a high-G graduation duel against Top Gun CO CDR "Viper" himself!',
-            unlocked: !!(sp.m2Cleared || devOn),
-            cleared: !!sp.m3Cleared,
-            btnText: sp.m3Cleared ? 'REPLAY MISSION 3 ▶' : 'LAUNCH MISSION 3 ▶',
-            onStart: () => startStoryMission3()
-          },
-          {
-            id: 'mg3',
-            tag: 'INTERMISSION MINI-GAME #3 • MIRAMAR OFFICERS\' CLUB',
-            title: 'O-CLUB RHYTHM',
-            loadout: '1986 MIRAMAR O-CLUB JUKEBOX • 4-Lane Retro Arcade Rhythm (A/S/D/F or Arrows)',
-            desc: 'Grab the mic at the Officers\' Club! Hit the 4 neon jukebox lanes on the beat to build Crowd Hype, chain combos, and bring down the house before deployment!',
-            unlocked: !!(sp.m3Cleared || devOn),
-            cleared: !!sp.mg3Best,
-            badgeExtra: sp.mg3Best ? `BEST: ${sp.mg3Best}` : null,
-            btnText: (sp.m3Cleared || devOn) ? 'HIT THE JUKEBOX ▶' : 'LOCKED — CLEAR MISSION 3',
-            onStart: () => startOClubMiniGame()
-          },
-          {
-            id: 'm4',
-            tag: 'MISSION 4 • CORONADO ISLAND (NAS NORTH ISLAND — NIGHT OPS)',
-            title: 'THE CORONADO LINE',
-            loadout: 'F-14A TOMCAT • Vulcan Lv.3 + AIM-9L Lv.3 + AIM-7 Lv.2 + AIM-54C Phoenix Lv.1',
-            desc: 'Midnight scramble off NAS North Island! Intercept a Soviet coastal probe over illuminated San Diego Bay, sink naval raiders on the Hard Deck, splash a Tu-22M3 Backfire-C, and fly a Night PAPI recovery.',
-            unlocked: !!(sp.m3Cleared || devOn),
-            cleared: !!sp.m4Cleared,
-            btnText: sp.m4Cleared ? 'REPLAY MISSION 4 ▶' : 'LAUNCH MISSION 4 ▶',
-            onStart: () => startStoryMission4()
-          },
-          {
-            id: 'm5',
-            tag: 'MISSION 5 • INDIAN OCEAN (USS ENTERPRISE CVN-65)',
-            title: 'CRISIS IN THE INDIAN OCEAN',
-            loadout: 'F-14A TOMCAT • Vulcan Lv.4 + AIM-9L Lv.3 + AIM-7 Lv.3 + AIM-54C Phoenix Lv.2',
-            desc: 'Alert 5 launch to save Iceman\'s outnumbered Tomcat in the Indian Ocean! Break the elite MiG-28 Ace wing, sink the Soviet flagship cruiser Moskva, and bring your jet home to USS Enterprise.',
-            unlocked: !!(sp.m4Cleared || devOn),
-            cleared: !!sp.m5Cleared,
-            btnText: sp.m5Cleared ? 'REPLAY MISSION 5 ▶' : 'LAUNCH MISSION 5 ▶',
-            onStart: () => startStoryMission5()
-          },
-          {
-            id: 'm6',
-            tag: 'MISSION 6 • AREA 51 / GROOM LAKE (MIDNIGHT EPILOGUE)',
-            title: 'GROOM LAKE EPILOGUE',
-            loadout: 'F-14A BLACK-PROJECT • Max Vulcan/AIM-9L/AIM-7/AIM-54C + Midnight Ops',
-            desc: 'Classified ONI black-envelope deployment to Groom Lake, Nevada! Intercept unidentified Zeta Scouts and TR-3B Cruisers over Hangar 18, destroy the Zeta Mothership Prime, and unlock the permanent TOPGUN TROPHY Arcade Mode reward!',
-            unlocked: !!(sp.m5Cleared || devOn),
-            cleared: !!sp.m6Cleared,
-            btnText: sp.m6Cleared ? 'REPLAY EPILOGUE ▶' : 'LAUNCH FINAL EPILOGUE ▶',
-            onStart: () => startStoryMission6()
-          }
-        ];
+        const medalStyle = (grade) => {
+          if (grade === 'GOLD ACE') return 'bg-amber-400/20 border-amber-300 text-amber-200';
+          if (grade === 'SILVER') return 'bg-sky-400/20 border-sky-300/80 text-sky-200';
+          return 'bg-orange-500/20 border-orange-400/60 text-orange-200';
+        };
 
-        chapters.filter(ch => ch.unlocked).forEach((ch) => {
+        STORY_CHAPTERS.forEach((ch) => {
+          const unlocked = isStoryChapterUnlocked(ch, sp, devOn);
+          const cleared = Boolean(sp[ch.clearedKey]);
+          const grade = sp[ch.gradeKey] || null;
+          const isNext = unlocked && !cleared && ch.id === summary.nextChapterId;
+          const isMini = ch.kind === 'minigame';
+
           const card = document.createElement('div');
-          card.className = `rounded-xl p-3.5 border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            ch.unlocked ? 'bg-slate-950/90 border-amber-400/55' : 'bg-slate-950/60 border-slate-800 opacity-70'
+          card.className = `mfd-card rounded-xl p-4 flex flex-col justify-between gap-3 transition ${
+            unlocked
+              ? (isNext
+                  ? 'border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.16)]'
+                  : (isMini ? 'border-sky-400/50 hover:border-sky-300' : 'border-slate-700/90 hover:border-amber-400/70'))
+              : 'border-slate-800/80 bg-slate-950/65 opacity-60'
           }`;
+
+          const badgeHtml = [
+            `<span class="font-arcade text-[9px] font-black tracking-wider ${isMini ? 'text-sky-300' : 'text-amber-300'}">${ch.tag}</span>`,
+            isNext ? '<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[8px] font-black">NEXT UP</span>' : '',
+            cleared ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 font-arcade text-[8px] font-black text-emerald-300">CLEARED ✓</span>' : '',
+            grade ? `<span class="px-1.5 py-0.5 rounded border font-arcade text-[8px] font-black ${medalStyle(grade)}">★ ${grade}</span>` : ''
+          ].filter(Boolean).join('');
+
           card.innerHTML = `
             <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5 mb-1">
-                <span class="font-arcade text-[9px] font-black text-amber-300 tracking-wider">${ch.tag}</span>
-                ${ch.cleared ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 font-arcade text-[8px] font-black text-emerald-300">CLEARED ✓</span>' : ''}
-                ${ch.badgeExtra ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 font-arcade text-[8px] font-black text-amber-200">${ch.badgeExtra}</span>` : ''}
-              </div>
-              <div class="font-stencil text-xl text-white leading-tight">${ch.title}</div>
-              <div class="font-arcade text-[9px] text-sky-300 mt-0.5">${ch.loadout}</div>
-              <p class="text-[11px] text-slate-300 mt-1 leading-snug">${ch.desc}</p>
+              <div class="flex flex-wrap items-center gap-1.5 mb-1.5">${badgeHtml}</div>
+              <div class="font-stencil text-xl sm:text-2xl ${unlocked ? 'text-white' : 'text-slate-400'} leading-tight">${ch.title}</div>
+              <div class="font-arcade text-[9px] ${unlocked ? 'text-sky-300' : 'text-slate-500'} mt-1">${unlocked ? ch.loadout : 'CLASSIFIED BRIEFING • COMPLETE PRIOR SORTIE'}</div>
+              <p class="text-xs ${unlocked ? 'text-slate-300' : 'text-slate-500'} mt-1.5 leading-snug">${unlocked ? ch.desc : `Locked dossier chapter. ${ch.lockHint}.`}</p>
             </div>
-            <button type="button" ${ch.unlocked ? '' : 'disabled'} class="shrink-0 py-2.5 px-4 rounded-xl font-arcade text-[10px] font-black tracking-wider transition ${
-              ch.unlocked ? 'btn-catapult cursor-pointer' : 'bg-slate-900 text-slate-500 border border-slate-700 cursor-not-allowed'
-            }">${ch.btnText}</button>
+            <div class="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+              <span class="font-arcade text-[9px] font-bold text-slate-400">CHAPTER 0${ch.stepNum} / 09</span>
+              <button type="button" ${unlocked ? '' : 'disabled'} class="shrink-0 py-2 px-4 rounded-lg font-arcade text-[10px] font-black tracking-wider transition ${
+                unlocked
+                  ? (isNext ? 'btn-catapult cursor-pointer' : 'btn-navy text-amber-200 hover:border-amber-300 cursor-pointer')
+                  : 'bg-slate-900/90 text-slate-500 border border-slate-800 cursor-not-allowed'
+              }">${unlocked ? (cleared ? ch.replayLabel : ch.launchLabel) : `🔒 ${ch.lockHint}`}</button>
+            </div>
           `;
           const btn = card.querySelector('button');
-          if (ch.unlocked && btn) btn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); ch.onStart(); });
+          if (unlocked && btn) {
+            btn.addEventListener('click', () => {
+              AudioFX.unlock();
+              AudioFX.click();
+              launchStoryChapterById(ch.id);
+            });
+          }
           list.appendChild(card);
+        });
+      }
+
+      function showStoryResultModal({
+        badge = '★ MISSION ACCOMPLISHED ★',
+        badgeTone = 'emerald',
+        rank = null,
+        title = 'SORTIE COMPLETE',
+        desc = '',
+        stats = '',
+        primaryText = 'CONTINUE ▶',
+        onPrimary = null,
+        replayText = null,
+        onReplay = null
+      } = {}) {
+        const b = document.getElementById('storyResultBadge');
+        const rWrap = document.getElementById('storyResultRankBadge');
+        const rTxt = document.getElementById('storyResultRankText');
+        const t = document.getElementById('storyResultTitle');
+        const d = document.getElementById('storyResultDesc');
+        const st = document.getElementById('storyResultStats');
+        const pBtn = document.getElementById('storyResultPrimaryBtn');
+        const repBtn = document.getElementById('storyResultReplayBtn');
+
+        if (b) {
+          b.textContent = badge;
+          b.className = badgeTone === 'rose'
+            ? 'inline-block px-3 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/70 text-rose-200 font-arcade text-[10px] font-black tracking-widest mb-2'
+            : 'inline-block px-3 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 font-arcade text-[10px] font-black tracking-widest mb-2';
+        }
+        if (rWrap && rTxt) {
+          if (rank) {
+            rTxt.textContent = `★ RANK: ${rank} ★`;
+            rTxt.className = rank === 'GOLD ACE'
+              ? 'inline-block px-3 py-1 rounded-lg bg-amber-400/20 border border-amber-300 font-arcade text-xs font-black text-amber-200 tracking-widest'
+              : (rank === 'SILVER'
+                  ? 'inline-block px-3 py-1 rounded-lg bg-sky-400/20 border border-sky-300 font-arcade text-xs font-black text-sky-200 tracking-widest'
+                  : 'inline-block px-3 py-1 rounded-lg bg-orange-500/20 border border-orange-400 font-arcade text-xs font-black text-orange-200 tracking-widest');
+            rWrap.classList.remove('hidden');
+          } else {
+            rWrap.classList.add('hidden');
+          }
+        }
+        if (t) t.textContent = title;
+        if (d) d.textContent = desc;
+        if (st) st.textContent = stats;
+        if (pBtn) {
+          pBtn.textContent = primaryText;
+          pBtn.onclick = typeof onPrimary === 'function' ? () => { AudioFX.unlock(); AudioFX.click(); onPrimary(); } : null;
+        }
+        if (repBtn) {
+          if (replayText && typeof onReplay === 'function') {
+            repBtn.textContent = replayText;
+            repBtn.classList.remove('hidden');
+            repBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); onReplay(); };
+          } else {
+            repBtn.classList.add('hidden');
+            repBtn.onclick = null;
+          }
+        }
+        const ov = document.getElementById('storyResultOverlay');
+        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+      }
+
+      function recordStoryMissionClear(missionId, xpBonus = 250) {
+        const ch = getStoryChapterById(missionId);
+        const sp = getStoryProgress();
+        if (ch && ch.clearedKey) sp[ch.clearedKey] = true;
+        const p = state && state.player ? state.player : { hp: 100, maxHp: 100 };
+        const sm = state && state.storyMode ? state.storyMode : {};
+        const hullRatio = p.maxHp > 0 ? Math.max(0, Math.min(1, p.hp / p.maxHp)) : 1;
+        const elapsedSec = sm.elapsed || 0;
+        const grade = computeStoryMissionGrade({
+          hullRatio,
+          elapsedSec,
+          targetGoldSec: (ch && ch.goldTimeSec) || 240
+        });
+        if (ch && ch.gradeKey) {
+          sp[ch.gradeKey] = pickBestStoryGrade(sp[ch.gradeKey], grade);
+        }
+        const cDebrief = flushPendingCareerXP(xpBonus);
+        saveProfile();
+        return { grade, hullPct: Math.round(hullRatio * 100), elapsedStr: formatStoryDuration(elapsedSec), cDebrief };
+      }
+
+      function failStoryMission() {
+        const sm = state && state.storyMode ? state.storyMode : { missionId: 'm1', phase: 1, elapsed: 0 };
+        const ch = getStoryChapterById(sm.missionId || 'm1');
+        const reason = state && state.player && state.player.fuel <= 0.1 ? 'BINGO FUEL' : 'AIRFRAME LOST';
+        state.mode = 'story_failed';
+        hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
+        const sh = document.getElementById('storyObjHud');
+        if (sh) sh.classList.add('hidden');
+        AudioFX.playTrack('menu', false);
+
+        showStoryResultModal({
+          badge: `⚠ SORTIE ABORTED • ${reason} ⚠`,
+          badgeTone: 'rose',
+          rank: null,
+          title: `${ch.title} FAILED`,
+          desc: reason === 'BINGO FUEL'
+            ? 'Your JP-5 tanks ran dry before completing the objective. Feather Afterburner on transit legs and launch right back in!'
+            : 'SH-3 Sea King pulled you from the water safely. Your Arcade Mode upgrades and career progress are untouched. Ready to launch again?',
+          stats: `PHASE REACHED: ${sm.phase || 1}/4 • SPLASHES: ${state ? state.kills : 0} • TIME: ${formatStoryDuration(sm.elapsed || 0)}`,
+          primaryText: `↺ RETRY ${ch.title.toUpperCase()} ▶`,
+          onPrimary: () => startStoryMissionById(ch.id),
+          replayText: null,
+          onReplay: null
         });
       }
 
@@ -12716,6 +12803,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
         const sm = state.storyMode;
+        const _g = getActiveGlyphs();
+        const _isMob = isMobileTouchViewport() && !gpFrame.connected;
+        const altHint = _isMob ? 'TAP JET' : _g.altKeycap;
+        const superHint = _isMob ? 'SUPER BTN' : _g.superKeycap;
+
         wrap.classList.remove('hidden');
         if (sm.missionId === 'm6') {
           if (sm.phase === 1) {
@@ -12725,32 +12817,32 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           } else if (sm.phase === 2) {
             if (tag) tag.textContent = 'M6 • OBJ 2/4';
             if (txt) txt.textContent = `DESTROY TR-3B CRUISERS (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Engage the heavy Obsidian Triangles across Angels 20 & Hard Deck!';
+            if (sub) sub.textContent = `Engage the heavy Obsidian Triangles across Angels 20 & Hard Deck (${altHint})!`;
           } else if (sm.phase === 3) {
             if (tag) tag.textContent = 'M6 • OBJ 3/4';
             if (txt) txt.textContent = 'FINAL BOSS: ZETA MOTHERSHIP PRIME';
             if (sub) sub.textContent = 'Destroy the cosmic Mothership hovering over Area 51 Hangar 18!';
           } else {
             if (tag) tag.textContent = 'M6 • OBJ 4/4';
-            if (txt) txt.textContent = 'LAND AT GROOM LAKE — RUNWAY 14/32';
+            if (txt) txt.textContent = 'LAND AT GROOM LAKE: RUNWAY 14/32';
             if (sub) sub.textContent = 'Mothership neutralized! Follow the green Home Beacon back to Hangar 18!';
           }
         } else if (sm.missionId === 'm5') {
           if (sm.phase === 1) {
             if (tag) tag.textContent = 'M5 • OBJ 1/4';
-            if (txt) txt.textContent = `RELIEVE ICEMAN — FURBALL (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Clear the MiG-28 & Flanker bogeys swarming Iceman\'s Tomcat!';
+            if (txt) txt.textContent = `RELIEVE ICEMAN: FURBALL (${sm.phaseKills}/${sm.phaseTarget})`;
+            if (sub) sub.textContent = "Clear the MiG-28 & Flanker bogeys swarming Iceman's Tomcat!";
           } else if (sm.phase === 2) {
             if (tag) tag.textContent = 'M5 • OBJ 2/4';
             if (txt) txt.textContent = `BREAK THE ACE SQUADRON (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'You & Iceman vs. the elite Soviet Aces—hit SPACE for ★ INVERTED SUPER!';
+            if (sub) sub.textContent = `You & Iceman vs. the elite Soviet Aces. Hit ${superHint} for ★ INVERTED SUPER!`;
           } else if (sm.phase === 3) {
             if (tag) tag.textContent = 'M5 • OBJ 3/4';
             if (txt) txt.textContent = 'SINK FLAGSHIP CRUISER "MOSKVA"';
-            if (sub) sub.textContent = 'Drop to Hard Deck (E) and sink the Soviet flagship guarding the task force!';
+            if (sub) sub.textContent = `Drop to Hard Deck (${altHint}) and sink the Soviet flagship guarding the task force!`;
           } else {
             if (tag) tag.textContent = 'M5 • OBJ 4/4';
-            if (txt) txt.textContent = 'VICTORY TRAP — USS ENTERPRISE CVN-65';
+            if (txt) txt.textContent = 'VICTORY TRAP: USS ENTERPRISE CVN-65';
             if (sub) sub.textContent = 'Hostiles bugging out! Follow the green Home Beacon & catch the 3-wire!';
           }
         } else if (sm.missionId === 'm4') {
@@ -12761,25 +12853,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           } else if (sm.phase === 2) {
             if (tag) tag.textContent = 'M4 • OBJ 2/4';
             if (txt) txt.textContent = `SINK AMPHIBIOUS RAIDERS (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Drop to Hard Deck (E) and sink the Soviet ships off Coronado Beach!';
+            if (sub) sub.textContent = `Drop to Hard Deck (${altHint}) and sink the Soviet ships off Coronado Beach!`;
           } else if (sm.phase === 3) {
             if (tag) tag.textContent = 'M4 • OBJ 3/4';
             if (txt) txt.textContent = 'BOSS: Tu-22M3 "BACKFIRE-C"';
             if (sub) sub.textContent = 'Splash the Soviet Backfire-C bomber threatening the Coronado Bridge!';
           } else {
             if (tag) tag.textContent = 'M4 • OBJ 4/4';
-            if (txt) txt.textContent = 'NIGHT PAPI RECOVERY — NAS NORTH ISLAND';
+            if (txt) txt.textContent = 'NIGHT PAPI RECOVERY: NAS NORTH ISLAND';
             if (sub) sub.textContent = 'Coast clear! Follow the green Home Beacon to illuminated Runway 18/36!';
           }
         } else if (sm.missionId === 'm3') {
           if (sm.phase === 1) {
             if (tag) tag.textContent = 'M3 • OBJ 1/4';
             if (txt) txt.textContent = `MOJAVE CANYON RUN (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Fly low on the Hard Deck (E) and clear the Mojave Aggressor strike flight!';
+            if (sub) sub.textContent = `Fly low on the Hard Deck (${altHint}) and clear the Mojave Aggressor strike flight!`;
           } else if (sm.phase === 2) {
             if (tag) tag.textContent = 'M3 • OBJ 2/4';
             if (txt) txt.textContent = `ANGELS 20 AMBUSH (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Climb to Angels 20 (E) and break Viper\'s high-altitude bounce!';
+            if (sub) sub.textContent = `Climb to Angels 20 (${altHint}) and break Viper's high-altitude bounce!`;
           } else if (sm.phase === 3) {
             if (tag) tag.textContent = 'M3 • OBJ 3/4';
             if (txt) txt.textContent = 'GRADUATION DUEL: CDR "VIPER"';
@@ -12792,16 +12884,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         } else if (sm.missionId === 'm2') {
           if (sm.phase === 1) {
             if (tag) tag.textContent = 'M2 • OBJ 1/4';
-            if (txt) txt.textContent = `ACM HOP — AGGRESSOR WING (${sm.phaseKills}/${sm.phaseTarget})`;
+            if (txt) txt.textContent = `ACM HOP: AGGRESSOR WING (${sm.phaseKills}/${sm.phaseTarget})`;
             if (sub) sub.textContent = 'Clear the Top Gun Aggressor flight at Angels 20 over Miramar!';
           } else if (sm.phase === 2) {
             if (tag) tag.textContent = 'M2 • OBJ 2/4';
             if (txt) txt.textContent = `JESTER'S HARD DECK BAIT (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Drop to Hard Deck (E) and clear Jester\'s low-altitude ambush flight!';
+            if (sub) sub.textContent = `Drop to Hard Deck (${altHint}) and clear Jester's low-altitude ambush flight!`;
           } else if (sm.phase === 3) {
             if (tag) tag.textContent = 'M2 • OBJ 3/4';
             if (txt) txt.textContent = 'INSTRUCTOR DUEL: LCDR "JESTER"';
-            if (sub) sub.textContent = 'Score a simulated guns/missile kill on Jester\'s Aggressor Lead!';
+            if (sub) sub.textContent = "Score a simulated guns/missile kill on Jester's Aggressor Lead!";
           } else {
             if (tag) tag.textContent = 'M2 • OBJ 4/4';
             if (txt) txt.textContent = 'LAND ON NAS MIRAMAR RUNWAY 24R';
@@ -12814,8 +12906,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (sub) sub.textContent = 'Clear the MiG-28 interceptors harassing Cougar!';
           } else if (sm.phase === 2) {
             if (tag) tag.textContent = 'OBJ 2/4';
-            if (txt) txt.textContent = `INVERTED DOGFIGHT — ACES (${sm.phaseKills}/${sm.phaseTarget})`;
-            if (sub) sub.textContent = 'Press SPACE for ★ INVERTED SUPER & splash the 4 MiG-28 Aces!';
+            if (txt) txt.textContent = `INVERTED DOGFIGHT: ACES (${sm.phaseKills}/${sm.phaseTarget})`;
+            if (sub) sub.textContent = `Press ${superHint} for ★ INVERTED SUPER & splash the 4 MiG-28 Aces!`;
           } else if (sm.phase === 3) {
             if (tag) tag.textContent = 'OBJ 3/4';
             if (txt) txt.textContent = 'SPLASH MiG-28 LEAD "RED BARON-1"';
@@ -13000,7 +13092,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.camY = 0;
         hudLayer.classList.add('hidden');
         hudLayer.classList.remove('flex');
-        const sk = document.getElementById('skipStoryCutsceneBtn');
+        const sk = document.getElementById('skipCutsceneBtn');
         if (sk) sk.classList.remove('hidden');
       }
 
@@ -13012,7 +13104,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         const cb = sc.onFinish;
         storyCutscene = null;
-        const sk = document.getElementById('skipStoryCutsceneBtn');
+        const sk = document.getElementById('skipCutsceneBtn');
         if (sk) sk.classList.add('hidden');
         state.mode = 'catshot';
         state.camX = 0;
@@ -13704,6 +13796,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function updateStoryMode(dt) {
         if (!state || !state.storyMode || !state.storyMode.active) return;
         const sm = state.storyMode;
+        sm.elapsed = (sm.elapsed || 0) + dt;
         const p = state.player;
         if (sm.missionId === 'm6') {
           if (sm.phase === 1 || sm.phase === 2) {
@@ -13818,10 +13911,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !state.storyMode || state.storyMode.completed) return;
         state.storyMode.completed = true;
         state.mode = 'story_complete';
-        const sp = getStoryProgress();
-        sp.m1Cleared = true;
-        const cDebrief = flushPendingCareerXP(250);
-        saveProfile();
+        const { grade, hullPct, elapsedStr, cDebrief } = recordStoryMissionClear('m1', 250);
 
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const sh = document.getElementById('storyObjHud');
@@ -13829,21 +13919,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack('menu', false);
         AudioFX.levelUp();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = '★ STORY MISSION 1 ACCOMPLISHED ★';
-        if (t) t.textContent = 'ORDERS TO MIRAMAR — TOP GUN!';
-        if (d) d.textContent = 'You talked Cougar safely onto the 3-wire and brought your Tomcat home. Stinger just handed you orders to Naval Fighter Weapons School—time to fire up your Kawasaki GPZ900R Ninja!';
-        if (st) st.textContent = `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • +${cDebrief ? cDebrief.awarded : 250} MAVERICK CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'PLAY MINI-GAME: GPZ900R RUNWAY SPRINT ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startNinjaMiniGame(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ STORY MISSION 1 ACCOMPLISHED ★',
+          rank: grade,
+          title: 'ORDERS TO MIRAMAR: TOP GUN!',
+          desc: 'You talked Cougar safely onto the 3-wire and brought your Tomcat home. Stinger just handed you orders to Naval Fighter Weapons School. Time to fire up your Kawasaki GPZ900R Ninja!',
+          stats: `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • HULL: ${hullPct}% • TIME: ${elapsedStr} • +${cDebrief ? cDebrief.awarded : 250} XP`,
+          primaryText: 'PLAY MINI-GAME: GPZ900R RUNWAY SPRINT ▶',
+          onPrimary: () => startNinjaMiniGame(),
+          replayText: '↺ REPLAY MISSION 1',
+          onReplay: () => startStoryMission1()
+        });
       }
 
       function startStoryMissionById(id) {
@@ -13944,10 +14030,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !state.storyMode || state.storyMode.completed) return;
         state.storyMode.completed = true;
         state.mode = 'story_complete';
-        const sp = getStoryProgress();
-        sp.m4Cleared = true;
-        const cDebrief = flushPendingCareerXP(400);
-        saveProfile();
+        const { grade, hullPct, elapsedStr, cDebrief } = recordStoryMissionClear('m4', 400);
 
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const sh = document.getElementById('storyObjHud');
@@ -13955,21 +14038,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack('menu', false);
         AudioFX.levelUp();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = '★ STORY MISSION 4 ACCOMPLISHED ★';
-        if (t) t.textContent = 'CORONADO LINE HELD — FLEET ALERT!';
-        if (d) d.textContent = 'San Diego Bay is safe and you nailed the midnight PAPI touchdown! Flash traffic just came in from the Indian Ocean—USS Enterprise is under attack and Iceman needs immediate backup!';
-        if (st) st.textContent = `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • +${cDebrief ? cDebrief.awarded : 400} MAVERICK CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'NEXT: MISSION 5 — CRISIS IN THE INDIAN OCEAN ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startStoryMission5(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ STORY MISSION 4 ACCOMPLISHED ★',
+          rank: grade,
+          title: 'CORONADO LINE HELD: FLEET ALERT!',
+          desc: 'San Diego Bay is safe and you nailed the midnight PAPI touchdown! Flash traffic just came in from the Indian Ocean: USS Enterprise is under attack and Iceman needs immediate backup!',
+          stats: `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • HULL: ${hullPct}% • TIME: ${elapsedStr} • +${cDebrief ? cDebrief.awarded : 400} XP`,
+          primaryText: 'NEXT: MISSION 5 (INDIAN OCEAN CRISIS) ▶',
+          onPrimary: () => startStoryMission5(),
+          replayText: '↺ REPLAY MISSION 4',
+          onReplay: () => startStoryMission4()
+        });
       }
 
       function spawnStoryM5Boss() {
@@ -14062,10 +14141,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !state.storyMode || state.storyMode.completed) return;
         state.storyMode.completed = true;
         state.mode = 'story_complete';
-        const sp = getStoryProgress();
-        sp.m5Cleared = true;
-        const cDebrief = flushPendingCareerXP(500);
-        saveProfile();
+        const { grade, hullPct, elapsedStr, cDebrief } = recordStoryMissionClear('m5', 500);
 
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const sh = document.getElementById('storyObjHud');
@@ -14073,21 +14149,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack('menu', false);
         AudioFX.levelUp();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = '★ STORY MISSION 5 ACCOMPLISHED ★';
-        if (t) t.textContent = 'YOU CAN BE MY WINGMAN ANYTIME!';
-        if (d) d.textContent = 'The Soviet fleet is retreating and the whole flight deck is cheering! Wait—ONI just handed you a sealed black envelope with coordinates for Groom Lake, Nevada... Final Epilogue incoming in Pass 4!';
-        if (st) st.textContent = `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • +${cDebrief ? cDebrief.awarded : 500} MAVERICK CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'NEXT: FINAL EPILOGUE — GROOM LAKE ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startStoryMission6(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ STORY MISSION 5 ACCOMPLISHED ★',
+          rank: grade,
+          title: 'YOU CAN BE MY WINGMAN ANYTIME!',
+          desc: 'The Soviet fleet is retreating and the whole flight deck is cheering! Wait: ONI just handed you a sealed black envelope with coordinates for Groom Lake, Nevada. Final Epilogue unlocked!',
+          stats: `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • HULL: ${hullPct}% • TIME: ${elapsedStr} • +${cDebrief ? cDebrief.awarded : 500} XP`,
+          primaryText: 'NEXT: FINAL EPILOGUE (GROOM LAKE) ▶',
+          onPrimary: () => startStoryMission6(),
+          replayText: '↺ REPLAY MISSION 5',
+          onReplay: () => startStoryMission5()
+        });
       }
 
       function spawnStoryM3Boss() {
@@ -14179,10 +14251,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !state.storyMode || state.storyMode.completed) return;
         state.storyMode.completed = true;
         state.mode = 'story_complete';
-        const sp = getStoryProgress();
-        sp.m3Cleared = true;
-        const cDebrief = flushPendingCareerXP(350);
-        saveProfile();
+        const { grade, hullPct, elapsedStr, cDebrief } = recordStoryMissionClear('m3', 350);
 
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const sh = document.getElementById('storyObjHud');
@@ -14190,21 +14259,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack('menu', false);
         AudioFX.levelUp();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = '★ STORY MISSION 3 ACCOMPLISHED ★';
-        if (t) t.textContent = 'TOP GUN GRADUATE — VIPER SALUTES!';
-        if (d) d.textContent = 'You survived Viper\'s canyon bounce and beat the CO himself! The whole class is celebrating at the Miramar Officers\' Club—time to hit the jukebox!';
-        if (st) st.textContent = `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • +${cDebrief ? cDebrief.awarded : 350} MAVERICK CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'PLAY MINI-GAME: O-CLUB RHYTHM ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startOClubMiniGame(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ STORY MISSION 3 ACCOMPLISHED ★',
+          rank: grade,
+          title: 'TOP GUN GRADUATE: VIPER SALUTES!',
+          desc: "You survived Viper's canyon bounce and beat the CO himself! The whole class is celebrating at the Miramar Officers' Club. Time to hit the jukebox!",
+          stats: `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • HULL: ${hullPct}% • TIME: ${elapsedStr} • +${cDebrief ? cDebrief.awarded : 350} XP`,
+          primaryText: 'PLAY MINI-GAME: O-CLUB RHYTHM ▶',
+          onPrimary: () => startOClubMiniGame(),
+          replayText: '↺ REPLAY MISSION 3',
+          onReplay: () => startStoryMission3()
+        });
       }
 
       function spawnStoryM2Boss() {
@@ -14296,10 +14361,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !state.storyMode || state.storyMode.completed) return;
         state.storyMode.completed = true;
         state.mode = 'story_complete';
-        const sp = getStoryProgress();
-        sp.m2Cleared = true;
-        const cDebrief = flushPendingCareerXP(300);
-        saveProfile();
+        const { grade, hullPct, elapsedStr, cDebrief } = recordStoryMissionClear('m2', 300);
 
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const sh = document.getElementById('storyObjHud');
@@ -14307,21 +14369,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack('menu', false);
         AudioFX.levelUp();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = '★ STORY MISSION 2 ACCOMPLISHED ★';
-        if (t) t.textContent = 'JESTER DOWN — HOP 1 VICTORY!';
-        if (d) d.textContent = 'You beat Jester at his own Hard Deck trap and greased Runway 24R! Iceman & Slider are already talking trash down at the Miramar sand courts—time for Beach Volleyball!';
-        if (st) st.textContent = `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • +${cDebrief ? cDebrief.awarded : 300} MAVERICK CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'PLAY MINI-GAME: MIRAMAR BEACH VOLLEYBALL ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startVolleyballMiniGame(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ STORY MISSION 2 ACCOMPLISHED ★',
+          rank: grade,
+          title: 'JESTER DOWN: HOP 1 VICTORY!',
+          desc: 'You beat Jester at his own Hard Deck trap and greased Runway 24R! Iceman & Slider are already talking trash down at the Miramar sand courts. Time for Beach Volleyball!',
+          stats: `SCORE: ${state.score.toLocaleString()} • SPLASHES: ${state.kills} • HULL: ${hullPct}% • TIME: ${elapsedStr} • +${cDebrief ? cDebrief.awarded : 300} XP`,
+          primaryText: 'PLAY MINI-GAME: MIRAMAR BEACH VOLLEYBALL ▶',
+          onPrimary: () => startVolleyballMiniGame(),
+          replayText: '↺ REPLAY MISSION 2',
+          onReplay: () => startStoryMission2()
+        });
       }
 
       function spawnStoryM6Boss() {
@@ -14414,11 +14472,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.storyMode.completed = true;
         state.mode = 'story_complete';
         const sp = getStoryProgress();
-        sp.m6Cleared = true;
         sp.campaignCleared = true;
         profile.credits = (profile.credits || 0) + 1000;
-        const cDebrief = flushPendingCareerXP(750);
-        saveProfile();
+        const { grade, hullPct, elapsedStr, cDebrief } = recordStoryMissionClear('m6', 750);
+        platformBridge.unlockAchievement('ACH_STORY_CAMPAIGN_COMPLETE');
 
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const sh = document.getElementById('storyObjHud');
@@ -14426,21 +14483,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack('menu', false);
         AudioFX.superIgnite();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = '★ STORY CAMPAIGN COMPLETE • TOPGUN TROPHY UNLOCKED ★';
-        if (t) t.textContent = 'CORONADO COWBOYS — LEGENDARY ACE!';
-        if (d) d.textContent = 'You cleared all 6 Story Missions from the Indian Ocean to Area 51! PERMANENT ARCADE UNLOCK: The TOPGUN TROPHY is now mounted in The Shadowbox—every Arcade Mode sortie now launches with +1 Permanent Escort Wingman and +12% All-Weapons Damage!';
-        if (st) st.textContent = `FINAL SCORE: ${state.score.toLocaleString()} • +1,000 BONUS CR • +${cDebrief ? cDebrief.awarded : 750} CAREER XP • ★ TOPGUN TROPHY ACTIVE ★`;
-        if (pBtn) {
-          pBtn.textContent = 'ENTER ARCADE MODE WITH TOPGUN TROPHY ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); openArcadeTitle(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ STORY CAMPAIGN COMPLETE • TOPGUN TROPHY UNLOCKED ★',
+          rank: grade,
+          title: 'CORONADO COWBOYS: LEGENDARY ACE!',
+          desc: 'You cleared all 6 Story Missions from the Indian Ocean to Area 51! PERMANENT ARCADE UNLOCK: The TOPGUN TROPHY is now mounted in The Shadowbox. Every Arcade sortie now launches with +1 Permanent Escort Wingman and +12% All-Weapons Damage!',
+          stats: `SCORE: ${state.score.toLocaleString()} • HULL: ${hullPct}% • TIME: ${elapsedStr} • +1,000 CR • +${cDebrief ? cDebrief.awarded : 750} XP`,
+          primaryText: 'ENTER ARCADE MODE WITH TOPGUN TROPHY ▶',
+          onPrimary: () => openArcadeTitle(),
+          replayText: '↺ REPLAY EPILOGUE',
+          onReplay: () => startStoryMission6()
+        });
       }
 
       // ============================================================
@@ -14483,6 +14536,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         };
         const nh = document.getElementById('ninjaControlsHud');
         if (nh) nh.classList.remove('hidden');
+        const ex = document.getElementById('minigameExitBtn');
+        if (ex) ex.classList.remove('hidden');
         AudioFX.playTrack('menu', false);
         AudioFX.superIgnite();
       }
@@ -14814,29 +14869,27 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const won = !!(ns && ns.won);
         const nh = document.getElementById('ninjaControlsHud');
         if (nh) nh.classList.add('hidden');
+        const ex = document.getElementById('minigameExitBtn');
+        if (ex) ex.classList.add('hidden');
         if (state) state.mode = 'title';
         const sp = getStoryProgress();
         const grade = won ? (ns.dist - ns.f14Dist > 45 ? 'GOLD ACE' : 'SILVER') : 'BRONZE';
-        if (!sp.mg1Best || grade === 'GOLD ACE') sp.mg1Best = grade;
+        sp.mg1Best = pickBestStoryGrade(sp.mg1Best, grade);
         saveProfile();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = won ? `★ RUNWAY SPRINT VICTORY • ${grade} ★` : '★ RUNWAY SPRINT COMPLETE ★';
-        if (t) t.textContent = won ? 'HIGHWAY TO THE DANGER ZONE!' : 'SO CLOSE — RUN IT BACK!';
-        if (d) d.textContent = won
-          ? 'Maverick pumps his fist as the F-14A roars overhead into the Miramar sunset! Welcome to Fightertown USA.'
-          : 'The Tomcat rotated just ahead of your GPZ900R! Hit those golden Nitro chevrons and pop Turbo Wheelies to beat it to liftoff!';
-        if (st) st.innerHTML = `TOP RUN: 1,200m • VS F-14 MARGIN: ${Math.round(ns.dist - ns.f14Dist)}m • RANK: ${grade}`;
-        if (pBtn) {
-          pBtn.textContent = 'NEXT: MISSION 2 — FIGHTERTOWN HOP 1 ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startStoryMission2(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: won ? '★ RUNWAY SPRINT VICTORY ★' : '★ RUNWAY SPRINT COMPLETE ★',
+          rank: grade,
+          title: won ? 'HIGHWAY TO THE DANGER ZONE!' : 'SO CLOSE: RUN IT BACK!',
+          desc: won
+            ? 'Maverick pumps his fist as the F-14A roars overhead into the Miramar sunset! Welcome to Fightertown USA.'
+            : 'The Tomcat rotated just ahead of your GPZ900R! Hit those golden Nitro chevrons and pop Turbo Wheelies to beat it to liftoff!',
+          stats: `TOP RUN: 1,200m • VS F-14 MARGIN: ${Math.round(ns.dist - ns.f14Dist)}m • RANK: ${grade}`,
+          primaryText: 'NEXT: MISSION 2 (FIGHTERTOWN HOP 1) ▶',
+          onPrimary: () => startStoryMission2(),
+          replayText: '↺ RACE AGAIN',
+          onReplay: () => startNinjaMiniGame()
+        });
       }
 
       // ============================================================
@@ -14869,6 +14922,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         };
         const nh = document.getElementById('ninjaControlsHud');
         if (nh) nh.classList.remove('hidden');
+        const ex = document.getElementById('minigameExitBtn');
+        if (ex) ex.classList.remove('hidden');
         AudioFX.playTrack('miramar', false);
         AudioFX.armed();
       }
@@ -15105,30 +15160,28 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const won = !!(vs && vs.scoreL > vs.scoreR);
         const nh = document.getElementById('ninjaControlsHud');
         if (nh) nh.classList.add('hidden');
+        const ex = document.getElementById('minigameExitBtn');
+        if (ex) ex.classList.add('hidden');
         if (state) state.mode = 'title';
         const sp = getStoryProgress();
         const grade = won ? (vs.scoreR <= 2 ? 'GOLD ACE' : 'SILVER') : 'BRONZE';
-        if (!sp.mg2Best || grade === 'GOLD ACE') sp.mg2Best = grade;
+        sp.mg2Best = pickBestStoryGrade(sp.mg2Best, grade);
         const cDebrief = flushPendingCareerXP(won ? 180 : 90);
         saveProfile();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = won ? `★ MIRAMAR BEACH VICTORY • ${grade} ★` : '★ BEACH VOLLEYBALL COMPLETE ★';
-        if (t) t.textContent = won ? 'PLAYIN\' WITH THE BOYS!' : 'ICEMAN TOOK THE SET!';
-        if (d) d.textContent = won
-          ? 'High-fives in the Miramar sunset! Maverick & Goose just owned the sand courts—next up in Pass 2: Viper\'s Canyon!'
-          : 'Iceman & Slider edged out the set—jump at the peak of your leap to slam blazing Power Spikes past them!';
-        if (st) st.textContent = `FINAL SET: ${vs.scoreL}–${vs.scoreR} • RANK: ${grade} • +${cDebrief ? cDebrief.awarded : 150} CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'NEXT: MISSION 3 — VIPER\'S CANYON ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startStoryMission3(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: won ? '★ MIRAMAR BEACH VICTORY ★' : '★ BEACH VOLLEYBALL COMPLETE ★',
+          rank: grade,
+          title: won ? "PLAYIN' WITH THE BOYS!" : 'ICEMAN TOOK THE SET!',
+          desc: won
+            ? "High-fives in the Miramar sunset! Maverick & Goose owned the sand courts. Next up: Viper's Canyon over China Lake!"
+            : 'Iceman & Slider edged out the set. Jump at the peak of your leap to slam blazing Power Spikes past them!',
+          stats: `FINAL SET: ${vs.scoreL}-${vs.scoreR} • RANK: ${grade} • +${cDebrief ? cDebrief.awarded : 150} CAREER XP`,
+          primaryText: "NEXT: MISSION 3 (VIPER'S CANYON) ▶",
+          onPrimary: () => startStoryMission3(),
+          replayText: '↺ PLAY REMATCH',
+          onReplay: () => startVolleyballMiniGame()
+        });
       }
 
       // ============================================================
@@ -15169,6 +15222,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           judgeTimer: 2.6,
           finished: false
         };
+        const ex = document.getElementById('minigameExitBtn');
+        if (ex) ex.classList.remove('hidden');
         AudioFX.playTrack('dangerzone', false);
         AudioFX.armed();
       }
@@ -15314,32 +15369,30 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function finishOClubMiniGame() {
         const os = oclubState;
+        const ex = document.getElementById('minigameExitBtn');
+        if (ex) ex.classList.add('hidden');
         if (state) state.mode = 'title';
         const total = Math.max(1, os.notes.length);
         const acc = Math.round((os.hits / total) * 100);
         const grade = acc >= 82 ? 'GOLD ACE' : (acc >= 60 ? 'SILVER' : 'BRONZE');
         const sp = getStoryProgress();
-        if (!sp.mg3Best || grade === 'GOLD ACE') sp.mg3Best = grade;
+        sp.mg3Best = pickBestStoryGrade(sp.mg3Best, grade);
         const cDebrief = flushPendingCareerXP(acc >= 60 ? 190 : 100);
         saveProfile();
 
-        const b = document.getElementById('storyResultBadge');
-        const t = document.getElementById('storyResultTitle');
-        const d = document.getElementById('storyResultDesc');
-        const st = document.getElementById('storyResultStats');
-        const pBtn = document.getElementById('storyResultPrimaryBtn');
-        if (b) b.textContent = `★ O-CLUB RHYTHM COMPLETE • ${grade} ★`;
-        if (t) t.textContent = acc >= 60 ? 'BROUGHT DOWN THE HOUSE!' : 'TOUGH CROWD AT THE O-CLUB!';
-        if (d) d.textContent = acc >= 60
-          ? 'The whole Miramar Officers\' Club was singing along! Suddenly the red alert phone rings—Soviet bombers are probing the San Diego coast. Next up in Pass 3: The Coronado Line!'
-          : 'Not quite Carnegie Hall, Maverick—hit A/S/D/F right as the neon bars cross the glowing pads!';
-        if (st) st.textContent = `SCORE: ${os.score.toLocaleString()} • ACCURACY: ${acc}% • MAX COMBO: ${os.maxCombo}× • +${cDebrief ? cDebrief.awarded : 150} CAREER XP`;
-        if (pBtn) {
-          pBtn.textContent = 'NEXT: MISSION 4 — THE CORONADO LINE ▶';
-          pBtn.onclick = () => { AudioFX.unlock(); AudioFX.click(); startStoryMission4(); };
-        }
-        const ov = document.getElementById('storyResultOverlay');
-        if (ov) { ov.classList.remove('hidden'); ov.classList.add('flex'); }
+        showStoryResultModal({
+          badge: '★ O-CLUB RHYTHM COMPLETE ★',
+          rank: grade,
+          title: acc >= 60 ? 'BROUGHT DOWN THE HOUSE!' : 'TOUGH CROWD AT THE O-CLUB!',
+          desc: acc >= 60
+            ? "The whole Miramar Officers' Club was singing along! Suddenly the red alert phone rings: Soviet bombers are probing the San Diego coast. Next up: The Coronado Line!"
+            : 'Not quite Carnegie Hall, Maverick. Hit the pads right as the neon bars cross the glowing strike line!',
+          stats: `SCORE: ${os.score.toLocaleString()} • ACCURACY: ${acc}% • MAX COMBO: ${os.maxCombo}× • +${cDebrief ? cDebrief.awarded : 150} CAREER XP`,
+          primaryText: 'NEXT: MISSION 4 (THE CORONADO LINE) ▶',
+          onPrimary: () => startStoryMission4(),
+          replayText: '↺ ENCORE SET',
+          onReplay: () => startOClubMiniGame()
+        });
       }
 
       window.addEventListener('keydown', (e) => {
@@ -15725,7 +15778,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         settingsView.open(triggerEl);
       };
 
-      ['openSettingsSplashBtn', 'openSettingsModeBtn', 'openSettingsTitleBtn', 'openSettingsPauseBtn'].forEach((id) => {
+      ['openSettingsSplashBtn', 'openSettingsModeBtn', 'openSettingsStoryBtn', 'openSettingsTitleBtn', 'openSettingsPauseBtn'].forEach((id) => {
         const btn = document.getElementById(id);
         if (btn) {
           btn.addEventListener('click', (e) => {
