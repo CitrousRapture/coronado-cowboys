@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   SECONDARY_ORDNANCE_CONFIG,
   getAirframeSecondaryMechanic,
+  getAirframeMunitionPlanePolicy,
+  canMunitionTargetEnemy,
   computeSecondarySalvoPlan,
   getSecondaryDetonationProfile
 } from '../src/engine/secondaryOrdnanceSystem.js';
@@ -40,6 +42,24 @@ test('Secondary ordnance scales strongly from L1 to L10 with hard caps preventin
       `${slot} cooldown should tighten cleanly without dropping below floor ${spec.minCdSec}s`);
     assert.ok(l10.count <= spec.maxCountWithTree && l10.count <= 4,
       `${slot} salvo count must stay tightly capped (got ${l10.count})`);
+  }
+});
+
+test('F-14A Tomcat munitions strictly hit Angels 20 (plane 1) only; hybrid airframes can engage both planes', () => {
+  const f14Policy = getAirframeMunitionPlanePolicy('f14');
+  assert.equal(f14Policy.airOnly, true);
+  assert.equal(canMunitionTargetEnemy('f14', 1), true);
+  assert.equal(canMunitionTargetEnemy('f14', 0), false);
+  for (const slot of ['sidewinder', 'sparrow', 'phoenix']) {
+    assert.equal(computeSecondarySalvoPlan({ slot, level: 3, aircraftId: 'f14' }).airOnly, true);
+  }
+
+  const f18Policy = getAirframeMunitionPlanePolicy('f18');
+  assert.equal(f18Policy.airOnly, false);
+  assert.equal(canMunitionTargetEnemy('f18', 1), true);
+  assert.equal(canMunitionTargetEnemy('f18', 0), true);
+  for (const slot of ['sidewinder', 'sparrow', 'phoenix']) {
+    assert.equal(computeSecondarySalvoPlan({ slot, level: 3, aircraftId: 'f18' }).airOnly, false);
   }
 });
 

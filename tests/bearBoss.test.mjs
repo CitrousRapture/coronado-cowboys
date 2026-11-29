@@ -7,6 +7,7 @@ import {
   getAliveBearTurrets,
   getTurretDamageStage,
   getBearHullDamageStage,
+  getBearEnragedPulseScale,
   resolveBearHit,
   stepBearBossBehavior,
   computeBearDeathPose
@@ -62,10 +63,13 @@ test('Bear main hull ricochets with 0 damage while any turret lives, then enters
   assert.ok(getBearHullDamageStage(bear) >= 2);
 });
 
-test('Phase 1 Bear cruises slowly and fires turrets; Phase 2 MAMA BEAR fires zero shots and catches close player', () => {
+test('Phase 1 Bear cruises slowly and fires turrets; Phase 2 MAMA BEAR chases tail-first, pulses with rage, fires zero shots, and catches close player', () => {
   const bear = { x: 1500, y: 0, angle: Math.PI * 0.5, type: 'boss', bossKey: 'bear' };
   initBearBossState(bear);
   const player = { x: 1500, y: -220, plane: 1, superActive: false, invuln: 0 };
+
+  // Non-enraged scale is strictly 1.0
+  assert.equal(getBearEnragedPulseScale(1.23, false), 1.0);
 
   // Force turret timer ready in Phase 1
   bear.bearSys.turrets[1].fireTimer = 0.01;
@@ -73,12 +77,28 @@ test('Phase 1 Bear cruises slowly and fires turrets; Phase 2 MAMA BEAR fires zer
   assert.ok(step1.firedShots.length > 0, 'Phase 1 dorsal turret should fire at Angels 20 player');
   assert.equal(step1.caughtPlayer, false);
 
-  // Trigger MAMA BEAR enraged mode
+  // Trigger MAMA BEAR enraged mode chasing a player directly South (+Y)
   bear.bearSys.enraged = true;
   bear.bearSys.hullProtected = false;
   bear.bearSys.grabCd = 0;
-  player.x = bear.x + 30;
-  player.y = bear.y;
+  bear.bearSys.chaseAngle = Math.PI * 0.5;
+  const startY = bear.y;
+  player.x = bear.x;
+  player.y = bear.y + 300;
+  const stepChase = stepBearBossBehavior(bear, player, 0.1);
+  assert.equal(stepChase.firedShots.length, 0, 'MAMA BEAR must fire zero projectiles');
+  assert.ok(bear.y > startY + 20, 'MAMA BEAR must move South toward the player');
+  // Facing angle is opposite chaseAngle (+PI/2 -> -PI/2) so tail leads and Mama Bear face points upright toward player
+  assert.ok(Math.abs(bear.angle - (-Math.PI * 0.5)) < 0.05, `Expected tail-first angle ~-PI/2, got ${bear.angle}`);
+
+  // Rage pulse visibly grows and shrinks while enraged
+  const sPeak = getBearEnragedPulseScale((Math.PI * 0.5) / 9.5, true);
+  const sTrough = getBearEnragedPulseScale((Math.PI * 1.5) / 9.5, true);
+  assert.ok(sPeak > 1.09 && sTrough < 0.91, `Expected noticeable rage pulse, got peak=${sPeak}, trough=${sTrough}`);
+
+  // Close in to verify Flat Spin catch
+  player.x = bear.x;
+  player.y = bear.y + 30;
   const step2 = stepBearBossBehavior(bear, player, 0.05);
   assert.equal(step2.firedShots.length, 0, 'MAMA BEAR must fire zero projectiles');
   assert.equal(step2.caughtPlayer, true, 'MAMA BEAR should trigger Flat Spin catch when closing on player');

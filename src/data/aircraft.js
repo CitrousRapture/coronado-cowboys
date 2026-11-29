@@ -233,10 +233,10 @@ export const AIRCRAFT = [
     exhausts: [-6.5, 6.5], exhaustY: 22,
     desc: '+24% Air-to-Air Dmg • Fastest top speed • 68° swing-wings on Afterburner.',
     arsenal: {
-      vulcan:     { name: 'M61A1 Vulcan 20mm',   icon: 'vulcan', desc: (l) => `Close-In Guns Ring: ${l === 1 ? 'Adds extra 20mm rotary cannon streams & faster fire rate.' : `Lvl ${l+1}: +1 close-range stream & +16% cyclic rate.`}` },
-      sidewinder: { name: 'AIM-9L Sidewinders',  icon: 'sidewinder', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} heat-seekers locking targets outside the Guns Ring.` },
-      sparrow:    { name: 'AIM-7M Sparrow Radar',icon: 'sparrow', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} cross-plane radar missiles hitting the OTHER altitude.` },
-      phoenix:    { name: 'AIM-54C Phoenix BVR', icon: 'phoenix', desc: (l) => `Stand-Off Missiles Ring: Lvl ${l+1} long-range multi-target Phoenix splash salvos.` }
+      vulcan:     { name: 'M61A1 Vulcan 20mm',   icon: 'vulcan', desc: (l) => `Close-In Guns Ring: ${l === 1 ? 'Adds extra 20mm rotary cannon streams & faster fire rate. Only Tomcat weapon able to strafe Hard Deck.' : `Lvl ${l+1}: +1 close-range stream & +16% cyclic rate.`}` },
+      sidewinder: { name: 'AIM-9L Sidewinders',  icon: 'sidewinder', desc: (l) => `Stand-Off Munitions (Angels 20 ONLY): Lvl ${l+1} heat-seekers locking airborne bogeys outside the Guns Ring.` },
+      sparrow:    { name: 'AIM-7M Sparrow Radar',icon: 'sparrow', desc: (l) => `Stand-Off Munitions (Angels 20 ONLY): Lvl ${l+1} semi-active radar air-to-air missiles with heavy blast splash.` },
+      phoenix:    { name: 'AIM-54C Phoenix BVR', icon: 'phoenix', desc: (l) => `Stand-Off Munitions (Angels 20 ONLY): Lvl ${l+1} long-range multi-target Phoenix air-to-air splash salvos.` }
     }
   },
   {
@@ -457,14 +457,14 @@ export const AIRCRAFT_TREES = {
       { id: 'g5_overdrive', tier: 5, name: 'TF30 Bleed-Air Gun Overclock', icon: 'afterburner', cr: 250, prt: 4, req: ['g4_twin'], desc: 'SNOWBALL: Gun splashes stack +5% ROF & +6% dmg (max 12×) into white-hot plasma beams!' }
     ],
     missiles: [
-      { id: 'm1_sidewinder', tier: 1, branch: true, name: 'AIM-9L Sidewinder (Fox 2)', icon: 'sidewinder', cr: 100, prt: 1, req: [], desc: 'Stock all-aspect heat-seeking missile locking targets outside Guns Ring.' },
-      { id: 'm1_sparrow',    tier: 1, branch: true, name: 'AIM-7M Sparrow (Fox 1)', icon: 'sparrow', cr: 100, prt: 1, req: [], desc: 'Stock cross-plane radar missile climbing or diving to hit the other altitude.' },
-      { id: 'm2_seam',       tier: 2, branch: true, name: 'SEAM Off-Boresight Seeker', icon: 'sidewinder', cr: 130, prt: 2, reqAny: ['m1_sidewinder', 'm1_sparrow'], desc: '+1 fitted missile rank, +18% dmg & +38% blazing amber high-G seeker speed!' },
+      { id: 'm1_sidewinder', tier: 1, branch: true, name: 'AIM-9L Sidewinder (Fox 2)', icon: 'sidewinder', cr: 100, prt: 1, req: [], desc: 'Angels 20 ONLY: all-aspect heat-seeking air-to-air missile locking airborne bogeys outside Guns Ring.' },
+      { id: 'm1_sparrow',    tier: 1, branch: true, name: 'AIM-7M Sparrow (Fox 1)', icon: 'sparrow', cr: 100, prt: 1, req: [], desc: 'Angels 20 ONLY: semi-active radar air-to-air missile delivering heavy mid-range shockwave blasts.' },
+      { id: 'm2_seam',       tier: 2, branch: true, name: 'SEAM Off-Boresight Seeker', icon: 'sidewinder', cr: 130, prt: 2, reqAny: ['m1_sidewinder', 'm1_sparrow'], desc: '+1 fitted munition rank, +18% dmg & +38% blazing amber high-G seeker speed!' },
       { id: 'm2_tws',        tier: 2, branch: true, name: 'AN/AWG-9 Track-While-Scan', icon: 'scanner', cr: 130, prt: 2, reqAny: ['m1_sidewinder', 'm1_sparrow'], desc: '+1 extra missile per Sidewinder & Sparrow salvo, +25% range & radar lock rings!' },
-      { id: 'm3_phoenix',    tier: 3, name: 'AIM-54C Phoenix BVR', icon: 'phoenix', cr: 195, prt: 3, reqAny: ['m2_seam', 'm2_tws'], desc: 'Launch armed with Tomcat signature long-range multi-target Phoenix BVR salvos!' },
-      { id: 'm4_pallet',     tier: 4, branch: true, name: '6-Rail Belly Pallet Saturation', icon: 'phoenix', cr: 235, prt: 3, req: ['m3_phoenix'], desc: '+2 Phoenix per salvo, +35% double-ring shockwave & splits into 2 homing sub-seekers!' },
-      { id: 'm4_ripple',     tier: 4, branch: true, name: 'RIO "Ripple Fire" Bus', icon: 'sparrow', cr: 235, prt: 3, req: ['m3_phoenix'], desc: 'SNOWBALL: -25% all missile CDs & every missile kill pulses radar + shaves 0.35s CD!' },
-      { id: 'm5_sixshooter', tier: 5, name: 'AWG-9 "Six-Shooter" Alpha', icon: 'phoenix', cr: 310, prt: 5, reqAny: ['m4_pallet', 'm4_ripple'], desc: 'CAPSTONE: +2 ranks to ALL missiles, +30% dmg & free 3-missile Golden Phoenix Barrage every 10 missile kills!' }
+      { id: 'm3_phoenix',    tier: 3, name: 'AIM-54C Phoenix BVR', icon: 'phoenix', cr: 195, prt: 3, reqAny: ['m2_seam', 'm2_tws'], desc: 'Angels 20 ONLY: launch armed with Tomcat signature long-range multi-target Phoenix BVR salvos!' },
+      { id: 'm4_pallet',     tier: 4, branch: true, name: '6-Rail Belly Pallet Saturation', icon: 'phoenix', cr: 235, prt: 3, req: ['m3_phoenix'], desc: '+1 Phoenix per salvo, +24% double-ring shockwave & splits into homing air-to-air sub-seekers!' },
+      { id: 'm4_ripple',     tier: 4, branch: true, name: 'RIO "Ripple Fire" Bus', icon: 'sparrow', cr: 235, prt: 3, req: ['m3_phoenix'], desc: 'SNOWBALL: -25% all munition CDs & every munition kill pulses radar + shaves CD!' },
+      { id: 'm5_sixshooter', tier: 5, name: 'AWG-9 "Six-Shooter" Alpha', icon: 'phoenix', cr: 310, prt: 5, reqAny: ['m4_pallet', 'm4_ripple'], desc: 'CAPSTONE: +2 ranks to ALL munitions, +30% dmg & free Golden Phoenix air-to-air barrage!' }
     ]
   },
   f18: {

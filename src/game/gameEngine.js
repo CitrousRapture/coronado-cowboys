@@ -64,6 +64,8 @@ import {
 } from "../engine/altitudeSystem.js";
 import {
   SECONDARY_ORDNANCE_CONFIG,
+  getAirframeMunitionPlanePolicy,
+  canMunitionTargetEnemy,
   computeSecondarySalvoPlan,
   getSecondaryDetonationProfile
 } from "../engine/secondaryOrdnanceSystem.js";
@@ -461,6 +463,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         bearBoss: "assets/sprite_bear_boss.png",
         bearEnraged: "assets/sprite_bear_enraged.png",
         bearDitched: "assets/sprite_bear_ditched.png",
+        bearTurret: "assets/sprite_bear_turret.png",
+        bearTurretDamaged: "assets/sprite_bear_turret_damaged.png",
+        bearTurretDestroyed: "assets/sprite_bear_turret_destroyed.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -4216,31 +4221,35 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             return;
           }
 
-          // F-14A TOMCAT: ★ INVERTED MODE (4G Negative Dive!)
+          // F-14A TOMCAT: ★ INVERTED MODE (4G Negative Dive — Angels 20 Air-to-Air ONLY!)
           t.superPhoenix -= dt;
           if (t.superPhoenix <= 0) {
             t.superPhoenix = 0.13;
-            for (let side = -1; side <= 1; side += 2) {
-              const target = state.enemies.length > 0 ? state.enemies[Math.floor(Math.random() * state.enemies.length)] : null;
-              const perp = p.heading + (Math.PI / 2) * side;
-              state.bullets.push({
-                kind: 'superPhoenix',
-                x: p.x + Math.cos(perp) * 18, y: p.y + Math.sin(perp) * 18,
-                vx: Math.cos(p.heading) * 340 + Math.cos(perp) * 120,
-                vy: Math.sin(p.heading) * 340 + Math.sin(perp) * 120,
-                plane: target ? target.plane : (side > 0 ? 1 : 0), hitsAllPlanes: true, target,
-                dmg: (54 + p.level * 6) * dmgMult, r: 9, life: 2.4
-              });
+            const airEnemies = state.enemies.filter((en) => en.hp > 0 && en.plane === 1);
+            if (airEnemies.length > 0) {
+              for (let side = -1; side <= 1; side += 2) {
+                const target = airEnemies[Math.floor(Math.random() * airEnemies.length)];
+                const perp = p.heading + (Math.PI / 2) * side;
+                state.bullets.push({
+                  kind: 'superPhoenix', isMissile: true, airOnly: true,
+                  x: p.x + Math.cos(perp) * 18, y: p.y + Math.sin(perp) * 18,
+                  vx: Math.cos(p.heading) * 340 + Math.cos(perp) * 120,
+                  vy: Math.sin(p.heading) * 340 + Math.sin(perp) * 120,
+                  plane: 1, hitsAllPlanes: false, target,
+                  dmg: (54 + p.level * 6) * dmgMult, r: 9, life: 2.4
+                });
+              }
+              AudioFX.phoenix();
             }
-            AudioFX.phoenix();
           }
           t.superBoom -= dt;
           if (t.superBoom <= 0) {
             t.superBoom = 0.52;
-            spawnRing(p.x, p.y, '#fde047', 22, 245, 2);
-            spawnRing(p.x, p.y, '#38bdf8', 14, 185, 2);
+            spawnRing(p.x, p.y, '#fde047', 22, 245, 1);
+            spawnRing(p.x, p.y, '#38bdf8', 14, 185, 1);
             let stuntedAny = false;
             for (const e of state.enemies) {
+              if (e.plane !== 1) continue;
               if (Math.hypot(e.x - p.x, e.y - p.y) < 255) {
                 damageEnemy(e, (40 + p.level * 4) * dmgMult);
                 stuntedAny = true;
@@ -4630,11 +4639,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         if ((p._rioRippleCd || 0) > 0) p._rioRippleCd = Math.max(0, p._rioRippleCd - dt);
 
+        const _munitionPolicy = getAirframeMunitionPlanePolicy(_acPass.id);
+        const _airOnlyMunitions = _munitionPolicy.airOnly;
+
         // 2. PASSIVE SECONDARY SLOT 1 — FRAGMENTATION HEAT-SEEKER (low frequency, crisp AoE pocket-clear)
         if (w.sidewinder > 0) {
           t.sidewinder -= dt;
           if (t.sidewinder <= 0) {
-            const firstTgt = findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR);
+            const swPlane = _airOnlyMunitions ? 1 : p.plane;
+            const firstTgt = findTarget(p.x, p.y, swPlane, 'same', baseGunR * 0.85, missileMaxR);
             if (firstTgt) {
               const salvo = computeSecondarySalvoPlan({
                 slot: 'sidewinder',
@@ -4647,18 +4660,18 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const mslTrailCol = _tb.hasSixShooter ? '#fde047' : '#fb923c';
               const _swStyle = _acPass.id === 's4' ? 'foo_orb' : (_acPass.id === 'a6' ? 'zuni_rocket' : 'sidewinder');
               for (let i = 0; i < salvo.count; i++) {
-                const target = i === 0 ? firstTgt : findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR);
+                const target = i === 0 ? firstTgt : findTarget(p.x, p.y, swPlane, 'same', baseGunR * 0.85, missileMaxR);
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#4ade80', 18, 6, target.plane);
                 const side = i % 2 === 0 ? -1 : 1;
                 const perp = p.heading + (Math.PI / 2) * side;
                 state.bullets.push({
-                  kind: 'sidewinder', isMissile: true, speedMult: _tb.missileSpeedMult,
+                  kind: 'sidewinder', isMissile: true, airOnly: _airOnlyMunitions, speedMult: _tb.missileSpeedMult,
                   trailColor: mslTrailCol, vfxTier: _tb.missileTierCount, vfxStyle: _swStyle,
                   x: p.x + Math.cos(perp) * 16, y: p.y + Math.sin(perp) * 16,
                   vx: Math.cos(p.heading) * 240 + Math.cos(perp) * 110,
                   vy: Math.sin(p.heading) * 240 + Math.sin(perp) * 110,
-                  plane: p.plane, target, dmg: salvo.directDmg,
+                  plane: _airOnlyMunitions ? 1 : p.plane, target, dmg: salvo.directDmg,
                   blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
                   ringColor: salvo.ringColor, burstColor: salvo.burstColor,
                   burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
@@ -4671,11 +4684,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 3. PASSIVE SECONDARY SLOT 2 — CROSS-PLANE RADAR SHOCKWAVE (deliberate cross-altitude AoE punch)
+        // 3. PASSIVE SECONDARY SLOT 2 — RADAR SHOCKWAVE (Angels 20 ONLY on F-14, cross-plane on hybrid/attack airframes)
         if (w.sparrow > 0) {
           t.sparrow -= dt;
           if (t.sparrow <= 0) {
-            const firstTgt = findTarget(p.x, p.y, p.plane, 'other', baseGunR * 0.85, missileMaxR) || findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR);
+            const pickSparrowTgt = () => _airOnlyMunitions
+              ? findTarget(p.x, p.y, 1, 'same', baseGunR * 0.85, missileMaxR)
+              : (findTarget(p.x, p.y, p.plane, 'other', baseGunR * 0.85, missileMaxR) || findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR));
+            const firstTgt = pickSparrowTgt();
             if (firstTgt) {
               const salvo = computeSecondarySalvoPlan({
                 slot: 'sparrow',
@@ -4685,19 +4701,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 aircraftId: _acPass.id
               });
               t.sparrow = salvo.cooldownSec;
-              const otherPlane = p.plane === 0 ? 1 : 0;
+              const otherPlane = _airOnlyMunitions ? 1 : (p.plane === 0 ? 1 : 0);
               const spTrailCol = _tb.hasSixShooter ? '#fde047' : '#38bdf8';
               const _spStyle = _acPass.id === 's4' ? 'tachyon_lance' : 'sparrow';
               for (let i = 0; i < salvo.count; i++) {
-                const target = i === 0 ? firstTgt : (findTarget(p.x, p.y, p.plane, 'other', baseGunR * 0.85, missileMaxR) || findTarget(p.x, p.y, p.plane, 'same', baseGunR * 0.85, missileMaxR));
+                const target = i === 0 ? firstTgt : pickSparrowTgt();
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#38bdf8', 20, 6, target.plane);
                 state.bullets.push({
-                  kind: 'sparrow', isMissile: true, speedMult: _tb.missileSpeedMult,
+                  kind: 'sparrow', isMissile: true, airOnly: _airOnlyMunitions, speedMult: _tb.missileSpeedMult,
                   trailColor: spTrailCol, vfxTier: _tb.missileTierCount, vfxStyle: _spStyle,
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 280, vy: Math.sin(p.heading) * 280,
-                  plane: target.plane, target, dmg: salvo.directDmg,
+                  plane: _airOnlyMunitions ? 1 : target.plane, target, dmg: salvo.directDmg,
                   blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
                   ringColor: salvo.ringColor, burstColor: salvo.burstColor,
                   burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
@@ -4710,7 +4726,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 4. PASSIVE SECONDARY SLOT 3 — HEAVY THERMOBARIC PHOENIX (rare, massive area-clearing payload)
+        // 4. PASSIVE SECONDARY SLOT 3 — HEAVY THERMOBARIC PHOENIX (Angels 20 ONLY on F-14)
         if (w.phoenix > 0) {
           t.phoenix -= dt;
           if (t.phoenix <= 0) {
@@ -4727,6 +4743,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             for (let i = 0, n = state.enemies.length; i < n; i++) {
               const e = state.enemies[i];
               if (e.hp <= 0) continue;
+              if (_airOnlyMunitions && !canMunitionTargetEnemy(_acPass.id, e.plane)) continue;
               const dx = e.x - p.x, dy = e.y - p.y;
               const dSq = dx * dx + dy * dy;
               if (dSq > _minMSq && dSq <= _maxMSq) _mslScratch.push(e);
@@ -4742,14 +4759,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               targets.forEach((target) => {
                 spawnRing(target.x, target.y, '#facc15', 24, 8, target.plane);
                 state.bullets.push({
-                  kind: 'phoenix', isMissile: true, speedMult: _tb.missileSpeedMult,
+                  kind: 'phoenix', isMissile: true, airOnly: _airOnlyMunitions, speedMult: _tb.missileSpeedMult,
                   trailColor: _tb.hasSixPallet ? '#facc15' : '#fb923c', vfxTier: Math.max(2, _tb.missileTierCount),
                   vfxStyle: _phStyle,
                   spawnSubs: salvo.spawnSubs,
                   subSeekerCount: salvo.subSeekerCount,
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 230, vy: Math.sin(p.heading) * 230,
-                  plane: target.plane, target, dmg: salvo.directDmg,
+                  plane: _airOnlyMunitions ? 1 : target.plane, target, dmg: salvo.directDmg,
                   blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
                   ringColor: salvo.ringColor, burstColor: salvo.burstColor,
                   burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
@@ -7638,11 +7655,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Update Player Bullets
         const _curAcIdBullet = getSelectedAircraftCfg().id;
         const _tbMslFrame = getAircraftTreeBonuses(_curAcIdBullet);
+        const _curAirOnlyMsl = getAirframeMunitionPlanePolicy(_curAcIdBullet).airOnly;
         for (let i = state.bullets.length - 1; i >= 0; i--) {
           const b = state.bullets[i];
           b.life -= dt;
           if (b.kind === 'sidewinder' || b.kind === 'sparrow' || b.kind === 'phoenix' || b.kind === 'superPhoenix') {
-            if (!b.target || b.target.hp <= 0) b.target = findTarget(b.x, b.y, b.plane, b.kind === 'sidewinder' ? 'same' : 'any');
+            if (b.airOnly && b.target && b.target.plane !== 1) b.target = null;
+            if (!b.target || b.target.hp <= 0) {
+              b.target = b.airOnly
+                ? findTarget(b.x, b.y, 1, 'same')
+                : findTarget(b.x, b.y, b.plane, b.kind === 'sidewinder' ? 'same' : 'any');
+            }
             if (b.target) {
               const dx = b.target.x - b.x, dy = b.target.y - b.y, d = Math.hypot(dx, dy) || 1;
               const sm = b.speedMult || 1;
@@ -7650,7 +7673,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const turnK = 8.5 * sm;
               b.vx += ((dx / d) * spd - b.vx) * Math.min(1, dt * turnK);
               b.vy += ((dy / d) * spd - b.vy) * Math.min(1, dt * turnK);
-              b.plane = b.target.plane;
+              b.plane = b.airOnly ? 1 : b.target.plane;
             }
             const trailProb = hasPixi()
               ? (b.kind === 'superPhoenix' ? 0.25 : 0.1)
@@ -7667,6 +7690,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           let hit = false;
           for (let ei = 0, enLen = state.enemies.length; ei < enLen; ei++) {
             const e = state.enemies[ei];
+            if (b.airOnly && e.plane !== 1) continue;
             if (!b.hitsAllPlanes && e.plane !== b.plane) continue;
             const _hdx = e.x - b.x, _hdy = e.y - b.y, _hr = e.r + b.r;
             if (_hdx * _hdx + _hdy * _hdy < _hr * _hr) {
@@ -7701,6 +7725,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 const splashDmg = b.dmg * mslGndMult * det.splashDmgRatio;
                 for (let oi = 0, oLen = state.enemies.length; oi < oLen; oi++) {
                   const other = state.enemies[oi];
+                  if (b.airOnly && other.plane !== 1) continue;
                   if (other !== e && other.hp > 0 && (b.hitsAllPlanes || other.plane === e.plane)) {
                     const sdx = other.x - b.x, sdy = other.y - b.y;
                     if (sdx * sdx + sdy * sdy < splashSq) damageEnemy(other, splashDmg, false, _hitKind);
@@ -7710,13 +7735,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 if (b.spawnSubs) {
                   const nSubs = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.maxSubSeekers, b.subSeekerCount || 1);
                   for (let sk = 0; sk < nSubs; sk++) {
-                    const subTgt = findTarget(b.x, b.y, e.plane, 'any');
+                    const subTgt = b.airOnly
+                      ? findTarget(b.x, b.y, 1, 'same')
+                      : findTarget(b.x, b.y, e.plane, 'any');
                     const sa = Math.random() * Math.PI * 2;
                     state.bullets.push({
-                      kind: 'sidewinder', isMissile: true, speedMult: (b.speedMult || 1) * 1.15,
+                      kind: 'sidewinder', isMissile: true, airOnly: Boolean(b.airOnly), speedMult: (b.speedMult || 1) * 1.15,
                       trailColor: '#fde047', vfxTier: 4,
                       x: b.x, y: b.y, vx: Math.cos(sa) * 260, vy: Math.sin(sa) * 260,
-                      plane: subTgt ? subTgt.plane : e.plane, target: subTgt,
+                      plane: b.airOnly ? 1 : (subTgt ? subTgt.plane : e.plane), target: subTgt,
                       dmg: b.dmg * 0.45, blastR: 46, splashDmgRatio: 0.55,
                       ringColor: '#fde047', burstColor: '#fb923c', burstColor2: '#fde047', burstKind: 'flak', screenPulse: 0.02,
                       r: 4.5, color: '#fde047', life: 1.9
@@ -7740,28 +7767,33 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   const stormCount = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeMaxCount, _tbMslFrame.alphaStrikeCount || 2);
                   if (p.missileKillCounter % trigEvery === 0) {
                     const isHornet = _curAcIdBullet === 'f18';
-                    addFloatingText(p.x, p.y - 34, isHornet ? '★ CVW-14 ALPHA STORM! ★' : '★ AWG-9 ALPHA BARRAGE! ★', isHornet ? '#38bdf8' : '#fde047', 12);
-                    spawnRing(p.x, p.y, isHornet ? '#38bdf8' : '#fde047', 16, 115, p.plane);
-                    const bTargets = selectNearestEnemies(state.enemies, p.x, p.y, stormCount, _superTargetScratch);
-                    for (let bi = 0; bi < bTargets.length; bi++) {
-                      const bt = bTargets[bi];
-                      state.bullets.push({
-                        kind: 'superPhoenix', hitsAllPlanes: true, speedMult: 1.24,
-                        trailColor: '#fde047', vfxTier: 5,
-                        x: p.x, y: p.y, vx: Math.cos(p.heading) * 260, vy: Math.sin(p.heading) * 260,
-                        plane: bt.plane, target: bt, dmg: b.dmg * 1.45,
-                        blastR: SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeBlastR, splashDmgRatio: 0.75,
-                        r: 8.5, color: '#fde047', life: 2.8
-                      });
+                    const candidateList = _curAirOnlyMsl
+                      ? state.enemies.filter((en) => en.hp > 0 && en.plane === 1)
+                      : state.enemies;
+                    const bTargets = selectNearestEnemies(candidateList, p.x, p.y, stormCount, _superTargetScratch);
+                    if (bTargets.length > 0) {
+                      addFloatingText(p.x, p.y - 34, isHornet ? '★ CVW-14 ALPHA STORM! ★' : '★ AWG-9 ALPHA BARRAGE! ★', isHornet ? '#38bdf8' : '#fde047', 12);
+                      spawnRing(p.x, p.y, isHornet ? '#38bdf8' : '#fde047', 16, 115, p.plane);
+                      for (let bi = 0; bi < bTargets.length; bi++) {
+                        const bt = bTargets[bi];
+                        state.bullets.push({
+                          kind: 'superPhoenix', isMissile: true, airOnly: _curAirOnlyMsl, hitsAllPlanes: !_curAirOnlyMsl, speedMult: 1.24,
+                          trailColor: '#fde047', vfxTier: 5,
+                          x: p.x, y: p.y, vx: Math.cos(p.heading) * 260, vy: Math.sin(p.heading) * 260,
+                          plane: _curAirOnlyMsl ? 1 : bt.plane, target: bt, dmg: b.dmg * 1.45,
+                          blastR: SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeBlastR, splashDmgRatio: 0.75,
+                          r: 8.5, color: '#fde047', life: 2.8
+                        });
+                      }
+                      AudioFX.phoenix();
                     }
-                    AudioFX.phoenix();
                   }
                 }
               }
               hit = true; break;
             }
           }
-          if (!hit && state.discoveries && state.discoveries.length) {
+          if (!hit && !b.airOnly && state.discoveries && state.discoveries.length) {
             for (let di = state.discoveries.length - 1; di >= 0; di--) {
               const d = state.discoveries[di];
               if (d.kind !== 'trawler' || d.hp <= 0) continue;

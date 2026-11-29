@@ -24,9 +24,9 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
     Object.freeze({
       id: 'tail',
       label: 'TAIL STINGER',
-      fwd: -152,
+      fwd: -154,
       right: 0,
-      r: 23,
+      r: 21,
       maxHp: 420,
       fireRate: 1.25,
       burstCount: 3,
@@ -38,9 +38,9 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
     Object.freeze({
       id: 'dorsal',
       label: 'DORSAL TURRET',
-      fwd: -48,
+      fwd: -54,
       right: 0,
-      r: 23,
+      r: 22,
       maxHp: 460,
       fireRate: 1.50,
       burstCount: 2,
@@ -52,9 +52,9 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
     Object.freeze({
       id: 'port_waist',
       label: 'PORT WAIST',
-      fwd: -78,
-      right: -34,
-      r: 21,
+      fwd: -8,
+      right: -46,
+      r: 20,
       maxHp: 380,
       fireRate: 1.70,
       burstCount: 2,
@@ -66,9 +66,9 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
     Object.freeze({
       id: 'starboard_waist',
       label: 'STARBOARD WAIST',
-      fwd: -78,
-      right: 34,
-      r: 21,
+      fwd: -8,
+      right: 46,
+      r: 20,
       maxHp: 380,
       fireRate: 1.70,
       burstCount: 2,
@@ -153,6 +153,7 @@ export function initBearBossState(bossEnemy) {
     hullProtected: true,
     patrolOrbitDir: Math.random() < 0.5 ? 1 : -1,
     patrolDriftTimer: 0,
+    chaseAngle: bossEnemy.angle || 0,
     grabCd: 0,
     recoveryTimer: 0,
     enrageFlashTimer: 0,
@@ -164,6 +165,14 @@ export function initBearBossState(bossEnemy) {
 
   syncBearTurretWorldPositions(bossEnemy);
   return bossEnemy.bearSys;
+}
+
+/**
+ * Noticeable pulsing scale multiplier during MAMA BEAR enraged mode.
+ */
+export function getBearEnragedPulseScale(time, enraged) {
+  if (!enraged) return 1.0;
+  return 1.0 + Math.sin((time || 0) * 9.5) * 0.11;
 }
 
 /**
@@ -284,6 +293,7 @@ export function resolveBearHit(bossEnemy, {
         sys.hullProtected = false;
         sys.enrageFlashTimer = 2.6;
         sys.grabCd = 1.4;
+        sys.chaseAngle = wrapAngle((bossEnemy.angle || 0) + Math.PI);
         allTurretsDown = true;
       }
     }
@@ -393,19 +403,25 @@ export function stepBearBossBehavior(bossEnemy, player, dt, cfg = BEAR_BOSS_CONF
       }
     }
   } else {
-    // PHASE 2: "MAMA BEAR" ENRAGED CHASE (zero projectiles!)
+    // PHASE 2: "MAMA BEAR" ENRAGED CHASE (zero projectiles, tail-first so Mama Bear's face lunges forward!)
+    if (!Number.isFinite(sys.chaseAngle)) {
+      sys.chaseAngle = wrapAngle((bossEnemy.angle || 0) + Math.PI);
+    }
     if (sys.recoveryTimer > 0) {
       sys.recoveryTimer = Math.max(0, sys.recoveryTimer - dt);
       // Slow panting coast after flinging the player so player gets space to recover
-      bossEnemy.x += Math.cos(bossEnemy.angle || 0) * (cfg.cruiseSpeed * 0.8) * dt;
-      bossEnemy.y += Math.sin(bossEnemy.angle || 0) * (cfg.cruiseSpeed * 0.8) * dt;
+      bossEnemy.x += Math.cos(sys.chaseAngle) * (cfg.cruiseSpeed * 0.8) * dt;
+      bossEnemy.y += Math.sin(sys.chaseAngle) * (cfg.cruiseSpeed * 0.8) * dt;
+      bossEnemy.angle = wrapAngle(sys.chaseAngle + Math.PI);
     } else {
       const toPlayer = Math.atan2(player.y - bossEnemy.y, player.x - bossEnemy.x);
-      const diff = wrapAngle(toPlayer - (bossEnemy.angle || 0));
+      const diff = wrapAngle(toPlayer - sys.chaseAngle);
       const maxStep = cfg.enragedTurnRate * dt;
-      bossEnemy.angle = (bossEnemy.angle || 0) + Math.max(-maxStep, Math.min(maxStep, diff));
-      bossEnemy.x += Math.cos(bossEnemy.angle) * cfg.enragedSpeed * dt;
-      bossEnemy.y += Math.sin(bossEnemy.angle) * cfg.enragedSpeed * dt;
+      sys.chaseAngle = wrapAngle(sys.chaseAngle + Math.max(-maxStep, Math.min(maxStep, diff)));
+      bossEnemy.x += Math.cos(sys.chaseAngle) * cfg.enragedSpeed * dt;
+      bossEnemy.y += Math.sin(sys.chaseAngle) * cfg.enragedSpeed * dt;
+      // Point the tail toward the player along chaseAngle so Mama Bear's face aligns with the pursuit vector
+      bossEnemy.angle = wrapAngle(sys.chaseAngle + Math.PI);
 
       const distToPlayer = Math.hypot(player.x - bossEnemy.x, player.y - bossEnemy.y);
       if (

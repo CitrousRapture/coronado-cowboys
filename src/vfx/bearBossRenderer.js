@@ -4,6 +4,7 @@
 import {
   getTurretDamageStage,
   getBearHullDamageStage,
+  getBearEnragedPulseScale,
   computeBearDeathPose,
   BEAR_BOSS_CONFIG
 } from '../engine/bearBossSystem.js';
@@ -27,8 +28,8 @@ const HULL_SCORCH_ANCHORS = Object.freeze([
 
 /**
  * Draws the Tu-95MS Bear Boss (normal cruising fortress OR crimson enraged MAMA BEAR),
- * its 4 spinning contra-rotating props, 4 destructible battle-damaged turrets, and
- * progressive hull battle damage.
+ * its 4 spinning contra-rotating props, 4 destructible battle-damaged turrets using
+ * bespoke turret sprites, and progressive hull battle damage.
  */
 export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
   const sys = e.bearSys;
@@ -43,17 +44,21 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.rotate((e.angle || 0) + Math.PI * 0.5);
+  const ragePulseScale = getBearEnragedPulseScale(time, isEnraged);
+  if (ragePulseScale !== 1.0) {
+    ctx.scale(ragePulseScale, ragePulseScale);
+  }
   ctx.globalAlpha = alpha;
 
   // Enraged crimson aura pulse around MAMA BEAR
   if (isEnraged) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 11);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 9.5);
     ctx.save();
-    ctx.globalAlpha = alpha * (0.20 + pulse * 0.16);
+    ctx.globalAlpha = alpha * (0.22 + pulse * 0.20);
     ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 5.5;
     ctx.beginPath();
-    ctx.arc(0, 0, ds * 0.44 + pulse * 10, 0, Math.PI * 2);
+    ctx.arc(0, 0, ds * 0.44 + pulse * 12, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -103,13 +108,20 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
         const flick = 0.65 + 0.35 * Math.sin(time * 24 + i * 2.1);
         ctx.fillStyle = i % 2 === 0 ? `rgba(249, 115, 22, ${0.82 * flick})` : `rgba(250, 204, 21, ${0.85 * flick})`;
         ctx.beginPath();
-        ctx.arc(ax, ay, ar * 0.55 * flick, 0, Math.PI * 2);
+        ctx.arc(ax, ay, Math.max(1.5, ar * 0.55 * flick), 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
 
   // 4 Destructible Turrets (rotated in Bear local frame: fwd -> -Y, right -> +X)
+  const intactSpr = sprites.bearTurret;
+  const damagedSpr = sprites.bearTurretDamaged;
+  const destroyedSpr = sprites.bearTurretDestroyed;
+  const hasIntactSpr = Boolean(intactSpr && intactSpr.complete && intactSpr.naturalWidth > 0);
+  const hasDamagedSpr = Boolean(damagedSpr && damagedSpr.complete && damagedSpr.naturalWidth > 0);
+  const hasDestroyedSpr = Boolean(destroyedSpr && destroyedSpr.complete && destroyedSpr.naturalWidth > 0);
+
   for (let i = 0; i < sys.turrets.length; i++) {
     const t = sys.turrets[i];
     const tx = t.right;
@@ -119,48 +131,31 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
     ctx.translate(tx, ty);
 
     if (stage === 'destroyed') {
-      // Permanently disabled blackened blast crater + glowing ember core
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-      ctx.beginPath();
-      ctx.arc(0, 0, t.r * 0.86, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, t.r * 0.82, 0, Math.PI * 2);
-      ctx.stroke();
-      // Jagged scorch teeth
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.5;
-      for (let s = 0; s < 6; s++) {
-        const sa = (s / 6) * Math.PI * 2 + i * 0.4;
+      const craterSz = Math.round(t.r * 1.75);
+      if (hasDestroyedSpr) {
+        ctx.save();
+        ctx.rotate(i * 1.15);
+        ctx.drawImage(destroyedSpr, -craterSz * 0.5, -craterSz * 0.5, craterSz, craterSz);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
         ctx.beginPath();
-        ctx.moveTo(Math.cos(sa) * 5, Math.sin(sa) * 5);
-        ctx.lineTo(Math.cos(sa) * (t.r * 1.05), Math.sin(sa) * (t.r * 1.05));
-        ctx.stroke();
+        ctx.arc(0, 0, t.r * 0.86, 0, Math.PI * 2);
+        ctx.fill();
       }
-      // Faint smoldering ember
+      // Subtle smoldering ember glow inside the blown-out turret crater
       const glow = 0.55 + 0.45 * Math.sin(time * 10 + i * 1.7);
-      ctx.fillStyle = `rgba(249, 115, 22, ${(0.65 * glow).toFixed(2)})`;
+      ctx.fillStyle = `rgba(249, 115, 22, ${(0.52 * glow).toFixed(2)})`;
       ctx.beginPath();
-      ctx.arc(0, 0, Math.max(1.5, 5.5 * glow), 0, Math.PI * 2);
+      ctx.arc(0, 0, Math.max(1.5, 4.8 * glow), 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Armored blister ring
       const damaged = stage === 'damaged';
-      ctx.fillStyle = t.hitFlash > 0 ? '#ffffff' : (damaged ? '#475569' : '#334155');
-      ctx.strokeStyle = t.hitFlash > 0 ? '#fde047' : (damaged ? '#fb923c' : '#94a3b8');
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, t.r * 0.78, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
       // Subtle tactical target glint ring so players clearly spot destructible turrets without an HP bar
       const lockPulse = 0.45 + 0.55 * Math.sin(time * 6 + i * 1.5);
       ctx.strokeStyle = damaged
         ? `rgba(251, 146, 60, ${0.55 + lockPulse * 0.35})`
-        : `rgba(248, 113, 113, ${0.38 + lockPulse * 0.35})`;
+        : `rgba(248, 113, 113, ${0.42 + lockPulse * 0.35})`;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(0, 0, t.r * 1.04, 0, Math.PI * 2);
@@ -171,46 +166,43 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
       ctx.rotate(localAim);
 
       const recoilPx = (t.recoil || 0) * 4.5;
-      // Twin 23mm cannon barrels (pointing +X in localAim space -> rotated -PI/2 from Bear sprite UP)
-      // Wait: Bear sprite is rotated +PI/2 relative to e.angle, so localAim=0 points -Y in sprite coords!
-      // Let's draw barrels pointing along -Y (which matches localAim = 0 == Bear forward!)
-      ctx.fillStyle = t.hitFlash > 0 ? '#fef08a' : '#0f172a';
-      ctx.fillRect(-5.5, -t.r * 1.15 + recoilPx, 3.2, t.r * 0.92);
-      ctx.fillRect(2.3, -t.r * 1.15 + recoilPx, 3.2, t.r * 0.92);
-
-      // Barrel muzzle tips
-      ctx.fillStyle = damaged ? '#fb923c' : '#cbd5e1';
-      ctx.fillRect(-5.5, -t.r * 1.18 + recoilPx, 3.2, 3.5);
-      ctx.fillRect(2.3, -t.r * 1.18 + recoilPx, 3.2, 3.5);
-
-      // Armored cupola dome
-      ctx.fillStyle = t.hitFlash > 0 ? '#ffffff' : (damaged ? '#64748b' : '#475569');
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(0, 0, t.r * 0.48, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Glazed gunner canopy highlight
-      ctx.fillStyle = damaged ? '#fdba74' : '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(0, -2.5, t.r * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Battle damage crack & flickering spark when <= 60% HP
-      if (damaged) {
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.8;
+      const turSz = Math.round(t.r * (damaged ? 1.92 : 2.15));
+      if (damaged && hasDamagedSpr) {
+        ctx.drawImage(damagedSpr, -turSz * 0.5, -turSz * 0.5 + recoilPx, turSz, turSz);
+      } else if (!damaged && hasIntactSpr) {
+        // Intact sprite's circular base sits slightly below image midpoint because twin barrels extend upward
+        ctx.drawImage(intactSpr, -turSz * 0.5, -turSz * 0.62 + recoilPx, turSz, turSz);
+      } else {
+        // Crisp fallback vector turret if sprite is still loading
+        ctx.fillStyle = t.hitFlash > 0 ? '#ffffff' : (damaged ? '#475569' : '#334155');
+        ctx.strokeStyle = t.hitFlash > 0 ? '#fde047' : (damaged ? '#fb923c' : '#94a3b8');
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(-6, -4); ctx.lineTo(2, 1); ctx.lineTo(7, 6);
+        ctx.arc(0, 0, t.r * 0.78, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
-        if (Math.sin(time * 28 + i * 3.1) > 0.35) {
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.arc(4, -3, 3.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-5.5, -t.r * 1.15 + recoilPx, 3.2, t.r * 0.92);
+        ctx.fillRect(2.3, -t.r * 1.15 + recoilPx, 3.2, t.r * 0.92);
+      }
+
+      // Bright hit flash overlay when player gunfire impacts this turret
+      if (t.hitFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.7, t.hitFlash * 4.2);
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, 0, t.r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Flickering electrical spark on battle-damaged turrets (<= 60% HP)
+      if (damaged && Math.sin(time * 28 + i * 3.1) > 0.35) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(4, -3, 3.2, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     ctx.restore();

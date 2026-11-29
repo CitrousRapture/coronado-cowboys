@@ -74,8 +74,34 @@ export function getAirframeSecondaryMechanic(aircraftId = 'f14') {
 }
 
 /**
+ * Resolves which altitude plane(s) an airframe's secondary munitions may target and hit.
+ * F-14A Tomcat is a pure Angels 20 fleet interceptor: all Tomcat munitions hit Angels 20
+ * (plane 1) air targets ONLY, leaving its M61A1 Vulcan gun as its only way to engage Hard Deck targets.
+ */
+export function getAirframeMunitionPlanePolicy(aircraftId = 'f14') {
+  if (aircraftId === 'f14') {
+    return Object.freeze({
+      airOnly: true,
+      allowedPlanes: Object.freeze([1]),
+      label: 'ANGELS 20 AIR-TO-AIR ONLY'
+    });
+  }
+  return Object.freeze({
+    airOnly: false,
+    allowedPlanes: Object.freeze([0, 1]),
+    label: 'DUAL-ALTITUDE MUNITIONS'
+  });
+}
+
+export function canMunitionTargetEnemy(aircraftId = 'f14', enemyPlane = 1) {
+  const policy = getAirframeMunitionPlanePolicy(aircraftId);
+  if (policy.airOnly) return enemyPlane === 1;
+  return enemyPlane === 0 || enemyPlane === 1;
+}
+
+/**
  * Computes the next passive secondary ordnance salvo parameters for a slot
- * ('sidewinder' | 'sparrow' | 'phoenix'), keeping missile volume low and deliberate
+ * ('sidewinder' | 'sparrow' | 'phoenix'), keeping munition volume low and deliberate
  * while scaling blast radius, damage, and modest salvo size across L1..L10.
  */
 export function computeSecondarySalvoPlan({
@@ -92,6 +118,7 @@ export function computeSecondarySalvoPlan({
   const dmgMult = Number.isFinite(mslDmgMult) ? Math.max(0.1, mslDmgMult) : 1.0;
   const spec = config[slot] || config.sidewinder;
   const mechanic = getAirframeSecondaryMechanic(aircraftId);
+  const planePolicy = getAirframeMunitionPlanePolicy(aircraftId);
 
   const rawCd = Math.max(spec.minCdSec, spec.baseCdSec - (lvl - 1) * spec.cdStepPerLvl);
   const cooldownSec = Math.max(spec.minCdSec, rawCd * cdMult);
@@ -122,6 +149,7 @@ export function computeSecondarySalvoPlan({
     return {
       slot,
       mechanicId: mechanic.id,
+      airOnly: planePolicy.airOnly,
       count,
       cooldownSec,
       directDmg,
@@ -140,6 +168,7 @@ export function computeSecondarySalvoPlan({
     return {
       slot,
       mechanicId: mechanic.id,
+      airOnly: planePolicy.airOnly,
       count,
       cooldownSec,
       directDmg,
@@ -157,6 +186,7 @@ export function computeSecondarySalvoPlan({
   return {
     slot: 'phoenix',
     mechanicId: mechanic.id,
+    airOnly: planePolicy.airOnly,
     count,
     cooldownSec,
     directDmg,
