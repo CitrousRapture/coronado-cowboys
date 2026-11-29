@@ -3,6 +3,7 @@
 
 const OVERLAY_PRIORITY = [
   'resetConfirmOverlay',
+  'settingsOverlay',
   'devModeOverlay',
   'splashOverlay',
   'storyIntroOverlay',
@@ -27,6 +28,7 @@ const OVERLAY_PRIORITY = [
 
 const BACK_BUTTON_MAP = {
   resetConfirmOverlay: ['cancelResetBtn'],
+  settingsOverlay: ['closeSettingsBtn'],
   devModeOverlay: ['closeDevModeBtn', 'closeDevModeGateBtn'],
   storyIntroOverlay: ['skipIntroBtn'],
   storyResultOverlay: ['storyResultHubBtn'],
@@ -81,7 +83,7 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
 
   function getFocusableList(overlay) {
     if (!overlay) return [];
-    const nodes = overlay.querySelectorAll('button:not(:disabled), input[type="checkbox"]:not(:disabled), select:not(:disabled), [role="button"]');
+    const nodes = overlay.querySelectorAll('button:not(:disabled), input[type="checkbox"]:not(:disabled), input[type="range"]:not(:disabled), select:not(:disabled), [role="button"]');
     const out = [];
     for (let i = 0; i < nodes.length; i++) {
       if (isFocusableVisible(nodes[i])) out.push(nodes[i]);
@@ -187,6 +189,14 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
         return true;
       }
     }
+    const hangarTabs = Array.from(overlay.querySelectorAll('[data-hangar-tab]')).filter(isFocusableVisible);
+    if (hangarTabs.length > 1) {
+      const activeIdx = hangarTabs.findIndex((b) => b.classList.contains('is-active'));
+      const nextIdx = (activeIdx < 0 ? 0 : (activeIdx + dir + hangarTabs.length) % hangarTabs.length);
+      hangarTabs[nextIdx].click();
+      setFocus(hangarTabs[nextIdx]);
+      return true;
+    }
     const schemeBtns = Array.from(overlay.querySelectorAll('[data-control-scheme]')).filter(isFocusableVisible);
     if (schemeBtns.length > 1) {
       const activeIdx = schemeBtns.findIndex((b) => b.classList.contains('is-active'));
@@ -200,10 +210,6 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
 
   function triggerBack(overlay) {
     if (!overlay) return false;
-    if (overlay.id === 'splashOverlay') {
-      overlay.click();
-      return true;
-    }
     const ids = BACK_BUTTON_MAP[overlay.id] || [];
     for (let i = 0; i < ids.length; i++) {
       const btn = document.getElementById(ids[i]);
@@ -213,6 +219,20 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
       }
     }
     return false;
+  }
+
+  function nudgeRangeInput(el, dir) {
+    if (!el || el.tagName !== 'INPUT' || el.type !== 'range') return false;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const step = Number(el.step || 5);
+    const cur = Number(el.value || 0);
+    const next = Math.max(min, Math.min(max, cur + dir * step));
+    if (next !== cur) {
+      el.value = String(next);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return true;
   }
 
   function update(gamepadFrame, stateMode) {
@@ -228,17 +248,8 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
     const p = gamepadFrame.pressed || {};
     const hasNavInput = Boolean(
       p.navUp || p.navDown || p.navLeft || p.navRight ||
-      p.confirm || p.back || p.tabLeft || p.tabRight
+      p.confirm || p.back || p.tabLeft || p.tabRight || p.pause
     );
-
-    // Special click-anywhere splash screen
-    if (overlay.id === 'splashOverlay') {
-      if (p.confirm || p.back || p.pause) {
-        overlay.click();
-        return true;
-      }
-      return false;
-    }
 
     // Special cinematic intro skip
     if (overlay.id === 'storyIntroOverlay') {
@@ -248,6 +259,13 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
         return true;
       }
       return false;
+    }
+
+    // Pressing Start/Pause on title screen launches immediately
+    if (overlay.id === 'splashOverlay' && p.pause) {
+      const playBtn = document.getElementById('splashPlayBtn');
+      if (playBtn) playBtn.click();
+      return true;
     }
 
     const focusables = getFocusableList(overlay);
@@ -272,8 +290,11 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
 
     if (p.navUp) moveSpatial(focusables, 'up');
     else if (p.navDown) moveSpatial(focusables, 'down');
-    else if (p.navLeft) moveSpatial(focusables, 'left');
-    else if (p.navRight) moveSpatial(focusables, 'right');
+    else if (p.navLeft) {
+      if (!nudgeRangeInput(focusedEl, -1)) moveSpatial(focusables, 'left');
+    } else if (p.navRight) {
+      if (!nudgeRangeInput(focusedEl, 1)) moveSpatial(focusables, 'right');
+    }
 
     if (p.tabLeft) handleTabs(overlay, -1);
     else if (p.tabRight) handleTabs(overlay, 1);

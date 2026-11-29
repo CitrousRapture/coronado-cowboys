@@ -67,10 +67,12 @@ import {
 } from "../data/pilots.js";
 import { renderLeaderboardTable } from "../ui/leaderboardView.js";
 import { renderShadowbox } from "../ui/shadowboxView.js";
+import { createSettingsView } from "../ui/settingsView.js";
 
 export function startCoronadoGame(pixiVfx, services = {}) {
   const saveService = services.saveService || createSaveService();
   const platformBridge = services.platformBridge || createPlatformBridge();
+  let runtimeSettings = saveService.loadSettings();
   const hasPixi = () => Boolean(pixiVfx && pixiVfx.ready);
   let _lastRenderDt = 1 / 60;
 
@@ -1705,11 +1707,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // ============================================================
       let state = null;
       let animFrameId = null;
-      let lastTime = 0;
+      let lastTime = null;
       const SIM_HZ = 60;
       const SIM_DT = 1 / SIM_HZ;
-      const MAX_FRAME_DT = 0.25;
-      const MAX_SIM_STEPS = 15;
+      const MAX_FRAME_DT = 0.05;
+      const MAX_SIM_STEPS = 3;
       let simAccum = 0;
       const keys = {};
       const pointer = { active: false, id: null, startX: 0, startY: 0, x: 0, y: 0 };
@@ -2954,7 +2956,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.player.heading = -Math.PI / 2;
         state.player.y = -48;
         state.mode = 'playing';
-        lastTime = performance.now();
+        lastTime = null;
         simAccum = 0;
         AudioFX.catapult();
         // Keep live mission music playing seamlessly without restarting!
@@ -6517,7 +6519,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         else { p.weapons[id] = (p.weapons[id] || 0) + 1; }
         upgradeOverlay.classList.add('hidden'); upgradeOverlay.classList.remove('flex');
         p.invuln = Math.max(p.invuln, 0.95); // Brief resume grace while keeping held keys active!
-        lastTime = performance.now();
+        lastTime = null;
         simAccum = 0;
         state.mode = 'playing'; updateWeaponsHud();
         addFloatingText(p.x, p.y - 30, 'ORDNANCE ARMED!', '#fde047', 12);
@@ -6602,7 +6604,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         addFloatingText(p.x, p.y - 40, `★ ${opt.name} ONLINE! ★`, opt.color || '#fde047', 13);
         showBanner(`★ ${rel.short} CALIBRATED → ${opt.name}: ${opt.desc} ★`, 'border-amber-300 text-amber-200');
         p.invuln = Math.max(p.invuln, 0.95);
-        lastTime = performance.now();
+        lastTime = null;
         simAccum = 0;
         if (state.pendingRelics && state.pendingRelics.length > 0) {
           const nextId = state.pendingRelics.shift();
@@ -7348,7 +7350,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _rfxSpd = state.relicFx;
         const _relSpd = (hasRelicOpt('napalm_wake') ? 1.15 : 1.0) * (hasRelicOpt('swing_wing_fury') ? 1.20 : 1.0) * (hasRelicOpt('zero_g_drift') ? 1.35 : 1.0) * (_rfxSpd && _rfxSpd.phaseDashTimer > 0 ? 1.55 : 1.0) * (_rfxSpd && _rfxSpd.evadeSpeedTimer > 0 ? 1.30 : 1.0);
         const _altSpdMult = p.superActive ? 1.0 : (p.plane === 1 ? 1.13 : 0.90);
-        const speed = (305 + p.weapons.sweep * 38) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.32 : 1.0) * (state.catBoostMult || 1.0);
+        const speed = (255 + p.weapons.sweep * 34) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.32 : 1.0) * (state.catBoostMult || 1.0);
         if (state.launchTimer > 0) {
           state.launchTimer -= dt;
           p.heading = -Math.PI / 2 + getFleetTurn();
@@ -7382,7 +7384,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const dx = pointer.x - pointer.startX;
             const dy = pointer.y - pointer.startY;
             const d = Math.hypot(dx, dy);
-            if (d > 10) { ix = dx / d; iy = dy / d; }
+            const tSens = Math.max(0.5, Math.min(2.0, Number(runtimeSettings && runtimeSettings.touchSensitivity) || 1.0));
+            const deadzone = Math.max(6, 10 / tSens);
+            const fullThrow = Math.max(22, 42 / tSens);
+            if (d > deadzone) {
+              const mag = Math.min(1, (d - deadzone) / Math.max(1, fullThrow - deadzone));
+              ix = (dx / d) * mag;
+              iy = (dy / d) * mag;
+            }
           } else if (ix !== 0 || iy !== 0) {
             const im = Math.hypot(ix, iy);
             if (im > 1) { ix /= im; iy /= im; }
@@ -9102,7 +9111,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Show active Pilot Callsign & permanent Career Level in top-left HUD
         const _pcHud = getSelectedPilotCfg();
         const _pdHud = getSelectedPilotData();
-        setHudText(levelBadge, `${_pcHud.callsign} • CAREER LV.${_pdHud.level} (SORTIE L${p.level})`);
+        setHudText(levelBadge, `${_pcHud.callsign} • LV.${_pdHud.level} (S${p.level})`);
 
         const zbp = HUD_DOM.zoneBossProgress;
         if (zbp) {
@@ -9263,17 +9272,72 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.scale(scale * rollScaleX, scale);
 
         const abOn = isSuper || (state && state.player && state.player.abActive && scale >= 0.8);
-        const flameLen = (abOn ? (ac.hasAfterburner ? 30 : 22) : 13) + Math.random() * 7;
+        const flameLen = (abOn ? (ac.hasAfterburner ? 36 : 25) : 14) + Math.random() * (abOn ? 9 : 6);
         const exY = ac.exhaustY || 22;
+        const tPulse = state ? state.time : 0;
         for (const sx of (ac.exhausts || [-6.5, 6.5])) {
           // Sputtering starboard engine when heavily damaged
           if (!isSuper && damageRatio > 0.68 && sx > 0 && Math.random() < 0.45) continue;
           const fl = (!isSuper && damageRatio > 0.65 && sx > 0) ? flameLen * 0.55 : flameLen;
-          // A-6E uses warm Mil-Power orange-gold exhaust; F-14A & F/A-18C use roaring blue afterburners!
-          ctx.fillStyle = (abOn && ac.hasAfterburner) ? '#38bdf8' : (abOn ? '#fbbf24' : '#f97316');
-          ctx.beginPath(); ctx.moveTo(sx - 3.2, exY); ctx.lineTo(sx, exY + fl); ctx.lineTo(sx + 3.2, exY); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = '#fef9c3';
-          ctx.beginPath(); ctx.moveTo(sx - 1.6, exY); ctx.lineTo(sx, exY + fl * 0.6); ctx.lineTo(sx + 1.6, exY); ctx.closePath(); ctx.fill();
+          const useBlueAB = abOn && ac.hasAfterburner;
+
+          // 1. Soft nozzle thermal halo
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const haloR = abOn ? 11 : 6.5;
+          const haloGrad = ctx.createRadialGradient(sx, exY + 3, 1, sx, exY + 5, haloR);
+          if (useBlueAB) {
+            haloGrad.addColorStop(0, 'rgba(125, 211, 252, 0.72)');
+            haloGrad.addColorStop(0.55, 'rgba(56, 189, 248, 0.28)');
+            haloGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+          } else {
+            haloGrad.addColorStop(0, 'rgba(253, 224, 71, 0.62)');
+            haloGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.24)');
+            haloGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+          }
+          ctx.fillStyle = haloGrad;
+          ctx.beginPath();
+          ctx.arc(sx, exY + 4, haloR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 2. Outer supersonic flame envelope
+          const outerW = abOn ? 4.1 : 3.1;
+          ctx.fillStyle = useBlueAB ? 'rgba(56, 189, 248, 0.92)' : (abOn ? 'rgba(251, 191, 36, 0.92)' : 'rgba(249, 115, 22, 0.88)');
+          ctx.beginPath();
+          ctx.moveTo(sx - outerW, exY);
+          ctx.quadraticCurveTo(sx - outerW * 0.55, exY + fl * 0.52, sx, exY + fl);
+          ctx.quadraticCurveTo(sx + outerW * 0.55, exY + fl * 0.52, sx + outerW, exY);
+          ctx.closePath();
+          ctx.fill();
+
+          // 3. Hot inner core
+          ctx.fillStyle = useBlueAB ? '#e0f2fe' : '#fef9c3';
+          ctx.beginPath();
+          ctx.moveTo(sx - 1.9, exY);
+          ctx.lineTo(sx, exY + fl * 0.64);
+          ctx.lineTo(sx + 1.9, exY);
+          ctx.closePath();
+          ctx.fill();
+
+          // 4. Pulsing Mach shock diamonds on afterburner
+          if (abOn) {
+            const dPhase = 0.85 + 0.15 * Math.sin(tPulse * 38 + sx);
+            ctx.fillStyle = useBlueAB ? 'rgba(254, 249, 195, 0.95)' : 'rgba(255, 255, 255, 0.9)';
+            for (let di = 0; di < 3; di++) {
+              const dy = exY + 6 + di * (fl * 0.22);
+              if (dy > exY + fl - 4) break;
+              const dw = (2.1 - di * 0.45) * dPhase;
+              const dh = (3.4 - di * 0.55) * dPhase;
+              ctx.beginPath();
+              ctx.moveTo(sx, dy - dh);
+              ctx.lineTo(sx + dw, dy);
+              ctx.lineTo(sx, dy + dh);
+              ctx.lineTo(sx - dw, dy);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
         }
         const useBelly = isSuper && ac.bellySprite && spriteReady(ac.bellySprite);
         const useSwept = !isSuper && ac.hasSwingWings && wingSweep > 0.42 && ac.sweptSprite && spriteReady(ac.sweptSprite);
@@ -9869,16 +9933,38 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.fillStyle = mGrad;
           ctx.fillRect(vxN, vyN, vwN, vhN);
           ctx.restore();
+        } else {
+          // Subtle golden-hour sunlit water sheen across the upper Pacific horizon
+          const vwD = W + 240, vhD = H + 240;
+          const vxD = state.camX - vwD * 0.5, vyD = state.camY - vhD * 0.5;
+          const sunWX = state.camX + Math.sin(state.time * 0.14) * 34;
+          const sunWY = state.camY - H * 0.28;
+          const sGrad = ctx.createRadialGradient(sunWX, sunWY, 24, sunWX, state.camY, Math.max(W, H) * 0.65);
+          sGrad.addColorStop(0, 'rgba(254, 243, 199, 0.11)');
+          sGrad.addColorStop(0.45, 'rgba(251, 191, 36, 0.04)');
+          sGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+          ctx.fillStyle = sGrad;
+          ctx.fillRect(vxD, vyD, vwD, vhD);
         }
 
-        // Theater-tuned horizon glint sparkles on the water (Silver-cyan moonlit sparkles in Night Ops!)
-        ctx.fillStyle = state.isNightOps ? 'rgba(186, 230, 253, 0.58)' : _pal.glint;
+        // Theater-tuned layered specular wave glints on the water (Silver-cyan moonlit sparkles in Night Ops!)
+        const _glintOuter = state.isNightOps ? 'rgba(125, 211, 252, 0.34)' : _pal.glint;
+        const _glintCore = state.isNightOps ? 'rgba(224, 242, 254, 0.78)' : 'rgba(255, 251, 235, 0.72)';
         for (let y = startY; y <= endY; y += tile * 2) {
           for (let x = startX; x <= endX; x += tile * 2) {
             const h = Math.sin(x * 0.019 + y * 0.041) * 5000;
             const f = h - Math.floor(h);
-            if (Math.sin(state.time * 3.5 + f * 20) > 0.62) {
-              ctx.fillRect(x + f * 120, y + ((f * 91) % 1) * 120, 11, 2);
+            const shimmer = Math.sin(state.time * 3.4 + f * 20);
+            if (shimmer > 0.56) {
+              const gx = x + f * 120;
+              const gy = y + ((f * 91) % 1) * 120;
+              const wOuter = 13 + (shimmer - 0.56) * 16;
+              ctx.fillStyle = _glintOuter;
+              ctx.fillRect(gx - wOuter * 0.5, gy - 0.5, wOuter, 2.5);
+              if (shimmer > 0.76) {
+                ctx.fillStyle = _glintCore;
+                ctx.fillRect(gx - wOuter * 0.24, gy, wOuter * 0.48, 1.4);
+              }
             }
           }
         }
@@ -11352,13 +11438,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const threat = getThreatInfo(distNM);
 
         let _shakeX = 0, _shakeY = 0;
-        if (state.screenShake > 0.2) {
-          _shakeX += (Math.random() - 0.5) * state.screenShake;
-          _shakeY += (Math.random() - 0.5) * state.screenShake;
-        }
-        if (state.camKickX || state.camKickY) {
-          _shakeX += state.camKickX || 0;
-          _shakeY += state.camKickY || 0;
+        if (!runtimeSettings || runtimeSettings.screenShake !== false) {
+          if (state.screenShake > 0.2) {
+            _shakeX += (Math.random() - 0.5) * state.screenShake;
+            _shakeY += (Math.random() - 0.5) * state.screenShake;
+          }
+          if (state.camKickX || state.camKickY) {
+            _shakeX += state.camKickX || 0;
+            _shakeY += state.camKickY || 0;
+          }
         }
 
         ctx.save();
@@ -11472,14 +11560,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
         };
         const _drawCloudOne = (ox, oy, w, h, variant, flipX, alphaScale) => {
-          if (altBlend > 0.35) {
-            ctx.globalAlpha = 0.42 * altBlend * alphaScale;
+          if (altBlend > 0.32) {
+            ctx.globalAlpha = (state.isNightOps ? 0.14 : 0.26) * altBlend * alphaScale;
+            const sw = w * 1.08;
+            const sh = h * 1.06;
             if (flipX) {
-              ctx.save(); ctx.translate(ox + 34, oy + 44); ctx.scale(-1, 1);
-              ctx.drawImage(FXCache.cloudShadows[variant], -w * 0.5, -h * 0.5, w, h);
+              ctx.save(); ctx.translate(ox + 42, oy + 52); ctx.scale(-1, 1);
+              ctx.drawImage(FXCache.cloudShadows[variant], -sw * 0.5, -sh * 0.5, sw, sh);
               ctx.restore();
             } else {
-              ctx.drawImage(FXCache.cloudShadows[variant], ox - w * 0.5 + 34, oy - h * 0.5 + 44, w, h);
+              ctx.drawImage(FXCache.cloudShadows[variant], ox - sw * 0.5 + 42, oy - sh * 0.5 + 52, sw, sh);
             }
           }
           ctx.globalAlpha = Math.min(1, cloudAlpha * alphaScale);
@@ -11853,7 +11943,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           AudioFX.pauseMusic(false);
           pauseOverlay.classList.add('hidden'); pauseOverlay.classList.remove('flex');
           menuNavigator.clearFocus();
-          lastTime = performance.now();
+          lastTime = null;
           simAccum = 0;
           syncGunControlHudPill(true);
         }
@@ -11991,6 +12081,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       // Fixed 60 Hz simulation accumulator: keeps real-time speed on slow machines & uniform physics on 144 Hz monitors!
       function loop(now) {
+        if (lastTime === null) lastTime = now;
         const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, (now - lastTime) / 1000));
         lastTime = now;
         noteFrameTime(frameDt);
@@ -12061,8 +12152,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         keys[e.code] = true;
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
+        if (e.code === 'Escape') {
+          const settingsOv = document.getElementById('settingsOverlay');
+          const resetOv = document.getElementById('resetConfirmOverlay');
+          if (resetOv && !resetOv.classList.contains('hidden')) {
+            closeResetConfirm();
+            return;
+          }
+          if (settingsOv && !settingsOv.classList.contains('hidden')) {
+            if (typeof settingsView !== 'undefined' && settingsView) settingsView.close();
+            return;
+          }
+        }
         if (!state) return;
-        if (e.code === 'KeyM') { AudioFX.setMuted(!AudioFX.isMuted()); setMuteIcon(AudioFX.isMuted()); }
+        if (e.code === 'KeyM') {
+          AudioFX.setMuted(!AudioFX.isMuted());
+          setMuteIcon(AudioFX.isMuted());
+          if (typeof settingsView !== 'undefined' && settingsView) settingsView.refresh();
+        }
         if (e.code === 'KeyP' || e.code === 'Escape') { if (state.mode === 'playing' || state.mode === 'paused') togglePause(); }
         if (state.mode === 'radiocomm') {
           if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape' || e.code === 'KeyE')) {
@@ -15506,6 +15613,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         saveProfile();
 
         closeResetConfirm();
+        if (typeof settingsView !== 'undefined' && settingsView) settingsView.close();
         titleOverlay.classList.add('hidden'); titleOverlay.classList.remove('flex');
         hangarOverlay.classList.add('hidden'); hangarOverlay.classList.remove('flex');
         pilotSelectOverlay.classList.add('hidden'); pilotSelectOverlay.classList.remove('flex');
@@ -15517,14 +15625,113 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         renderMapSelector();
         refreshRecordLine();
         syncUnlockHud();
+        if (typeof settingsView !== 'undefined' && settingsView) settingsView.refresh();
         render();
       }
-      const _openResetBtn = document.getElementById('openResetConfirmBtn');
       const _cancelResetBtn = document.getElementById('cancelResetBtn');
       const _confirmResetBtn = document.getElementById('confirmResetBtn');
-      if (_openResetBtn) _openResetBtn.addEventListener('click', () => { AudioFX.unlock(); openResetConfirm(); });
       if (_cancelResetBtn) _cancelResetBtn.addEventListener('click', closeResetConfirm);
       if (_confirmResetBtn) _confirmResetBtn.addEventListener('click', () => { AudioFX.explode(false); executeFullProgressReset(); });
+
+      const settingsView = createSettingsView({
+        saveService,
+        audioFX: AudioFX,
+        platformBridge,
+        getProfileStore: () => profileStore,
+        onSettingsChanged: (nextSettings) => {
+          runtimeSettings = nextSettings;
+          setMuteIcon(AudioFX.isMuted());
+        },
+        onSaveImported: (jsonText) => {
+          const res = saveService.importSaveBundle(jsonText, {
+            builtinPilots: BUILTIN_PILOTS,
+            defaultPilotRecord,
+            normalizeControlSettings
+          });
+          if (!res || !res.ok || !res.data) return res;
+          const nextStore = res.data.profiles;
+          Object.keys(profileStore).forEach((k) => { delete profileStore[k]; });
+          Object.assign(profileStore, nextStore);
+          profile = profileStore.profiles[profileStore.selectedPilot] || defaultPilotRecord();
+          profileStore.profiles[profileStore.selectedPilot] = profile;
+          selectedPilotCfgCache = null;
+          invalidatePilotTalentCache();
+          invalidateAircraftBonusCache();
+          selectedMapIdx = Math.max(0, Math.min(MAPS.length - 1, profile.currentCampaignIdx || 0));
+          const s = res.data.settings || saveService.loadSettings();
+          runtimeSettings = s;
+          if (AudioFX.setMasterVolume) AudioFX.setMasterVolume(s.masterVolume);
+          if (AudioFX.setMusicVolume) AudioFX.setMusicVolume(s.musicVolume);
+          if (AudioFX.setSfxVolume) AudioFX.setSfxVolume(s.sfxVolume);
+          if (AudioFX.setMuted) AudioFX.setMuted(Boolean(s.muted));
+          setMuteIcon(AudioFX.isMuted());
+          renderPilotSelector();
+          renderAircraftBayUI();
+          renderMapSelector();
+          refreshRecordLine();
+          syncUnlockHud();
+          if (hangarOverlay && !hangarOverlay.classList.contains('hidden')) renderHangarUI();
+          return res;
+        },
+        onRequestReset: () => {
+          AudioFX.unlock();
+          openResetConfirm();
+        }
+      });
+
+      const openSettingsFromTrigger = (triggerEl) => {
+        AudioFX.unlock();
+        AudioFX.click();
+        settingsView.open(triggerEl);
+      };
+
+      ['openSettingsSplashBtn', 'openSettingsModeBtn', 'openSettingsTitleBtn', 'openSettingsPauseBtn'].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (btn) {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSettingsFromTrigger(btn);
+          });
+        }
+      });
+
+      const _hudSettingsBtn = document.getElementById('hudSettingsBtn');
+      if (_hudSettingsBtn) {
+        _hudSettingsBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          AudioFX.unlock();
+          if (state && state.mode === 'playing') togglePause();
+          settingsView.open(_hudSettingsBtn);
+        });
+      }
+
+      // Hangar Bay Section Tabs (All / Airframes / Weapons / Support)
+      const _hangarTabButtons = Array.from(document.querySelectorAll('[data-hangar-tab]'));
+      const _hangarSectionMap = {
+        airframes: document.getElementById('hangarSectionAirframes'),
+        weapons: document.getElementById('hangarSectionWeapons'),
+        support: document.getElementById('hangarSectionSupport')
+      };
+      function setActiveHangarTab(tabKey = 'all') {
+        _hangarTabButtons.forEach((btn) => {
+          const isAct = btn.getAttribute('data-hangar-tab') === tabKey;
+          btn.classList.toggle('is-active', isAct);
+          btn.setAttribute('aria-pressed', String(isAct));
+        });
+        Object.entries(_hangarSectionMap).forEach(([secKey, secEl]) => {
+          if (!secEl) return;
+          const show = tabKey === 'all' || tabKey === secKey;
+          secEl.classList.toggle('hidden', !show);
+        });
+      }
+      _hangarTabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          AudioFX.unlock();
+          AudioFX.click();
+          setActiveHangarTab(btn.getAttribute('data-hangar-tab') || 'all');
+        });
+      });
+
       document.getElementById('closeHangarBtn').addEventListener('click', () => {
         hangarOverlay.classList.add('hidden'); hangarOverlay.classList.remove('flex');
         if (state && state.midMissionDocked) {
@@ -15549,7 +15756,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       document.getElementById('resumeBtn').addEventListener('click', togglePause);
       document.getElementById('pauseBtn').addEventListener('click', togglePause);
       document.getElementById('muteBtn').addEventListener('click', () => {
-        AudioFX.unlock(); AudioFX.setMuted(!AudioFX.isMuted()); setMuteIcon(AudioFX.isMuted());
+        AudioFX.unlock();
+        AudioFX.setMuted(!AudioFX.isMuted());
+        setMuteIcon(AudioFX.isMuted());
+        settingsView.refresh();
       });
       setMuteIcon(AudioFX.isMuted());
       superBtn.addEventListener('click', () => { AudioFX.unlock(); igniteSuperState(); });
@@ -15564,12 +15774,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         };
       }
       platformBridge.onHardwareBack(() => {
-        if (state && state.mode === 'playing') {
-          togglePause();
-          return true;
-        }
         const closeable = [
           ['resetConfirmOverlay', closeResetConfirm],
+          ['settingsOverlay', () => settingsView.close()],
           ['shadowboxOverlay', closeShadowbox],
           ['leaderboardOverlay', closeLeaderboard]
         ];
@@ -15579,6 +15786,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             fn();
             return true;
           }
+        }
+        if (state && state.mode === 'playing') {
+          togglePause();
+          return true;
         }
         return false;
       });
@@ -15745,6 +15956,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const sc = INTRO_MEDIA_SLOTS.scenes[idx];
         if (!sc) { endStoryIntroToPilotSelect(); return; }
         const imgEl = document.getElementById('storySceneImg');
+        const ambientEl = document.getElementById('storySceneAmbient');
         const capWrap = document.getElementById('storyCaptionWrap');
         const stampEl = document.getElementById('storySceneStamp');
         const subEl = document.getElementById('storySceneSub');
@@ -15763,6 +15975,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (!storyIntroOverlay || storyIntroOverlay.classList.contains('hidden')) return;
           if (stampEl) stampEl.textContent = sc.stamp;
           if (subEl) subEl.textContent = sc.sub;
+          if (ambientEl) ambientEl.src = sc.img;
           if (imgEl) {
             imgEl.src = sc.img;
             void imgEl.offsetWidth; // restart keyframe animation cleanly
@@ -15818,15 +16031,28 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
       }
 
-      if (splashOverlay) {
-        splashOverlay.addEventListener('click', dismissSplashToStoryIntro);
+      const splashPlayBtn = document.getElementById('splashPlayBtn');
+      if (splashPlayBtn) {
+        splashPlayBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dismissSplashToStoryIntro();
+        });
       }
       const skipIntroBtn = document.getElementById('skipIntroBtn');
       if (skipIntroBtn) skipIntroBtn.addEventListener('click', (e) => { e.stopPropagation(); endStoryIntroToPilotSelect(); });
       window.addEventListener('keydown', (e) => {
+        const settingsOv = document.getElementById('settingsOverlay');
+        const resetOv = document.getElementById('resetConfirmOverlay');
+        if ((settingsOv && !settingsOv.classList.contains('hidden')) || (resetOv && !resetOv.classList.contains('hidden'))) {
+          return;
+        }
         if (splashOverlay && !splashOverlay.classList.contains('hidden')) {
-          dismissSplashToStoryIntro();
-        } else if (storyIntroOverlay && !storyIntroOverlay.classList.contains('hidden') && e.code === 'Escape') {
+          if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) {
+            e.preventDefault();
+            dismissSplashToStoryIntro();
+          }
+        } else if (storyIntroOverlay && !storyIntroOverlay.classList.contains('hidden') && (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter')) {
+          e.preventDefault();
           endStoryIntroToPilotSelect();
         }
       });
@@ -15959,27 +16185,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const canBuy = !isOwned && profile.credits >= ac.cost;
             const syn = getPilotAircraftSynergy(curPl, ac);
             const card = document.createElement('div');
-            card.className = `rounded-xl p-3 border flex flex-col justify-between gap-2 transition ${
-              active
-                ? 'bg-sky-500/20 border-amber-300 shadow-lg shadow-amber-400/15'
-                : (isOwned ? 'bg-slate-950/90 border-slate-700 hover:border-sky-400' : 'bg-slate-950/70 border-slate-800')
-            }`;
+            card.className = `aircraft-showcase-card rounded-xl p-3.5 flex flex-col justify-between gap-2.5 ${active ? 'is-equipped' : ''}`;
             card.innerHTML = `
               <div>
-                <div class="flex items-center justify-between mb-1.5">
-                  <span class="font-arcade text-[9px] font-black ${ac.roleColor}">${ac.role}</span>
-                  ${syn ? `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-300 border border-amber-400/50 font-black">★ SYNERGY</span>` : ''}
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <span class="font-arcade text-[10px] font-black tracking-wider ${ac.roleColor}">${ac.role}</span>
+                  ${syn ? `<span class="font-arcade text-[9px] px-2 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/50 font-black">★ SYNERGY</span>` : ''}
                 </div>
-                <div class="w-full h-20 rounded-lg bg-slate-900/90 border border-slate-800 flex items-center justify-center mb-2">
-                  <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.name}" class="w-16 h-16 object-contain ${isOwned ? '' : 'opacity-45 grayscale'}" />
+                <div class="aircraft-bay-pad w-full h-24 rounded-lg flex items-center justify-center mb-2.5">
+                  <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.name}" class="w-20 h-20 object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)] ${isOwned ? '' : 'opacity-45 grayscale'}" />
                 </div>
-                <div class="font-arcade text-xs font-black text-white">${ac.name}</div>
-                <p class="text-[10px] text-slate-300 leading-snug mt-1">${ac.desc}</p>
-                ${syn ? `<div class="mt-1.5 text-[9px] font-arcade text-amber-300 font-bold">${syn.name}: ${syn.desc}</div>` : ''}
+                <div class="font-arcade text-sm font-black text-white tracking-wide">${ac.name}</div>
+                <p class="text-[11px] text-slate-300 leading-snug mt-1">${ac.desc}</p>
+                ${syn ? `<div class="mt-2 text-[10px] font-arcade text-amber-300 font-bold leading-snug">${syn.name}: ${syn.desc}</div>` : ''}
               </div>
-              <button type="button" class="w-full py-1.5 rounded-lg font-arcade text-[10px] font-black transition cursor-pointer ${
+              <button type="button" class="w-full py-2 rounded-lg font-arcade text-[11px] font-black tracking-wider transition cursor-pointer ${
                 active
-                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
                   : (isOwned
                       ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
                       : (canBuy ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'))
@@ -16006,28 +16228,47 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           });
         }
 
-        // 1. Compact Title Screen Aircraft Bar
+        // 1. Flight Deck Illuminated Aircraft Selector Cards
         const titleGrid = document.getElementById('titleAircraftGrid');
         if (titleGrid) {
-          titleGrid.className = visibleAcs.length === 1 ? 'grid grid-cols-1 gap-1.5' : 'grid grid-cols-3 gap-1.5';
+          const isSingleAc = visibleAcs.length === 1;
+          titleGrid.className = isSingleAc
+            ? 'grid grid-cols-1 gap-2'
+            : (visibleAcs.length === 2 ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1 sm:grid-cols-3 gap-2');
           titleGrid.innerHTML = '';
           visibleAcs.forEach(ac => {
             const isOwned = owned.includes(ac.id);
             const active = ac.id === curAc.id;
+            const syn = getPilotAircraftSynergy(curPl, ac);
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = `rounded-lg p-1.5 border font-arcade text-left transition cursor-pointer flex items-center gap-1.5 ${
-              active
-                ? 'bg-amber-400/25 border-amber-300 text-white shadow-md'
-                : (isOwned ? 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-sky-400' : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-amber-500/50')
-            }`;
-            btn.innerHTML = `
-              <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.short}" class="w-7 h-7 object-contain shrink-0 ${isOwned ? '' : 'opacity-45 grayscale'}" />
-              <div class="min-w-0">
-                <div class="text-[9px] font-black truncate">${ac.short}</div>
-                <div class="text-[7px] ${isOwned ? ac.roleColor : 'text-amber-400'} truncate">${isOwned ? ac.role : `LOCKED • ${ac.cost} CR`}</div>
-              </div>
-            `;
+            if (isSingleAc) {
+              btn.className = `aircraft-showcase-card rounded-xl p-3.5 font-arcade text-left cursor-pointer flex items-center gap-4 ${active ? 'is-equipped' : ''}`;
+              btn.innerHTML = `
+                <div class="aircraft-bay-pad w-20 h-20 rounded-xl flex items-center justify-center shrink-0">
+                  <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.name}" class="w-16 h-16 object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.7)] ${isOwned ? '' : 'opacity-45 grayscale'}" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="text-sm font-black text-white tracking-wide">${ac.name}</div>
+                    ${syn ? `<span class="text-[9px] px-2 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/50 font-black">${syn.name}</span>` : ''}
+                  </div>
+                  <div class="text-[10px] font-bold mt-0.5 ${isOwned ? ac.roleColor : 'text-amber-300'}">${isOwned ? ac.role : `LOCKED • ${ac.cost} CR`}</div>
+                  <p class="font-sans text-xs text-slate-300 leading-snug mt-1.5">${ac.desc}</p>
+                </div>
+              `;
+            } else {
+              btn.className = `aircraft-showcase-card rounded-xl p-2 font-arcade text-left cursor-pointer flex items-center gap-2.5 ${active ? 'is-equipped' : ''}`;
+              btn.innerHTML = `
+                <div class="aircraft-bay-pad w-12 h-12 rounded-lg flex items-center justify-center shrink-0">
+                  <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.short}" class="w-10 h-10 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.65)] ${isOwned ? '' : 'opacity-45 grayscale'}" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[11px] font-black text-white leading-tight">${ac.short}</div>
+                  <div class="text-[9px] font-bold mt-0.5 leading-tight ${isOwned ? ac.roleColor : 'text-amber-300'}">${isOwned ? ac.role : `LOCKED • ${ac.cost} CR`}</div>
+                </div>
+              `;
+            }
             btn.addEventListener('click', () => {
               if (isOwned) {
                 profile.selectedAircraft = ac.id;
@@ -16042,33 +16283,37 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           });
         }
 
-        // 2. Full Hangar Aircraft Bay Cards (Buy / Equip!)
+        // 2. Full Hangar Aircraft Showcase Bay Cards (Buy / Equip!)
         const hangarGrid = document.getElementById('hangarAircraftGrid');
         if (hangarGrid) {
-          hangarGrid.className = visibleAcs.length === 1 ? 'grid grid-cols-1 sm:max-w-xs gap-2' : 'grid grid-cols-1 sm:grid-cols-3 gap-2';
+          hangarGrid.className = visibleAcs.length === 1
+            ? 'grid grid-cols-1 sm:max-w-md gap-3'
+            : 'grid grid-cols-1 md:grid-cols-3 gap-3';
           hangarGrid.innerHTML = '';
           visibleAcs.forEach(ac => {
             const isOwned = owned.includes(ac.id);
             const active = ac.id === curAc.id;
             const canBuy = !isOwned && profile.credits >= ac.cost;
+            const syn = getPilotAircraftSynergy(curPl, ac);
             const card = document.createElement('div');
-            card.className = `rounded-xl p-2.5 border flex flex-col justify-between gap-2 ${
-              active ? 'bg-sky-950/60 border-amber-300 shadow-md' : 'bg-slate-950/85 border-slate-700/80'
-            }`;
+            card.className = `aircraft-showcase-card rounded-xl p-3.5 flex flex-col justify-between gap-3 ${active ? 'is-equipped' : ''}`;
             card.innerHTML = `
-              <div class="flex items-center gap-2.5">
-                <div class="w-12 h-12 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
-                  <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.name}" class="w-10 h-10 object-contain" />
+              <div class="flex items-start gap-3">
+                <div class="aircraft-bay-pad w-16 h-16 rounded-xl flex items-center justify-center shrink-0">
+                  <img src="${SPRITE_URLS[ac.sprite]}" alt="${ac.name}" class="w-14 h-14 object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.7)] ${isOwned ? '' : 'opacity-45 grayscale'}" />
                 </div>
-                <div class="min-w-0">
-                  <div class="font-arcade text-[11px] font-black text-white truncate">${ac.name}</div>
-                  <div class="font-arcade text-[8px] font-bold ${ac.roleColor}">${ac.role}</div>
-                  <div class="text-[10px] text-slate-300 leading-snug mt-0.5">${ac.desc}</div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-1.5 flex-wrap">
+                    <div class="font-arcade text-xs font-black text-white">${ac.name}</div>
+                    ${syn ? `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/50 font-black">★ SYNERGY</span>` : ''}
+                  </div>
+                  <div class="font-arcade text-[10px] font-bold mt-0.5 ${ac.roleColor}">${ac.role}</div>
+                  <div class="text-[11px] text-slate-300 leading-snug mt-1">${ac.desc}</div>
                 </div>
               </div>
-              <button class="w-full py-1.5 rounded-lg font-arcade text-[10px] font-black transition cursor-pointer ${
+              <button type="button" class="w-full py-2 rounded-lg font-arcade text-[11px] font-black tracking-wider transition cursor-pointer ${
                 active
-                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
                   : (isOwned
                       ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
                       : (canBuy ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'))
@@ -16197,7 +16442,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state = createInitialState('title');
         refreshRecordLine();
         syncControlSchemeUI(true);
-        lastTime = performance.now();
+        lastTime = null;
         simAccum = 0;
         if (animFrameId) cancelAnimationFrame(animFrameId);
         animFrameId = requestAnimationFrame(loop);
