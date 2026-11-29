@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-B65fZmpz.js"></script>
-  <link rel="stylesheet" crossorigin href="./bundle/index-CaXeNBXG.css">
+  <script type="module" crossorigin src="./bundle/index-DVLdDZiW.js"></script>
+  <link rel="stylesheet" crossorigin href="./bundle/index-DvRMf9ZD.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -138,9 +138,6 @@
         <div id="storyObjSub" class="text-[9px] sm:text-[10px] text-sky-200 font-semibold mt-0.5 truncate">Follow the cyan waypoint &amp; clear the MiG-28s off Cougar's six!</div>
       </div>
     </div>
-    <button id="skipCutsceneBtn" type="button" class="hidden fixed top-3 right-3 z-50 px-3 py-1.5 rounded-lg font-arcade text-[9px] font-black text-amber-200 bg-slate-950/85 hover:bg-slate-800 border border-amber-400/60 cursor-pointer pointer-events-auto">
-      SKIP SCENE ▶
-    </button>
 
     <!-- Center Callout Banner (slim) -->
     <div id="bannerToast" class="self-center -mt-auto mb-auto transition-all duration-300 opacity-0 -translate-y-2 pointer-events-none">
@@ -184,7 +181,7 @@
 
     <!-- Bottom Bar: Ultra-Slim Action Strip -->
     <div class="flex items-end justify-between gap-1.5 pb-0.5">
-      <div id="weaponsHud" class="cockpit-panel rounded-lg px-2 py-1 hidden sm:flex items-center gap-1.5 pointer-events-auto max-w-[220px] overflow-x-auto text-[10px]">
+      <div id="weaponsHud" class="cockpit-panel rounded-lg px-2 py-1 hidden sm:flex items-center gap-1.5 pointer-events-auto max-w-[240px] lg:max-w-[420px] overflow-x-auto text-[10px]">
       </div>
 
       <div class="mx-auto sm:mx-0 flex items-center gap-1.5 pointer-events-auto">
@@ -489,12 +486,12 @@
         <button id="selectStoryModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-amber-500/60 hover:border-amber-300">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">CH.1 PREVIEW</span>
+              <span class="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">6 MISSIONS + 3 ARCADE</span>
               <span class="font-arcade text-[10px] text-amber-300 font-bold">LTJG MAVERICK</span>
             </div>
             <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-amber-200 transition">★ STORY MODE</div>
             <p class="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
-              Guided narrative missions inspired by <strong class="text-amber-200">1986 Naval Aviation</strong>: scripted loadouts, live UHF banter, and retro arcade intermission mini-games.
+              Full 6-mission narrative campaign from <strong class="text-amber-200">USS Enterprise to Area 51</strong>: scripted loadouts, live UHF banter, campaign medals, and 3 retro arcade intermissions.
             </p>
           </div>
           <div class="pt-3 border-t border-amber-400/30 font-arcade text-[11px] font-black text-amber-300 tracking-wider flex items-center justify-between">
@@ -523,61 +520,89 @@
     </div>
   </div>
 
-  <!-- STORY MODE CAMPAIGN HUB (MAVERICK NARRATIVE DOSSIER) -->
+  <!-- STORY MODE CAMPAIGN HUB (WIDESCREEN 9-CHAPTER NARRATIVE DOSSIER) -->
   <div id="storyHubOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-3 sm:p-5 bg-slate-950/88 backdrop-blur-md">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border-amber-400/65 my-auto">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-700/80">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-5xl w-full p-5 sm:p-7 shadow-2xl border-amber-400/65 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-700/80">
         <div>
-          <div class="inline-block px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 font-arcade text-[10px] font-bold tracking-widest mb-1">
-            ★ STORY MODE • TOP GUN NARRATIVE CAMPAIGN
+          <div class="inline-block px-2.5 py-0.5 rounded-md bg-amber-500/18 border border-amber-400/55 text-amber-300 font-arcade text-[10px] font-bold tracking-widest mb-1.5">
+            ★ STORY MODE • 1986 NAVAL AVIATION CAMPAIGN
           </div>
-          <h2 class="font-stencil text-2xl sm:text-3xl topgun-chrome leading-tight">MAVERICK'S FLIGHT LOG</h2>
+          <h2 class="font-stencil text-2xl sm:text-4xl topgun-chrome leading-none">MAVERICK'S FLIGHT LOG</h2>
         </div>
-        <button id="storyBackToModesBtn" type="button" class="btn-navy px-3 py-1.5 rounded-xl font-arcade text-[10px] font-black text-sky-200 border transition cursor-pointer">
-          ⇄ MODE SELECT
-        </button>
+        <div class="flex items-center gap-2">
+          <button id="openSettingsStoryBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 cursor-pointer inline-flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
+            <span>SETTINGS</span>
+          </button>
+          <button id="storyBackToModesBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 border transition cursor-pointer">
+            ⇄ MODE SELECT
+          </button>
+        </div>
       </div>
 
-      <!-- Locked Pilot Banner: LTJG MAVERICK -->
-      <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-slate-950/90 border border-amber-400/45 p-3">
-        <div class="flex items-center gap-3 min-w-0">
-          <img id="storyMavPortrait" src="" alt="Maverick" class="w-12 h-12 rounded-xl bg-slate-900 border border-amber-400/60 object-contain shrink-0" />
+      <!-- Campaign Dossier Status Header -->
+      <div class="mfd-card mb-5 rounded-xl p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 border-amber-400/45">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <img id="storyMavPortrait" src="" alt="Maverick" class="w-14 h-14 rounded-xl bg-slate-900 border border-amber-400/60 object-contain shrink-0 p-0.5" />
           <div class="min-w-0">
-            <div class="font-arcade text-xs font-black text-white">LTJG PETE "MAVERICK" MITCHELL <span class="text-amber-300">• VF-1</span></div>
-            <div class="text-[11px] text-slate-300 mt-0.5">Scripted story aircraft &amp; ordnance loadouts • No zone grinding • Retro arcade intermissions</div>
+            <div class="font-arcade text-xs sm:text-sm font-black text-white">LTJG PETE "MAVERICK" MITCHELL <span class="text-amber-300">• VF-1 WOLFPACK</span></div>
+            <div class="text-xs text-slate-300 mt-0.5">6 scripted naval sorties + 3 retro arcade intermissions • Clear all 6 to unlock the permanent TOPGUN TROPHY</div>
           </div>
         </div>
-        <span id="storyProgressPill" class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 font-arcade text-[9px] font-black text-amber-300 shrink-0">0/1 CLEARED</span>
+        <div class="md:min-w-[240px] shrink-0">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span id="storyProgressPill" class="px-2.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/55 font-arcade text-[9.5px] font-black text-amber-200">0/6 MISSIONS</span>
+            <span id="storyMedalsPill" class="font-arcade text-[9.5px] font-bold text-emerald-300">★ 0/9 MEDALS</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-950 border border-slate-700/80 overflow-hidden">
+            <div id="storyProgressBar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
       </div>
 
-      <!-- Chapter Cards List -->
-      <div id="storyChaptersList" class="flex flex-col gap-2.5 mb-4"></div>
-
-
+      <!-- Full 9-Chapter Dossier Grid (Unlocked + Classified Roadmap) -->
+      <div id="storyChaptersList" class="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-2"></div>
     </div>
   </div>
 
-  <!-- STORY MISSION COMPLETE / MINI-GAME RESULT MODAL -->
+  <!-- STORY MISSION COMPLETE / FAILED / MINI-GAME RESULT MODAL -->
   <div id="storyResultOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/88 backdrop-blur-md">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-md w-full p-6 text-center shadow-2xl border-amber-400/75 my-auto">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-6 text-center shadow-2xl border-amber-400/75 my-auto">
       <div id="storyResultBadge" class="inline-block px-3 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 font-arcade text-[10px] font-black tracking-widest mb-2">
         ★ MISSION ACCOMPLISHED ★
       </div>
+      <div id="storyResultRankBadge" class="hidden mb-2">
+        <span id="storyResultRankText" class="inline-block px-3 py-1 rounded-lg bg-amber-400/20 border border-amber-300 font-arcade text-xs font-black text-amber-200 tracking-widest">★ GOLD ACE ★</span>
+      </div>
       <h2 id="storyResultTitle" class="font-stencil text-2xl sm:text-3xl topgun-chrome leading-tight mb-2">CONTACT MiG-28 CLEARED!</h2>
-      <p id="storyResultDesc" class="text-xs text-slate-200 leading-relaxed mb-4"></p>
-      <div id="storyResultStats" class="rounded-xl bg-slate-950/85 border border-slate-700/80 p-3 mb-4 font-arcade text-[10px] text-amber-200"></div>
+      <p id="storyResultDesc" class="text-xs sm:text-sm text-slate-200 leading-relaxed mb-4"></p>
+      <div id="storyResultStats" class="rounded-xl bg-slate-950/85 border border-slate-700/80 p-3 mb-4 font-arcade text-[10px] text-amber-200 leading-relaxed"></div>
       <div class="flex flex-col gap-2">
         <button id="storyResultPrimaryBtn" type="button" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs sm:text-sm font-black tracking-widest cursor-pointer transition">
           CONTINUE ▶
         </button>
-        <button id="storyResultHubBtn" type="button" class="btn-navy w-full py-2.5 rounded-xl font-arcade text-xs font-bold text-slate-200 border cursor-pointer transition">
-          STORY CAMPAIGN HUB
-        </button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="storyResultReplayBtn" type="button" class="hidden btn-emerald w-full py-2.5 rounded-xl font-arcade text-[11px] font-black text-emerald-100 border cursor-pointer transition">
+            ↺ REPLAY CHAPTER
+          </button>
+          <button id="storyResultHubBtn" type="button" class="btn-navy w-full py-2.5 rounded-xl font-arcade text-[11px] font-bold text-slate-200 border cursor-pointer transition">
+            STORY CAMPAIGN HUB
+          </button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- MOBILE CONTROLS FOR GPZ900R NINJA MINI-GAME (Shown only while racing) -->
+  <!-- ROOT-LEVEL CUTSCENE SKIP & MINI-GAME EXIT CONTROLS (Always visible when #hudLayer is hidden) -->
+  <button id="skipCutsceneBtn" type="button" class="hidden fixed top-3 right-3 z-50 px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black text-amber-200 bg-slate-950/90 hover:bg-slate-800 border border-amber-400/70 shadow-lg cursor-pointer pointer-events-auto">
+    SKIP SCENE ▶
+  </button>
+  <button id="minigameExitBtn" type="button" class="hidden fixed top-3 left-3 z-50 px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black text-slate-200 bg-slate-950/90 hover:border-amber-300/80 hover:text-amber-200 border border-slate-600/80 shadow-lg cursor-pointer pointer-events-auto">
+    ✕ STORY HUB
+  </button>
+
+  <!-- MOBILE CONTROLS FOR GPZ900R NINJA / VOLLEYBALL MINI-GAMES (Shown only while playing) -->
   <div id="ninjaControlsHud" class="hidden fixed inset-x-0 bottom-3 z-30 px-4 flex items-center justify-between pointer-events-none">
     <div class="flex items-center gap-2 pointer-events-auto">
       <button id="ninjaLeftBtn" type="button" class="cockpit-panel rounded-xl px-4 py-3 font-arcade text-sm font-black text-white border-sky-400/60 active:scale-95">◀</button>
