@@ -223,8 +223,8 @@ export const STAGE_BOSSES = {
     key: 'bear', bossMusic: 'boss_air1',
     title: 'STAGE 1 BOSS • Tu-95MS "BEAR-H" COMMAND BOMBER',
     shortName: 'Tu-95 "BEAR-H"',
-    sprite: 'bear',
-    hp: 4600, speed: 70, r: 58, drawSize: 162, fireRate: 1.18,
+    sprite: 'bearBoss',
+    hp: 2600, speed: 42, r: 102, drawSize: 356, fireRate: 1.25,
     killsNeeded: 68, score: 3600, xp: 180, crDrop: 240, intelDrop: 2, partDrop: 3,
     relicId: 'bear_transponder'
   },

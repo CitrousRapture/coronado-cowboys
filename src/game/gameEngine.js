@@ -77,7 +77,25 @@ import {
   selectNearestEnemies,
   clearBulletsInRadius
 } from "../engine/entityUtils.js";
+import {
+  BEAR_BOSS_CONFIG,
+  initBearBossState,
+  syncBearTurretWorldPositions,
+  getAliveBearTurrets,
+  getTurretDamageStage,
+  getBearHullDamageStage,
+  findClosestLivingBearTurret,
+  resolveBearHit,
+  stepBearBossBehavior,
+  computeBearDeathPose
+} from "../engine/bearBossSystem.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
+import {
+  drawBearBossVisuals,
+  drawBearFlatSpinVortex,
+  drawDitchedBearLandmark,
+  drawBearDeathCinematic
+} from "../vfx/bearBossRenderer.js";
 import {
   THEATER_PALETTES,
   MAPS,
@@ -425,6 +443,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         carrier: "assets/sprite_carrier.png",
         carrierNight: "assets/sprite_carrier_night.png",
         bear: "assets/sprite_bear.png",
+        bearBoss: "assets/sprite_bear_boss.png",
+        bearEnraged: "assets/sprite_bear_enraged.png",
+        bearDitched: "assets/sprite_bear_ditched.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -1275,6 +1296,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         afterburner: false,
         missiles: false,
         altitude: false,
+        ballisticManeuver: false,
         superState: false,
         vertrep: false,
         skyhook: false
@@ -1285,25 +1307,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let radioCommBlocking = false;
       const radioCommQueue = [];
 
-      // Level 1 Tutorial Progression Order:
-      // Z1: HARD DECK -> Z1 BOSS: STAND-OFF MISSILES (FREE RTB FIT) -> Z3: AFTERBURNER -> Z4: SUPER MODE!
+      // Level 1 Progression Order:
+      // Z1 Air-Only -> Z1 Bear Spawns: AFTERBURNER -> Z1 Bear Down: ALTITUDE SWAP (HARD DECK) + MISSILES -> Z4: SUPER MODE!
       const SESSION_MILESTONES = [
         {
-          key: 'altitude', zoneReq: 1, zoneKillsReq: 38, shortLabel: 'HARD DECK', blocking: true,
-          portrait: 'iceman', sender: 'UHF 305.2 • LT "ICEMAN" — FLIGHT LEAD',
-          line: () => {
-            const bm = getBallisticManeuver(getSelectedAircraftCfg().id);
-            return `"Tu-95 Bear closing on the fleet! Vertical vectoring authorized. Press E or tap ALT to swap between Angels 20 & Hard Deck. PRO TIP: Swap altitude right next to a bogey to trigger ${bm.name}: ${bm.shortDesc}"`;
-          },
-          badge: () => '★ UNLOCKED: HARD DECK / ALTITUDE SWAP (E / TAP JET)'
-        },
-
-        {
-          key: 'afterburner', zoneReq: 3, zoneKillsReq: 68, shortLabel: 'BURNER', blocking: true,
+          key: 'afterburner', zoneReq: 1, zoneKillsReq: 68, shortLabel: 'BURNER', blocking: true,
           portrait: 'viper', sender: 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
-          line: () => getSelectedAircraftCfg().hasAfterburner
-            ? `"Buran-X space plane incoming—fast and lethal! You're cleared to light the cans. Hold SHIFT or the Burner button to punch through Mach and outflank it!"`
-            : `"Buran-X space plane incoming! Mil-Power Overdrive is cleared—hold SHIFT or the Overdrive button to surge past its barrage!"`,
+          line: () => `"I know she looks like a big fat slow ugly commie Bear, and it is, but rumors are she can really move when pissed off."`,
           badge: () => getSelectedAircraftCfg().hasAfterburner
             ? '★ UNLOCKED: AFTERBURNER (HOLD SHIFT / BURNER BTN)'
             : '★ UNLOCKED: MIL-POWER OVERDRIVE (HOLD SHIFT / BTN)'
@@ -1313,7 +1323,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           portrait: 'viper', sender: 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
           line: () => {
             const sName = (getSelectedAircraftCfg().superName || '★ INVERTED').replace(/^★\s*/, '');
-            return `"Kosmos-86 orbital platform detected—throwing everything at us! Full squadron authority granted: build 100% Burn + 10× streak, then Space for ${sName}!"`;
+            return `"Kosmos-86 orbital platform detected, throwing everything at us! Full squadron authority granted: build 100% Burn + 10× streak, then Space for ${sName}!"`;
           },
           badge: () => `★ UNLOCKED: ${(getSelectedAircraftCfg().superName || '★ INVERTED').replace(/^★\s*/, '')} (SPACE / SUPER BTN)`
         }
@@ -1783,6 +1793,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           texaco: null,
           texacoCd: 26,
           discoveries: [],
+          worldLandmarks: (_ms && Array.isArray(_ms.worldLandmarks)) ? _ms.worldLandmarks.map(l => ({ ...l })) : [],
+          bearDeathSeq: null,
           discoveryCd: 14,
           inSquall: false,
           sonobuoys: [],
@@ -2216,6 +2228,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             superCount: state.superCount || 0,
             zoneKills: { ...(state.zoneKills || { 1: 0, 2: 0, 3: 0, 4: 0 }) },
             bossDefeatedStages: { ...(state.bossDefeatedStages || {}) },
+            worldLandmarks: Array.isArray(state.worldLandmarks) ? state.worldLandmarks.map(l => ({ ...l })) : [],
             surfaceBossDefeatedStages: { ...(state.surfaceBossDefeatedStages || {}) },
             weapons: { ...state.player.weapons },
             level: state.player.level || 1,
@@ -3144,15 +3157,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.planeSwap(next === 1);
         spawnRing(p.x, p.y, PLANE_CFG[next].color, 18, 54, next);
         addFloatingText(p.x, p.y - 26, PLANE_CFG[next].name, PLANE_CFG[next].color, 11);
-        // Per-aircraft altitude-swap active attack (only F-14A keeps "GOING BALLISTIC")
+        // Per-aircraft altitude-swap active attack (disabled at initial altitude unlock; enabled once ballisticManeuver unlocks)
         const _acSwap = getSelectedAircraftCfg();
-        const ballisticPlan = computeBallisticPlan({
-          aircraftId: _acSwap.id,
-          player: p,
-          enemies: state.enemies,
-          enemyBullets: state.enemyBullets,
-          nextPlane: next
-        });
+        const ballisticPlan = sessionUnlocks.ballisticManeuver
+          ? computeBallisticPlan({
+              aircraftId: _acSwap.id,
+              player: p,
+              enemies: state.enemies,
+              enemyBullets: state.enemyBullets,
+              nextPlane: next
+            })
+          : { triggered: false };
 
         if (ballisticPlan.triggered) {
           AudioFX.goingBallistic(_acSwap.id);
@@ -3452,6 +3467,184 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.explode(true);
       }
 
+      function setCinematicHudVisible(visible) {
+        const hudEl = document.getElementById('hudLayer');
+        const bossEl = document.getElementById('bossHudBar');
+        const dpadEl = document.getElementById('mobileGunDpad');
+        const bannerEl = document.getElementById('bannerToast');
+        const vis = visible ? '' : 'hidden';
+        if (hudEl) hudEl.style.visibility = vis;
+        if (bossEl) bossEl.style.visibility = vis;
+        if (dpadEl) dpadEl.style.visibility = vis;
+        if (bannerEl) bannerEl.style.visibility = vis;
+      }
+
+      function applyDamageToBearAt(bear, dmg, hitX, hitY, hitRadius = 18, hitKind = 'gun', explicitTurret = null) {
+        if (!bear || !bear.isMultiPartBear) {
+          damageEnemy(bear, dmg, false, hitKind);
+          return { ricochet: false };
+        }
+        const res = resolveBearHit(bear, { hitX, hitY, hitRadius, dmg, explicitTurret });
+        if (res.ricochet) {
+          AudioFX.ricochet();
+          const rx = hitX !== null && hitX !== undefined ? hitX : bear.x;
+          const ry = hitY !== null && hitY !== undefined ? hitY : bear.y;
+          for (let k = 0; k < 4; k++) {
+            const sa = Math.random() * Math.PI * 2;
+            const spd = 120 + Math.random() * 140;
+            pushParticle({
+              kind: 'spark',
+              x: rx, y: ry, plane: bear.plane,
+              vx: Math.cos(sa) * spd, vy: Math.sin(sa) * spd,
+              life: 0.22, maxLife: 0.22, size: 2.2,
+              color: k % 2 === 0 ? '#ffffff' : '#cbd5e1'
+            });
+          }
+          if (bear.bearSys && bear.bearSys.ricochetCueCd <= 0) {
+            bear.bearSys.ricochetCueCd = 1.65;
+            addFloatingText(rx, ry - 20, 'ARMORED! HIT TURRETS', '#cbd5e1', 10);
+          }
+          return res;
+        }
+        if (res.target === 'turret' && res.turret) {
+          const t = res.turret;
+          AudioFX.hit(hitKind);
+          for (let k = 0; k < 3; k++) {
+            const sa = Math.random() * Math.PI * 2;
+            pushParticle({
+              kind: 'spark',
+              x: t.wx, y: t.wy, plane: bear.plane,
+              vx: Math.cos(sa) * 110, vy: Math.sin(sa) * 110,
+              life: 0.18, maxLife: 0.18, size: 2.0, color: '#fde047'
+            });
+          }
+          if (res.destroyedNow) {
+            spawnExplosion(t.wx, t.wy, bear.plane, '#f97316', 26, true);
+            spawnRing(t.wx, t.wy, '#fde047', 12, 95, bear.plane);
+            AudioFX.explode(true);
+            state.screenShake = Math.max(state.screenShake || 0, 14);
+            addFloatingText(t.wx, t.wy - 26, `${t.label} DESTROYED!`, '#fde047', 12);
+          }
+          if (res.allTurretsDown) {
+            // MAMA BEAR ENRAGED PHASE! Zero projectiles, crimson sprite, high-speed chase!
+            state.enemyBullets.length = 0;
+            bear.bossPhase = 3;
+            AudioFX.bossPhaseHorn();
+            state.screenShake = 20;
+            spawnRing(bear.x, bear.y, '#ef4444', 24, 290, bear.plane);
+            spawnRing(bear.x, bear.y, '#fde047', 16, 210, bear.plane);
+            showBanner(BEAR_BOSS_CONFIG.enrageBannerText, 'border-rose-500 text-rose-200');
+            addFloatingText(bear.x, bear.y - 64, 'MAMA BEAR ENRAGED!', '#fb7185', 15);
+          }
+          return res;
+        }
+        // Enraged MAMA BEAR main hull hit
+        damageEnemy(bear, res.appliedDmg, false, hitKind);
+        return res;
+      }
+
+      function startBearDeathCinematic(bear) {
+        if (!state || !bear) return;
+        const p = state.player;
+        if (p) p.flatSpin = null;
+        state.mode = 'boss_death_cinematic';
+        state.enemyBullets.length = 0;
+        // Clear other enemies so the ditching sequence plays cleanly
+        state.enemies.length = 0;
+        state.bullets.length = 0;
+        state.floatingTexts.length = 0;
+        state.screenShake = 18;
+        setCinematicHudVisible(false);
+        AudioFX.explode(true);
+        AudioFX.bossVictoryFanfare();
+        state.bearDeathSeq = {
+          elapsed: 0,
+          duration: BEAR_BOSS_CONFIG.deathSequence.durationSec,
+          startX: bear.x,
+          startY: bear.y,
+          startAngle: bear.angle || 0,
+          drawSize: bear.drawSize || BEAR_BOSS_CONFIG.drawSize,
+          bossCfg: bear.bossCfg,
+          bossStageLvl: bear.bossStageLvl || 1,
+          splashPlayed: false,
+          expTimer: 0.05,
+          smokeTimer: 0
+        };
+      }
+
+      function finishBearDeathCinematic() {
+        const seq = state && state.bearDeathSeq;
+        if (!seq) return;
+        const pose = computeBearDeathPose({ ...seq, elapsed: seq.duration });
+        state.bearDeathSeq = null;
+        state.mode = 'playing';
+        setCinematicHudVisible(true);
+
+        // Permanently place the bespoke Ditched Bear landmark on the sea surface (Hard Deck)
+        if (!state.worldLandmarks) state.worldLandmarks = [];
+        state.worldLandmarks.push({
+          id: 'ditched_bear',
+          kind: 'ditched_bear',
+          x: pose.crashX,
+          y: pose.crashY,
+          plane: 0,
+          drawSize: BEAR_BOSS_CONFIG.ditchedLandmark.drawSize,
+          proximityRadius: BEAR_BOSS_CONFIG.ditchedLandmark.proximityRadius,
+          eventHookReady: true,
+          nearPlayer: false
+        });
+
+        // Mark Zone 1 Bear defeated and restore ocean patrol BGM
+        state.bossDefeatedStages[1] = true;
+        AudioFX.playTrack(getCurrentMap().theme, false, null);
+
+        // Drop Bear-H rewards & Black-Box Transponder relic cleanly near the player
+        const p = state.player;
+        const cfg = seq.bossCfg || getStageBossCfg(1);
+        const dropX = p.x + Math.cos(p.heading) * 60;
+        const dropY = p.y + Math.sin(p.heading) * 60;
+        addCareerXP(45);
+        recordDirectorKill(state.spawnDirector, 3);
+        state.score += (cfg && cfg.score) || 3600;
+        state.kills += 1;
+        state.zoneKills[1] = (state.zoneKills[1] || 0) + 1;
+        if (cfg) {
+          state.pickups.push({ kind: 'credit', x: dropX - 24, y: dropY, plane: p.plane, val: cfg.crDrop || 240, r: 10, life: 45 });
+          for (let k = 0; k < (cfg.intelDrop || 2); k++) {
+            state.pickups.push({ kind: 'intel', x: dropX + (k - 0.5) * 28, y: dropY - 18, plane: p.plane, val: 1, r: 10, life: 45 });
+          }
+          for (let k = 0; k < (cfg.partDrop || 3); k++) {
+            state.pickups.push({ kind: 'part', x: dropX + (k - 1) * 24, y: dropY + 18, plane: p.plane, val: 1, r: 10, life: 45 });
+          }
+          const relicId = cfg.relicId;
+          if (relicId && BOSS_RELICS[relicId] && !(state.relics && state.relics[relicId])) {
+            state.pickups.push({ kind: 'boss_relic', relicId, x: dropX, y: dropY - 10, plane: p.plane, val: 1, r: 16, life: 65 });
+          }
+        }
+
+        // Unlock Missiles Tree & Altitude Swap (Hard Deck) now that the Bear is down!
+        const firstMissileUnlock = !profile.missilesTreeUnlocked;
+        profile.missilesTreeUnlocked = true;
+        sessionUnlocks.missiles = true;
+        if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
+          profile.freeMissilePick = true;
+          saveProfile();
+        }
+
+        // Unlock Altitude Swap (Hard Deck) with Der Schnitzel cooldown warning; keep Going Ballistic bonuses disabled for now
+        sessionUnlocks.altitude = true;
+        sessionUnlocks.ballisticManeuver = false;
+        syncUnlockHud();
+        showBanner('★ ALTITUDE SWAP UNLOCKED! HARD DECK HOSTILES DETECTED! ★', 'border-amber-400 text-amber-200');
+        queueInstructorNote(
+          'iceman',
+          'UHF 305.2 • LT "ICEMAN" — FLIGHT LEAD',
+          `"Tally-Ho great work on the Bear, you really stuffed her good! We've got a whole new can of worms down low you'd better take a look at. Press E or tap ALT to drop to Hard Deck (slows the altitude you leave to near-stasis). Remember dude, you can't just be spamming this one... last time you yakked all over the VFDs and the entire cockpit smelled like Der Schnitzel for the rest of the hop."`,
+          '★ UNLOCKED: HARD DECK / ALTITUDE SWAP (E / ALT BTN) ★',
+          true
+        );
+      }
+
       function spawnStageBoss(stageLvl) {
         const cfg = getStageBossCfg(stageLvl);
         if (!cfg) return;
@@ -3470,7 +3663,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const y = clamped.y;
         const plane = 1;
 
-        state.enemies.push({
+        const bossObj = {
           id: Math.random(),
           type: 'boss',
           isSurface: false, isNaval: false,
@@ -3488,7 +3681,29 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           angle: Math.atan2(p.y - y, p.x - x),
           spinAngle: 0,
           lootMult: 1 + stageLvl * 0.8
-        });
+        };
+
+        if (cfg.key === 'bear') {
+          // Cruise perpendicular to radial vector so the Bear sweeps majestically instead of pointing straight at player
+          bossObj.angle = Math.atan2(y, x) + (Math.random() < 0.5 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          initBearBossState(bossObj);
+          // Unlock Afterburner right when the Tu-95 Bear shows up!
+          if (!sessionUnlocks.afterburner) {
+            sessionUnlocks.afterburner = true;
+            syncUnlockHud();
+            queueInstructorNote(
+              'viper',
+              'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+              `"I know she looks like a big fat slow ugly commie Bear, and it is, but rumors are she can really move when pissed off."`,
+              getSelectedAircraftCfg().hasAfterburner
+                ? '★ UNLOCKED: AFTERBURNER (HOLD SHIFT / BURNER BTN)'
+                : '★ UNLOCKED: MIL-POWER OVERDRIVE (HOLD SHIFT / BTN)',
+              true
+            );
+          }
+        }
+
+        state.enemies.push(bossObj);
 
         AudioFX.armed();
         showBanner(`⚠ BOSS ENCOUNTER • ${cfg.title} ⚠`, 'border-rose-500 text-rose-300');
@@ -4208,12 +4423,38 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 const jy = (Math.random() - 0.5) * 10;
                 const startX = muzX;
                 const startY = muzY;
-                const endX = tgt.x + jx;
-                const endY = tgt.y + jy;
+                let endX = tgt.x + jx;
+                let endY = tgt.y + jy;
 
                 const shotDmg = baseShotDmg * (_tb.hasSapheiSplash && tgt.type === 'boss' ? 1.35 : 1.0);
                 const preHp = tgt.hp;
-                damageEnemy(tgt, shotDmg);
+                if (tgt.isMultiPartBear && tgt.bearSys && !tgt.bearSys.enraged) {
+                  let aimedTurret = null;
+                  if (isManualFire) {
+                    if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                      // Directional cone: lock closest living turret to player
+                      aimedTurret = findClosestLivingBearTurret(tgt, p.x, p.y, Infinity);
+                    } else {
+                      // Mouse / Cracked Drone pipper: hit turret under pipper, or ricochet if aiming at armored hull
+                      aimedTurret = findClosestLivingBearTurret(tgt, _aimW.worldX, _aimW.worldY, 44);
+                    }
+                  } else {
+                    // Auto-guns: target closest living turret
+                    aimedTurret = findClosestLivingBearTurret(tgt, p.x, p.y, gunR + 60);
+                  }
+                  if (aimedTurret) {
+                    endX = aimedTurret.wx + jx * 0.45;
+                    endY = aimedTurret.wy + jy * 0.45;
+                    applyDamageToBearAt(tgt, shotDmg, endX, endY, 22, 'gun', aimedTurret);
+                  } else {
+                    const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
+                    const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
+                    endX = rx; endY = ry;
+                    applyDamageToBearAt(tgt, shotDmg, rx, ry, 10, 'gun', null);
+                  }
+                } else {
+                  damageEnemy(tgt, shotDmg);
+                }
                 if (preHp > 0 && tgt.hp <= 0 && _tb.hasGunOverclock) {
                   p.gunFrenzyStacks = Math.min(12, (p.gunFrenzyStacks || 0) + 1);
                   p.gunFrenzyTimer = 5.5;
@@ -4541,6 +4782,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
         if (e.hp <= 0) return;
+        if (e.isMultiPartBear && e.bearSys && e.bearSys.hullProtected && getAliveBearTurrets(e).length > 0) {
+          AudioFX.ricochet();
+          return;
+        }
         const ac = getSelectedAircraftCfg();
         const syn = getPilotAircraftSynergy();
         const pt = getPilotTalentBonuses();
@@ -4649,8 +4894,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
         }
-        if (e.hp <= 0) killEnemy(e);
-        else AudioFX.hit(hitKind);
+        if (e.hp <= 0) {
+          if (e.isMultiPartBear) {
+            startBearDeathCinematic(e);
+            return;
+          }
+          killEnemy(e);
+        } else {
+          AudioFX.hit(hitKind);
+        }
       }
 
       function killEnemy(e) {
@@ -4695,13 +4947,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const z1BearCfg = getStageBossCfg(1);
             const noAirBossActive = !state.enemies.some(en => en.type === 'boss' && !en.isSurface);
             if (z1BearCfg && !state.bossSpawnedStages[1] && !state.bossDefeatedStages[1] && state.kills >= z1BearCfg.killsNeeded && noAirBossActive) {
-              checkSessionUnlocks(1, 'altitude');
               state.bossSpawnedStages[1] = true;
               spawnStageBoss(1);
             } else {
               const bCfg = getStageBossCfg(zLvl);
               if (bCfg && !state.bossSpawnedStages[zLvl] && state.zoneKills[zLvl] >= bCfg.killsNeeded && noAirBossActive) {
-                const zoneKey = [null, 'altitude', 'missiles', 'afterburner', 'superState'][zLvl];
+                const zoneKey = [null, null, 'missiles', null, 'superState'][zLvl];
                 if (zoneKey) checkSessionUnlocks(zLvl, zoneKey);
                 state.bossSpawnedStages[zLvl] = true;
                 spawnStageBoss(zLvl);
@@ -5838,6 +6089,75 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           return;
         }
+        if (state.mode === 'boss_death_cinematic' && state.bearDeathSeq) {
+          const seq = state.bearDeathSeq;
+          state.time += dt;
+          seq.elapsed += dt;
+          state.screenShake = Math.max(0, state.screenShake - dt * 16);
+
+          const pose = computeBearDeathPose(seq);
+          // Smoothly track the Bear as it spirals into the ocean and settles
+          const focusX = pose.phase === 'ditched_reveal' || pose.phase === 'splash' ? pose.crashX : pose.x;
+          const focusY = pose.phase === 'ditched_reveal' || pose.phase === 'splash' ? pose.crashY : pose.y;
+          state.camX += (focusX - state.camX) * Math.min(1, dt * 4.2);
+          state.camY += (focusY - state.camY) * Math.min(1, dt * 4.2);
+
+          if (pose.phase === 'breakup' || pose.phase === 'spiral') {
+            seq.expTimer -= dt;
+            if (seq.expTimer <= 0) {
+              seq.expTimer = pose.phase === 'breakup' ? 0.34 : 0.65;
+              const spread = 85 * pose.scale;
+              const ex = pose.x + (Math.random() - 0.5) * spread;
+              const ey = pose.y + (Math.random() - 0.5) * spread;
+              spawnExplosion(ex, ey, 1, Math.random() < 0.5 ? '#f97316' : '#fde047', 16, pose.phase === 'breakup');
+              if (pose.phase === 'breakup') {
+                AudioFX.explode(false);
+                state.screenShake = Math.max(state.screenShake, 10);
+              }
+            }
+            seq.smokeTimer -= dt;
+            if (seq.smokeTimer <= 0) {
+              seq.smokeTimer = 0.055;
+              pushParticle({
+                kind: 'smoke', variant: Math.floor(Math.random() * 3),
+                x: pose.x + (Math.random() - 0.5) * 28 * pose.scale,
+                y: pose.y + (Math.random() - 0.5) * 28 * pose.scale,
+                plane: 1,
+                vx: (Math.random() - 0.5) * 24,
+                vy: (Math.random() - 0.5) * 24,
+                life: 1.15, maxLife: 1.15,
+                size: (26 + Math.random() * 14) * Math.max(0.45, pose.scale),
+                grow: 1.55,
+                color: '#1e293b'
+              });
+            }
+          } else if (pose.phase === 'splash' && !seq.splashPlayed) {
+            seq.splashPlayed = true;
+            AudioFX.waterSplash();
+            state.screenShake = Math.max(state.screenShake, 12);
+            spawnRing(pose.crashX, pose.crashY, '#e0f2fe', 20, 185, 0);
+            spawnRing(pose.crashX, pose.crashY, '#7dd3fc', 12, 130, 0);
+          }
+
+          // Tick active particles & shockwaves smoothly during the cinematic pause
+          for (let i = state.particles.length - 1; i >= 0; i--) {
+            const pt = state.particles[i];
+            pt.life -= dt;
+            pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+            pt.vx *= 0.96; pt.vy *= 0.96;
+            if (pt.life <= 0) swapRemove(state.particles, i);
+          }
+          for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+            const sw = state.shockwaves[i];
+            sw.life -= dt; sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 10);
+            if (sw.life <= 0) swapRemove(state.shockwaves, i);
+          }
+
+          if (seq.elapsed >= seq.duration) {
+            finishBearDeathCinematic();
+          }
+          return;
+        }
         if (state.mode !== 'playing') {
           state.time += dt;
           if (state.mode === 'title' && state.player) {
@@ -5990,6 +6310,62 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               vx: -_fx * 80 + _lx * sLat, vy: -_fy * 80 + _ly * sLat,
               life: 0.45, maxLife: 0.45, size: 7, color: '#e2e8f0'
             });
+          }
+        } else if (p.flatSpin) {
+          const fs = p.flatSpin;
+          const fsCfg = BEAR_BOSS_CONFIG.flatSpin;
+          fs.timer += dt;
+          const bearRef = fs.bear;
+          if (fs.phase === 'pull') {
+            if (!bearRef || bearRef.hp <= 0) {
+              p.flatSpin = null;
+            } else {
+              const prog = Math.min(1, fs.timer / fsCfg.pullDurationSec);
+              // Tractor pull smoothly toward center of MAMA BEAR while spinning faster & faster
+              const pullRate = 5.5 + prog * 8.5;
+              p.x += (bearRef.x - p.x) * Math.min(1, dt * pullRate);
+              p.y += (bearRef.y - p.y) * Math.min(1, dt * pullRate);
+              p.heading += (9.0 + prog * 28.0) * dt;
+              p.bank = Math.sin(fs.timer * 24) * 1.0;
+              state.screenShake = Math.max(state.screenShake || 0, 5 + prog * 7);
+              if (fs.timer >= fsCfg.pullDurationSec) {
+                fs.phase = 'fling';
+                fs.timer = 0;
+                const flingAng = (bearRef.angle || 0) + (Math.random() < 0.5 ? 1 : -1) * (1.1 + Math.random() * 0.7);
+                fs.flingVx = Math.cos(flingAng) * fsCfg.flingSpeed;
+                fs.flingVy = Math.sin(flingAng) * fsCfg.flingSpeed;
+                p.invuln = 0;
+                damagePlayer(fsCfg.flingDamage);
+                p.invuln = Math.max(p.invuln, fsCfg.postFlingInvulnSec);
+                if (bearRef.bearSys) {
+                  bearRef.bearSys.recoveryTimer = fsCfg.bearRecoveryPauseSec;
+                  bearRef.bearSys.grabCd = fsCfg.grabCooldownSec;
+                }
+                spawnRing(bearRef.x, bearRef.y, '#fb7185', 22, 210, p.plane);
+                AudioFX.goingBallistic('f14');
+                state.screenShake = Math.max(state.screenShake || 0, 15);
+                addFloatingText(p.x, p.y - 42, 'FLUNG OUT! RECOVER!', '#fde047', 13);
+              }
+            }
+          } else if (fs.phase === 'fling') {
+            const prog = Math.min(1, fs.timer / fsCfg.flingDurationSec);
+            const damp = Math.max(0.18, 1 - prog * 0.78);
+            p.x += fs.flingVx * damp * dt;
+            p.y += fs.flingVy * damp * dt;
+            p.heading += (24.0 * (1 - prog * 0.72)) * dt;
+            p.bank = Math.sin(fs.timer * 18) * (1 - prog);
+            if (Math.random() < 0.65) {
+              pushParticle({
+                kind: 'smoke', variant: 0,
+                x: p.x, y: p.y, plane: p.plane,
+                vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30,
+                life: 0.45, maxLife: 0.45, size: 16, grow: 1.4, color: '#cbd5e1'
+              });
+            }
+            if (fs.timer >= fsCfg.flingDurationSec) {
+              p.flatSpin = null;
+              p.bank = 0;
+            }
           }
         } else {
           let ix = 0, iy = 0;
@@ -6646,6 +7022,97 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             continue;
           }
           if (e.type === 'boss') {
+            if (e.isMultiPartBear && e.bearSys) {
+              const bearStep = stepBearBossBehavior(e, p, eDt);
+              const bSys = e.bearSys;
+
+              // Emit Phase 1 turret bursts (Phase 2 MAMA BEAR fires zero projectiles!)
+              if (bearStep.firedShots.length > 0 && !((state.empJamTimer || 0) > 0)) {
+                for (let si = 0; si < bearStep.firedShots.length; si++) {
+                  const s = bearStep.firedShots[si];
+                  pushEnemyBullet(state.enemyBullets, {
+                    x: s.x, y: s.y, vx: s.vx, vy: s.vy,
+                    plane: 1, r: 4.6, color: '#fb923c', life: 2.6
+                  }, true);
+                }
+              }
+
+              // Emit permanent trailing black smoke from destroyed turrets & wisps from damaged turrets
+              for (let ti = 0; ti < bSys.turrets.length; ti++) {
+                const t = bSys.turrets[ti];
+                const stage = getTurretDamageStage(t);
+                if (stage === 'destroyed' || stage === 'damaged') {
+                  t.smokeTimer = (t.smokeTimer || 0) - eDt;
+                  if (t.smokeTimer <= 0) {
+                    t.smokeTimer = stage === 'destroyed' ? 0.11 : 0.28;
+                    const backVx = -Math.cos(e.angle) * (stage === 'destroyed' ? 36 : 22) + (Math.random() - 0.5) * 16;
+                    const backVy = -Math.sin(e.angle) * (stage === 'destroyed' ? 36 : 22) + (Math.random() - 0.5) * 16;
+                    pushParticle({
+                      kind: 'smoke', variant: ti % 3,
+                      x: t.wx + (Math.random() - 0.5) * 6,
+                      y: t.wy + (Math.random() - 0.5) * 6,
+                      plane: e.plane,
+                      vx: backVx, vy: backVy,
+                      life: stage === 'destroyed' ? 0.92 : 0.52,
+                      maxLife: stage === 'destroyed' ? 0.92 : 0.52,
+                      size: stage === 'destroyed' ? 22 : 13,
+                      grow: 1.5,
+                      color: stage === 'destroyed' ? '#1e293b' : '#475569'
+                    });
+                    if (stage === 'destroyed' && Math.random() < 0.35) {
+                      pushParticle({
+                        kind: 'spark',
+                        x: t.wx, y: t.wy, plane: e.plane,
+                        vx: backVx * 1.4, vy: backVy * 1.4,
+                        life: 0.28, maxLife: 0.28, size: 2.0, color: '#fb923c'
+                      });
+                    }
+                  }
+                }
+              }
+
+              // MAMA BEAR angry steam puffs + progressive hull smoke/fire as HP drops to zero
+              if (bSys.enraged) {
+                const hullStage = getBearHullDamageStage(e);
+                bSys.damageSmokeTimer = (bSys.damageSmokeTimer || 0) - eDt;
+                if (bSys.damageSmokeTimer <= 0) {
+                  bSys.damageSmokeTimer = hullStage >= 3 ? 0.06 : (hullStage >= 2 ? 0.09 : (hullStage >= 1 ? 0.14 : 0.22));
+                  const backVx = -Math.cos(e.angle) * 65 + (Math.random() - 0.5) * 24;
+                  const backVy = -Math.sin(e.angle) * 65 + (Math.random() - 0.5) * 24;
+                  const perpX = -Math.sin(e.angle), perpY = Math.cos(e.angle);
+                  const sideOff = (Math.random() - 0.5) * 115;
+                  pushParticle({
+                    kind: hullStage >= 2 && Math.random() < 0.45 ? 'fire' : 'smoke',
+                    variant: Math.floor(Math.random() * 3),
+                    x: e.x + perpX * sideOff,
+                    y: e.y + perpY * sideOff,
+                    plane: e.plane,
+                    vx: backVx, vy: backVy,
+                    life: hullStage >= 2 ? 0.78 : 0.62,
+                    maxLife: hullStage >= 2 ? 0.78 : 0.62,
+                    size: hullStage >= 3 ? 32 : (hullStage >= 1 ? 24 : 18),
+                    grow: 1.55,
+                    color: hullStage >= 1 ? '#1e293b' : '#fca5a5'
+                  });
+                }
+
+                // Trigger MAMA BEAR "блин! блин! FLAT SPIN!" catch-and-throw!
+                if (bearStep.caughtPlayer && !p.flatSpin) {
+                  p.flatSpin = {
+                    phase: 'pull',
+                    timer: 0,
+                    bear: e,
+                    flingVx: 0,
+                    flingVy: 0
+                  };
+                  AudioFX.bossPhaseHorn();
+                  state.screenShake = Math.max(state.screenShake || 0, 12);
+                  showBanner(BEAR_BOSS_CONFIG.flatSpin.bannerText, 'border-rose-500 text-amber-300');
+                  addFloatingText(p.x, p.y - 44, BEAR_BOSS_CONFIG.flatSpin.bannerText, '#fde047', 14);
+                }
+              }
+              continue;
+            }
             const bk = e.bossKey || 'bear';
             if ((e.bossPhase || 1) >= 2 && Math.random() < ((e.bossPhase || 1) >= 3 ? 0.65 : 0.35) * eTimeScale) {
               pushParticle({
@@ -7149,8 +7616,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const preHp = e.hp;
               const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? (_tbMslFrame.missileGroundBonusMult || 1) : 1;
               const _hitKind = (b.kind === 'phoenix' || b.kind === 'superPhoenix') ? 'heavyMissile' : (b.isMissile || b.kind === 'sidewinder' || b.kind === 'sparrow' ? 'missile' : 'gun');
-              damageEnemy(e, b.dmg * mslGndMult, false, _hitKind);
               const det = getSecondaryDetonationProfile(b);
+              if (e.isMultiPartBear) {
+                const bearHitR = b.r + (det ? det.blastR * 0.55 : 18);
+                applyDamageToBearAt(e, b.dmg * mslGndMult, b.x, b.y, bearHitR, _hitKind, null);
+              } else {
+                damageEnemy(e, b.dmg * mslGndMult, false, _hitKind);
+              }
               if (det) {
                 const splash = det.blastR;
                 spawnRing(b.x, b.y, det.ringColor, det.heavyRing ? 10 : 7, splash, e.plane);
@@ -7675,13 +8147,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const activeBoss = getPrimaryBoss();
         if (activeBoss && activeBoss.bossCfg) {
           setHudHidden(bossHudBar, false);
-          const _bp = activeBoss.bossPhase || 1;
-          const _bpTag = _bp >= 3 ? ' • PHASE 3/3 [CRITICAL]' : (_bp === 2 ? ' • PHASE 2/3 [BREACHED]' : ' • PHASE 1/3');
-          setHudText(bossNameLabel, '⚠ ' + activeBoss.bossCfg.title + _bpTag);
+          if (activeBoss.isMultiPartBear && activeBoss.bearSys) {
+            const aliveT = getAliveBearTurrets(activeBoss).length;
+            if (!activeBoss.bearSys.enraged) {
+              setHudText(bossNameLabel, `⚠ ${activeBoss.bossCfg.shortName} • TURRETS: ${aliveT}/4 [ARMORED HULL]`);
+              setHudWidth(bossHpFill, '100.0%');
+            } else {
+              setHudText(bossNameLabel, `⚠ MAMA BEAR ENRAGED! • RUN & GUN!`);
+              setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
+            }
+          } else {
+            const _bp = activeBoss.bossPhase || 1;
+            const _bpTag = _bp >= 3 ? ' • PHASE 3/3 [CRITICAL]' : (_bp === 2 ? ' • PHASE 2/3 [BREACHED]' : ' • PHASE 1/3');
+            setHudText(bossNameLabel, '⚠ ' + activeBoss.bossCfg.title + _bpTag);
+            setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
+          }
           setHudShadow(bossHudBar, 'none');
           setHudText(bossPlaneLabel, PLANE_CFG[activeBoss.plane].name);
           setHudColor(bossPlaneLabel, PLANE_CFG[activeBoss.plane].color);
-          setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
         } else {
           setHudHidden(bossHudBar, true);
         }
@@ -9241,8 +9724,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
-          if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + 120 || Math.abs(e.y - camY) > cullY + 120) continue;
-          drawMiG28(e, alpha, scale);
+          const pad = e.isMultiPartBear ? 240 : 120;
+          if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + pad || Math.abs(e.y - camY) > cullY + pad) continue;
+          if (e.isMultiPartBear && e.bearSys) {
+            drawBearBossVisuals(ctx, e, state.time, SPRITES, alpha);
+          } else {
+            drawMiG28(e, alpha, scale);
+          }
+        }
+        if (planeIdx === 1 && p.flatSpin && p.flatSpin.phase === 'pull' && p.flatSpin.bear) {
+          const fsProg = Math.min(1, p.flatSpin.timer / BEAR_BOSS_CONFIG.flatSpin.pullDurationSec);
+          drawBearFlatSpinVortex(ctx, p.flatSpin.bear.x, p.flatSpin.bear.y, p.x, p.y, fsProg, state.time);
         }
 
         ctx.save();
@@ -10018,6 +10510,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // Catapult Deck Crew & Jet Blast Deflector
         drawCatShotDeckCrewWorld();
+        // Persistent Sea-Surface World Landmarks (e.g., Ditched Tu-95 Bear with waving Russian crew!)
+        if (state.worldLandmarks && state.worldLandmarks.length) {
+          const lmAlpha = (!p.superActive && p.plane === 0) ? 1.0 : 0.72;
+          for (let li = 0; li < state.worldLandmarks.length; li++) {
+            const lm = state.worldLandmarks[li];
+            const pdx = p.x - lm.x, pdy = p.y - lm.y;
+            const pRad = lm.proximityRadius || BEAR_BOSS_CONFIG.ditchedLandmark.proximityRadius;
+            lm.nearPlayer = (pdx * pdx + pdy * pdy) <= pRad * pRad;
+            if (Math.abs(lm.x - state.camX) > W * 0.75 + 260 || Math.abs(lm.y - state.camY) > H * 0.75 + 260) continue;
+            if (lm.kind === 'ditched_bear') {
+              drawDitchedBearLandmark(ctx, lm, state.time, SPRITES.bearDitched, lmAlpha);
+            }
+          }
+        }
         // PLANE 1: HARD DECK
         renderCombatPlaneWorld(0);
 
@@ -10109,6 +10615,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // PLANE 2: ANGELS 20
         renderCombatPlaneWorld(1);
+        if (state.mode === 'boss_death_cinematic' && state.bearDeathSeq) {
+          drawBearDeathCinematic(ctx, state.bearDeathSeq, state.time, SPRITES);
+        }
         if (state.storyMode && state.storyMode.active && state.storyMode.cougar && !state.storyMode.cougarLanded) {
           const cg = state.storyMode.cougar;
           const distToBoatNM = (Math.hypot(cg.x, cg.y) / 140).toFixed(1);
@@ -15761,15 +16270,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getAircraft: () => getSelectedAircraftCfg(),
         getBallisticManeuver: (acId) => getBallisticManeuver(acId || getSelectedAircraftCfg().id),
         swapPlane: () => swapPlane(),
+        spawnBearBoss: () => spawnStageBoss(1),
+        getSessionUnlocks: () => ({ ...sessionUnlocks }),
+        applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         getCameraZoom: () => ({ camZoom, W, H, viewW, viewH }),
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),
-        unlockSessionSystems: () => {
+        unlockSessionSystems: (includeBallistic = true) => {
           sessionUnlocks.altitude = true;
           sessionUnlocks.missiles = true;
           sessionUnlocks.afterburner = true;
           sessionUnlocks.superState = true;
+          sessionUnlocks.ballisticManeuver = Boolean(includeBallistic);
           if (profileStore) profileStore.level2Unlocked = true;
           _acCacheKey = '';
           renderAircraftBayUI();

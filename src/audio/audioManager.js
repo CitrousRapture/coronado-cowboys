@@ -16,7 +16,8 @@ export const BGM_TRACKS = Object.freeze({
   boss_naval1: 'assets/bgm_boss_naval1.mp3',
   boss_naval2: 'assets/bgm_boss_naval2.mp3',
   boss_naval3: 'assets/bgm_boss_naval3.mp3',
-  boss_naval4: 'assets/bgm_boss_naval4.mp3'
+  boss_naval4: 'assets/bgm_boss_naval4.mp3',
+  boss_victory:'assets/bgm_boss_victory.mp3'
 });
 
 export const STREAK_ARPEGGIO_SCALE = Object.freeze([
@@ -571,6 +572,49 @@ export function createAudioManager(options = {}) {
         playSubPunch(96, 36, 0.24, 0.36, d, true);
         playTone(233.08, 220.0, 0.20, 'sawtooth', 0.16, 'sfx', 1100, d, true);
         playTone(311.13, 293.66, 0.20, 'sawtooth', 0.11, 'sfx', 1300, d, true);
+      });
+    },
+    ricochet() {
+      if (!this._allowSfx('ricochet', 65)) return;
+      const base = 1650 + Math.random() * 520;
+      playTone(base, base * 0.42, 0.13, 'triangle', 0.11, 'sfx', 4200, 0, false);
+      playChime(base * 1.45, 0.08, 0.055, 'sine', 0);
+    },
+    waterSplash() {
+      if (!this._allowSfx('waterSplash', 300)) return;
+      playSubPunch(125, 34, 0.36, 0.38, 0, true);
+      playSweepNoise(0.85, 0.34, 2400, 320, 'bandpass', 0.8, 'sfx', 0.02, 'pink', true, true);
+      playSweepNoise(0.55, 0.24, 4200, 900, 'highpass', 0.7, 'sfx', 0.06, 'white', false, true);
+    },
+    bossVictoryFanfare() {
+      // Plays custom assets/bgm_boss_victory.mp3 when present; otherwise synthesizes a crisp ~11s victory fanfare
+      if (bgmEl) {
+        try {
+          bgmEl.pause();
+          bgmEl.loop = false;
+          bgmEl.src = BGM_TRACKS.boss_victory;
+          bgmEl.currentTime = 0;
+          const p = bgmEl.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => this._playSynthVictoryFanfare());
+          }
+          return;
+        } catch (_) {}
+      }
+      this._playSynthVictoryFanfare();
+    },
+    _playSynthVictoryFanfare() {
+      if (!this._allowSfx('victorySynth', 2000)) return;
+      // 1943 / Top Gun style heroic synth brass cadence (~10.5s total)
+      const notes = [
+        [0.0, 392.0, 0.35], [0.4, 523.25, 0.35], [0.8, 659.25, 0.45], [1.3, 783.99, 0.75],
+        [2.3, 659.25, 0.35], [2.7, 783.99, 0.35], [3.1, 1046.5, 1.15],
+        [4.6, 880.0, 0.45], [5.1, 783.99, 0.45], [5.6, 659.25, 0.55], [6.2, 783.99, 0.95],
+        [7.5, 523.25, 0.35], [7.9, 659.25, 0.35], [8.3, 783.99, 0.45], [8.8, 1046.5, 1.65]
+      ];
+      notes.forEach(([d, f, dur]) => {
+        playTone(f, f * 1.005, dur, 'sawtooth', 0.09, 'sfx', 2400, d, false);
+        playChime(f * 2, dur * 0.85, 0.035, 'triangle', d + 0.02);
       });
     },
     goingBallistic(aircraftId = 'f14') {
