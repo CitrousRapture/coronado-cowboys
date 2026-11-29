@@ -187,6 +187,10 @@
           <div class="font-arcade text-[7.5px] font-black tracking-wider text-slate-200 leading-tight">AUTO</div>
           <div id="autopilotModeText" class="font-arcade text-[7px] font-bold text-slate-400 leading-tight">OFF</div>
         </button>
+        <button id="mobileGunPadToggleBtn" type="button" class="hidden relative overflow-hidden rounded-lg px-1.5 py-1 sm:px-2 sm:py-1.5 border border-slate-500/65 bg-slate-950/85 min-w-[60px] transition cursor-pointer text-left select-none" title="Toggle Right-Side Gun D-Pad (Directional Manual Guns)">
+          <div class="font-arcade text-[7.5px] sm:text-[8.5px] font-black tracking-wider text-slate-100 leading-tight inline-flex items-center gap-1"><svg id="mobileGunPadIcon" class="w-2.5 h-2.5 text-slate-300 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2"/></svg><span>GUNS</span></div>
+          <div id="mobileGunPadModeText" class="font-arcade text-[7px] sm:text-[7.5px] font-bold text-slate-400 leading-tight">AUTO</div>
+        </button>
         <button id="skyhookBtn" class="hidden relative overflow-hidden rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 border border-emerald-400/65 bg-slate-950/85 min-w-[92px] sm:min-w-[132px] transition cursor-pointer text-left" title="Call KC-130F Skyhook for Mid-Air Cargo Extraction (R)">
           <div id="skyhookFill" class="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-500/80 via-teal-400/80 to-amber-300/80 opacity-85 transition-all duration-150" style="width: 100%"></div>
           <div class="relative z-10 flex items-center justify-between gap-1">
@@ -248,6 +252,31 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- Opt-In Right-Side Mobile Gun D-Pad (Directional Manual Gun Control on Touch Devices) -->
+    <div id="mobileGunDpad" class="hidden fixed right-3.5 bottom-16 z-30 pointer-events-auto touch-none select-none flex flex-col items-center gap-1" aria-label="Manual Gun Direction Pad">
+      <div id="mobileGunDpadRing" class="relative w-[116px] h-[116px] rounded-full bg-slate-950/75 border-2 border-cyan-400/75 shadow-[0_0_20px_rgba(34,211,238,0.22),inset_0_0_18px_rgba(8,47,73,0.8)] backdrop-blur-[3px] flex items-center justify-center">
+        <!-- Sculpted 8-way naval-aviation D-Pad bezel & directional arrows -->
+        <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 120 120" fill="none">
+          <circle cx="60" cy="60" r="52" stroke="rgba(56,189,248,0.28)" stroke-width="1.2" stroke-dasharray="4 5"/>
+          <circle cx="60" cy="60" r="24" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
+          <!-- Diagonal compass ticks -->
+          <path d="M24 24l6 6M96 24l-6 6M24 96l6-6M96 96l-6-6" stroke="rgba(56,189,248,0.38)" stroke-width="1.4" stroke-linecap="round"/>
+          <!-- Cardinal D-Pad directional chevrons (highlight dynamically toward active aim vector) -->
+          <path id="dpadArrowN" d="M52 24L60 14L68 24H52Z" fill="rgba(125,211,252,0.55)" stroke="rgba(2,6,23,0.8)" stroke-width="1"/>
+          <path id="dpadArrowS" d="M52 96L60 106L68 96H52Z" fill="rgba(125,211,252,0.55)" stroke="rgba(2,6,23,0.8)" stroke-width="1"/>
+          <path id="dpadArrowW" d="M24 52L14 60L24 68V52Z" fill="rgba(125,211,252,0.55)" stroke="rgba(2,6,23,0.8)" stroke-width="1"/>
+          <path id="dpadArrowE" d="M96 52L106 60L96 68V52Z" fill="rgba(125,211,252,0.55)" stroke="rgba(2,6,23,0.8)" stroke-width="1"/>
+        </svg>
+        <!-- Tactile floating center thumb puck -->
+        <div id="mobileGunDpadKnob" class="relative w-11 h-11 rounded-full bg-gradient-to-br from-cyan-400/90 via-sky-500/85 to-slate-900 border-2 border-cyan-200/90 shadow-[0_0_14px_rgba(34,211,238,0.55)] flex items-center justify-center pointer-events-none transition-transform duration-75 will-change-transform">
+          <div class="w-4 h-4 rounded-full border border-white/80 flex items-center justify-center">
+            <div class="w-1.5 h-1.5 rounded-full bg-white"></div>
+          </div>
+        </div>
+      </div>
+      <div id="mobileGunDpadTag" class="px-2 py-0.5 rounded-full bg-slate-950/88 border border-cyan-400/55 font-arcade text-[7px] font-black tracking-widest text-cyan-200 shadow">GUN D-PAD</div>
     </div>
   </div>
 

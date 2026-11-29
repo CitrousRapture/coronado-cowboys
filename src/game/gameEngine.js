@@ -390,6 +390,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (altSwapBtn) {
           altSwapBtn.classList.toggle('hidden', !(sessionUnlocks.altitude && isMobileTouchViewport() && !gpFrame.connected));
         }
+        if (typeof syncMobileGunPadUI === 'function') syncMobileGunPadUI();
         if (state && state.mode === 'title') render();
       }
 
@@ -1351,17 +1352,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         );
         canvas.classList.toggle('manual-aim-cursor', showCursorNone);
 
+        const isPureTouchMobile = isMobileTouchViewport() && !gpFrame.connected;
+        const isDirectional = aim.aimStyle === 'directional' || aim.source === 'gamepad' || aim.source === 'touchpad';
         const deviceTag = aim.active
-          ? (activeScheme === 'steamdeck' ? 'STEAM DECK' : (aim.source === 'gamepad' ? g.sourceBadge : 'MOUSE'))
+          ? (aim.source === 'touchpad'
+              ? 'D-PAD'
+              : (activeScheme === 'steamdeck'
+                  ? 'STEAM DECK'
+                  : (aim.source === 'gamepad' ? (gpFrame.connected ? g.sourceBadge : 'PAD') : 'MOUSE')))
           : (gpFrame.connected ? g.sourceBadge : 'AUTO');
 
-        const sig = `${aim.active ? 1 : 0}|${aim.source}|${deviceTag}|${g.toggleKeycap}|${activeScheme}`;
+        const sig = `${aim.active ? 1 : 0}|${aim.source}|${aim.aimStyle}|${deviceTag}|${g.toggleKeycap}|${activeScheme}|${isPureTouchMobile ? 1 : 0}`;
         if (!force && sig === _lastGunPillSig) return;
         _lastGunPillSig = sig;
 
         if (pill) {
+          pill.style.display = isPureTouchMobile ? 'none' : '';
           pill.classList.toggle('is-manual', Boolean(aim.active));
-          pill.classList.toggle('is-gamepad', Boolean(aim.active && (aim.source === 'gamepad' || activeScheme === 'steamdeck')));
+          pill.classList.toggle('is-gamepad', Boolean(aim.active && (isDirectional || activeScheme === 'steamdeck')));
           if (HUD_DOM.gunControlModeLabel) {
             HUD_DOM.gunControlModeLabel.textContent = aim.active ? 'MANUAL GUNS' : 'AUTO GUNS';
             HUD_DOM.gunControlModeLabel.className = aim.active
@@ -1376,8 +1384,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           if (HUD_DOM.gunControlRangeSub) {
             HUD_DOM.gunControlRangeSub.textContent = aim.active
-              ? 'RANGE LIMIT OFF • FULL SCREEN'
-              : (activeScheme === 'kbm' ? 'STD RANGE • MOVE MOUSE TO AIM' : `STD RANGE • ${g.aim} TO AIM`);
+              ? (isDirectional ? 'DIRECTIONAL AIM • FULL SCREEN' : 'RANGE LIMIT OFF • FULL SCREEN')
+              : (activeScheme === 'kbm' ? 'STD RANGE • MOVE MOUSE TO AIM' : `STD RANGE • ${g.aim} DIRECTIONAL`);
             HUD_DOM.gunControlRangeSub.className = aim.active
               ? 'font-arcade text-[7.5px] font-bold text-emerald-200 tracking-wider whitespace-nowrap'
               : 'font-arcade text-[7.5px] font-bold text-slate-400 tracking-wider whitespace-nowrap';
@@ -1391,7 +1399,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         if (HUD_DOM.pauseManualAimStateText) {
-          HUD_DOM.pauseManualAimStateText.textContent = aim.active ? 'MANUAL • FULL SCREEN' : 'AUTO • STD RANGE';
+          HUD_DOM.pauseManualAimStateText.textContent = aim.active
+            ? (isDirectional ? 'MANUAL • DIRECTIONAL' : 'MANUAL • FULL SCREEN')
+            : 'AUTO • STD RANGE';
           HUD_DOM.pauseManualAimStateText.className = aim.active ? 'text-emerald-300' : 'text-amber-300';
         }
       }
@@ -1506,6 +1516,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function syncUnlockHud() {
         if (afterburnerBtn) afterburnerBtn.classList.toggle('hidden', !sessionUnlocks.afterburner);
         if (altSwapBtn) altSwapBtn.classList.toggle('hidden', !(sessionUnlocks.altitude && isMobileTouchViewport() && !gpFrame.connected));
+        if (typeof syncMobileGunPadUI === 'function') syncMobileGunPadUI();
         if (superBtn) superBtn.classList.toggle('hidden', !sessionUnlocks.superState);
         if (streakPill) streakPill.classList.toggle('hidden', !sessionUnlocks.superState);
         if (altInlineBadge) altInlineBadge.classList.toggle('hidden', !sessionUnlocks.altitude);
@@ -1897,6 +1908,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const altSwapFill = document.getElementById('altSwapFill');
       const altSwapModeText = document.getElementById('altSwapModeText');
       const altSwapIcon = document.getElementById('altSwapIcon');
+      const mobileGunPadToggleBtn = document.getElementById('mobileGunPadToggleBtn');
+      const mobileGunPadModeText = document.getElementById('mobileGunPadModeText');
+      const mobileGunPadIcon = document.getElementById('mobileGunPadIcon');
+      const mobileGunDpad = document.getElementById('mobileGunDpad');
+      const mobileGunDpadRing = document.getElementById('mobileGunDpadRing');
+      const mobileGunDpadKnob = document.getElementById('mobileGunDpadKnob');
+      const mobileGunDpadTag = document.getElementById('mobileGunDpadTag');
+      const dpadArrowN = document.getElementById('dpadArrowN');
+      const dpadArrowS = document.getElementById('dpadArrowS');
+      const dpadArrowW = document.getElementById('dpadArrowW');
+      const dpadArrowE = document.getElementById('dpadArrowE');
+      let mobileGunPadEnabled = false;
+      const gunPadTouch = { active: false, id: null, ux: 0, uy: -1, mag: 0 };
       const skyhookBtn = document.getElementById('skyhookBtn');
       const skyhookFill = document.getElementById('skyhookFill');
       const skyhookStatus = document.getElementById('skyhookStatus');
@@ -3925,7 +3949,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             enemies: state.enemies,
             discoveries: state.discoveries,
             playerPlane: p.plane,
-            gunRangeMult: _tb.gunRangeMult
+            gunRangeMult: _tb.gunRangeMult,
+            directionalOnly: _aimW.aimStyle === 'directional'
           });
           _aimW.lockedTarget = _manualRes.lockedTarget;
           _aimW.altMismatchTarget = _manualRes.altMismatchTarget;
@@ -4034,7 +4059,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 : (_tb.hasSapheiSplash || _acIdGun === 'a6' ? 'saphei_flak' : 'vulcan_rotary')))))));
 
               const dryCount = Math.min(3, shots);
-              const baseEnd = _aimW.source === 'gamepad'
+              const baseEnd = (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad')
                 ? rayToViewportEdge(_manualRes.startX, _manualRes.startY, _manualRes.ux, _manualRes.uy, _vpBounds)
                 : { x: _aimW.worldX, y: _aimW.worldY, dist: Math.hypot(_aimW.worldX - _manualRes.startX, _aimW.worldY - _manualRes.startY) };
               const baseAng = Math.atan2(baseEnd.y - _manualRes.startY, baseEnd.x - _manualRes.startX);
@@ -6128,6 +6153,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.camX += (p.x - state.camX) * Math.min(1, dt * 8);
         state.camY += (p.y - state.camY) * Math.min(1, dt * 8);
 
+        if (mobileGunPadEnabled && gunPadTouch.active && isMobileTouchViewport() && !gpFrame.connected) {
+          const pSX = W * 0.5 + (p.x - state.camX);
+          const pSY = H * 0.5 + (p.y - state.camY);
+          manualAim.onTouchAim(gunPadTouch.ux, gunPadTouch.uy, gunPadTouch.mag, true, pSX, pSY, W, H, dt);
+        }
+
         manualAim.update(dt, {
           mode: state.mode,
           superActive: p.superActive,
@@ -7491,6 +7522,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           setHudColor(altInlineBadge, (!p.superActive && swapCd.onCooldown) ? '#fcd34d' : PLANE_CFG[p.plane].color);
         }
         updateAltSwapBtnHud(p);
+        syncMobileGunPadUI();
 
         syncGunControlHudPill(false);
         updateNextUnlockPill();
@@ -10201,7 +10233,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               drawFallbackPipper(ctx, _aimDraw, _pSX, _pSY, state.camX, state.camY, W, H, state.time, state.player.superActive);
             }
             if (!state.player.superActive) {
-              drawPipperAltTag(ctx, _aimDraw, W, H, state.time);
+              drawPipperAltTag(ctx, _aimDraw, W, H, state.time, state.camX, state.camY);
             }
           }
         }
@@ -10254,7 +10286,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function startGame() {
         AudioFX.unlock();
-        manualAim.resetToAuto();
+        if (typeof releaseGunPadTouch === 'function') releaseGunPadTouch();
+        if (mobileGunPadEnabled && isMobileTouchViewport() && !gpFrame.connected) {
+          manualAim.setManualEnabled(true, 'touchpad');
+        } else {
+          manualAim.resetToAuto();
+        }
         canvas.classList.remove('manual-aim-cursor');
         const _hasMidSave = !!(profile.missionSave && profile.missionSave.mapId === getCurrentMap().id);
         const showPreflight = !_hasMidSave && !profile.skipPreflightCheck;
@@ -10287,6 +10324,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         syncUnlockHud();
         syncControlSchemeUI(true);
         syncGunControlHudPill(true);
+        if (typeof syncMobileGunPadUI === 'function') syncMobileGunPadUI();
         const abLabelEl = document.getElementById('abLabelText');
         if (abLabelEl) abLabelEl.innerHTML = `${UI_ICONS.burnerSm}<span>${getSelectedAircraftCfg().hasAfterburner ? 'BURNER' : 'OVERDRIVE'}</span>`;
         updateWeaponsHud();
@@ -10306,6 +10344,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function togglePause() {
         if (!state) return;
         manualAim.clearTriggers();
+        if (typeof releaseGunPadTouch === 'function') releaseGunPadTouch();
         if (state.mode === 'playing') {
           state.mode = 'paused';
           canvas.classList.remove('manual-aim-cursor');
@@ -10313,6 +10352,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           pauseOverlay.classList.remove('hidden'); pauseOverlay.classList.add('flex');
           syncControlSchemeUI(true);
           syncGunControlHudPill(true);
+          if (typeof syncMobileGunPadUI === 'function') syncMobileGunPadUI();
         } else if (state.mode === 'paused') {
           state.mode = 'playing';
           AudioFX.pauseMusic(false);
@@ -10321,6 +10361,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           lastTime = null;
           simAccum = 0;
           syncGunControlHudPill(true);
+          if (typeof syncMobileGunPadUI === 'function') syncMobileGunPadUI();
         }
       }
 
@@ -10340,8 +10381,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!switchedTo || !state || state.mode !== 'playing') return;
         syncGunControlHudPill(false);
         const g = getActiveGlyphs();
+        const aim = manualAim.getState();
         if (switchedTo === 'manual') {
-          showBanner(`◎ MANUAL GUNS ACTIVE • RANGE LIMIT OFF (FULL SCREEN) • ${g.toggleKeycap} FOR AUTO`, 'border-amber-300 text-amber-200');
+          if (aim.source === 'touchpad') {
+            showBanner('◎ MANUAL GUNS: RIGHT D-PAD ACTIVE • DIRECTIONAL FIRE', 'border-cyan-300 text-cyan-200');
+          } else if (aim.aimStyle === 'directional' || aim.source === 'gamepad') {
+            showBanner(`◎ DIRECTIONAL GUNS ACTIVE • FULL SCREEN • ${g.toggleKeycap} FOR AUTO`, 'border-cyan-300 text-cyan-200');
+          } else {
+            showBanner(`◎ MANUAL GUNS ACTIVE • RANGE LIMIT OFF (FULL SCREEN) • ${g.toggleKeycap} FOR AUTO`, 'border-amber-300 text-amber-200');
+          }
         } else if (switchedTo === 'auto') {
           showBanner('AUTO GUNS RESTORED • STANDARD RANGE RING ACTIVE', 'border-emerald-400/80 text-emerald-200');
         }
@@ -10639,6 +10687,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       window.addEventListener('blur', () => {
         for (const k in keys) keys[k] = false;
         manualAim.clearTriggers();
+        if (typeof releaseGunPadTouch === 'function') releaseGunPadTouch();
         canvas.classList.remove('manual-aim-cursor');
       });
 
@@ -10663,9 +10712,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state && state.mode === 'catshot') { triggerCatapultShot(); return; }
         if (!state || state.mode !== 'playing') return;
 
-        // Strictly isolate touch pointers to untouched mobile virtual stick + 64px jet-tap swap
+        // Touch pointers: left virtual flight stick + 64px jet-tap swap (preserving opt-in right Gun D-Pad when enabled!)
         if (e.pointerType === 'touch') {
-          manualAim.resetToAuto();
+          if (!mobileGunPadEnabled) {
+            manualAim.resetToAuto();
+          }
           canvas.classList.remove('manual-aim-cursor');
           const jetScreenX = W * 0.5 + (state.player.x - state.camX);
           const jetScreenY = H * 0.5 + (state.player.y - state.camY);
@@ -10753,6 +10804,155 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           showBanner(msgs[mobileAutopilotMode], mobileAutopilotMode === 2 ? 'border-emerald-400 text-emerald-200' : (mobileAutopilotMode === 1 ? 'border-sky-400 text-sky-200' : 'border-slate-500 text-slate-200'));
         });
       }
+
+      function updateDpadArrowHighlights(ux, uy, active) {
+        const setArrow = (el, lit) => {
+          if (!el) return;
+          el.setAttribute('fill', lit ? '#fde047' : 'rgba(125,211,252,0.55)');
+        };
+        if (!active) {
+          setArrow(dpadArrowN, false);
+          setArrow(dpadArrowS, false);
+          setArrow(dpadArrowW, false);
+          setArrow(dpadArrowE, false);
+          return;
+        }
+        setArrow(dpadArrowN, uy < -0.35);
+        setArrow(dpadArrowS, uy > 0.35);
+        setArrow(dpadArrowW, ux < -0.35);
+        setArrow(dpadArrowE, ux > 0.35);
+      }
+
+      function releaseGunPadTouch() {
+        if (gunPadTouch.id !== null && mobileGunDpad) {
+          try {
+            if (mobileGunDpad.hasPointerCapture && mobileGunDpad.hasPointerCapture(gunPadTouch.id)) {
+              mobileGunDpad.releasePointerCapture(gunPadTouch.id);
+            }
+          } catch (_) {}
+        }
+        gunPadTouch.active = false;
+        gunPadTouch.id = null;
+        gunPadTouch.mag = 0;
+        if (mobileGunDpadKnob) mobileGunDpadKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+        updateDpadArrowHighlights(0, 0, false);
+        if (typeof manualAim !== 'undefined' && manualAim) {
+          manualAim.onTouchAim(0, 0, 0, false, W * 0.5, H * 0.5, W, H, 1 / 60);
+        }
+      }
+
+      function syncMobileGunPadUI() {
+        const isPureTouch = isMobileTouchViewport() && !gpFrame.connected;
+        if (mobileGunPadToggleBtn) {
+          setHudHidden(mobileGunPadToggleBtn, !isPureTouch);
+          if (isPureTouch) {
+            setHudText(mobileGunPadModeText, mobileGunPadEnabled ? 'D-PAD' : 'AUTO');
+            setHudClass(mobileGunPadToggleBtn, 'relative overflow-hidden rounded-lg px-1.5 py-1 sm:px-2 sm:py-1.5 border bg-slate-950/85 min-w-[60px] transition cursor-pointer text-left select-none ' + (
+              mobileGunPadEnabled
+                ? 'border-cyan-400/85 shadow-md shadow-cyan-500/25'
+                : 'border-slate-500/65'
+            ));
+            setHudClass(mobileGunPadModeText, 'font-arcade text-[7px] sm:text-[7.5px] font-bold leading-tight ' + (
+              mobileGunPadEnabled ? 'text-cyan-300' : 'text-slate-400'
+            ));
+            if (mobileGunPadIcon) setHudColor(mobileGunPadIcon, mobileGunPadEnabled ? '#67e8f9' : '#cbd5e1');
+          }
+        }
+        const showPad = Boolean(isPureTouch && mobileGunPadEnabled && state && state.mode === 'playing');
+        if (mobileGunDpad) {
+          setHudHidden(mobileGunDpad, !showPad);
+          if (showPad && typeof manualAim !== 'undefined' && manualAim) {
+            const aim = manualAim.getState();
+            const isLocked = Boolean(aim.active && aim.lockedTarget);
+            if (mobileGunDpadTag) {
+              setHudText(mobileGunDpadTag, isLocked ? '★ LOCKED' : (gunPadTouch.active ? 'FIRING' : 'GUN D-PAD'));
+              setHudClass(mobileGunDpadTag, 'px-2 py-0.5 rounded-full bg-slate-950/88 border font-arcade text-[7px] font-black tracking-widest shadow ' + (
+                isLocked ? 'border-amber-300/85 text-amber-200' : 'border-cyan-400/55 text-cyan-200'
+              ));
+            }
+          }
+        }
+        if (!showPad && gunPadTouch.active) {
+          releaseGunPadTouch();
+        }
+      }
+
+      function applyGunDpadPointer(clientX, clientY) {
+        if (!mobileGunDpadRing || !state || state.mode !== 'playing' || !state.player) return;
+        const rect = mobileGunDpadRing.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        const maxR = Math.max(26, rect.width * 0.31);
+        const clamped = Math.min(maxR, dist);
+        const ux = dist > 3 ? dx / dist : gunPadTouch.ux;
+        const uy = dist > 3 ? dy / dist : gunPadTouch.uy;
+        const mag = Math.max(0.25, Math.min(1, dist / maxR));
+        gunPadTouch.ux = ux;
+        gunPadTouch.uy = uy;
+        gunPadTouch.mag = mag;
+        if (mobileGunDpadKnob) {
+          const kx = ux * clamped;
+          const ky = uy * clamped;
+          mobileGunDpadKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+        }
+        updateDpadArrowHighlights(ux, uy, true);
+        const pSX = W * 0.5 + (state.player.x - state.camX);
+        const pSY = H * 0.5 + (state.player.y - state.camY);
+        manualAim.onTouchAim(ux, uy, mag, true, pSX, pSY, W, H, 1 / 60);
+        emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
+      }
+
+      if (mobileGunPadToggleBtn) {
+        mobileGunPadToggleBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+        mobileGunPadToggleBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          AudioFX.unlock();
+          AudioFX.click();
+          mobileGunPadEnabled = !mobileGunPadEnabled;
+          if (mobileGunPadEnabled) {
+            manualAim.setManualEnabled(true, 'touchpad');
+            emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
+          } else {
+            releaseGunPadTouch();
+            manualAim.setManualEnabled(false);
+            emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
+          }
+          syncMobileGunPadUI();
+          syncGunControlHudPill(true);
+        });
+      }
+
+      if (mobileGunDpad) {
+        mobileGunDpad.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          AudioFX.unlock();
+          if (!state || state.mode !== 'playing' || !mobileGunPadEnabled) return;
+          gunPadTouch.active = true;
+          gunPadTouch.id = e.pointerId;
+          try { mobileGunDpad.setPointerCapture(e.pointerId); } catch (_) {}
+          applyGunDpadPointer(e.clientX, e.clientY);
+          syncMobileGunPadUI();
+        });
+        mobileGunDpad.addEventListener('pointermove', (e) => {
+          if (!gunPadTouch.active || (gunPadTouch.id !== null && e.pointerId !== gunPadTouch.id)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          applyGunDpadPointer(e.clientX, e.clientY);
+        });
+        const onGunPadUp = (e) => {
+          if (gunPadTouch.id !== null && e.pointerId !== gunPadTouch.id) return;
+          e.stopPropagation();
+          releaseGunPadTouch();
+          syncMobileGunPadUI();
+        };
+        mobileGunDpad.addEventListener('pointerup', onGunPadUp);
+        mobileGunDpad.addEventListener('pointercancel', onGunPadUp);
+      }
+
       if (altSwapBtn) {
         altSwapBtn.addEventListener('pointerdown', (e) => {
           e.preventDefault();

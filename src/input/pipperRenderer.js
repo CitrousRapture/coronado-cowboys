@@ -14,10 +14,11 @@ export function drawJetSlewChevron(ctx, playerX, playerY, ringRadius, aimState) 
   const baseR = ringRadius + 1.5;
   const spread = 0.22;
 
+  const isDirectional = aimState.aimStyle === 'directional' || aimState.source === 'gamepad' || aimState.source === 'touchpad';
   const isLocked = Boolean(aimState.lockedTarget);
   const col = isLocked
     ? '#fde047'
-    : (aimState.source === 'gamepad' ? '#22d3ee' : '#34d399');
+    : (isDirectional ? '#22d3ee' : '#34d399');
 
   const tx = playerX + Math.cos(ang) * tipR;
   const ty = playerY + Math.sin(ang) * tipR;
@@ -43,15 +44,23 @@ export function drawJetSlewChevron(ctx, playerX, playerY, ringRadius, aimState) 
 }
 
 /**
- * Draws the micro ALT [KEY] callout below the pipper when hovering an enemy on the opposite plane.
+ * Draws the micro ALT [KEY] callout below the pipper (mouse) or opposite-plane target (directional).
  */
-export function drawPipperAltTag(ctx, aimState, W, H, time = 0) {
+export function drawPipperAltTag(ctx, aimState, W, H, time = 0, camX = null, camY = null) {
   if (!ctx || !aimState || !aimState.active) return;
   if (aimState.lockedTarget || !aimState.altMismatchTarget) return;
 
-  const label = `ALT [${aimState.altHintLabel || 'E'}]`;
-  const sx = Math.max(46, Math.min(W - 46, aimState.screenX));
-  const sy = Math.max(24, Math.min(H - 18, aimState.screenY + 30));
+  const isDirectional = aimState.aimStyle === 'directional' || aimState.source === 'gamepad' || aimState.source === 'touchpad';
+  const label = aimState.source === 'touchpad' ? 'SWAP ALT' : `ALT [${aimState.altHintLabel || 'E'}]`;
+  let rawX = aimState.screenX;
+  let rawY = aimState.screenY + 30;
+  if (isDirectional && camX !== null && camY !== null) {
+    const tgt = aimState.altMismatchTarget;
+    rawX = W * 0.5 + (tgt.x - camX);
+    rawY = H * 0.5 + (tgt.y - camY) + (tgt.r || 20) + 22;
+  }
+  const sx = Math.max(46, Math.min(W - 46, rawX));
+  const sy = Math.max(24, Math.min(H - 18, rawY));
   const pulse = 0.78 + Math.sin(time * 12) * 0.22;
 
   ctx.save();
@@ -77,12 +86,13 @@ export function drawPipperAltTag(ctx, aimState, W, H, time = 0) {
 }
 
 /**
- * Full Canvas 2D fallback renderer for the 1986 naval-aviation LCOS pipper and lock brackets
- * used when PixiJS WebGL is unavailable.
+ * Full Canvas 2D fallback renderer for the 1986 naval-aviation LCOS pipper (mouse)
+ * or directional boresight vector (controller / mobile joypad) + lock brackets.
  */
 export function drawFallbackPipper(ctx, aimState, playerScreenX, playerScreenY, camX, camY, W, H, time = 0, superActive = false) {
   if (!ctx || !aimState || !aimState.active) return;
 
+  const isDirectional = aimState.aimStyle === 'directional' || aimState.source === 'gamepad' || aimState.source === 'touchpad';
   const sx = aimState.screenX;
   const sy = aimState.screenY;
   const isLocked = Boolean(aimState.lockedTarget && !superActive);
@@ -90,29 +100,49 @@ export function drawFallbackPipper(ctx, aimState, playerScreenX, playerScreenY, 
 
   const mainCol = superActive
     ? '#fbbf24'
-    : (isLocked ? '#fde047' : (isAltMismatch ? '#f59e0b' : (aimState.source === 'gamepad' ? '#22d3ee' : '#34d399')));
+    : (isLocked ? '#fde047' : (isAltMismatch ? '#f59e0b' : (isDirectional ? '#22d3ee' : '#34d399')));
   const baseAlpha = superActive ? 0.34 : 0.96;
 
   ctx.save();
 
-  // 1. Subtle boresight sightline ray (always on gamepad, or when firing)
-  if (!superActive && (aimState.source === 'gamepad' || aimState.firing)) {
-    const dx = sx - playerScreenX;
-    const dy = sy - playerScreenY;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 54) {
-      const ux = dx / dist;
-      const uy = dy / dist;
+  // 1. Subtle boresight sightline ray (always on directional mode, or when firing on mouse)
+  if (!superActive && (isDirectional || aimState.firing)) {
+    const ux = isDirectional ? Math.cos(aimState.angle) : ((sx - playerScreenX) / Math.max(1, Math.hypot(sx - playerScreenX, sy - playerScreenY)));
+    const uy = isDirectional ? Math.sin(aimState.angle) : ((sy - playerScreenY) / Math.max(1, Math.hypot(sx - playerScreenX, sy - playerScreenY)));
+    let endDist = isDirectional ? 260 : Math.max(0, Math.hypot(sx - playerScreenX, sy - playerScreenY) - 18);
+    if (isDirectional && isLocked && aimState.lockedTarget) {
+      const tx = W * 0.5 + (aimState.lockedTarget.x - camX);
+      const ty = H * 0.5 + (aimState.lockedTarget.y - camY);
+      endDist = Math.max(60, Math.min(Math.hypot(W, H), Math.hypot(tx - playerScreenX, ty - playerScreenY) - ((aimState.lockedTarget.r || 18) + 12)));
+    }
+    if (endDist > 48) {
       ctx.save();
       ctx.strokeStyle = mainCol;
-      ctx.globalAlpha = aimState.firing ? 0.28 : 0.20;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 7]);
+      ctx.globalAlpha = aimState.firing ? 0.36 : (isDirectional ? 0.28 : 0.20);
+      ctx.lineWidth = isDirectional ? 1.5 : 1.2;
+      ctx.setLineDash([5, 7]);
       ctx.beginPath();
-      ctx.moveTo(playerScreenX + ux * 34, playerScreenY + uy * 34);
-      ctx.lineTo(sx - ux * 18, sy - uy * 18);
+      ctx.moveTo(playerScreenX + ux * 36, playerScreenY + uy * 36);
+      ctx.lineTo(playerScreenX + ux * endDist, playerScreenY + uy * endDist);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Directional range chevron ticks along the firing vector
+      if (isDirectional) {
+        const px = -uy, py = ux;
+        ctx.globalAlpha = aimState.firing ? 0.45 : 0.30;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        for (const tickD of [95, 175, 250]) {
+          if (tickD > endDist - 10) break;
+          const bx = playerScreenX + ux * tickD;
+          const by = playerScreenY + uy * tickD;
+          ctx.moveTo(bx - ux * 5 + px * 5, by - uy * 5 + py * 5);
+          ctx.lineTo(bx, by);
+          ctx.lineTo(bx - ux * 5 - px * 5, by - uy * 5 - py * 5);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -149,7 +179,13 @@ export function drawFallbackPipper(ctx, aimState, playerScreenX, playerScreenY, 
     drawCorners(isLocked ? '#fde047' : '#f59e0b', 2.0, 0.94, isAltMismatch);
   }
 
-  // 3. Screen-space 1986 LCOS Pipper (dark halo first, crisp phosphor on top)
+  // Directional mode (Controller & Mobile Right D-Pad) intentionally skips the floating screen pipper!
+  if (isDirectional) {
+    ctx.restore();
+    return;
+  }
+
+  // 3. Screen-space 1986 LCOS Pipper (Mouse only — dark halo first, crisp phosphor on top)
   const baseR = (isLocked ? 12.5 : 14.5) + (aimState.recoil || 0) * 6.5;
   const arcHalf = 0.44; // ~50 deg per arc
 

@@ -66,23 +66,30 @@ export function resolveManualGunTargets({
   enemies = [],
   discoveries = [],
   playerPlane = 1,
-  gunRangeMult = 1
+  gunRangeMult = 1,
+  directionalOnly = false
 }) {
   const startX = originX;
   const startY = originY;
   const rdx = aimWorldX - startX;
   const rdy = aimWorldY - startY;
   const rayLen = Math.hypot(rdx, rdy);
-  const ux = rayLen > 1e-3 ? rdx / rayLen : Math.cos(aimAngle);
-  const uy = rayLen > 1e-3 ? rdy / rayLen : Math.sin(aimAngle);
+  const ux = directionalOnly
+    ? Math.cos(aimAngle)
+    : (rayLen > 1e-3 ? rdx / rayLen : Math.cos(aimAngle));
+  const uy = directionalOnly
+    ? Math.sin(aimAngle)
+    : (rayLen > 1e-3 ? rdy / rayLen : Math.sin(aimAngle));
 
   const rangeBonus = Math.max(0, (gunRangeMult || 1) - 1);
   const pipperPad = 26 + rangeBonus * 28;
-  const corridorPad = 14 + rangeBonus * 12;
+  const corridorPad = directionalOnly
+    ? (24 + rangeBonus * 22)
+    : (14 + rangeBonus * 12);
 
   const scored = [];
   let altMismatch = null;
-  let altMismatchSq = Infinity;
+  let altMismatchScore = Infinity;
 
   const evalCandidate = (e, isTrawler) => {
     if (!e || e.hp <= 0) return;
@@ -98,6 +105,29 @@ export function resolveManualGunTargets({
       return;
     }
 
+    if (directionalOnly) {
+      // Pure directional firing lane from the jet along (ux, uy) across the visible screen
+      const ex = e.x - startX;
+      const ey = e.y - startY;
+      const proj = ex * ux + ey * uy;
+      if (proj <= 0) return;
+      const perpSq = Math.max(0, (ex * ex + ey * ey) - proj * proj);
+      const coneSpread = proj * 0.115; // ~6.5 deg half-angle directional corridor
+      const corLim = er + corridorPad + coneSpread;
+      if (perpSq > corLim * corLim) return;
+
+      const laneScore = proj + perpSq * 0.008;
+      if (!isTrawler && e.plane !== playerPlane) {
+        if (laneScore < altMismatchScore) {
+          altMismatchScore = laneScore;
+          altMismatch = e;
+        }
+        return;
+      }
+      scored.push({ target: e, score: laneScore });
+      return;
+    }
+
     const pdx = e.x - aimWorldX;
     const pdy = e.y - aimWorldY;
     const pipDistSq = pdx * pdx + pdy * pdy;
@@ -105,8 +135,8 @@ export function resolveManualGunTargets({
 
     // Track opposite-altitude target directly under the pipper for the ALT swap cue
     if (!isTrawler && e.plane !== playerPlane) {
-      if (pipDistSq <= pipLim * pipLim && pipDistSq < altMismatchSq) {
-        altMismatchSq = pipDistSq;
+      if (pipDistSq <= pipLim * pipLim && pipDistSq < altMismatchScore) {
+        altMismatchScore = pipDistSq;
         altMismatch = e;
       }
       return;
@@ -172,6 +202,7 @@ function wrapAngleDiff(target, current) {
 export function createManualAimController() {
   let mouseFireDown = false;
   let gamepadFireDown = false;
+  let touchFireDown = false;
   let lastManualSource = 'mouse';
   let anchorMouseX = null;
   let anchorMouseY = null;
@@ -183,6 +214,7 @@ export function createManualAimController() {
     locked: false,
     rangeUnlocked: false,
     source: 'none',
+    aimStyle: 'pipper', // 'pipper' (mouse) | 'directional' (gamepad & mobile right D-pad)
     firing: false,
     autoFireOnLock: true,
     screenX: 0,
@@ -202,12 +234,17 @@ export function createManualAimController() {
     altHintLabel: 'E'
   };
 
+  function resolveAimStyle(source) {
+    return (source === 'gamepad' || source === 'touchpad') ? 'directional' : 'pipper';
+  }
+
   function engageManual(source, lockFlag = false) {
     const wasActive = state.active;
     state.mode = 'manual';
     state.active = true;
     state.rangeUnlocked = true;
     state.source = source || lastManualSource || 'mouse';
+    state.aimStyle = resolveAimStyle(state.source);
     lastManualSource = state.source;
     if (lockFlag) state.locked = true;
     if (!wasActive) {
@@ -223,12 +260,14 @@ export function createManualAimController() {
     state.locked = false;
     state.rangeUnlocked = false;
     state.source = 'none';
+    state.aimStyle = 'pipper';
     state.firing = false;
     state.stickMag = 0;
     state.lockedTarget = null;
     state.altMismatchTarget = null;
     mouseFireDown = false;
     gamepadFireDown = false;
+    touchFireDown = false;
     anchorMouseX = null;
     anchorMouseY = null;
     if (wasActive && emitBanner) {
@@ -261,6 +300,7 @@ export function createManualAimController() {
       }
     } else {
       state.source = 'mouse';
+      state.aimStyle = 'pipper';
       lastManualSource = 'mouse';
     }
   }
@@ -271,44 +311,62 @@ export function createManualAimController() {
     if (mouseFireDown) {
       engageManual('mouse', false);
     }
-    state.firing = state.active && (mouseFireDown || gamepadFireDown);
+    state.firing = state.active && (mouseFireDown || gamepadFireDown || touchFireDown);
+  }
+
+  function applyDirectionalAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W = 1280, H = 800, dt = 1 / 60, source = 'gamepad') {
+    const mag = Math.max(0, Math.min(1, aimMag || 0));
+    state.stickMag = mag;
+    const isActiveFire = Boolean(fireHeld) || mag > 0.12;
+    if (source === 'touchpad') {
+      touchFireDown = isActiveFire;
+      gamepadFireDown = false;
+    } else {
+      gamepadFireDown = isActiveFire;
+      touchFireDown = false;
+    }
+
+    const screenBounds = { minX: 14, maxX: Math.max(28, W - 14), minY: 14, maxY: Math.max(28, H - 14) };
+
+    if (mag > 0.01) {
+      engageManual(source, false);
+      const len = Math.hypot(aimX, aimY) || 1;
+      const ux = aimX / len;
+      const uy = aimY / len;
+      state.rawAngle = Math.atan2(uy, ux);
+      const edge = rayToViewportEdge(playerScreenX, playerScreenY, ux, uy, screenBounds);
+      state.screenX = Math.max(14, Math.min(W - 14, edge.x));
+      state.screenY = Math.max(14, Math.min(H - 14, edge.y));
+    } else if (fireHeld && !state.active) {
+      engageManual(source, false);
+      const ux = Math.cos(state.rawAngle);
+      const uy = Math.sin(state.rawAngle);
+      const edge = rayToViewportEdge(playerScreenX, playerScreenY, ux, uy, screenBounds);
+      state.screenX = Math.max(14, Math.min(W - 14, edge.x));
+      state.screenY = Math.max(14, Math.min(H - 14, edge.y));
+    } else if (state.active && state.aimStyle === 'directional') {
+      const ux = Math.cos(state.angle);
+      const uy = Math.sin(state.angle);
+      const edge = rayToViewportEdge(playerScreenX, playerScreenY, ux, uy, screenBounds);
+      state.screenX = Math.max(14, Math.min(W - 14, edge.x));
+      state.screenY = Math.max(14, Math.min(H - 14, edge.y));
+    }
+
+    state.firing = state.active && (mouseFireDown || gamepadFireDown || touchFireDown);
   }
 
   function onGamepadAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W = 1280, H = 800, dt = 1 / 60) {
-    gamepadFireDown = Boolean(fireHeld);
-    state.stickMag = Math.max(0, Math.min(1, aimMag || 0));
+    applyDirectionalAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W, H, dt, 'gamepad');
+  }
 
-    if (state.stickMag > 0.01) {
-      engageManual('gamepad', false);
-      const ux = aimX / state.stickMag;
-      const uy = aimY / state.stickMag;
-      const screenBounds = { minX: 18, maxX: Math.max(36, W - 18), minY: 18, maxY: Math.max(36, H - 18) };
-      const edge = rayToViewportEdge(playerScreenX, playerScreenY, ux, uy, screenBounds);
-      // Reach smoothly across the full screen based on stick deflection
-      const minStandOff = Math.min(edge.dist, 120);
-      const maxStandOff = Math.min(edge.dist, Math.max(240, Math.hypot(W, H) * 0.46));
-      const targetDist = minStandOff + (maxStandOff - minStandOff) * state.stickMag;
-      const targetX = Math.max(14, Math.min(W - 14, playerScreenX + ux * targetDist));
-      const targetY = Math.max(14, Math.min(H - 14, playerScreenY + uy * targetDist));
-      const lerp = Math.min(1, (dt || 1 / 60) * 26);
-      if (state.screenX === 0 && state.screenY === 0) {
-        state.screenX = targetX;
-        state.screenY = targetY;
-      } else {
-        state.screenX += (targetX - state.screenX) * lerp;
-        state.screenY += (targetY - state.screenY) * lerp;
-      }
-      state.rawAngle = Math.atan2(uy, ux);
-    } else if (gamepadFireDown && !state.active) {
-      engageManual('gamepad', false);
-      const ux = Math.cos(state.rawAngle);
-      const uy = Math.sin(state.rawAngle);
-      const pt = clampScreen(playerScreenX + ux * 220, playerScreenY + uy * 220, W, H);
-      state.screenX = pt.x;
-      state.screenY = pt.y;
+  function onTouchAim(aimX, aimY, aimMag, held, playerScreenX, playerScreenY, W = 1280, H = 800, dt = 1 / 60) {
+    if (!held) {
+      touchFireDown = false;
+      state.stickMag = 0;
+      state.firing = state.active && (mouseFireDown || gamepadFireDown);
+      return;
     }
-
-    state.firing = state.active && (mouseFireDown || gamepadFireDown);
+    applyDirectionalAim(aimX, aimY, aimMag, true, playerScreenX, playerScreenY, W, H, dt, 'touchpad');
   }
 
   function toggleManual(defaultScreenX = 640, defaultScreenY = 300, source = null) {
@@ -349,6 +407,7 @@ export function createManualAimController() {
   function clearTriggers() {
     mouseFireDown = false;
     gamepadFireDown = false;
+    touchFireDown = false;
     state.firing = false;
   }
 
@@ -396,30 +455,46 @@ export function createManualAimController() {
     if (mode !== 'playing') {
       mouseFireDown = false;
       gamepadFireDown = false;
+      touchFireDown = false;
       state.firing = false;
       state.lockedTarget = null;
       state.altMismatchTarget = null;
       return state;
     }
 
-    state.firing = state.active && !superActive && (mouseFireDown || gamepadFireDown);
+    state.firing = state.active && !superActive && (mouseFireDown || gamepadFireDown || touchFireDown);
 
-    // Exact shake-free screen-to-world conversion
-    state.worldX = camX + (state.screenX - W * 0.5);
-    state.worldY = camY + (state.screenY - H * 0.5);
+    if (state.active && state.aimStyle === 'directional') {
+      // Smooth angular tracking directly from stick/D-pad bearing without drifting as the jet flies
+      const diff = wrapAngleDiff(state.rawAngle, state.angle);
+      state.angle += diff * Math.min(1, step * 32);
+      while (state.angle > Math.PI) state.angle -= Math.PI * 2;
+      while (state.angle < -Math.PI) state.angle += Math.PI * 2;
 
-    const dx = state.worldX - playerX;
-    const dy = state.worldY - playerY;
-    if (Math.hypot(dx, dy) > 2) {
-      state.rawAngle = Math.atan2(dy, dx);
+      const vpBounds = getViewportWorldBounds(camX, camY, W, H, -14);
+      const edge = rayToViewportEdge(playerX, playerY, Math.cos(state.angle), Math.sin(state.angle), vpBounds);
+      state.worldX = edge.x;
+      state.worldY = edge.y;
+      state.screenX = Math.max(0, Math.min(W, W * 0.5 + (edge.x - camX)));
+      state.screenY = Math.max(0, Math.min(H, H * 0.5 + (edge.y - camY)));
     } else {
-      state.rawAngle = playerHeading;
-    }
+      // Exact shake-free screen-to-world conversion (Mouse Pipper mode)
+      state.worldX = camX + (state.screenX - W * 0.5);
+      state.worldY = camY + (state.screenY - H * 0.5);
 
-    const diff = wrapAngleDiff(state.rawAngle, state.angle);
-    state.angle += diff * Math.min(1, step * 28);
-    while (state.angle > Math.PI) state.angle -= Math.PI * 2;
-    while (state.angle < -Math.PI) state.angle += Math.PI * 2;
+      const dx = state.worldX - playerX;
+      const dy = state.worldY - playerY;
+      if (Math.hypot(dx, dy) > 2) {
+        state.rawAngle = Math.atan2(dy, dx);
+      } else {
+        state.rawAngle = playerHeading;
+      }
+
+      const diff = wrapAngleDiff(state.rawAngle, state.angle);
+      state.angle += diff * Math.min(1, step * 28);
+      while (state.angle > Math.PI) state.angle -= Math.PI * 2;
+      while (state.angle < -Math.PI) state.angle += Math.PI * 2;
+    }
 
     // Visual decays
     state.recoil = Math.max(0, state.recoil - step * 14);
@@ -449,6 +524,7 @@ export function createManualAimController() {
     onMouseMove,
     onMouseButton,
     onGamepadAim,
+    onTouchAim,
     toggleManual,
     setManualEnabled,
     notifyFired,

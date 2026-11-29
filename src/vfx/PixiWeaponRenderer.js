@@ -1329,24 +1329,28 @@ export class PixiWeaponRenderer {
     if (!wg || !bg || !fg) return;
 
     const superActive = Boolean(player && player.superActive);
+    const isDirectional = aim.aimStyle === 'directional' || aim.source === 'gamepad' || aim.source === 'touchpad';
     const isLocked = Boolean(aim.lockedTarget && aim.lockedTarget.hp > 0 && !superActive);
     const isAltMismatch = Boolean(!isLocked && aim.altMismatchTarget && aim.altMismatchTarget.hp > 0 && !superActive);
 
     const mainColor = superActive
       ? 0xfbbf24
-      : (isLocked ? 0xfde047 : (isAltMismatch ? 0xf59e0b : (aim.source === 'gamepad' ? 0x22d3ee : 0x34d399)));
+      : (isLocked ? 0xfde047 : (isAltMismatch ? 0xf59e0b : (isDirectional ? 0x22d3ee : 0x34d399)));
     const baseAlpha = superActive ? 0.34 : 0.96;
 
-    // 1. World-space subtle boresight sightline (always on gamepad or when firing)
-    if (!superActive && player && (aim.source === 'gamepad' || aim.firing)) {
+    // 1. World-space subtle boresight sightline (always on directional mode, or when firing on mouse)
+    if (!superActive && player && (isDirectional || aim.firing)) {
       const dx = aim.worldX - player.x;
       const dy = aim.worldY - player.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 54) {
-        const ux = dx / dist;
-        const uy = dy / dist;
+      const rawDist = Math.hypot(dx, dy);
+      const ux = isDirectional ? Math.cos(aim.angle) : (rawDist > 1e-3 ? dx / rawDist : Math.cos(aim.angle));
+      const uy = isDirectional ? Math.sin(aim.angle) : (rawDist > 1e-3 ? dy / rawDist : Math.sin(aim.angle));
+      let endD = isDirectional ? 260 : Math.max(0, rawDist - 18);
+      if (isDirectional && isLocked && aim.lockedTarget) {
+        endD = Math.max(60, Math.hypot(aim.lockedTarget.x - player.x, aim.lockedTarget.y - player.y) - ((aim.lockedTarget.r || 18) + 12));
+      }
+      if (endD > 48) {
         const startD = 36;
-        const endD = dist - 18;
         const step = 14;
         const dash = 5;
         for (let d = startD; d < endD; d += step) {
@@ -1355,11 +1359,32 @@ export class PixiWeaponRenderer {
             .lineTo(player.x + ux * d2, player.y + uy * d2);
         }
         wg.stroke({
-          width: 1.35,
+          width: isDirectional ? 1.55 : 1.35,
           color: mainColor,
-          alpha: aim.firing ? 0.28 : 0.22,
+          alpha: aim.firing ? 0.38 : (isDirectional ? 0.30 : 0.22),
           cap: 'round'
         });
+
+        // Subtle directional chevron range ticks along the firing vector
+        if (isDirectional) {
+          const px = -uy;
+          const py = ux;
+          for (const tickD of [95, 175, 250]) {
+            if (tickD > endD - 10) break;
+            const bx = player.x + ux * tickD;
+            const by = player.y + uy * tickD;
+            wg.moveTo(bx - ux * 5 + px * 5, by - uy * 5 + py * 5)
+              .lineTo(bx, by)
+              .lineTo(bx - ux * 5 - px * 5, by - uy * 5 - py * 5);
+          }
+          wg.stroke({
+            width: 1.3,
+            color: mainColor,
+            alpha: aim.firing ? 0.48 : 0.32,
+            cap: 'round',
+            join: 'round'
+          });
+        }
       }
     }
 
@@ -1394,7 +1419,13 @@ export class PixiWeaponRenderer {
       }
     }
 
-    // 3. Screen-space 1986 LCOS Pipper (dark halo on pipperBackGfx, crisp phosphor on pipperGfx)
+    // Directional mode (Controller & Mobile Right D-Pad) intentionally omits the screen-space pipper!
+    if (isDirectional) {
+      if (glow) glow.visible = false;
+      return;
+    }
+
+    // 3. Screen-space 1986 LCOS Pipper (Mouse only — dark halo on pipperBackGfx, crisp phosphor on pipperGfx)
     const sx = aim.screenX;
     const sy = aim.screenY;
     const recoil = aim.recoil || 0;

@@ -295,3 +295,77 @@ test('createManualAimController tracks offset camera, toggles cleanly, and anima
   assert.equal(aim.getState().rangeUnlocked, false);
   assert.equal(aim.consumeModeSwitch(), 'auto');
 });
+
+test('resolveManualGunTargets directionalOnly locks nearest threat down the firing cone and detects ALT mismatch', () => {
+  const bounds = getViewportWorldBounds(0, 0, 1280, 800, 14);
+  const nearEast = { id: 'nearE', x: 180, y: 12, r: 18, hp: 50, plane: 1 };
+  const farEast = { id: 'farE', x: 520, y: -8, r: 18, hp: 50, plane: 1 };
+  const behindWest = { id: 'west', x: -200, y: 0, r: 18, hp: 50, plane: 1 };
+  const offAxisNorth = { id: 'north', x: 40, y: -260, r: 18, hp: 50, plane: 1 };
+  const deckEast = { id: 'deckE', x: 260, y: 10, r: 22, hp: 50, plane: 0 };
+
+  // Aim due East (aimAngle = 0): nearEast must lock ahead of farEast, ignoring behind/off-axis
+  const res = resolveManualGunTargets({
+    originX: 0, originY: 0,
+    aimWorldX: 640, aimWorldY: 0,
+    aimAngle: 0,
+    bounds,
+    enemies: [farEast, behindWest, offAxisNorth, nearEast, deckEast],
+    discoveries: [],
+    playerPlane: 1,
+    gunRangeMult: 1,
+    directionalOnly: true
+  });
+  assert.equal(res.lockedTarget?.id, 'nearE');
+  assert.deepEqual(res.targets.map((t) => t.id), ['nearE', 'farE']);
+
+  // Only opposite-plane target along East firing lane -> surfaces altMismatchTarget
+  const resAlt = resolveManualGunTargets({
+    originX: 0, originY: 0,
+    aimWorldX: 640, aimWorldY: 0,
+    aimAngle: 0,
+    bounds,
+    enemies: [behindWest, offAxisNorth, deckEast],
+    discoveries: [],
+    playerPlane: 1,
+    gunRangeMult: 1,
+    directionalOnly: true
+  });
+  assert.equal(resAlt.lockedTarget, null);
+  assert.equal(resAlt.altMismatchTarget?.id, 'deckE');
+});
+
+test('createManualAimController uses pure directional mode for gamepad and mobile D-pad while preserving mouse pipper', () => {
+  const aim = createManualAimController();
+
+  // Gamepad right stick aimed East at partial deflection -> directional mode, fires immediately, no pipper standoff
+  aim.onGamepadAim(0.45, 0, 0.45, false, 640, 400, 1280, 800, 1 / 60);
+  let s = aim.getState();
+  assert.equal(s.active, true);
+  assert.equal(s.source, 'gamepad');
+  assert.equal(s.aimStyle, 'directional');
+  assert.equal(s.firing, true);
+  assert.ok(s.screenX >= 1200, `Directional aim should project straight to viewport edge, got screenX=${s.screenX}`);
+
+  // Mobile right D-Pad aimed South-West -> directional touchpad mode, stops dry-firing on lift while holding bearing
+  aim.onTouchAim(-1, 1, 0.8, true, 640, 400, 1280, 800, 1 / 60);
+  for (let i = 0; i < 20; i++) {
+    aim.update(0.02, { mode: 'playing', superActive: false, playerX: 0, playerY: 0, playerHeading: 0, camX: 0, camY: 0, W: 1280, H: 800 });
+  }
+  s = aim.getState();
+  assert.equal(s.source, 'touchpad');
+  assert.equal(s.aimStyle, 'directional');
+  assert.equal(s.firing, true);
+  assert.ok(Math.abs(s.angle - (Math.PI * 0.75)) < 0.08, `Expected SW angle (~2.356), got ${s.angle}`);
+
+  aim.onTouchAim(0, 0, 0, false, 640, 400, 1280, 800, 1 / 60);
+  assert.equal(aim.getState().firing, false, 'Lifting thumb off mobile D-pad should stop dry-fire');
+  assert.equal(aim.getState().active, true, 'Mobile D-pad mode should remain armed until toggled off');
+
+  // Switching back to mouse restores pipper mode seamlessly
+  aim.onMouseMove(500, 260, 1280, 800);
+  assert.equal(aim.getState().source, 'mouse');
+  assert.equal(aim.getState().aimStyle, 'pipper');
+  assert.equal(aim.getState().screenX, 500);
+  assert.equal(aim.getState().screenY, 260);
+});
