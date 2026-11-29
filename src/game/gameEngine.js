@@ -41,7 +41,7 @@ import {
   PLANE_CFG,
   UPGRADE_POOL
 } from "../data/theaters.js";
-import { UI_ICONS } from "../data/icons.js";
+import { UI_ICONS, getRelicIconSvg } from "../data/icons.js";
 import {
   BOSS_RELICS,
   LEVEL1_EPIC_BOSS_KEYS,
@@ -640,7 +640,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const lbl = opt ? `${r.short.split(' ')[0]}: ${opt.short}` : r.short;
           const tip = opt ? `${r.name} [${opt.name}]: ${opt.desc}` : `${r.name}: ${r.desc}`;
           const col = (opt && opt.color) || r.color || '#fbbf24';
-          return `<span title="${tip.replace(/"/g, '&quot;')}" style="border-color:${col};color:${col}" class="px-1.5 py-0.5 rounded bg-slate-950/90 border font-arcade text-[7px] font-black leading-none">★ ${lbl}</span>`;
+          const ico = getRelicIconSvg(optKey || id, 'w-2.5 h-2.5');
+          return `<span title="${tip.replace(/"/g, '&quot;')}" style="border-color:${col};color:${col}" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/90 border font-arcade text-[7px] font-black leading-none">${ico}<span>${lbl}</span></span>`;
         }).join('');
       }
 
@@ -6480,16 +6481,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           card.type = 'button';
           card.className = 'mfd-card w-full text-left rounded-xl p-4 transition flex flex-col justify-between gap-3 cursor-pointer select-none';
           card.style.borderColor = opt.color || rel.color || '#fbbf24';
+          const optColor = opt.color || rel.color || '#fbbf24';
+          const optIcon = getRelicIconSvg(opt.key, 'w-5 h-5');
           card.innerHTML = `
             <div class="pointer-events-none">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="font-arcade text-[10px] font-black px-2 py-0.5 rounded bg-slate-900/90 border text-white" style="border-color:${opt.color};color:${opt.color}">MODE ${idx + 1}</span>
-                <span class="font-arcade text-[9px] font-bold px-2 py-0.5 rounded border tracking-wider" style="border-color:${opt.color};color:${opt.color};background:rgba(15,23,42,0.85)">${opt.tag}</span>
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <span class="font-arcade text-[10px] font-black px-2 py-0.5 rounded bg-slate-900/90 border text-white" style="border-color:${optColor};color:${optColor}">MODE ${idx + 1}</span>
+                <span class="font-arcade text-[9px] font-bold px-2 py-0.5 rounded border tracking-wider" style="border-color:${optColor};color:${optColor};background:rgba(15,23,42,0.85)">${opt.tag}</span>
               </div>
-              <div class="font-arcade text-sm font-black text-white tracking-wide mb-1.5">${opt.name}</div>
+              <div class="flex items-center gap-2.5 mb-2">
+                <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border bg-slate-950/90 shadow-inner" style="border-color:${optColor};color:${optColor};box-shadow:0 0 12px ${optColor}33">${optIcon}</div>
+                <div class="font-arcade text-sm font-black text-white tracking-wide leading-tight">${opt.name}</div>
+              </div>
               <p class="text-xs text-slate-200 leading-relaxed">${opt.desc}</p>
             </div>
-            <div class="pointer-events-none font-arcade text-[10px] font-bold pt-2 border-t border-slate-700/70 tracking-wider" style="color:${opt.color}">
+            <div class="pointer-events-none font-arcade text-[10px] font-bold pt-2 border-t border-slate-700/70 tracking-wider" style="color:${optColor}">
               [${idx + 1}] CALIBRATE ${opt.short} ▶
             </div>
           `;
