@@ -31,7 +31,7 @@ const HULL_SCORCH_ANCHORS = Object.freeze([
  * its 4 spinning contra-rotating props, 4 destructible battle-damaged turrets using
  * bespoke turret sprites, and progressive hull battle damage.
  */
-export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
+export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse = null) {
   const sys = e.bearSys;
   if (!sys) return false;
   const ds = e.drawSize || BEAR_BOSS_CONFIG.drawSize;
@@ -40,25 +40,37 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1) {
   const spr = isEnraged
     ? (sprites.bearEnraged || sprites.bearBoss || sprites.bear)
     : (sprites.bearBoss || sprites.bear);
+  const pulse = (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
+    ? Math.max(0, Math.min(1, beatPulse))
+    : (0.5 + 0.5 * Math.sin(time * 9.5));
 
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.rotate((e.angle || 0) + Math.PI * 0.5);
-  const ragePulseScale = getBearEnragedPulseScale(time, isEnraged);
+  const ragePulseScale = getBearEnragedPulseScale(time, isEnraged, beatPulse);
   if (ragePulseScale !== 1.0) {
     ctx.scale(ragePulseScale, ragePulseScale);
   }
   ctx.globalAlpha = alpha;
 
-  // Enraged crimson aura pulse around MAMA BEAR
+  // Enraged crimson on-beat aura thump around MAMA BEAR
   if (isEnraged) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 9.5);
     ctx.save();
-    ctx.globalAlpha = alpha * (0.22 + pulse * 0.20);
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 5.5;
+    const auraR = ds * (0.42 + pulse * 0.10);
+    const grad = ctx.createRadialGradient(0, 0, ds * 0.12, 0, 0, auraR);
+    grad.addColorStop(0, `rgba(239, 68, 68, ${(0.14 + pulse * 0.34) * alpha})`);
+    grad.addColorStop(0.7, `rgba(220, 38, 38, ${(0.08 + pulse * 0.22) * alpha})`);
+    grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, 0, ds * 0.44 + pulse * 12, 0, Math.PI * 2);
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = alpha * (0.24 + pulse * 0.54);
+    ctx.strokeStyle = pulse > 0.65 ? '#fca5a5' : '#ef4444';
+    ctx.lineWidth = 4.5 + pulse * 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, ds * 0.42 + pulse * 24, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }

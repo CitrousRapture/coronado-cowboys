@@ -10269,9 +10269,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const pad = (e.isMultiPartBear || e.isMultiPartSokol) ? 240 : 120;
           if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + pad || Math.abs(e.y - camY) > cullY + pad) continue;
           if (e.isMultiPartBear && e.bearSys) {
-            drawBearBossVisuals(ctx, e, state.time, SPRITES, alpha);
+            drawBearBossVisuals(ctx, e, state.time, SPRITES, alpha, state.bossBeatPulse || 0);
           } else if (e.isMultiPartSokol && e.sokolSys) {
-            drawSokolBossVisuals(ctx, e, state.time, SPRITES, alpha);
+            drawSokolBossVisuals(ctx, e, state.time, SPRITES, alpha, state.bossBeatPulse || 0);
           } else {
             drawMiG28(e, alpha, scale);
           }
@@ -11327,7 +11327,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if ((state.rasputinTintAlpha || 0) > 0.01) {
           const _raspBoss = state.enemies.find((en) => en.isMultiPartSokol && en.sokolSys && en.sokolSys.enraged);
           const _raspFlash = (_raspBoss && _raspBoss.sokolSys) ? (_raspBoss.sokolSys.wavePulseFlash || 0) : 0;
-          drawRasputinScreenTint(ctx, W, H, state.time, state.rasputinTintAlpha, _raspFlash);
+          drawRasputinScreenTint(ctx, W, H, state.time, state.rasputinTintAlpha, _raspFlash, state.bossBeatPulse || 0);
         }
         // Screen-space Super Plane golden vignette (cached offscreen!)
         if (p.superActive) {

@@ -168,10 +168,15 @@ export function initBearBossState(bossEnemy) {
 }
 
 /**
- * Noticeable pulsing scale multiplier during MAMA BEAR enraged mode.
+ * Strong, noticeable pulsing scale multiplier during MAMA BEAR enraged mode,
+ * driven directly by the live BGM beatPulse (0..1) when supplied.
  */
-export function getBearEnragedPulseScale(time, enraged) {
+export function getBearEnragedPulseScale(time, enraged, beatPulse = null) {
   if (!enraged) return 1.0;
+  if (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse)) {
+    const p = Math.max(0, Math.min(1, beatPulse));
+    return 0.91 + Math.pow(p, 0.85) * 0.33;
+  }
   return 1.0 + Math.sin((time || 0) * 9.5) * 0.11;
 }
 

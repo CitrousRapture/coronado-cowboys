@@ -91,10 +91,13 @@ test('Phase 1 Bear cruises slowly and fires turrets; Phase 2 MAMA BEAR chases ta
   // Facing angle is opposite chaseAngle (+PI/2 -> -PI/2) so tail leads and Mama Bear face points upright toward player
   assert.ok(Math.abs(bear.angle - (-Math.PI * 0.5)) < 0.05, `Expected tail-first angle ~-PI/2, got ${bear.angle}`);
 
-  // Rage pulse visibly grows and shrinks while enraged
+  // Rage pulse visibly grows and shrinks on strong BGM beats while enraged
   const sPeak = getBearEnragedPulseScale((Math.PI * 0.5) / 9.5, true);
   const sTrough = getBearEnragedPulseScale((Math.PI * 1.5) / 9.5, true);
   assert.ok(sPeak > 1.09 && sTrough < 0.91, `Expected noticeable rage pulse, got peak=${sPeak}, trough=${sTrough}`);
+  const beatOff = getBearEnragedPulseScale(0, true, 0);
+  const beatPeak = getBearEnragedPulseScale(0, true, 1.0);
+  assert.ok(beatOff <= 0.92 && beatPeak >= 1.22, `Expected strong on-beat pulse (0.91..1.24), got off=${beatOff}, peak=${beatPeak}`);
 
   // Close in to verify Flat Spin catch
   player.x = bear.x;

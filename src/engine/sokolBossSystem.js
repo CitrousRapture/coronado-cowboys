@@ -227,14 +227,18 @@ export function getSokolHullDamageStage(bossEnemy) {
 }
 
 /**
- * Noticeable pulsing rage scale while Rasputin Enraged Foil Mode is active,
- * surging extra prominently when launching an inward wake-wave attack.
+ * Strong, noticeable pulsing scale multiplier while RA-RA-RASPUTIN Foil-Mode is active,
+ * driven directly by the live BGM beatPulse (0..1) so it accelerates with the song.
  */
-export function getSokolEnragedPulseScale(time, enraged, wavePulseFlash = 0) {
+export function getSokolEnragedPulseScale(time, enraged, wavePulseFlash = 0, beatPulse = null) {
   if (!enraged) return 1.0;
+  const waveSurge = Math.max(0, Math.min(1, wavePulseFlash || 0));
+  if (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse)) {
+    const p = Math.max(0, Math.min(1, beatPulse));
+    return 0.91 + Math.pow(p, 0.85) * 0.32 + waveSurge * 0.08;
+  }
   const basePulse = Math.sin((time || 0) * 9.5) * 0.095;
-  const waveSurge = Math.max(0, Math.min(1, wavePulseFlash || 0)) * 0.13;
-  return 1.0 + basePulse + waveSurge;
+  return 1.0 + basePulse + waveSurge * 0.13;
 }
 
 /**

@@ -22,7 +22,7 @@ const HULL_SCORCH_ANCHORS = Object.freeze([
  * Draws the Project 1141 Sokol Hydrofoil (Phase 1 hull-borne fortress with 4 naval turrets
  * OR Phase 2 RA-RA-RASPUTIN foil-borne enraged mode with crimson wake trail & wave pulse).
  */
-export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1) {
+export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse = null) {
   const sys = e.sokolSys;
   if (!sys) return false;
 
@@ -32,6 +32,9 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1) {
   const spr = isEnraged
     ? (sprites.sokolRasputin || sprites.sokolBoss)
     : (sprites.sokolBoss || sprites.frigate);
+  const pulse = (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
+    ? Math.max(0, Math.min(1, beatPulse))
+    : (0.5 + 0.5 * Math.sin(time * 9.5));
 
   // 1. World-space hydrofoil wake trail behind RA-RA-RASPUTIN as it carves circles
   if (isEnraged && Array.isArray(sys.wakeTrail) && sys.wakeTrail.length > 1) {
@@ -42,8 +45,8 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1) {
       const frac = 1 - cur.age / Math.max(0.01, cur.maxAge);
       if (frac <= 0) continue;
       // Outer crimson occult foam wake
-      ctx.strokeStyle = `rgba(239, 68, 68, ${frac * 0.42 * alpha})`;
-      ctx.lineWidth = (18 + (1 - frac) * 26) * scaleRatio;
+      ctx.strokeStyle = `rgba(239, 68, 68, ${frac * (0.36 + pulse * 0.24) * alpha})`;
+      ctx.lineWidth = (18 + (1 - frac) * 26 + pulse * 6) * scaleRatio;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(prev.x, prev.y);
@@ -51,7 +54,7 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1) {
       ctx.stroke();
 
       // Inner bright whitewater hydrofoil rooster-tail
-      ctx.strokeStyle = `rgba(224, 242, 254, ${frac * 0.56 * alpha})`;
+      ctx.strokeStyle = `rgba(224, 242, 254, ${frac * (0.50 + pulse * 0.20) * alpha})`;
       ctx.lineWidth = (7 + (1 - frac) * 10) * scaleRatio;
       ctx.beginPath();
       ctx.moveTo(prev.x, prev.y);
@@ -64,7 +67,7 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1) {
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.rotate((e.angle || 0) + Math.PI * 0.5);
-  const ragePulseScale = getSokolEnragedPulseScale(time, isEnraged, sys.wavePulseFlash);
+  const ragePulseScale = getSokolEnragedPulseScale(time, isEnraged, sys.wavePulseFlash, beatPulse);
   if (ragePulseScale !== 1.0) {
     ctx.scale(ragePulseScale, ragePulseScale);
   }
@@ -99,25 +102,24 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1) {
     ctx.fill();
     ctx.restore();
   } else {
-    // Phase 2 RA-RA-RASPUTIN crimson occult aura + wave-emission surge halo
-    const pulse = 0.5 + 0.5 * Math.sin(time * 9.5);
+    // Phase 2 RA-RA-RASPUTIN on-beat crimson occult aura thump + wave-emission surge halo
     const waveBoost = sys.wavePulseFlash || 0;
     ctx.save();
-    const auraR = ds * (0.43 + pulse * 0.04 + waveBoost * 0.07);
+    const auraR = ds * (0.42 + pulse * 0.11 + waveBoost * 0.05);
     const grad = ctx.createRadialGradient(0, 0, ds * 0.14, 0, 0, auraR);
-    grad.addColorStop(0, `rgba(239, 68, 68, ${(0.28 + waveBoost * 0.28) * alpha})`);
-    grad.addColorStop(0.65, `rgba(185, 28, 28, ${(0.18 + pulse * 0.14) * alpha})`);
+    grad.addColorStop(0, `rgba(239, 68, 68, ${(0.18 + pulse * 0.34 + waveBoost * 0.18) * alpha})`);
+    grad.addColorStop(0.65, `rgba(185, 28, 28, ${(0.10 + pulse * 0.24) * alpha})`);
     grad.addColorStop(1, 'rgba(185, 28, 28, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(0, 0, auraR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.globalAlpha = alpha * (0.30 + pulse * 0.22 + waveBoost * 0.30);
-    ctx.strokeStyle = waveBoost > 0.3 ? '#fca5a5' : '#ef4444';
-    ctx.lineWidth = 4.8 + waveBoost * 3.2;
+    ctx.globalAlpha = alpha * (0.24 + pulse * 0.52 + waveBoost * 0.20);
+    ctx.strokeStyle = (pulse > 0.65 || waveBoost > 0.35) ? '#fca5a5' : '#ef4444';
+    ctx.lineWidth = 4.2 + pulse * 4.8 + waveBoost * 2.4;
     ctx.beginPath();
-    ctx.arc(0, 0, ds * 0.44 + pulse * 11 + waveBoost * 16, 0, Math.PI * 2);
+    ctx.arc(0, 0, ds * 0.42 + pulse * 24 + waveBoost * 12, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -292,24 +294,26 @@ export function drawSokolWaves(ctx, waves, time, playerPlane = 0) {
 /**
  * Draws a subtle eerie crimson screen tint and pulsing blood-red vignette while RA-RA-RASPUTIN is active.
  */
-export function drawRasputinScreenTint(ctx, W, H, time, activeIntensity = 0, wavePulseFlash = 0) {
+export function drawRasputinScreenTint(ctx, W, H, time, activeIntensity = 0, wavePulseFlash = 0, beatPulse = null) {
   if (activeIntensity <= 0.01) return;
-  const pulse = 0.5 + 0.5 * Math.sin(time * 6.5);
+  const pulse = (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
+    ? Math.max(0, Math.min(1, beatPulse))
+    : (0.5 + 0.5 * Math.sin(time * 6.5));
   const boost = Math.max(0, Math.min(1, wavePulseFlash || 0));
 
   ctx.save();
-  // Subtle full-screen crimson atmospheric tint (kept light so waves & player stay razor-readable)
-  const washAlpha = activeIntensity * (0.08 + pulse * 0.035 + boost * 0.055);
+  // Subtle full-screen crimson atmospheric tint pulsing noticeably on strong beats
+  const washAlpha = activeIntensity * (0.06 + pulse * 0.085 + boost * 0.035);
   ctx.fillStyle = `rgba(185, 28, 28, ${washAlpha.toFixed(3)})`;
   ctx.fillRect(0, 0, W, H);
 
   // Pulsing occult crimson radial vignette around screen perimeter
-  const rInner = Math.min(W, H) * 0.34;
+  const rInner = Math.min(W, H) * (0.35 - pulse * 0.04);
   const rOuter = Math.hypot(W, H) * 0.56;
   const vg = ctx.createRadialGradient(W * 0.5, H * 0.5, rInner, W * 0.5, H * 0.5, rOuter);
   vg.addColorStop(0, 'rgba(127, 29, 29, 0)');
-  vg.addColorStop(0.72, `rgba(153, 27, 27, ${(activeIntensity * (0.10 + pulse * 0.05)).toFixed(3)})`);
-  vg.addColorStop(1, `rgba(127, 29, 29, ${(activeIntensity * (0.30 + pulse * 0.10 + boost * 0.12)).toFixed(3)})`);
+  vg.addColorStop(0.72, `rgba(153, 27, 27, ${(activeIntensity * (0.08 + pulse * 0.11)).toFixed(3)})`);
+  vg.addColorStop(1, `rgba(127, 29, 29, ${(activeIntensity * (0.24 + pulse * 0.22 + boost * 0.08)).toFixed(3)})`);
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
   ctx.restore();

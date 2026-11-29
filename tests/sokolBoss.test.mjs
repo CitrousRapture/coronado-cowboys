@@ -81,11 +81,13 @@ test('RA-RA-RASPUTIN unlocked foil-orbit keeps pace with a sprinting player and 
   assert.ok(totalWavesLowHp >= totalWavesFullHp, `low HP wave count (${totalWavesLowHp}) should escalate over full HP (${totalWavesFullHp})`);
 });
 
-test('getSokolEnragedPulseScale pulses continuously and surges on wave emission', () => {
-  assert.equal(getSokolEnragedPulseScale(1.0, false, 0), 1.0);
-  const base = getSokolEnragedPulseScale(0, true, 0);
-  const surged = getSokolEnragedPulseScale(0, true, 1.0);
-  assert.ok(surged > base + 0.10);
+test('getSokolEnragedPulseScale thumps strongly on BGM beats and surges on wave emission', () => {
+  assert.equal(getSokolEnragedPulseScale(1.0, false, 0, 1.0), 1.0);
+  const beatOff = getSokolEnragedPulseScale(0, true, 0, 0);
+  const beatPeak = getSokolEnragedPulseScale(0, true, 0, 1.0);
+  const beatWithWave = getSokolEnragedPulseScale(0, true, 1.0, 1.0);
+  assert.ok(beatOff <= 0.92 && beatPeak >= 1.22, `Expected strong on-beat pulse, got off=${beatOff}, peak=${beatPeak}`);
+  assert.ok(beatWithWave > beatPeak + 0.05);
 });
 
 test('stepSokolWaves hits Hard Deck players but passes harmlessly beneath Angels 20 players', () => {
