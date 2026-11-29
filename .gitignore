@@ -1,0 +1,12 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Local agent scratch files
+.agents/
+PROJECT.md
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
