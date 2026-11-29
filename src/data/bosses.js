@@ -259,12 +259,12 @@ export const STAGE_BOSSES = {
 
 export const SURFACE_BOSSES_OCEAN = {
   1: {
-    key: 'krivakLeader', bossMusic: 'boss_naval1',
-    title: 'HARD DECK BOSS • KRIVAK-II DESTROYER "BESSMENNY"',
-    shortName: 'KRIVAK-II DESTROYER',
-    sprite: 'frigate',
+    key: 'sokolHydrofoil', bossMusic: 'boss_naval1',
+    title: 'HARD DECK BOSS • PROJECT 1141 "SOKOL" HYDROFOIL',
+    shortName: 'P-1141 SOKOL',
+    sprite: 'sokolBoss',
     isSurface: true, isNaval: true,
-    hp: 8200, speed: 46, r: 48, drawSize: 184, fireRate: 1.12,
+    hp: 2800, speed: 48, r: 96, drawSize: 356, fireRate: 1.25,
     killsNeeded: 88, score: 3800, xp: 185, crDrop: 240, intelDrop: 2, partDrop: 3,
     relicId: 'krivak_sonar'
   },

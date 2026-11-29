@@ -108,11 +108,31 @@ import {
 } from "../engine/playtestWall.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
+  SOKOL_BOSS_CONFIG,
+  initSokolBossState,
+  syncSokolTurretWorldPositions,
+  getAliveSokolTurrets,
+  getSokolTurretDamageStage,
+  getSokolHullDamageStage,
+  findNearestAliveSokolTurret,
+  resolveSokolHit,
+  stepSokolBossBehavior,
+  stepSokolWaves,
+  computeSokolDeathPose
+} from "../engine/sokolBossSystem.js";
+import {
   drawBearBossVisuals,
   drawBearFlatSpinVortex,
   drawDitchedBearLandmark,
   drawBearDeathCinematic
 } from "../vfx/bearBossRenderer.js";
+import {
+  drawSokolBossVisuals,
+  drawSokolWaves,
+  drawRasputinScreenTint,
+  drawSokolDeathCinematic,
+  drawSunkSokolLandmark
+} from "../vfx/sokolBossRenderer.js";
 import { drawTowerBuzzWorldGuide } from "../vfx/towerBuzzRenderer.js";
 import {
   THEATER_PALETTES,
@@ -467,6 +487,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         bearTurret: "assets/sprite_bear_turret.png",
         bearTurretDamaged: "assets/sprite_bear_turret_damaged.png",
         bearTurretDestroyed: "assets/sprite_bear_turret_destroyed.png",
+        sokolBoss: "assets/sprite_sokol_boss.png",
+        sokolRasputin: "assets/sprite_sokol_rasputin.png",
+        sokolSunk: "assets/sprite_sokol_sunk.png",
+        sokolTurret: "assets/sprite_sokol_turret.png",
+        sokolTurretDamaged: "assets/sprite_sokol_turret_damaged.png",
+        sokolTurretDestroyed: "assets/sprite_sokol_turret_destroyed.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -1829,6 +1855,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           discoveries: [],
           worldLandmarks: (_ms && Array.isArray(_ms.worldLandmarks)) ? _ms.worldLandmarks.map(l => ({ ...l })) : [],
           bearDeathSeq: null,
+          sokolDeathSeq: null,
+          sokolWaves: [],
+          rasputinTintAlpha: 0,
           discoveryCd: 14,
           inSquall: false,
           sonobuoys: [],
@@ -3707,6 +3736,159 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         );
       }
 
+      function applyDamageToSokolAt(sokol, dmg, hitX, hitY, hitRadius = 18, hitKind = 'gun', explicitTurret = null) {
+        if (!sokol || !sokol.isMultiPartSokol) {
+          damageEnemy(sokol, dmg, false, hitKind);
+          return { ricochet: false };
+        }
+        const res = resolveSokolHit(sokol, { hitX, hitY, hitRadius, dmg, explicitTurret });
+        if (res.ricochet) {
+          AudioFX.ricochet();
+          const rx = hitX !== null && hitX !== undefined ? hitX : sokol.x;
+          const ry = hitY !== null && hitY !== undefined ? hitY : sokol.y;
+          for (let k = 0; k < 4; k++) {
+            const sa = Math.random() * Math.PI * 2;
+            const spd = 120 + Math.random() * 140;
+            pushParticle({
+              kind: 'spark',
+              x: rx, y: ry, plane: 0,
+              vx: Math.cos(sa) * spd, vy: Math.sin(sa) * spd,
+              life: 0.22, maxLife: 0.22, size: 2.2,
+              color: k % 2 === 0 ? '#ffffff' : '#cbd5e1'
+            });
+          }
+          if (sokol.sokolSys && sokol.sokolSys.ricochetCueCd <= 0) {
+            sokol.sokolSys.ricochetCueCd = 1.65;
+            addFloatingText(rx, ry - 20, 'ARMORED HULL! HIT TURRETS', '#cbd5e1', 10);
+          }
+          return res;
+        }
+        if (res.target === 'turret' && res.turret) {
+          const t = res.turret;
+          AudioFX.hit(hitKind);
+          for (let k = 0; k < 3; k++) {
+            const sa = Math.random() * Math.PI * 2;
+            pushParticle({
+              kind: 'spark',
+              x: t.wx, y: t.wy, plane: 0,
+              vx: Math.cos(sa) * 110, vy: Math.sin(sa) * 110,
+              life: 0.18, maxLife: 0.18, size: 2.0, color: '#fde047'
+            });
+          }
+          if (res.destroyedNow) {
+            spawnExplosion(t.wx, t.wy, 0, '#f97316', 26, true);
+            spawnRing(t.wx, t.wy, '#fde047', 12, 95, 0);
+            AudioFX.explode(true);
+            state.screenShake = Math.max(state.screenShake || 0, 14);
+            addFloatingText(t.wx, t.wy - 26, `${t.label} DESTROYED!`, '#fde047', 12);
+          }
+          if (res.allTurretsDown) {
+            // RA-RA-RASPUTIN ENRAGED FOIL-MODE! Pops onto foils, tints screen crimson, carves orbit + inward waves!
+            state.enemyBullets.length = 0;
+            sokol.bossPhase = 3;
+            AudioFX.bossPhaseHorn();
+            AudioFX.waterSplash();
+            state.screenShake = 22;
+            spawnRing(sokol.x, sokol.y, '#ef4444', 26, 320, 0);
+            spawnRing(sokol.x, sokol.y, '#e0f2fe', 18, 240, 0);
+            showBanner(SOKOL_BOSS_CONFIG.enrageBannerText, 'border-rose-500 text-rose-200');
+            addFloatingText(sokol.x, sokol.y - 68, 'RA-RA-RASPUTIN!', '#fb7185', 16);
+          }
+          return res;
+        }
+        // Enraged RA-RA-RASPUTIN main hull hit
+        damageEnemy(sokol, res.appliedDmg, false, hitKind);
+        return res;
+      }
+
+      function startSokolDeathCinematic(sokol) {
+        if (!state || !sokol) return;
+        state.mode = 'boss_death_cinematic';
+        state.enemyBullets.length = 0;
+        if (state.sokolWaves) state.sokolWaves.length = 0;
+        state.enemies.length = 0;
+        state.bullets.length = 0;
+        state.floatingTexts.length = 0;
+        state.screenShake = 18;
+        setCinematicHudVisible(false);
+        AudioFX.explode(true);
+        AudioFX.bossVictoryFanfare();
+        state.sokolDeathSeq = {
+          elapsed: 0,
+          duration: SOKOL_BOSS_CONFIG.deathSequence.durationSec,
+          startX: sokol.x,
+          startY: sokol.y,
+          startAngle: sokol.angle || 0,
+          drawSize: sokol.drawSize || SOKOL_BOSS_CONFIG.drawSize,
+          bossCfg: sokol.bossCfg,
+          bossStageLvl: sokol.bossStageLvl || 1,
+          splashPlayed: false,
+          expTimer: 0.05,
+          smokeTimer: 0
+        };
+      }
+
+      function finishSokolDeathCinematic() {
+        const seq = state && state.sokolDeathSeq;
+        if (!seq) return;
+        const pose = computeSokolDeathPose({ ...seq, elapsed: seq.duration });
+        state.sokolDeathSeq = null;
+        state.rasputinTintAlpha = 0;
+        state.mode = 'playing';
+        setCinematicHudVisible(true);
+
+        if (!state.worldLandmarks) state.worldLandmarks = [];
+        state.worldLandmarks.push({
+          id: 'sunk_sokol',
+          kind: 'sunk_sokol',
+          x: pose.wreckX,
+          y: pose.wreckY,
+          angle: pose.angle,
+          plane: 0,
+          drawSize: SOKOL_BOSS_CONFIG.sunkLandmark.drawSize,
+          proximityRadius: SOKOL_BOSS_CONFIG.sunkLandmark.proximityRadius,
+          eventHookReady: true,
+          nearPlayer: false
+        });
+
+        state.surfaceBossDefeatedStages[1] = true;
+        AudioFX.playTrack(getCurrentMap().theme, false, null);
+
+        const p = state.player;
+        const cfg = seq.bossCfg || getSurfaceBossCfg(1, pose.wreckX, pose.wreckY);
+        const dropX = p.x + Math.cos(p.heading) * 60;
+        const dropY = p.y + Math.sin(p.heading) * 60;
+        addCareerXP(45);
+        recordDirectorKill(state.spawnDirector, 3);
+        state.score += (cfg && cfg.score) || 3800;
+        state.kills += 1;
+        state.zoneKills[1] = (state.zoneKills[1] || 0) + 1;
+        if (cfg) {
+          state.pickups.push({ kind: 'credit', x: dropX - 24, y: dropY, plane: p.plane, val: cfg.crDrop || 240, r: 10, life: 45 });
+          for (let k = 0; k < (cfg.intelDrop || 2); k++) {
+            state.pickups.push({ kind: 'intel', x: dropX + (k - 0.5) * 28, y: dropY - 18, plane: p.plane, val: 1, r: 10, life: 45 });
+          }
+          for (let k = 0; k < (cfg.partDrop || 3); k++) {
+            state.pickups.push({ kind: 'part', x: dropX + (k - 1) * 24, y: dropY + 18, plane: p.plane, val: 1, r: 10, life: 45 });
+          }
+          const relicId = cfg.relicId;
+          if (relicId && BOSS_RELICS[relicId] && !(state.relics && state.relics[relicId])) {
+            state.pickups.push({ kind: 'boss_relic', relicId, x: dropX, y: dropY - 10, plane: p.plane, val: 1, r: 16, life: 65 });
+          }
+        }
+        showBanner('★ P-1141 SOKOL SUNK • RASPUTIN EXORCISED! ★', 'border-emerald-400 text-emerald-200');
+        const clearedCount = [1, 2, 3, 4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
+        if (clearedCount >= 8 && !state.allBossesCleared) {
+          state.allBossesCleared = true;
+          state.buzzPhase = 'buggedOut';
+          state.buzzPhaseTimer = 2.8;
+          state.enemies.forEach((en) => { if (en.hp > 0) en.fleeing = true; });
+          state.enemyBullets.length = 0;
+          AudioFX.levelUp();
+          showBanner('★ ALL 8 BOSSES DOWN! FOLLOW THE GOLD TRACE & BUZZ THE TOWER FOR A NEW JET! ★', 'border-amber-400 text-amber-200');
+        }
+      }
+
       function spawnStageBoss(stageLvl) {
         const cfg = getStageBossCfg(stageLvl);
         if (!cfg) return;
@@ -3791,7 +3973,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!cfg) return;
         clearArenaForBoss(cfg.bossMusic || ('boss_naval' + Math.min(4, Math.max(1, stageLvl))));
 
-        state.enemies.push({
+        const bossObj = {
           id: Math.random(),
           type: 'boss',
           isSurface: true,
@@ -3810,7 +3992,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           angle: Math.atan2(p.y - y, p.x - x),
           spinAngle: 0,
           lootMult: 1 + stageLvl * 0.85
-        });
+        };
+        if (cfg.key === 'sokolHydrofoil') {
+          initSokolBossState(bossObj);
+        }
+        state.enemies.push(bossObj);
 
         AudioFX.armed();
         showBanner(`⚠ BOSS ENCOUNTER • ${cfg.title} ⚠`, 'border-amber-500 text-amber-300');
@@ -4536,6 +4722,27 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     endX = rx; endY = ry;
                     applyDamageToBearAt(tgt, shotDmg, rx, ry, 10, 'gun', null);
                   }
+                } else if (tgt.isMultiPartSokol && tgt.sokolSys && !tgt.sokolSys.enraged) {
+                  let aimedTurret = null;
+                  if (isManualFire) {
+                    if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                      aimedTurret = findNearestAliveSokolTurret(tgt, p.x, p.y, Infinity);
+                    } else {
+                      aimedTurret = findNearestAliveSokolTurret(tgt, _aimW.worldX, _aimW.worldY, 44);
+                    }
+                  } else {
+                    aimedTurret = findNearestAliveSokolTurret(tgt, p.x, p.y, gunR + 70);
+                  }
+                  if (aimedTurret) {
+                    endX = aimedTurret.wx + jx * 0.45;
+                    endY = aimedTurret.wy + jy * 0.45;
+                    applyDamageToSokolAt(tgt, shotDmg, endX, endY, 22, 'gun', aimedTurret);
+                  } else {
+                    const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
+                    const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
+                    endX = rx; endY = ry;
+                    applyDamageToSokolAt(tgt, shotDmg, rx, ry, 10, 'gun', null);
+                  }
                 } else {
                   damageEnemy(tgt, shotDmg);
                 }
@@ -4878,6 +5085,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           AudioFX.ricochet();
           return;
         }
+        if (e.isMultiPartSokol && e.sokolSys && e.sokolSys.hullProtected && getAliveSokolTurrets(e).length > 0) {
+          AudioFX.ricochet();
+          return;
+        }
         const ac = getSelectedAircraftCfg();
         const syn = getPilotAircraftSynergy();
         const pt = getPilotTalentBonuses();
@@ -4989,6 +5200,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (e.hp <= 0) {
           if (e.isMultiPartBear) {
             startBearDeathCinematic(e);
+            return;
+          }
+          if (e.isMultiPartSokol) {
+            startSokolDeathCinematic(e);
             return;
           }
           killEnemy(e);
@@ -6271,6 +6486,75 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           return;
         }
+        if (state.mode === 'boss_death_cinematic' && state.sokolDeathSeq) {
+          const seq = state.sokolDeathSeq;
+          state.time += dt;
+          seq.elapsed += dt;
+          state.screenShake = Math.max(0, state.screenShake - dt * 16);
+
+          const pose = computeSokolDeathPose(seq);
+          state.rasputinTintAlpha = pose.crimsonAlpha * 0.75;
+          const focusX = pose.phase === 'sunk_reveal' || pose.phase === 'splash' ? pose.wreckX : pose.x;
+          const focusY = pose.phase === 'sunk_reveal' || pose.phase === 'splash' ? pose.wreckY : pose.y;
+          state.camX += (focusX - state.camX) * Math.min(1, dt * 4.2);
+          state.camY += (focusY - state.camY) * Math.min(1, dt * 4.2);
+
+          if (pose.phase === 'breakup' || pose.phase === 'capsize') {
+            seq.expTimer -= dt;
+            if (seq.expTimer <= 0) {
+              seq.expTimer = pose.phase === 'breakup' ? 0.34 : 0.62;
+              const spread = 95 * pose.scale;
+              const ex = pose.x + (Math.random() - 0.5) * spread;
+              const ey = pose.y + (Math.random() - 0.5) * spread;
+              const expCol = pose.phase === 'breakup' && Math.random() < 0.55 ? '#ef4444' : (Math.random() < 0.5 ? '#f97316' : '#fde047');
+              spawnExplosion(ex, ey, 0, expCol, 18, pose.phase === 'breakup');
+              if (pose.phase === 'breakup') {
+                AudioFX.explode(false);
+                state.screenShake = Math.max(state.screenShake, 10);
+              }
+            }
+            seq.smokeTimer -= dt;
+            if (seq.smokeTimer <= 0) {
+              seq.smokeTimer = 0.055;
+              pushParticle({
+                kind: 'smoke', variant: Math.floor(Math.random() * 3),
+                x: pose.x + (Math.random() - 0.5) * 42 * pose.scale,
+                y: pose.y + (Math.random() - 0.5) * 42 * pose.scale,
+                plane: 0,
+                vx: (Math.random() - 0.5) * 28,
+                vy: (Math.random() - 0.5) * 28,
+                life: 1.15, maxLife: 1.15,
+                size: (26 + Math.random() * 14) * Math.max(0.55, pose.scale),
+                grow: 1.55,
+                color: pose.crimsonAlpha > 0.25 ? '#7f1d1d' : '#1e293b'
+              });
+            }
+          } else if (pose.phase === 'splash' && !seq.splashPlayed) {
+            seq.splashPlayed = true;
+            AudioFX.waterSplash();
+            state.screenShake = Math.max(state.screenShake, 13);
+            spawnRing(pose.wreckX, pose.wreckY, '#e0f2fe', 24, 210, 0);
+            spawnRing(pose.wreckX, pose.wreckY, '#7dd3fc', 14, 145, 0);
+          }
+
+          for (let i = state.particles.length - 1; i >= 0; i--) {
+            const pt = state.particles[i];
+            pt.life -= dt;
+            pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+            pt.vx *= 0.96; pt.vy *= 0.96;
+            if (pt.life <= 0) swapRemove(state.particles, i);
+          }
+          for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+            const sw = state.shockwaves[i];
+            sw.life -= dt; sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 10);
+            if (sw.life <= 0) swapRemove(state.shockwaves, i);
+          }
+
+          if (seq.elapsed >= seq.duration) {
+            finishSokolDeathCinematic();
+          }
+          return;
+        }
         if (state.mode !== 'playing') {
           state.time += dt;
           if (state.mode === 'title' && state.player) {
@@ -7226,6 +7510,83 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
               continue;
             }
+            if (e.isMultiPartSokol && e.sokolSys) {
+              const sokolStep = stepSokolBossBehavior(e, p, eDt);
+              const sSys = e.sokolSys;
+
+              // Emit Phase 1 naval turret bursts on Hard Deck
+              if (sokolStep.bullets.length > 0 && !((state.empJamTimer || 0) > 0)) {
+                for (let si = 0; si < sokolStep.bullets.length; si++) {
+                  const s = sokolStep.bullets[si];
+                  pushEnemyBullet(state.enemyBullets, {
+                    x: s.x, y: s.y, vx: s.vx, vy: s.vy,
+                    plane: 0, r: s.r || 5.5, color: s.color || '#fb923c', life: s.life || 3.8
+                  }, true);
+                }
+              }
+
+              // Emit Phase 2 RA-RA-RASPUTIN inward cursed wake-waves
+              if (sokolStep.waves.length > 0) {
+                if (!state.sokolWaves) state.sokolWaves = [];
+                for (let wi = 0; wi < sokolStep.waves.length; wi++) {
+                  const wv = sokolStep.waves[wi];
+                  state.sokolWaves.push(wv);
+                  spawnRing(wv.originX, wv.originY, '#f87171', 8, 52, 0);
+                }
+                AudioFX.waterSplash();
+              }
+
+              // Phase 1 turret smoke/sparks
+              for (let ti = 0; ti < sSys.turrets.length; ti++) {
+                const t = sSys.turrets[ti];
+                const stage = getSokolTurretDamageStage(t);
+                if (stage === 'destroyed' || stage === 'smoking' || stage === 'burning') {
+                  t.smokeTimer = (t.smokeTimer || 0) - eDt;
+                  if (t.smokeTimer <= 0) {
+                    t.smokeTimer = stage === 'destroyed' ? 0.12 : 0.26;
+                    const backVx = -Math.cos(e.angle) * 26 + (Math.random() - 0.5) * 16;
+                    const backVy = -Math.sin(e.angle) * 26 + (Math.random() - 0.5) * 16;
+                    pushParticle({
+                      kind: 'smoke', variant: ti % 3,
+                      x: t.wx + (Math.random() - 0.5) * 6,
+                      y: t.wy + (Math.random() - 0.5) * 6,
+                      plane: 0,
+                      vx: backVx, vy: backVy,
+                      life: stage === 'destroyed' ? 0.90 : 0.52,
+                      maxLife: stage === 'destroyed' ? 0.90 : 0.52,
+                      size: stage === 'destroyed' ? 22 : 13,
+                      grow: 1.48,
+                      color: stage === 'destroyed' ? '#1e293b' : '#475569'
+                    });
+                  }
+                }
+              }
+
+              // Phase 2 RA-RA-RASPUTIN progressive hull battle smoke/crimson wisps
+              if (sSys.enraged) {
+                const hullStage = getSokolHullDamageStage(e);
+                sSys.damageSmokeTimer = (sSys.damageSmokeTimer || 0) - eDt;
+                if (sSys.damageSmokeTimer <= 0) {
+                  sSys.damageSmokeTimer = hullStage >= 3 ? 0.06 : (hullStage >= 2 ? 0.10 : (hullStage >= 1 ? 0.15 : 0.22));
+                  const backVx = -Math.cos(e.angle) * 58 + (Math.random() - 0.5) * 22;
+                  const backVy = -Math.sin(e.angle) * 58 + (Math.random() - 0.5) * 22;
+                  pushParticle({
+                    kind: hullStage >= 2 && Math.random() < 0.45 ? 'fire' : 'smoke',
+                    variant: Math.floor(Math.random() * 3),
+                    x: e.x + (Math.random() - 0.5) * 68,
+                    y: e.y + (Math.random() - 0.5) * 68,
+                    plane: 0,
+                    vx: backVx, vy: backVy,
+                    life: hullStage >= 2 ? 0.78 : 0.58,
+                    maxLife: hullStage >= 2 ? 0.78 : 0.58,
+                    size: hullStage >= 3 ? 30 : (hullStage >= 1 ? 22 : 16),
+                    grow: 1.5,
+                    color: hullStage >= 1 ? '#1e293b' : '#f87171'
+                  });
+                }
+              }
+              continue;
+            }
             const bk = e.bossKey || 'bear';
             if ((e.bossPhase || 1) >= 2 && Math.random() < ((e.bossPhase || 1) >= 3 ? 0.65 : 0.35) * eTimeScale) {
               pushParticle({
@@ -7740,6 +8101,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               if (e.isMultiPartBear) {
                 const bearHitR = b.r + (det ? det.blastR * 0.55 : 18);
                 applyDamageToBearAt(e, b.dmg * mslGndMult, b.x, b.y, bearHitR, _hitKind, null);
+              } else if (e.isMultiPartSokol) {
+                const sokolHitR = b.r + (det ? det.blastR * 0.55 : 20);
+                applyDamageToSokolAt(e, b.dmg * mslGndMult, b.x, b.y, sokolHitR, _hitKind, null);
               } else {
                 damageEnemy(e, b.dmg * mslGndMult, false, _hitKind);
               }
@@ -7845,6 +8209,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
           if (hit) swapRemove(state.bullets, i);
+        }
+
+        // Step RA-RA-RASPUTIN inward wake-waves & smooth crimson screen tint
+        const _activeRasputin = state.enemies.find((en) => en.isMultiPartSokol && en.sokolSys && en.sokolSys.enraged);
+        const _targetTint = _activeRasputin ? 1.0 : 0.0;
+        state.rasputinTintAlpha = (state.rasputinTintAlpha || 0) + (_targetTint - (state.rasputinTintAlpha || 0)) * Math.min(1, dt * 2.4);
+        if (state.sokolWaves && state.sokolWaves.length > 0) {
+          const wDt = getPlaneDelta(dt, 0, p);
+          stepSokolWaves(state.sokolWaves, p, wDt, (w) => {
+            damagePlayer(w.damage || 11);
+            p.x += Math.cos(w.angle) * 26;
+            p.y += Math.sin(w.angle) * 26;
+            state.screenShake = Math.max(state.screenShake || 0, 8);
+            AudioFX.waterSplash();
+            spawnRing(p.x, p.y, '#f87171', 10, 74, 0);
+            addFloatingText(p.x, p.y - 26, 'WAKE SURGE!', '#fca5a5', 11);
+          });
         }
 
         // Update Enemy Bullets (capped for smooth late-game FPS; off-altitude bullets slow to near-stasis!)
@@ -8282,6 +8663,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               setHudWidth(bossHpFill, '100.0%');
             } else {
               setHudText(bossNameLabel, `⚠ MAMA BEAR ENRAGED! • RUN & GUN!`);
+              setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
+            }
+          } else if (activeBoss.isMultiPartSokol && activeBoss.sokolSys) {
+            const aliveT = getAliveSokolTurrets(activeBoss).length;
+            if (!activeBoss.sokolSys.enraged) {
+              setHudText(bossNameLabel, `⚠ ${activeBoss.bossCfg.shortName} • TURRETS: ${aliveT}/4 [ARMORED HULL]`);
+              setHudWidth(bossHpFill, '100.0%');
+            } else {
+              setHudText(bossNameLabel, `☠ RA-RA-RASPUTIN! • FOILS UP!`);
               setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
             }
           } else {
@@ -9860,13 +10250,18 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
-          const pad = e.isMultiPartBear ? 240 : 120;
+          const pad = (e.isMultiPartBear || e.isMultiPartSokol) ? 240 : 120;
           if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + pad || Math.abs(e.y - camY) > cullY + pad) continue;
           if (e.isMultiPartBear && e.bearSys) {
             drawBearBossVisuals(ctx, e, state.time, SPRITES, alpha);
+          } else if (e.isMultiPartSokol && e.sokolSys) {
+            drawSokolBossVisuals(ctx, e, state.time, SPRITES, alpha);
           } else {
             drawMiG28(e, alpha, scale);
           }
+        }
+        if (planeIdx === 0 && state.sokolWaves && state.sokolWaves.length > 0) {
+          drawSokolWaves(ctx, state.sokolWaves, state.time, p.plane);
         }
         if (planeIdx === 1 && p.flatSpin && p.flatSpin.phase === 'pull' && p.flatSpin.bear) {
           const fsProg = Math.min(1, p.flatSpin.timer / BEAR_BOSS_CONFIG.flatSpin.pullDurationSec);
@@ -10670,6 +11065,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (Math.abs(lm.x - state.camX) > W * 0.75 + 260 || Math.abs(lm.y - state.camY) > H * 0.75 + 260) continue;
             if (lm.kind === 'ditched_bear') {
               drawDitchedBearLandmark(ctx, lm, state.time, SPRITES.bearDitched, lmAlpha);
+            } else if (lm.kind === 'sunk_sokol') {
+              drawSunkSokolLandmark(ctx, lm, state.time, SPRITES, lmAlpha);
             }
           }
         }
@@ -10766,6 +11163,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         renderCombatPlaneWorld(1);
         if (state.mode === 'boss_death_cinematic' && state.bearDeathSeq) {
           drawBearDeathCinematic(ctx, state.bearDeathSeq, state.time, SPRITES);
+        }
+        if (state.mode === 'boss_death_cinematic' && state.sokolDeathSeq) {
+          drawSokolDeathCinematic(ctx, state.sokolDeathSeq, state.time, SPRITES);
         }
         if (state.storyMode && state.storyMode.active && state.storyMode.cougar && !state.storyMode.cougarLanded) {
           const cg = state.storyMode.cougar;
@@ -10900,6 +11300,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           nv.addColorStop(1, 'rgba(1, 2, 12, 0.78)');
           ctx.fillStyle = nv;
           ctx.fillRect(0, 0, W, H);
+        }
+        if ((state.rasputinTintAlpha || 0) > 0.01) {
+          const _raspBoss = state.enemies.find((en) => en.isMultiPartSokol && en.sokolSys && en.sokolSys.enraged);
+          const _raspFlash = (_raspBoss && _raspBoss.sokolSys) ? (_raspBoss.sokolSys.wavePulseFlash || 0) : 0;
+          drawRasputinScreenTint(ctx, W, H, state.time, state.rasputinTintAlpha, _raspFlash);
         }
         // Screen-space Super Plane golden vignette (cached offscreen!)
         if (p.superActive) {
@@ -16550,8 +16955,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getBallisticManeuver: (acId) => getBallisticManeuver(acId || getSelectedAircraftCfg().id),
         swapPlane: () => swapPlane(),
         spawnBearBoss: () => spawnStageBoss(1),
+        spawnSokolBoss: () => spawnSurfaceBoss(1),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
+        applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),
         getCameraZoom: () => ({ camZoom, W, H, viewW, viewH }),
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
