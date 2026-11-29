@@ -682,13 +682,36 @@ export function createAudioManager(options = {}) {
         playSubPunch(130, 28, 0.28, 0.38, 0, true);
         playSweepNoise(0.038, 0.26, 4800, 1400, 'bandpass', 1.0, 'sfx', 0, 'white', true, false);
         playSweepNoise(0.34, 0.30, 1400, 160, 'lowpass', 0.85, 'sfx', 0.008, 'brown', true, true);
+      } else if (kind === 'gunCrit') {
+        if (!this._allowSfx('hitGunCrit', 45)) return;
+        const jit = 0.94 + Math.random() * 0.14;
+        playSubPunch(225 * jit, 64, 0.085, 0.34, 0, true);
+        playSweepNoise(0.062, 0.28, 2800 * jit, 740, 'bandpass', 1.2, 'sfx', 0, 'pink', true, false);
+        playSweepNoise(0.032, 0.20, 5400 * jit, 2100, 'highpass', 1.0, 'sfx', 0, 'white', true, false);
+        playTone(1180 * jit, 640 * jit, 0.065, 'triangle', 0.12, 'sfx', 3200, 0, false);
       } else {
-        if (!this._allowSfx('hitGun', 55)) return;
-        const jit = 0.92 + Math.random() * 0.18;
-        playChime(1320 * jit, 0.072, 0.085, 'triangle', 0);
-        playChime(2040 * jit, 0.058, 0.060, 'sine', 0);
-        playSweepNoise(0.042, 0.15, 4000 * jit, 1150, 'bandpass', 1.4, 'sfx', 0, 'white', true, false);
+        if (!this._allowSfx('hitGun', 48)) return;
+        const jit = 0.92 + Math.random() * 0.16;
+        // Punchy 20mm Vulcan impact: low-mid chest thump + saturated metallic armor-rip crunch + crisp brass crack
+        playSubPunch(195 * jit, 58, 0.072, 0.28, 0, true);
+        playSweepNoise(0.052, 0.24, 2150 * jit, 620, 'bandpass', 1.25, 'sfx', 0, 'pink', true, false);
+        playSweepNoise(0.028, 0.16, 4600 * jit, 1850, 'highpass', 1.1, 'sfx', 0, 'white', true, false);
+        playTone(860 * jit, 420 * jit, 0.048, 'triangle', 0.095, 'sfx', 2400, 0, false);
       }
+    },
+    cardReroll() {
+      playSweepNoise(0.055, 0.14, 3400, 1200, 'bandpass', 1.5, 'sfx', 0, 'white', false, false);
+      [523.25, 659.25, 783.99].forEach((n, i) => {
+        playTone(n, n * 1.04, 0.065, 'triangle', 0.09, 'sfx', 2600, i * 0.032, false);
+      });
+    },
+    grailPull() {
+      playSubPunch(140, 36, 0.28, 0.34, 0, true);
+      [587.33, 739.99, 880.0, 1174.66, 1479.98].forEach((n, i) => {
+        const d = i * 0.045;
+        playTone(n, n * 1.015, 0.30, 'triangle', 0.13, 'sfx', 3200, d, false);
+        playChime(n * 2, 0.24, 0.055, 'sine', d + 0.012);
+      });
     },
     playerHit() {
       playSubPunch(105, 26, 0.34, 0.44, 0, true);

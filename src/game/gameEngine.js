@@ -63,6 +63,16 @@ import {
   getSwapCooldownProgress
 } from "../engine/altitudeSystem.js";
 import {
+  CARD_RARITIES,
+  GRAIL_CAPSTONES,
+  createInflightCardMods,
+  createInflightCapstones,
+  getCardRerollStatus,
+  consumeCardReroll,
+  dealInflightCardHand,
+  applyInflightCardChoice
+} from "../engine/inflightCardsSystem.js";
+import {
   SECONDARY_ORDNANCE_CONFIG,
   getAirframeMunitionPlanePolicy,
   canMunitionTargetEnemy,
@@ -1911,6 +1921,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           hudTimer: 0,
           levelUpDelay: 0,
           pendingLevelUps: 0,
+          activeUpgradeHand: [],
+          lastUpgradeCardIds: [],
 
           player: {
             x: 0, y: -10, // Starts right on USS Enterprise Catapult 1!
@@ -1932,6 +1944,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             abFuel: 100, abActive: false, abSoundTimer: 0,
             superArmed: false, superActive: false, superCooldown: 0, superCooldownMax: 24,
             superTimer: 0, superMaxDuration: 9.5,
+            cardMods: createInflightCardMods(),
+            capstones: createInflightCapstones(),
+            cardRerollsFree: 2,
+            cardRerollsPaid: 0,
+            postRollRofTimer: 0,
+            killOverclockTimer: 0,
+            killOverclockCount: 0,
+            guardianAutoFlareCd: 0,
 
             weapons: (() => {
               const tb = getAircraftTreeBonuses(acCfg.id);
@@ -2009,6 +2029,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const pauseOverlay = document.getElementById('pauseOverlay');
       const gameOverOverlay = document.getElementById('gameOverOverlay');
       const upgradeCards = document.getElementById('upgradeCards');
+      const rerollUpgradeBtn = document.getElementById('rerollUpgradeBtn');
+      if (rerollUpgradeBtn) {
+        rerollUpgradeBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          triggerUpgradeReroll();
+        });
+      }
       const hpBar = document.getElementById('hpBar');
       const hpText = document.getElementById('hpText');
       const fuelBar = document.getElementById('fuelBar');
@@ -3253,7 +3281,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         p.plane = next;
-        p.swapCooldownMax = ALTITUDE_CONFIG.swapCooldownSec;
+        const _cmRoll = p.cardMods || null;
+        const _rollCdMult = Math.max(0.35, 1 - ((_cmRoll && _cmRoll.rollCdReduction) || 0));
+        p.swapCooldownMax = ALTITUDE_CONFIG.swapCooldownSec * _rollCdMult;
         p.swapCooldown = p.swapCooldownMax;
         updateAltSwapBtnHud(p);
         triggerRelicOnSwap(next);
@@ -3276,6 +3306,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         p.rollTimer = 0.36;
         p.rollDir = next > prevPlane ? 1 : -1;
         p.invuln = Math.max(p.invuln, 0.3 + p.weapons.sweep * 0.06);
+        const _isMachGhost = !!(p.capstones && p.capstones.flight === 'mach_ghost');
+        if (_isMachGhost || (_cmRoll && _cmRoll.postRollRofBonus > 0)) {
+          p.postRollRofTimer = _isMachGhost ? 3.0 : 2.4;
+          addFloatingText(p.x, p.y - 44, _isMachGhost ? '★ MACH GHOST SONIC BOOM!' : 'SNAP-ROLL HYPER-FIRE!', '#fde047', 11);
+        }
+        if (_isMachGhost) {
+          spawnRing(p.x, p.y, '#fde047', 18, 190, next);
+          clearBulletsInRadius(state.enemyBullets, p.x, p.y, 190, next);
+          const mgDmg = 54 + p.level * 6;
+          for (let mi = 0, mn = state.enemies.length; mi < mn; mi++) {
+            const me = state.enemies[mi];
+            if (me.hp > 0 && me.plane === next) {
+              const mdx = me.x - p.x, mdy = me.y - p.y;
+              if (mdx * mdx + mdy * mdy <= 190 * 190) damageEnemy(me, mgDmg, true, 'missile');
+            }
+          }
+          AudioFX.goingBallistic('f14');
+        }
         AudioFX.planeSwap(next === 1);
         spawnRing(p.x, p.y, PLANE_CFG[next].color, 18, 54, next);
         addFloatingText(p.x, p.y - 26, PLANE_CFG[next].name, PLANE_CFG[next].color, 11);
@@ -3750,6 +3798,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // Drop Bear-H rewards & Black-Box Transponder relic cleanly near the player
         const p = state.player;
+        p.cardRerollsFree = (p.cardRerollsFree || 0) + 1;
+        addFloatingText(p.x, p.y - 42, '+1 FREE CARD RE-ROLL!', '#fde047', 12);
         const cfg = seq.bossCfg || getStageBossCfg(1);
         const dropX = p.x + Math.cos(p.heading) * 60;
         const dropY = p.y + Math.sin(p.heading) * 60;
@@ -3899,6 +3949,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX.playTrack(getCurrentMap().theme, false, null);
 
         const p = state.player;
+        p.cardRerollsFree = (p.cardRerollsFree || 0) + 1;
+        addFloatingText(p.x, p.y - 42, '+1 FREE CARD RE-ROLL!', '#fde047', 12);
         const cfg = seq.bossCfg || getSurfaceBossCfg(1, pose.wreckX, pose.wreckY);
         const dropX = p.x + Math.cos(p.heading) * 60;
         const dropY = p.y + Math.sin(p.heading) * 60;
@@ -4101,6 +4153,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           p.gunFrenzyTimer -= dt;
           if (p.gunFrenzyTimer <= 0) p.gunFrenzyStacks = 0;
         }
+        if ((p.postRollRofTimer || 0) > 0) p.postRollRofTimer = Math.max(0, p.postRollRofTimer - dt);
+        if ((p.killOverclockTimer || 0) > 0) p.killOverclockTimer = Math.max(0, p.killOverclockTimer - dt);
+        if ((p.guardianAutoFlareCd || 0) > 0) p.guardianAutoFlareCd = Math.max(0, p.guardianAutoFlareCd - dt);
+        const _cmWep = p.cardMods || null;
         const _pt = getPilotTalentBonuses(_pc, _pd);
         const vaultPayrollBonus = (_pt.vaultDmgRank > 0 && (profile.credits || 0) >= 200)
           ? Math.min(0.35 * _pt.vaultDmgRank, Math.floor((profile.credits || 0) / 40) * 0.01)
@@ -4113,9 +4169,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const frenzyDmgMult = 1 + (p.gunFrenzyStacks || 0) * 0.06;
         const abBoostActive = p.abActive || p.overdriveTimer > 0;
         const _bearRelicRof = (hasRelicOpt('swing_wing_fury') ? (p.abActive || p.plane === 1 ? 0.55 : 0.20) : 0) + (hasRelicOpt('cooldown_warp') ? 0.45 : 0);
-        const frenzyRofMult = Math.max(0.65, (1 + (p.gunFrenzyStacks || 0) * 0.05 + (_tb.hasGunOverclock && abBoostActive ? 0.25 : 0) + (abBoostActive ? _pt.abRofBonus : 0) + (p.lvlOverchargeTimer > 0 ? 0.40 : 0) + _bearRelicRof) * _pt.rofMult);
-        let gunDmgMult = baseDmgMult * _tb.gunDmgMult * _pt.gunDmgMult * frenzyDmgMult;
-        let mslDmgMult = baseDmgMult * _tb.missileDmgMult * _pt.missileDmgMult * (hasRelicOpt('sniper_pierce') ? 1.40 : 1.0);
+        const _cardRofBonus = _cmWep ? ((_cmWep.gunRofBonus || 0) + (p.killOverclockTimer > 0 ? (_cmWep.killOverclockRof || 0) : 0) + (p.postRollRofTimer > 0 ? (_cmWep.postRollRofBonus || 0) : 0)) : 0;
+        const frenzyRofMult = Math.max(0.65, (1 + (p.gunFrenzyStacks || 0) * 0.05 + (_tb.hasGunOverclock && abBoostActive ? 0.25 : 0) + (abBoostActive ? _pt.abRofBonus : 0) + (p.lvlOverchargeTimer > 0 ? 0.40 : 0) + _bearRelicRof + _cardRofBonus) * _pt.rofMult);
+        let gunDmgMult = baseDmgMult * _tb.gunDmgMult * _pt.gunDmgMult * frenzyDmgMult * (1 + (_cmWep ? (_cmWep.gunDmgBonus || 0) : 0));
+        let mslDmgMult = baseDmgMult * _tb.missileDmgMult * _pt.missileDmgMult * (1 + (_cmWep ? (_cmWep.munitionDmgBonus || 0) : 0)) * (hasRelicOpt('sniper_pierce') ? 1.40 : 1.0);
         const _tgTrophyDmg = (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state && state.storyMode && state.storyMode.active)) ? 1.12 : 1.0;
         gunDmgMult *= _tgTrophyDmg; mslDmgMult *= _tgTrophyDmg;
         const dmgMult = Math.max(gunDmgMult, mslDmgMult);
@@ -4716,12 +4773,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               p.gunBurstCount = (p.gunBurstCount || 0) + 1;
               const isTcsCrit = _tb.hasTcsCrit && (p.gunBurstCount % 4 === 0);
               const baseShotDmg = (9.5 + w.vulcan * 3.3) * gunDmgMult * (isTcsCrit ? 2.2 : 1.0);
+              const _isAnvil = !!(p.capstones && p.capstones.guns === 'devils_anvil');
               // Visual progression: meek pale steel -> crisp sky/amber -> blazing gold -> white-hot plasma overdrive!
-              const col = isTcsCrit ? '#fde047'
+              const col = (isTcsCrit || _isAnvil) ? '#fde047'
                 : (frenzyRatio >= 0.5 ? '#fbbf24'
                 : (gunVfxTier <= 0 ? '#cbd5e1' : (gunVfxTier <= 2 ? (p.plane === 0 ? '#fde047' : '#7dd3fc') : '#38bdf8')));
-              const trWidth = isTcsCrit ? 3.8 : (1.35 + Math.min(2.4, gunVfxTier * 0.36 + frenzyRatio * 0.9));
-              const trGlow = isTcsCrit ? 0.62 : (0.18 + Math.min(0.42, gunVfxTier * 0.065 + frenzyRatio * 0.16));
+              const trWidth = isTcsCrit ? 3.8 : ((_isAnvil ? 2.5 : 1.35) + Math.min(2.4, gunVfxTier * 0.36 + frenzyRatio * 0.9));
+              const trGlow = isTcsCrit ? 0.62 : ((_isAnvil ? 0.45 : 0.18) + Math.min(0.42, gunVfxTier * 0.065 + frenzyRatio * 0.16));
 
               const muzX = isManualFire ? _manualRes.startX : (p.x + Math.cos(p.heading) * 18);
               const muzY = isManualFire ? _manualRes.startY : (p.y + Math.sin(p.heading) * 18);
@@ -4835,17 +4893,30 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     addFloatingText(flirTgt.x, flirTgt.y - 18, 'FLIR LOCK!', '#4ade80', 9);
                   }
                 }
-                // PGU-28/B SAPHEI or Mk-20 Rockeye 20mm Explosive Shrapnel Splash
-                if (_tb.hasSapheiSplash) {
-                  const spRad = _tb.splashRadius || 46;
-                  spawnRing(endX, endY, _tb.groundBonusMult > 1 ? '#2dd4bf' : '#fb923c', 5, spRad, p.plane);
+                // Devil's Anvil Guns Grail: ignite hit targets for molten-gold burn DPS!
+                const _cmGunHit = p.cardMods || null;
+                if (_cmGunHit && _cmGunHit.gunBurnDps > 0 && tgt.hp > 0) {
+                  tgt.burnTimer = Math.max(tgt.burnTimer || 0, 3.0);
+                  tgt.burnDps = Math.max(tgt.burnDps || 0, _cmGunHit.gunBurnDps);
+                }
+                // PGU-28/B SAPHEI (Tree or In-Flight Card) / Mk-20 Rockeye / Devil's Anvil 20mm Explosive Shrapnel Splash
+                const _cardSplashR = (_cmGunHit && _cmGunHit.gunSplashR) || 0;
+                if (_tb.hasSapheiSplash || _cardSplashR > 0) {
+                  const spRad = Math.max(_tb.hasSapheiSplash ? (_tb.splashRadius || 46) : 0, _cardSplashR);
+                  const spRatio = Math.max(_tb.hasSapheiSplash ? 0.45 : 0, (_cmGunHit && _cmGunHit.gunSplashRatio) || 0.30);
+                  const spCol = (p.capstones && p.capstones.guns === 'devils_anvil') ? '#fde047' : (_tb.groundBonusMult > 1 ? '#2dd4bf' : '#fb923c');
+                  spawnRing(endX, endY, spCol, 5, spRad, p.plane);
                   if (hasPixi()) {
-                    pixiVfx.spawnBurst({ kind: 'flak', x: endX, y: endY, plane: p.plane, color: _tb.groundBonusMult > 1 ? '#2dd4bf' : '#fb923c', color2: '#fde047', radius: spRad * 0.9, life: 0.24 });
+                    pixiVfx.spawnBurst({ kind: 'flak', x: endX, y: endY, plane: p.plane, color: spCol, color2: '#fde047', radius: spRad * 0.9, life: 0.24 });
                   }
+                  const spRadSq = spRad * spRad;
                   for (const other of state.enemies) {
-                    if (other !== tgt && other.hp > 0 && (other.plane === p.plane || _tb.groundBonusMult > 1) && Math.hypot(other.x - endX, other.y - endY) <= spRad) {
-                      const gMult = (other.plane === 0 || other.isSurface) ? (_tb.groundBonusMult || 1) : 1;
-                      damageEnemy(other, shotDmg * 0.45 * gMult, true);
+                    if (other !== tgt && other.hp > 0 && (other.plane === p.plane || _tb.groundBonusMult > 1)) {
+                      const odx = other.x - endX, ody = other.y - endY;
+                      if (odx * odx + ody * ody <= spRadSq) {
+                        const gMult = (other.plane === 0 || other.isSurface) ? (_tb.groundBonusMult || 1) : 1;
+                        damageEnemy(other, shotDmg * spRatio * gMult, true);
+                      }
                     }
                   }
                 }
@@ -4915,6 +4986,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _airOnlyMunitions = _munitionPolicy.airOnly;
 
         // 2. PASSIVE SECONDARY SLOT 1 — FRAGMENTATION HEAT-SEEKER (low frequency, crisp AoE pocket-clear)
+        const _cmMun = p.cardMods || null;
+        const _munExtraVolley = (_cmMun && _cmMun.munitionBonusVolley) || 0;
+        const _munBlastMult = 1 + ((_cmMun && _cmMun.munitionBlastBonus) || 0);
+        const _munCdMult = Math.max(0.45, 1 - ((_cmMun && _cmMun.munitionCdReduction) || 0));
         if (w.sidewinder > 0) {
           t.sidewinder -= dt;
           if (t.sidewinder <= 0) {
@@ -4928,10 +5003,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 mslDmgMult,
                 aircraftId: _acPass.id
               });
-              t.sidewinder = salvo.cooldownSec;
+              const swCount = salvo.count + _munExtraVolley;
+              const swBlastR = Math.round(salvo.blastR * _munBlastMult);
+              t.sidewinder = salvo.cooldownSec * _munCdMult;
               const mslTrailCol = _tb.hasSixShooter ? '#fde047' : '#fb923c';
               const _swStyle = _acPass.id === 's4' ? 'foo_orb' : (_acPass.id === 'a6' ? 'zuni_rocket' : 'sidewinder');
-              for (let i = 0; i < salvo.count; i++) {
+              for (let i = 0; i < swCount; i++) {
                 const target = i === 0 ? firstTgt : findTarget(p.x, p.y, swPlane, 'same', baseGunR * 0.85, missileMaxR);
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#4ade80', 18, 6, target.plane);
@@ -4944,7 +5021,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   vx: Math.cos(p.heading) * 240 + Math.cos(perp) * 110,
                   vy: Math.sin(p.heading) * 240 + Math.sin(perp) * 110,
                   plane: _airOnlyMunitions ? 1 : p.plane, target, dmg: salvo.directDmg,
-                  blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
+                  blastR: swBlastR, splashDmgRatio: salvo.splashDmgRatio,
                   ringColor: salvo.ringColor, burstColor: salvo.burstColor,
                   burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
                   screenPulse: salvo.screenPulse,
@@ -4972,11 +5049,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 mslDmgMult,
                 aircraftId: _acPass.id
               });
-              t.sparrow = salvo.cooldownSec;
+              const spCount = salvo.count + _munExtraVolley;
+              const spBlastR = Math.round(salvo.blastR * _munBlastMult);
+              t.sparrow = salvo.cooldownSec * _munCdMult;
               const otherPlane = _airOnlyMunitions ? 1 : (p.plane === 0 ? 1 : 0);
               const spTrailCol = _tb.hasSixShooter ? '#fde047' : '#38bdf8';
               const _spStyle = _acPass.id === 's4' ? 'tachyon_lance' : 'sparrow';
-              for (let i = 0; i < salvo.count; i++) {
+              for (let i = 0; i < spCount; i++) {
                 const target = i === 0 ? firstTgt : pickSparrowTgt();
                 if (!target) break;
                 if (_tb.extraTwsSalvo > 0) spawnRing(target.x, target.y, '#38bdf8', 20, 6, target.plane);
@@ -4986,7 +5065,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 280, vy: Math.sin(p.heading) * 280,
                   plane: _airOnlyMunitions ? 1 : target.plane, target, dmg: salvo.directDmg,
-                  blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
+                  blastR: spBlastR, splashDmgRatio: salvo.splashDmgRatio,
                   ringColor: salvo.ringColor, burstColor: salvo.burstColor,
                   burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
                   screenPulse: salvo.screenPulse,
@@ -5009,6 +5088,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               mslDmgMult,
               aircraftId: _acPass.id
             });
+            const phCount = salvo.count + _munExtraVolley;
+            const phBlastR = Math.round(salvo.blastR * _munBlastMult);
             _mslScratch.length = 0;
             const _minMSq = (baseGunR * 0.75) * (baseGunR * 0.75);
             const _maxMSq = (missileMaxR * 1.2) * (missileMaxR * 1.2);
@@ -5020,13 +5101,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const dSq = dx * dx + dy * dy;
               if (dSq > _minMSq && dSq <= _maxMSq) _mslScratch.push(e);
             }
-            for (let i = Math.min(salvo.count, _mslScratch.length) - 1; i >= 0; i--) {
+            for (let i = Math.min(phCount, _mslScratch.length) - 1; i >= 0; i--) {
               const j = i + Math.floor(Math.random() * (_mslScratch.length - i));
               const tmp = _mslScratch[i]; _mslScratch[i] = _mslScratch[j]; _mslScratch[j] = tmp;
             }
-            const targets = _mslScratch.slice(0, salvo.count);
+            const targets = _mslScratch.slice(0, phCount);
             if (targets.length > 0) {
-              t.phoenix = salvo.cooldownSec;
+              t.phoenix = salvo.cooldownSec * _munCdMult;
               const _phStyle = _acPass.id === 's4' ? 'foo_orb' : (_acPass.id === 'x29' ? 'tachyon_lance' : 'phoenix');
               targets.forEach((target) => {
                 spawnRing(target.x, target.y, '#facc15', 24, 8, target.plane);
@@ -5039,7 +5120,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   x: p.x, y: p.y,
                   vx: Math.cos(p.heading) * 230, vy: Math.sin(p.heading) * 230,
                   plane: _airOnlyMunitions ? 1 : target.plane, target, dmg: salvo.directDmg,
-                  blastR: salvo.blastR, splashDmgRatio: salvo.splashDmgRatio,
+                  blastR: phBlastR, splashDmgRatio: salvo.splashDmgRatio,
                   ringColor: salvo.ringColor, burstColor: salvo.burstColor,
                   burstColor2: salvo.burstColor2, burstKind: salvo.burstKind,
                   screenPulse: salvo.screenPulse,
@@ -5142,9 +5223,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const synMult = syn ? (isSurf ? syn.groundDmg : syn.airDmg) : 1;
         const ptRoleMult = isSurf ? pt.groundDmgMult : pt.airDmgMult;
         const isBossOrElite = (e.type === 'boss' || e.type === 'ace' || e.type === 'berkut' || e.type === 'blackjack' || e.type === 'ekranoplan' || e.type === 'ufo_heavy');
+        const _cmDmg = (state && state.player && state.player.cardMods) || null;
         const _bearRelicBoss = (isBossOrElite && hasRelicOpt('lock_execute') && e.hp <= e.maxHp * 0.40) ? 1.40 : 1.0;
         const _bearRelicCrit = (hasRelicOpt('ricochet_rounds') ? 0.15 : 0) + (hasRelicOpt('crit_cascade') ? 0.22 : 0) + (hasRelicOpt('chain_freeze') ? 0.20 : 0);
-        const bossMult = (isBossOrElite ? pt.bossDmgMult : 1.0) * _bearRelicBoss;
+        const bossMult = (isBossOrElite ? (pt.bossDmgMult * (1 + (_cmDmg ? _cmDmg.bossDmgBonus : 0))) : 1.0) * _bearRelicBoss;
         let openerMult = 1.0;
         if (pt.openerBonus && e.maxHp > 0) {
           const frac = e.hp / e.maxHp;
@@ -5156,13 +5238,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!isSplash && state && state.player) {
           const pl = state.player;
           pl.hitCounter = (pl.hitCounter || 0) + 1;
+          const cardCritDmg = (hitKind === 'gun' && _cmDmg) ? (_cmDmg.gunCritDmg || 0) : 0;
+          const cardCritCh = (hitKind === 'gun' && _cmDmg) ? (_cmDmg.gunCritChance || 0) : 0;
           if (pt.every4thCrit && (pl.hitCounter % 4 === 0)) {
-            critMult = Math.max(2.5, pt.critDmgMult);
+            critMult = Math.max(2.5, pt.critDmgMult) + cardCritDmg;
             wasCrit = true;
           } else {
-            const effCrit = pt.critChance + _bearRelicCrit + ((pl.abActive || pl.overdriveTimer > 0) ? pt.abCritBonus : 0);
+            const effCrit = pt.critChance + _bearRelicCrit + cardCritCh + ((pl.abActive || pl.overdriveTimer > 0) ? pt.abCritBonus : 0);
             if (effCrit > 0 && Math.random() < effCrit) {
-              critMult = pt.critDmgMult;
+              critMult = pt.critDmgMult + cardCritDmg;
               wasCrit = true;
             }
           }
@@ -5254,7 +5338,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           killEnemy(e);
         } else {
-          AudioFX.hit(hitKind);
+          AudioFX.hit((wasCrit && hitKind === 'gun') ? 'gunCrit' : hitKind);
         }
       }
 
@@ -5274,6 +5358,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           p.hp = Math.min(p.maxHp, p.hp + killHeal);
         }
         p.killCounter = (p.killCounter || 0) + 1;
+        if (p.cardMods && p.cardMods.killOverclockRof > 0) {
+          p.killOverclockCount = (p.killOverclockCount || 0) + 1;
+          if (p.killOverclockCount % 3 === 0) {
+            p.killOverclockTimer = 3.2;
+            addFloatingText(p.x, p.y - 46, 'DRUM OVERCLOCK!', '#fbbf24', 10);
+          }
+        }
         if (_ptKill.every5thOverdrive && (p.killCounter % 5 === 0)) {
           p.overdriveTimer = 3.0;
           spawnRing(p.x, p.y, '#38bdf8', 12, 95, p.plane);
@@ -5381,7 +5472,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         spawnExplosion(e.x, e.y, e.plane, '#f97316', isBig ? 30 : 15, isBig);
         AudioFX.explode(isBig);
         if (e.type === 'boss' && e.bossCfg) {
-          addFloatingText(e.x, e.y - 24, `${e.bossCfg.shortName} DESTROYED!`, '#fde047', 13);
+          p.cardRerollsFree = (p.cardRerollsFree || 0) + 1;
+          addFloatingText(e.x, e.y - 24, `${e.bossCfg.shortName} DESTROYED! +1 FREE RE-ROLL`, '#fde047', 13);
           showBanner(`✓ ${e.bossCfg.shortName} SPLASHED! GRAB THE SALVAGE!`, 'border-emerald-400 text-emerald-300');
           // Guaranteed Stage Boss Salvage Jackpot!
           state.pickups.push({ kind: 'credit', x: e.x - 24, y: e.y, plane: e.plane, val: e.bossCfg.crDrop, r: 10, life: 35 });
@@ -5565,7 +5657,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           addFloatingText(p.x, p.y - 28, `SHIELD -${Math.round(absorb)}`, '#22d3ee', 11);
           return;
         }
-        const totalMit = Math.max(-0.55, Math.min(0.78, (_acArm.armorMitigation || 0) + (_ptDef.armorMitigation || 0) + (hasRelicOpt('tidal_wave') && p.plane === 0 ? 0.25 : 0)));
+        const _cmArm = (p.cardMods && p.cardMods.armorMitBonus) || 0;
+        const totalMit = Math.max(-0.55, Math.min(0.78, (_acArm.armorMitigation || 0) + (_ptDef.armorMitigation || 0) + _cmArm + (hasRelicOpt('tidal_wave') && p.plane === 0 ? 0.25 : 0)));
         const mitigated = Math.max(1, Math.round(amount * (1 - totalMit)));
         p.hp = Math.max(0, p.hp - mitigated);
         p.lastHitTime = state.time || 0;
@@ -5655,7 +5748,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         const _ptXp = getPilotTalentBonuses();
         const _dfXp = getDevFlags();
-        p.xp += Math.round(amount * _ptXp.xpGainMult * (_dfXp && _dfXp.xp10x ? 10 : 1)); state.xpCombo++; state.xpComboTimer = 0.8;
+        const _cardXpMult = 1 + ((p.cardMods && p.cardMods.xpBonus) || 0);
+        p.xp += Math.round(amount * _ptXp.xpGainMult * _cardXpMult * (_dfXp && _dfXp.xp10x ? 10 : 1)); state.xpCombo++; state.xpComboTimer = 0.8;
         AudioFX.pickup(state.xpCombo);
         let _pGuard = 0;
         while (p.xpNext > 0 && p.xp >= p.xpNext && _pGuard++ < 50) {
@@ -5677,37 +5771,68 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
       }
 
-      function openUpgradeModal() {
-        state.mode = 'upgrade'; AudioFX.levelUp();
+      function syncUpgradeRerollButton() {
+        const btn = document.getElementById('rerollUpgradeBtn');
+        if (!btn || !state || !state.player) return;
+        const st = getCardRerollStatus(state.player, state.cargo ? state.cargo.credits : 0);
+        if (st.freeLeft > 0) {
+          btn.textContent = `↻ RE-ROLL [R] • ${st.freeLeft} FREE`;
+          btn.disabled = false;
+          btn.classList.remove('opacity-45', 'cursor-not-allowed');
+        } else if (st.canReroll) {
+          btn.textContent = `↻ RE-ROLL [R] • ${st.nextCost} CR (HAVE ${state.cargo.credits || 0})`;
+          btn.disabled = false;
+          btn.classList.remove('opacity-45', 'cursor-not-allowed');
+        } else {
+          btn.textContent = `↻ RE-ROLL [R] • NEED ${st.nextCost} CR`;
+          btn.disabled = true;
+          btn.classList.add('opacity-45', 'cursor-not-allowed');
+        }
+      }
+
+      function triggerUpgradeReroll() {
+        if (!state || state.mode !== 'upgrade' || !state.player) return false;
+        if (!consumeCardReroll(state.player, state.cargo)) {
+          AudioFX.click();
+          syncUpgradeRerollButton();
+          return false;
+        }
+        openUpgradeModal(true);
+        return true;
+      }
+
+      function openUpgradeModal(isReroll = false, forcedGrailId = null) {
+        state.mode = 'upgrade';
         const p = state.player;
         const ac = getSelectedAircraftCfg();
         const upTitle = document.getElementById('upgradeModalTitle');
+        const upBadge = document.getElementById('upgradeModalBadge');
         if (upTitle) upTitle.textContent = `ARM ${ac.name} LOADOUT`;
         const ars = ac.arsenal || {};
         const sysSkin = getAircraftSystemSkin(ac.id).inflight || {};
+        const missilesFitted = hasFittedMissileTree(ac.id);
         const mappedPool = UPGRADE_POOL.map(u => {
           const custom = ars[u.id];
           if (u.id === 'vulcan' && custom) {
-            return { ...u, name: custom.name, icon: custom.icon, tag: 'GUNS ZONE', tagClass: 'bg-amber-500/25 text-amber-300 border-amber-400/50', desc: custom.desc };
+            return { ...u, name: custom.name, icon: custom.icon, tag: 'GUNS ZONE', desc: custom.desc };
           }
           if ((u.id === 'sidewinder' || u.id === 'sparrow' || u.id === 'phoenix') && custom) {
-            return { ...u, name: custom.name, icon: custom.icon, tag: 'MISSILES ZONE', tagClass: 'bg-sky-500/25 text-sky-300 border-sky-400/50', desc: custom.desc };
+            return { ...u, name: custom.name, icon: custom.icon, tag: 'MUNITIONS', desc: custom.desc };
           }
           const sk = sysSkin[u.id];
           if (sk) {
             return { ...u, name: sk.name, tag: sk.tag || u.tag, desc: sk.desc };
           }
           if (u.id === 'afterburner') {
-            return { ...u, name: `${ac.short} ${ac.superName.replace('★ ', '')} Core`, desc: (lvl) => `Lvl ${lvl+1}: +30% faster charge & +2.2s longer ${ac.superName}.` };
+            return { ...u, name: `${ac.short} ${ac.superName.replace('★ ', '')} Core`, tag: 'FLIGHT', desc: (lvl) => `Lvl ${lvl+1}: +30% faster charge & +2.2s longer ${ac.superName}.` };
           }
           if (u.id === 'hull') {
-            return { ...u, name: `${ac.short} Airframe`, desc: () => `Repairs +35 ${ac.short} Hull immediately and boosts Max Hull by +20.` };
+            return { ...u, name: `${ac.short} Airframe`, tag: 'REPAIR', desc: () => `Repairs +35 ${ac.short} Hull immediately and boosts Max Hull by +20.` };
           }
           return u;
         });
-        const available = mappedPool.filter(u => {
-          // Strict Guns-Only in-flight cards until Missiles Tree is unlocked & first pylon is fitted at base!
-          const missilesFitted = hasFittedMissileTree(ac.id);
+        const coreCandidates = mappedPool.filter(u => {
+          // Keep Wingmen & Munition pylons gated behind fitting the Munitions Tree at base
           if (!missilesFitted) {
             if (u.id !== 'vulcan' && u.id !== 'hull' && u.id !== 'flares' && u.id !== 'sweep') return false;
           }
@@ -5719,49 +5844,121 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (u.id === 'afterburner' && !sessionUnlocks.superState) return false;
           return u.id === 'hull' || (p.weapons[u.id] || 0) < u.maxLvl;
         });
-        const picks = [...available].sort(() => Math.random() - 0.5).slice(0, 3);
-        upgradeCards.className = picks.length <= 2
+
+        const threatLvl = getThreatInfo(Math.hypot(p.x, p.y) / 140).lvl;
+        const hand = dealInflightCardHand({
+          coreCandidates,
+          player: p,
+          missilesFitted,
+          aceStreak: p.aceStreak || 0,
+          threatLvl,
+          prevCardIds: isReroll ? (state.lastUpgradeCardIds || []) : []
+        });
+
+        if (forcedGrailId) {
+          const fg = GRAIL_CAPSTONES.find((g) => g.id === forcedGrailId);
+          if (fg) {
+            hand[0] = {
+              id: fg.id,
+              kind: 'grail',
+              isGrail: true,
+              grail: fg,
+              rarity: CARD_RARITIES.topgun,
+              rarityLabel: '★ GRAIL',
+              name: fg.name,
+              icon: fg.icon,
+              tag: fg.category,
+              desc: fg.desc,
+              chips: fg.chips,
+              ctaText: 'CLAIM GRAIL CAPSTONE ▶'
+            };
+          }
+        }
+
+        state.activeUpgradeHand = hand;
+        state.lastUpgradeCardIds = hand.map((c) => c.id);
+
+        const hasGrail = hand.some((c) => c.isGrail);
+        if (hasGrail) AudioFX.grailPull();
+        else if (isReroll) AudioFX.cardReroll();
+        else AudioFX.levelUp();
+
+        if (upBadge) {
+          upBadge.textContent = hasGrail
+            ? '★ LEGENDARY GRAIL CAPSTONE DETECTED • CHOOSE CAREFULLY ★'
+            : `U.S. NAVY PROMOTION • LEVEL ${p.level} ORDNANCE DRAW`;
+          upBadge.style.borderColor = hasGrail ? 'rgba(250, 204, 21, 0.9)' : '';
+          upBadge.style.color = hasGrail ? '#fef08a' : '';
+        }
+
+        upgradeCards.className = hand.length <= 2
           ? 'grid grid-cols-1 sm:grid-cols-2 max-w-lg mx-auto gap-3'
           : 'grid grid-cols-1 sm:grid-cols-3 gap-3';
         upgradeCards.innerHTML = '';
-        picks.forEach(u => {
-          const curLvl = u.id === 'hull' ? 0 : (p.weapons[u.id] || 0);
-          const tagCls = u.tagClass || 'bg-amber-500/20 text-amber-300 border-amber-400/30';
+
+        hand.forEach((cardData, idx) => {
+          const rar = cardData.rarity || CARD_RARITIES.standard;
+          const rarCls = cardData.isGrail ? 'card-rarity-grail' : `card-rarity-${rar.id}`;
           const card = document.createElement('button');
           card.type = 'button';
-          card.className = 'mfd-card w-full text-left rounded-xl p-4 transition flex flex-col justify-between gap-3 cursor-pointer select-none';
+          card.className = `mfd-card ${rarCls} w-full text-left rounded-xl p-4 transition flex flex-col justify-between gap-3 cursor-pointer select-none`;
+          const chipsHtml = (cardData.chips || []).map((ch) => (
+            `<span class="card-stat-chip font-arcade" style="border-color:${rar.border};color:${rar.color}">${ch}</span>`
+          )).join('');
           card.innerHTML = `
-            <div class="pointer-events-none">
-              <div class="flex items-center justify-between mb-2">
-                <span class="mfd-icon-badge">${getUiIcon(u.icon)}</span>
-                <span class="font-arcade text-[9px] font-bold px-2 py-0.5 rounded border ${tagCls} tracking-wider">${u.tag}</span>
+            <div class="pointer-events-none flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="font-arcade text-[8.5px] font-black px-2 py-0.5 rounded tracking-wider whitespace-nowrap" style="background:${rar.badgeBg};border:1px solid ${rar.border};color:${rar.color}">[${idx + 1}] ${cardData.rarityLabel}</span>
+                <span class="font-arcade text-[8px] font-bold px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-600/70 text-slate-300 tracking-wider whitespace-nowrap">${cardData.tag}</span>
               </div>
-              <div class="font-arcade text-sm font-black text-white tracking-wide mb-1">${u.name}</div>
-              <p class="text-xs text-slate-300 leading-relaxed">${u.desc(curLvl)}</p>
+              <div class="flex items-center gap-2.5 mt-0.5">
+                <span class="mfd-icon-badge shrink-0" style="border-color:${rar.border} !important;box-shadow:inset 0 0 12px ${rar.glow} !important">${getUiIcon(cardData.icon)}</span>
+                <div class="font-arcade text-[13px] font-black tracking-wide leading-tight" style="color:${cardData.isGrail || rar.id === 'topgun' ? '#fef08a' : '#ffffff'}">${cardData.name}</div>
+              </div>
+              <p class="text-[11.5px] text-slate-200/95 leading-relaxed">${cardData.desc}</p>
+              <div class="flex flex-wrap gap-1 pt-0.5">${chipsHtml}</div>
             </div>
-            <div class="pointer-events-none font-arcade text-[10px] font-bold text-amber-300 pt-2 border-t border-slate-700/70 tracking-wider">
-              ${u.id === 'hull' ? 'REPAIR & FORTIFY ▶' : (curLvl === 0 ? 'EQUIP ORDNANCE ▶' : `UPGRADE → LVL ${curLvl + 1} ▶`)}
+            <div class="pointer-events-none font-arcade text-[10px] font-black pt-2.5 border-t border-slate-700/70 tracking-wider" style="color:${rar.ctaColor}">
+              ${cardData.ctaText}
             </div>
           `;
-          card.addEventListener('pointerup', (ev) => { ev.preventDefault(); ev.stopPropagation(); applyUpgrade(u.id); });
-          card.addEventListener('click', (ev) => { if (ev.detail === 0) applyUpgrade(u.id); });
+          card.addEventListener('pointerup', (ev) => { ev.preventDefault(); ev.stopPropagation(); applyUpgrade(idx); });
+          card.addEventListener('click', (ev) => { if (ev.detail === 0) applyUpgrade(idx); });
           upgradeCards.appendChild(card);
         });
+
+        syncUpgradeRerollButton();
         manualAim.clearTriggers();
         canvas.classList.remove('manual-aim-cursor');
         upgradeOverlay.classList.remove('hidden'); upgradeOverlay.classList.add('flex');
       }
 
-      function applyUpgrade(id) {
+      function applyUpgrade(cardOrIdx) {
         const p = state.player;
-        if (id === 'hull') { p.maxHp += 20; p.hp = Math.min(p.maxHp, p.hp + 35); }
-        else { p.weapons[id] = (p.weapons[id] || 0) + 1; }
+        const card = typeof cardOrIdx === 'number'
+          ? (state.activeUpgradeHand && state.activeUpgradeHand[cardOrIdx])
+          : (typeof cardOrIdx === 'string'
+              ? ((state.activeUpgradeHand || []).find((c) => c.id === cardOrIdx) || { id: cardOrIdx, kind: cardOrIdx === 'hull' ? 'hull_repair' : 'core', rarity: CARD_RARITIES.standard })
+              : cardOrIdx);
+        const res = applyInflightCardChoice(p, card);
+        state.activeUpgradeHand = [];
         upgradeOverlay.classList.add('hidden'); upgradeOverlay.classList.remove('flex');
         p.invuln = Math.max(p.invuln, 0.95); // Brief resume grace while keeping held keys active!
         lastTime = null;
         simAccum = 0;
         state.mode = 'playing'; updateWeaponsHud();
-        addFloatingText(p.x, p.y - 30, 'ORDNANCE ARMED!', '#fde047', 12);
+        if (res && res.isGrail) {
+          AudioFX.grailPull();
+          spawnRing(p.x, p.y, '#fde047', 16, 175, p.plane);
+          addFloatingText(p.x, p.y - 38, `★ ${res.capstoneName} ARMED! ★`, '#fde047', 14);
+          showBanner(`★ GRAIL CAPSTONE CLAIMED: ${res.capstoneName}! ★`, 'border-amber-300 text-amber-200');
+        } else {
+          const rarCol = (card && card.rarity && card.rarity.color) || '#fde047';
+          const lbl = card && card.rarity && card.rarity.id !== 'standard'
+            ? `${card.rarity.label}: ${card.name.toUpperCase()}!`
+            : 'ORDNANCE ARMED!';
+          addFloatingText(p.x, p.y - 30, lbl, rarCol, 12);
+        }
         if (state.pendingLevelUps > 0) state.levelUpDelay = 0.45;
       }
 
@@ -6788,7 +6985,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _rfxSpd = state.relicFx;
         const _relSpd = (hasRelicOpt('napalm_wake') ? 1.15 : 1.0) * (hasRelicOpt('swing_wing_fury') ? 1.20 : 1.0) * (hasRelicOpt('zero_g_drift') ? 1.35 : 1.0) * (_rfxSpd && _rfxSpd.phaseDashTimer > 0 ? 1.55 : 1.0) * (_rfxSpd && _rfxSpd.evadeSpeedTimer > 0 ? 1.30 : 1.0);
         const _altSpdMult = p.superActive ? 1.0 : (p.plane === 1 ? 1.13 : 0.90);
-        const speed = (255 + p.weapons.sweep * 34) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.32 : 1.0) * (state.catBoostMult || 1.0);
+        const _cardSpdMult = 1 + ((p.cardMods && p.cardMods.speedBonus) || 0);
+        const speed = (255 + p.weapons.sweep * 34) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * _cardSpdMult * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.32 : 1.0) * (state.catBoostMult || 1.0);
         if (state.launchTimer > 0) {
           state.launchTimer -= dt;
           p.heading = -Math.PI / 2 + getFleetTurn();
@@ -7023,8 +7221,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           } else {
             p.abActive = false;
-            // Recharges slowly over time (~11%/sec, slightly faster with F110 Engines hangar upgrade)
-            const rechargeRate = 10.5 + profile.upgrades.engines * 1.8;
+            // Recharges slowly over time (~11%/sec, slightly faster with F110 Engines hangar upgrade + cardMods)
+            const _cmAb = p.cardMods || null;
+            const rechargeRate = (10.5 + profile.upgrades.engines * 1.8) * (1 + (_cmAb ? _cmAb.abChargeBonus : 0));
             const _abSyn = getPilotAircraftSynergy();
             p.abFuel = Math.min(100, p.abFuel + rechargeRate * (_abSyn ? _abSyn.abCharge : 1) * _ptMov.abChargeMult * (hasRelicOpt('missile_barrage') ? 1.35 : 1.0) * dt);
           }
@@ -7049,18 +7248,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             let diff = targetAngle - p.heading;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            const turnRate = 10 * (_ac.turnMult || 1.0);
+            const _cmMov = p.cardMods || null;
+            const turnRate = 10 * (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0));
             p.heading += diff * Math.min(1, dt * turnRate);
             p.bank += (Math.max(-1, Math.min(1, diff * 1.8)) - p.bank) * Math.min(1, dt * 10);
 
-            const abSpd = _ac.abMult || 1.85;
+            const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
             const curSpeed = speed * (p.abActive ? abSpd : 1.0);
             p.x += Math.cos(p.heading) * curSpeed * dt;
             p.y += Math.sin(p.heading) * curSpeed * dt;
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.78 * (_ac.abFuelMult || 1.0));
           } else {
             // Fighter Jet Physics: Always cruising forward smoothly along current heading!
-            const abSpd = _ac.abMult || 1.85;
+            const _cmMov = p.cardMods || null;
+            const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
             const cruiseSpeed = speed * (p.abActive ? abSpd : 0.42);
             p.x += Math.cos(p.heading) * cruiseSpeed * dt;
             p.y += Math.sin(p.heading) * cruiseSpeed * dt;
@@ -7509,6 +7710,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const eDt = dt * eTimeScale;
           e.hitFlash = Math.max(0, e.hitFlash - dt);
           e.phaseTimer += eDt;
+          if ((e.burnTimer || 0) > 0 && eDt > 0) {
+            e.burnTimer = Math.max(0, e.burnTimer - eDt);
+            e._burnTick = (e._burnTick || 0) - eDt;
+            if (e._burnTick <= 0) {
+              e._burnTick = 0.35;
+              damageEnemy(e, (e.burnDps || 40) * 0.35, true, 'gun');
+              pushParticle({
+                kind: 'spark', x: e.x + (Math.random() - 0.5) * 14, y: e.y + (Math.random() - 0.5) * 14,
+                plane: e.plane, vx: (Math.random() - 0.5) * 40, vy: -24 - Math.random() * 35,
+                life: 0.25, maxLife: 0.25, size: 2.8, color: Math.random() < 0.5 ? '#fde047' : '#f97316'
+              });
+              if (e.hp <= 0) { swapRemove(state.enemies, i); continue; }
+            }
+          }
 
           const dx = p.x - e.x, dy = p.y - e.y, dist = Math.hypot(dx, dy) || 1;
           // Despawn enemies left far behind across the ocean
@@ -8344,6 +8559,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Update Enemy Bullets (capped for smooth late-game FPS; off-altitude bullets slow to near-stasis!)
         while (state.enemyBullets.length > ENGINE_CFG.maxEnemyBullets) swapRemove(state.enemyBullets, 0);
         const _hasEwJam = !!getSelectedAircraftCfg().hasEwJammer;
+        const _hasGuardian = !!(p.capstones && p.capstones.defense === 'gooses_guardian');
         for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
           const b = state.enemyBullets[i];
           const bDt = getPlaneDelta(dt, b.plane, p);
@@ -8352,7 +8568,19 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (b.life <= 0) { swapRemove(state.enemyBullets, i); continue; }
           if (!p.superActive && b.plane === p.plane) {
             const edx = b.x - p.x, edy = b.y - p.y, er = b.r + 12;
-            if (edx * edx + edy * edy < er * er) {
+            const eDistSq = edx * edx + edy * edy;
+            if (_hasGuardian && (p.guardianAutoFlareCd || 0) <= 0 && eDistSq < 68 * 68) {
+              p.guardianAutoFlareCd = 5.5;
+              clearBulletsInRadius(state.enemyBullets, p.x, p.y, 175, p.plane);
+              spawnRing(p.x, p.y, '#fde047', 16, 175, p.plane);
+              AudioFX.chaff();
+              addFloatingText(p.x, p.y - 34, "★ GOOSE'S GUARDIAN!", '#fde047', 12);
+              for (let gs = 0; gs < 3; gs++) {
+                fireRelicHomingBolt(p.x, p.y, p.plane, 48 + p.level * 5, '#fde047', 640, 0);
+              }
+              break;
+            }
+            if (eDistSq < er * er) {
               const bDmg = threat.lvl <= 1 ? 7 : (threat.lvl === 2 ? 9 : (threat.lvl === 3 ? 11 : 12));
               damagePlayer(bDmg);
               swapRemove(state.enemyBullets, i);
@@ -8479,6 +8707,22 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           el.innerHTML = `<span class="hud-ico">${getUiIcon(u.icon)}</span><span class="font-arcade text-amber-300">L${lvl}</span>`;
           el.title = u.name;
           weaponsHud.appendChild(el);
+        }
+        if (p.capstones) {
+          const capMeta = [
+            { slot: 'guns', label: '★ ANVIL', title: "M61A1 Devil's Anvil (Guns Grail)" },
+            { slot: 'flight', label: '★ GHOST', title: 'Top Gun: Mach Ghost (Flight Grail)' },
+            { slot: 'defense', label: '★ GUARD', title: "Goose's Guardian (RIO Grail)" },
+            { slot: 'munitions', label: '★ ALPHA', title: 'AWG-9 Alpha Dominance (Munitions Grail)' }
+          ];
+          for (const cm of capMeta) {
+            if (!p.capstones[cm.slot]) continue;
+            const el = document.createElement('div');
+            el.className = 'flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-950/90 border border-yellow-300/80 text-[9px] font-black text-yellow-200 whitespace-nowrap shadow-[0_0_8px_rgba(250,204,21,0.35)]';
+            el.textContent = cm.label;
+            el.title = cm.title;
+            weaponsHud.appendChild(el);
+          }
         }
       }
 
@@ -11956,12 +12200,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
         if (state.mode === 'upgrade') {
-          if (!e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
+          if (!e.repeat && e.code === 'KeyR') {
+            e.preventDefault();
+            triggerUpgradeReroll();
+          } else if (!e.repeat && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) {
             const idx = e.code === 'Digit1' ? 0 : (e.code === 'Digit2' ? 1 : 2);
-            const btn = upgradeCards && upgradeCards.children ? upgradeCards.children[idx] : null;
-            if (btn) {
+            if (state.activeUpgradeHand && state.activeUpgradeHand[idx]) {
               e.preventDefault();
-              btn.click();
+              applyUpgrade(idx);
             }
           }
           return;
@@ -17071,6 +17317,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getAircraft: () => getSelectedAircraftCfg(),
         getBallisticManeuver: (acId) => getBallisticManeuver(acId || getSelectedAircraftCfg().id),
         swapPlane: () => swapPlane(),
+        openUpgradeModal: (forcedGrailId = null) => openUpgradeModal(false, forcedGrailId),
+        rerollUpgrade: () => triggerUpgradeReroll(),
         spawnBearBoss: () => spawnStageBoss(1),
         spawnSokolBoss: () => spawnSurfaceBoss(1),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
