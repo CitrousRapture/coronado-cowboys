@@ -1,9 +1,110 @@
-// Coronado Cowboys — Modular Enemy Archetype Roster & Spawner Factory
+// Coronado Cowboys — Modular Enemy Archetype Roster, Level 1 Zone Boundaries & Spawner Factory
 // Extracted from gameEngine.js so theater wave compositions and enemy stats are clean and easy to tune.
 
+export const NM_TO_PX = 140;
 export const SURFACE_ENEMY_TYPES = Object.freeze(new Set(['bmp', 'tank', 'frigate', 'hind', 'ekranoplan', 'ka50']));
 export const NAVAL_ENEMY_TYPES = Object.freeze(new Set(['frigate', 'ekranoplan']));
+export const AMPHIBIOUS_SURFACE_TYPES = Object.freeze(new Set(['hind', 'ka50']));
 export const ENEMY_MANEUVERS = Object.freeze(['bankingPass', 'strafeArc', 'boomZoom']);
+
+/**
+ * Level 1 (Indian Ocean) progressive zone roster:
+ * Each zone introduces exactly 1 unique Air enemy and 1 unique Hard Deck (maritime/low-alt) enemy.
+ * Outer-zone enemies cannot cross inward past their home zone's inner boundary,
+ * while lower-zone enemies may freely pursue the player outward into outer zones.
+ */
+export const LEVEL1_ZONE_ROSTER = Object.freeze({
+  1: Object.freeze({ minNM: 5.5,  air: 'mig28',    surface: 'frigate'    }),
+  2: Object.freeze({ minNM: 16.0, air: 'flanker',  surface: 'hind'       }),
+  3: Object.freeze({ minNM: 36.0, air: 'foxhound', surface: 'ekranoplan' }),
+  4: Object.freeze({ minNM: 76.0, air: 'berkut',   surface: 'ka50'       })
+});
+
+export const LEVEL1_ZONE_WEIGHTS = Object.freeze({
+  1: Object.freeze([1.0]),
+  2: Object.freeze([0.38, 0.62]),
+  3: Object.freeze([0.20, 0.30, 0.50]),
+  4: Object.freeze([0.10, 0.18, 0.28, 0.44])
+});
+
+export function getLevel1EnemyHomeZone(type) {
+  for (let z = 1; z <= 4; z++) {
+    const entry = LEVEL1_ZONE_ROSTER[z];
+    if (entry.air === type || entry.surface === type) return z;
+  }
+  return 1;
+}
+
+export function getLevel1MinZoneRadiusPx(homeZone) {
+  const z = Math.max(1, Math.min(4, Math.floor(homeZone) || 1));
+  if (z <= 1) return 0; // Zone 1 enemies use the Carrier CIWS perimeter as their inner floor
+  return LEVEL1_ZONE_ROSTER[z].minNM * NM_TO_PX;
+}
+
+export function pickLevel1ZoneEnemy(plane = 1, threatLvl = 1, rng = Math.random) {
+  const maxZone = Math.max(1, Math.min(4, Math.floor(threatLvl) || 1));
+  const weights = LEVEL1_ZONE_WEIGHTS[maxZone] || LEVEL1_ZONE_WEIGHTS[1];
+  const r = rng();
+  let acc = 0;
+  let chosenZone = maxZone;
+  for (let i = 0; i < weights.length; i++) {
+    acc += weights[i];
+    if (r < acc) {
+      chosenZone = i + 1;
+      break;
+    }
+  }
+  const entry = LEVEL1_ZONE_ROSTER[chosenZone];
+  return {
+    type: plane === 0 ? entry.surface : entry.air,
+    homeZone: chosenZone
+  };
+}
+
+/**
+ * Prevents outer-zone Level 1 enemies from moving inward past their home zone's inner boundary,
+ * while leaving outward pursuit completely unrestricted.
+ */
+export function enforceEnemyMinZoneBoundary(enemy, dt = 0.016) {
+  if (!enemy || enemy.type === 'boss') return false;
+  const minR = Number(enemy.minZoneRadiusPx) || 0;
+  if (minR <= 0) return false;
+
+  const dist = Math.hypot(enemy.x, enemy.y);
+  const softBuf = 140;
+  if (dist >= minR + softBuf) return false;
+
+  const outAng = dist > 0.001 ? Math.atan2(enemy.y, enemy.x) : -Math.PI * 0.5;
+  let clamped = false;
+
+  // Soft steering buffer: peel smoothly along the zone perimeter when heading inward
+  let relHeading = (enemy.angle || 0) - outAng;
+  while (relHeading > Math.PI) relHeading -= Math.PI * 2;
+  while (relHeading < -Math.PI) relHeading += Math.PI * 2;
+
+  if (Math.cos(relHeading) < 0.15) {
+    const turnDir = enemy.turnSign || (relHeading >= 0 ? 1 : -1);
+    const tangentOut = outAng + turnDir * 0.95;
+    let diff = tangentOut - (enemy.angle || 0);
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    const turnStep = Math.max(2.4, (enemy.isSurface ? 2.2 : 4.2)) * Math.max(0.016, dt);
+    enemy.angle = (enemy.angle || 0) + Math.max(-turnStep, Math.min(turnStep, diff));
+  }
+
+  // Hard radial floor: never allow inward crossing past the home zone's inner boundary
+  if (dist < minR) {
+    enemy.x = Math.cos(outAng) * minR;
+    enemy.y = Math.sin(outAng) * minR;
+    if (Math.cos((enemy.angle || 0) - outAng) < 0) {
+      const turnDir = enemy.turnSign || 1;
+      enemy.angle = outAng + turnDir * 0.72;
+    }
+    clamped = true;
+  }
+
+  return clamped;
+}
 
 export function selectEnemyType({
   plane = 1,
@@ -18,6 +119,11 @@ export function selectEnemyType({
   const isPax = theme === 'pax';
   const isChinaLake = theme === 'chinalake';
   const isArea51 = theme === 'area51';
+
+  // Level 1 (Indian Ocean): clean cumulative 1 Air + 1 Hard Deck per zone progression
+  if (theme === 'ocean') {
+    return pickLevel1ZoneEnemy(plane, threatLvl, rng).type;
+  }
 
   if (plane === 0) {
     if (isArea51) {
@@ -82,10 +188,6 @@ export function selectEnemyType({
     return r < 0.40 ? 'foxhound' : (r < 0.72 ? 'freestyle' : 'su34');
   }
 
-  // Level 1 Indian Ocean
-  if (threatLvl >= 4) return r < 0.28 ? 'berkut' : (r < 0.50 ? 'freestyle' : (r < 0.74 ? 'foxhound' : 'ace'));
-  if (threatLvl === 3) return r < 0.28 ? 'foxhound' : (r < 0.54 ? 'flanker' : (r < 0.78 ? 'ace' : 'bomber'));
-  if (threatLvl === 2) return r < 0.30 ? 'flanker' : (r < 0.56 ? 'bomber' : (r < 0.76 ? 'ace' : 'mig28'));
   const scoutCut = zone1Kills < 12 ? 0.60 : 0.35;
   return r < scoutCut ? 'scout' : 'mig28';
 }
@@ -140,11 +242,14 @@ export function createSpawnedEnemy({
   planeOverride = null,
   rng = Math.random
 }) {
-  const distNM = Math.hypot(p.x, p.y) / 140;
+  const isLevel1 = currentMap.id === 'indian_ocean' || currentMap.theme === 'ocean';
+  const distNM = Math.hypot(p.x, p.y) / NM_TO_PX;
   const threat = getThreatInfo(distNM);
-  const surfaceProb = (selectedMapIdx === 0)
-    ? 0.18
-    : (currentMap.theme === 'miramar' ? 0.78 : (currentMap.theme === 'chinalake' ? 0.28 : 0.48));
+  const surfaceProb = isLevel1
+    ? 0.36
+    : (selectedMapIdx === 0
+        ? 0.18
+        : (currentMap.theme === 'miramar' ? 0.78 : (currentMap.theme === 'chinalake' ? 0.28 : 0.48)));
   const plane = planeOverride !== null
     ? planeOverride
     : (altitudeUnlocked ? (rng() < surfaceProb ? 0 : 1) : 1);
@@ -156,8 +261,8 @@ export function createSpawnedEnemy({
   const spawnR = forwardIntercept
     ? Math.max(worldW, worldH) * 0.48 + 45
     : Math.max(worldW, worldH) * 0.56 + 60;
-  const x = p.x + Math.cos(ang) * spawnR;
-  const y = p.y + Math.sin(ang) * spawnR;
+  let x = p.x + Math.cos(ang) * spawnR;
+  let y = p.y + Math.sin(ang) * spawnR;
 
   if (Math.hypot(x, y) < safeZonePx + 40) return null;
 
@@ -171,8 +276,21 @@ export function createSpawnedEnemy({
     rng
   });
 
+  // On Level 1, enforce that outer-zone enemies spawn strictly outside their own zone's inner boundary
+  const homeZone = isLevel1 ? getLevel1EnemyHomeZone(type) : 1;
+  const minZoneRadiusPx = isLevel1 ? getLevel1MinZoneRadiusPx(homeZone) : 0;
+  if (minZoneRadiusPx > 0) {
+    const curR = Math.hypot(x, y);
+    if (curR < minZoneRadiusPx + 40) {
+      const outAng = curR > 0.001 ? Math.atan2(y, x) : (p.heading || -Math.PI * 0.5);
+      x = Math.cos(outAng) * (minZoneRadiusPx + 48);
+      y = Math.sin(outAng) * (minZoneRadiusPx + 48);
+    }
+  }
+
   const isSurface = SURFACE_ENEMY_TYPES.has(type);
   const isNaval = NAVAL_ENEMY_TYPES.has(type);
+  const isAmphibious = AMPHIBIOUS_SURFACE_TYPES.has(type);
   const c = buildEnemyStats(type, threat, state.time);
   const maneuver = ENEMY_MANEUVERS[Math.floor(rng() * ENEMY_MANEUVERS.length)];
   const turnSign = rng() < 0.5 ? -1 : 1;
@@ -196,6 +314,9 @@ export function createSpawnedEnemy({
     plane: isSurface ? 0 : plane,
     isSurface,
     isNaval,
+    isAmphibious,
+    homeZone,
+    minZoneRadiusPx,
     hp: c.hp,
     maxHp: c.hp,
     speed: c.speed,

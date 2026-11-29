@@ -45,7 +45,10 @@ import {
   computePilotTalentBonuses,
   computePilotAircraftSynergy
 } from "../engine/progressionCalc.js";
-import { createSpawnedEnemy } from "../engine/enemySpawner.js";
+import {
+  createSpawnedEnemy,
+  enforceEnemyMinZoneBoundary
+} from "../engine/enemySpawner.js";
 import {
   renderGreenieBoardHTML,
   computeApproachLineup as computeCarrierApproachLineup,
@@ -6595,7 +6598,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const maxTurn = (e.isNaval ? 0.75 : (e.type === 'tank' ? 1.1 : 1.55)) * dt;
             e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
             const lookD = e.r + 18;
-            const okAt = (tx, ty) => isOceanAt(tx, ty) === !!e.isNaval;
+            const okAt = (tx, ty) => (e.isAmphibious || e.type === 'hind' || e.type === 'ka50') ? true : (isOceanAt(tx, ty) === !!e.isNaval);
             if (!okAt(e.x + Math.cos(e.angle) * lookD, e.y + Math.sin(e.angle) * lookD)) {
               const tries = [0.75, -0.75, 1.5, -1.5, 2.35, -2.35, Math.PI];
               for (const off of tries) {
@@ -6646,6 +6649,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
             e.x += Math.cos(e.angle) * spd * dt;
             e.y += Math.sin(e.angle) * spd * dt;
+          }
+          if (e.type !== 'boss' && e.minZoneRadiusPx > 0) {
+            enforceEnemyMinZoneBoundary(e, dt);
           }
           if (e.type === 'boss') {
             // Keep bosses strictly outside Carrier CIWS and all 4 Aegis Escort CIWS bubbles!

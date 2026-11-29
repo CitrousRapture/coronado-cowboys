@@ -7,7 +7,13 @@ import {
   computePilotAircraftSynergy
 } from '../src/engine/progressionCalc.js';
 import {
+  NM_TO_PX,
+  LEVEL1_ZONE_ROSTER,
   SURFACE_ENEMY_TYPES,
+  getLevel1EnemyHomeZone,
+  getLevel1MinZoneRadiusPx,
+  pickLevel1ZoneEnemy,
+  enforceEnemyMinZoneBoundary,
   selectEnemyType,
   buildEnemyStats,
   createSpawnedEnemy
@@ -96,7 +102,7 @@ test('buildEnemyStats & createSpawnedEnemy produce valid entities and block CIWS
   });
   assert.equal(blocked, null);
 
-  // Far out in ocean -> spawns valid surface frigate when planeOverride === 0
+  // Far out in ocean -> spawns valid surface frigate when picking Zone 1 weight
   const spawned = createSpawnedEnemy({
     player: { x: 0, y: -2000, heading: -Math.PI / 2 },
     state: { time: 30, kills: 5, zoneKills: { 1: 5 } },
@@ -105,7 +111,7 @@ test('buildEnemyStats & createSpawnedEnemy produce valid entities and block CIWS
     selectedMapIdx: 0,
     currentMap: { id: 'indian_ocean', theme: 'ocean' },
     altitudeUnlocked: true,
-    getThreatInfo: () => threat,
+    getThreatInfo: () => ({ ...threat, lvl: 1 }),
     isOceanAt: () => true,
     safeZonePx: 420,
     planeOverride: 0,
@@ -117,3 +123,105 @@ test('buildEnemyStats & createSpawnedEnemy produce valid entities and block CIWS
   assert.equal(spawned.isSurface, true);
   assert.equal(SURFACE_ENEMY_TYPES.has(spawned.type), true);
 });
+
+test('Level 1 zone roster assigns 1 unique air and 1 unique surface enemy per zone cumulatively', () => {
+  const airSet = new Set();
+  const surfSet = new Set();
+  let prevMin = 0;
+  for (let z = 1; z <= 4; z++) {
+    const entry = LEVEL1_ZONE_ROSTER[z];
+    assert.ok(entry.minNM > prevMin, `Zone ${z} minNM should increase strictly`);
+    prevMin = entry.minNM;
+    airSet.add(entry.air);
+    surfSet.add(entry.surface);
+    assert.equal(getLevel1EnemyHomeZone(entry.air), z);
+    assert.equal(getLevel1EnemyHomeZone(entry.surface), z);
+  }
+  assert.equal(airSet.size, 4);
+  assert.equal(surfSet.size, 4);
+
+  // Zone 1 ONLY spawns mig28 (air) and frigate (surface)
+  for (const r of [0.0, 0.25, 0.5, 0.99]) {
+    assert.equal(pickLevel1ZoneEnemy(1, 1, () => r).type, 'mig28');
+    assert.equal(pickLevel1ZoneEnemy(0, 1, () => r).type, 'frigate');
+  }
+  // Zone 2 introduces flanker + hind while keeping mig28 + frigate
+  assert.equal(pickLevel1ZoneEnemy(1, 2, () => 0.1).type, 'mig28');
+  assert.equal(pickLevel1ZoneEnemy(1, 2, () => 0.8).type, 'flanker');
+  assert.equal(pickLevel1ZoneEnemy(0, 2, () => 0.1).type, 'frigate');
+  assert.equal(pickLevel1ZoneEnemy(0, 2, () => 0.8).type, 'hind');
+
+  // Zone 3 adds foxhound + ekranoplan; Zone 4 adds berkut + ka50
+  assert.equal(pickLevel1ZoneEnemy(1, 3, () => 0.9).type, 'foxhound');
+  assert.equal(pickLevel1ZoneEnemy(0, 3, () => 0.9).type, 'ekranoplan');
+  assert.equal(pickLevel1ZoneEnemy(1, 4, () => 0.9).type, 'berkut');
+  assert.equal(pickLevel1ZoneEnemy(0, 4, () => 0.9).type, 'ka50');
+});
+
+test('Level 1 outer-zone enemies cannot cross inward, while lower-zone enemies can chase outward', () => {
+  const z2Min = getLevel1MinZoneRadiusPx(2); // 16 NM = 2240 px
+  assert.equal(z2Min, 16 * NM_TO_PX);
+  assert.equal(getLevel1MinZoneRadiusPx(1), 0);
+
+  // Zone 2 Flanker tries to cross inward into Zone 1 (15 NM) -> clamped at >= 16 NM
+  const flanker = {
+    type: 'flanker',
+    x: 0,
+    y: -(15 * NM_TO_PX),
+    angle: Math.PI * 0.5, // heading straight inward toward origin
+    turnSign: 1,
+    isSurface: false,
+    minZoneRadiusPx: z2Min
+  };
+  const clamped = enforceEnemyMinZoneBoundary(flanker, 0.05);
+  assert.equal(clamped, true);
+  assert.ok(Math.hypot(flanker.x, flanker.y) >= z2Min - 0.01, 'Outer enemy must stay at or outside its zone inner radius');
+
+  // Zone 2 Flanker chasing player OUTWARD into Zone 3 (45 NM) -> unrestricted!
+  const flankerOut = {
+    type: 'flanker',
+    x: 0,
+    y: -(45 * NM_TO_PX),
+    angle: -Math.PI * 0.5,
+    turnSign: 1,
+    isSurface: false,
+    minZoneRadiusPx: z2Min
+  };
+  assert.equal(enforceEnemyMinZoneBoundary(flankerOut, 0.05), false);
+  assert.equal(flankerOut.y, -(45 * NM_TO_PX));
+
+  // Zone 1 MiG-28 chasing player outward into Zone 4 (85 NM) -> unrestricted!
+  const migOut = {
+    type: 'mig28',
+    x: 0,
+    y: -(85 * NM_TO_PX),
+    angle: -Math.PI * 0.5,
+    turnSign: 1,
+    isSurface: false,
+    minZoneRadiusPx: getLevel1MinZoneRadiusPx(1)
+  };
+  assert.equal(enforceEnemyMinZoneBoundary(migOut, 0.05), false);
+  assert.equal(migOut.y, -(85 * NM_TO_PX));
+
+  // Spawned Zone 2 enemy near inner border is pushed cleanly outside Zone 2's 16 NM floor
+  const spawnedZ2 = createSpawnedEnemy({
+    player: { x: 0, y: -(16.2 * NM_TO_PX), heading: Math.PI * 0.5 }, // player flying inward near Zone 2 inner edge
+    state: { time: 45, kills: 25, zoneKills: { 1: 25 } },
+    worldW: 1280,
+    worldH: 720,
+    selectedMapIdx: 0,
+    currentMap: { id: 'indian_ocean', theme: 'ocean' },
+    altitudeUnlocked: true,
+    getThreatInfo: () => ({ lvl: 2, hpMult: 1.7, deepFactor: 0, lootMult: 2.1 }),
+    isOceanAt: () => true,
+    safeZonePx: 770,
+    typeOverride: 'flanker',
+    planeOverride: 1,
+    rng: () => 0.5
+  });
+  assert.ok(spawnedZ2);
+  assert.equal(spawnedZ2.homeZone, 2);
+  assert.equal(spawnedZ2.minZoneRadiusPx, z2Min);
+  assert.ok(Math.hypot(spawnedZ2.x, spawnedZ2.y) >= z2Min, 'Zone 2 enemy must never spawn inside Zone 1');
+});
+
