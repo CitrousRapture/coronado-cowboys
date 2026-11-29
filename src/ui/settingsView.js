@@ -21,7 +21,14 @@ export function createSettingsView({
     scanlines: true,
     screenShake: true,
     haptics: true,
-    touchSensitivity: 1.0
+    touchSensitivity: 1.0,
+    graphicsQuality: 'high'
+  };
+
+  const QUALITY_DESCRIPTIONS = {
+    high: 'MAX DPR • FULL BLOOM',
+    balanced: 'STEAM DECK / 1.5× DPR',
+    eco: 'BATTERY SAVER • 1.0× DPR'
   };
 
   let returnFocusEl = null;
@@ -65,6 +72,20 @@ export function createSettingsView({
     setToggleBtn('settingsScanlinesToggleBtn', activeSettings.scanlines, 'ON', 'OFF');
     setToggleBtn('settingsShakeToggleBtn', activeSettings.screenShake, 'ON', 'OFF');
     setToggleBtn('settingsHapticsToggleBtn', activeSettings.haptics, 'ON', 'OFF');
+
+    const curQuality = activeSettings.graphicsQuality || 'high';
+    const qDesc = document.getElementById('settingsQualityDesc');
+    if (qDesc) qDesc.textContent = QUALITY_DESCRIPTIONS[curQuality] || QUALITY_DESCRIPTIONS.high;
+    document.querySelectorAll('[data-quality-preset]').forEach((btn) => {
+      const qKey = btn.getAttribute('data-quality-preset');
+      const isAct = qKey === curQuality;
+      btn.setAttribute('aria-pressed', String(isAct));
+      btn.className = `py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer ${
+        isAct
+          ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+          : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
+      }`;
+    });
 
     const fsBtn = document.getElementById('settingsFullscreenBtn');
     if (fsBtn && platformBridge) {
@@ -204,6 +225,14 @@ export function createSettingsView({
         if (next && platformBridge) platformBridge.haptic('light', true);
       });
     }
+
+    document.querySelectorAll('[data-quality-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (audioFX) audioFX.click();
+        const nextQuality = btn.getAttribute('data-quality-preset') || 'high';
+        persistPartial({ graphicsQuality: nextQuality });
+      });
+    });
 
     const fsBtn = document.getElementById('settingsFullscreenBtn');
     if (fsBtn && platformBridge) {

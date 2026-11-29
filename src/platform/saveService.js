@@ -10,6 +10,33 @@ export const STORAGE_KEYS = Object.freeze({
   LEGACY_LEADERBOARD: 'coronado_cowboys_leaderboard_v1'
 });
 
+export const GRAPHICS_QUALITY_PRESETS = Object.freeze({
+  high: Object.freeze({
+    id: 'high',
+    label: 'HIGH',
+    maxDpr: 2.0,
+    vfxScale: 1.0,
+    bloomEnabled: true,
+    cloudDensity: 1.0
+  }),
+  balanced: Object.freeze({
+    id: 'balanced',
+    label: 'BALANCED',
+    maxDpr: 1.5,
+    vfxScale: 0.7,
+    bloomEnabled: true,
+    cloudDensity: 0.85
+  }),
+  eco: Object.freeze({
+    id: 'eco',
+    label: 'ECO',
+    maxDpr: 1.0,
+    vfxScale: 0.4,
+    bloomEnabled: false,
+    cloudDensity: 0.55
+  })
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
   masterVolume: 1.0,
   musicVolume: 0.72,
@@ -19,7 +46,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   scanlines: true,
   screenShake: true,
   haptics: true,
-  touchSensitivity: 1.0
+  touchSensitivity: 1.0,
+  graphicsQuality: 'high'
 });
 
 function clampUnit(val, fallback) {
@@ -31,6 +59,10 @@ function clampUnit(val, fallback) {
 export function normalizeSettings(raw) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const sens = Number(src.touchSensitivity);
+  const rawQuality = typeof src.graphicsQuality === 'string' ? src.graphicsQuality.toLowerCase() : '';
+  const graphicsQuality = Object.prototype.hasOwnProperty.call(GRAPHICS_QUALITY_PRESETS, rawQuality)
+    ? rawQuality
+    : DEFAULT_SETTINGS.graphicsQuality;
   return {
     masterVolume: clampUnit(src.masterVolume, DEFAULT_SETTINGS.masterVolume),
     musicVolume: clampUnit(src.musicVolume, DEFAULT_SETTINGS.musicVolume),
@@ -40,7 +72,8 @@ export function normalizeSettings(raw) {
     scanlines: typeof src.scanlines === 'boolean' ? src.scanlines : DEFAULT_SETTINGS.scanlines,
     screenShake: typeof src.screenShake === 'boolean' ? src.screenShake : DEFAULT_SETTINGS.screenShake,
     haptics: typeof src.haptics === 'boolean' ? src.haptics : DEFAULT_SETTINGS.haptics,
-    touchSensitivity: Number.isFinite(sens) ? Math.max(0.5, Math.min(2.0, sens)) : DEFAULT_SETTINGS.touchSensitivity
+    touchSensitivity: Number.isFinite(sens) ? Math.max(0.5, Math.min(2.0, sens)) : DEFAULT_SETTINGS.touchSensitivity,
+    graphicsQuality
   };
 }
 

@@ -22,9 +22,11 @@ function setupMobileLandscapeFirst(platformBridge) {
     });
   }
 
-  // Gently request landscape orientation on first touch interaction where supported (Android / Capacitor / PWA)
+  // Hide native mobile status bar & gently request landscape orientation where supported (Android / iOS Capacitor / PWA)
+  platformBridge.hideStatusBar().catch(() => {});
   const tryLockLandscape = () => {
     platformBridge.lockLandscape().catch(() => {});
+    platformBridge.hideStatusBar().catch(() => {});
   };
   window.addEventListener('pointerdown', tryLockLandscape, { once: true, passive: true });
 }

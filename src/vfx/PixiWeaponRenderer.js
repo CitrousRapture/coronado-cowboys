@@ -240,12 +240,38 @@ export class PixiWeaponRenderer {
     }
   }
 
+  setQualityPreset(preset = 'high') {
+    const map = {
+      high: { maxDpr: 2.0, burstCap: 160, bloom: true },
+      balanced: { maxDpr: 1.5, burstCap: 110, bloom: true },
+      eco: { maxDpr: 1.0, burstCap: 64, bloom: false }
+    };
+    const cfg = typeof preset === 'string'
+      ? (map[preset.toLowerCase()] || map.high)
+      : {
+          maxDpr: Number(preset && preset.maxDpr) || 2.0,
+          burstCap: Math.round(160 * (Number(preset && preset.vfxScale) || 1.0)),
+          bloom: preset ? preset.bloomEnabled !== false : true
+        };
+    this.maxBurstCap = Math.max(32, cfg.burstCap || 160);
+    this.bloomEnabled = cfg.bloom !== false;
+    if (this.bloomLayer) this.bloomLayer.visible = this.bloomEnabled;
+    if (this.ready && this.app && this.app.renderer) {
+      const targetRes = Math.min(window.devicePixelRatio || 1, cfg.maxDpr || 2.0);
+      if (Math.abs((this.app.renderer.resolution || 1) - targetRes) > 0.05) {
+        this.app.renderer.resolution = targetRes;
+        this.app.renderer.resize(this.lastW || window.innerWidth, this.lastH || window.innerHeight);
+      }
+    }
+  }
+
   /**
    * Queues a transient GPU burst (explosion bloom, flak petals, muzzle flash, chaff glints, orbital slam).
    */
   spawnBurst(opts) {
     if (!this.ready) return;
-    if (this.gpuBursts.length > 160) this.gpuBursts.shift();
+    const cap = this.maxBurstCap || 160;
+    if (this.gpuBursts.length > cap) this.gpuBursts.shift();
     this.gpuBursts.push({
       kind: opts.kind || 'flash',
       x: opts.x || 0,

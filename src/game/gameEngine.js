@@ -18,7 +18,7 @@ import {
   drawPipperAltTag,
   drawFallbackPipper
 } from "../input/pipperRenderer.js";
-import { createSaveService } from "../platform/saveService.js";
+import { createSaveService, GRAPHICS_QUALITY_PRESETS } from "../platform/saveService.js";
 import { createPlatformBridge } from "../platform/platformBridge.js";
 import { createAudioManager } from "../audio/audioManager.js";
 import { createFXCache } from "../engine/fxCache.js";
@@ -269,6 +269,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         canvas.style.width = W + 'px';
         canvas.style.height = H + 'px';
         ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+
+      let activeQualityPreset = GRAPHICS_QUALITY_PRESETS.high;
+      function applyGraphicsQuality(qualityId = 'high') {
+        const key = typeof qualityId === 'string' ? qualityId.toLowerCase() : 'high';
+        const preset = GRAPHICS_QUALITY_PRESETS[key] || GRAPHICS_QUALITY_PRESETS.high;
+        activeQualityPreset = preset;
+        ENGINE_CFG.maxDpr = preset.maxDpr;
+        ENGINE_CFG.maxParticles = Math.max(48, Math.round(150 * preset.vfxScale));
+        ENGINE_CFG.maxShockwaves = Math.max(10, Math.round(24 * preset.vfxScale));
+        ENGINE_CFG.maxTracers = Math.max(32, Math.round(64 * preset.vfxScale));
+        renderScaleIdx = 0;
+        applyCanvasScale();
+        BgCache.invalidate();
+        if (pixiVfx && typeof pixiVfx.setQualityPreset === 'function') {
+          pixiVfx.setQualityPreset(preset);
+        }
       }
 
       function noteFrameTime(frameDt) {
@@ -1579,6 +1596,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         userRows.sort((a, b) => b.score - a.score);
         saveService.saveLeaderboardUserRows(userRows.slice(0, 50));
         lbLastEntryId = entry.id;
+        platformBridge.unlockAchievement('ACH_FIRST_SORTIE');
+        if (entry.kills >= 5) platformBridge.unlockAchievement('ACH_ACE_FIVE_SPLASHES');
+        if (entry.maxNM >= 20) platformBridge.unlockAchievement('ACH_DEEP_STRIKE_20NM');
+        if (outcome === 'TRAPPED') platformBridge.unlockAchievement('ACH_CARRIER_TRAP');
+        if (outcome === 'TOWER BUZZED' || (state && state.allBossesCleared)) {
+          platformBridge.unlockAchievement('ACH_TOWER_BUZZ');
+          platformBridge.unlockAchievement('ACH_THEATER_CLEAR');
+        }
         const all = loadLeaderboard();
         const rank = all.findIndex(r => r.id === entry.id) + 1;
         return { entry, rank };
@@ -11582,12 +11607,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         };
 
+        const _cloudThreshold = 1 - (0.73 * (activeQualityPreset ? activeQualityPreset.cloudDensity : 1.0));
         for (let cy = cStartY; cy < viewCamY + H * 0.85 + cTile; cy += cTile) {
           const gy = Math.round(cy / cTile);
           for (let cx = cStartX; cx < viewCamX + W * 0.85 + cTile; cx += cTile) {
             const gx = Math.round(cx / cTile);
             const presence = _ch(gx, gy, 1);
-            if (presence < 0.27) continue; // Natural open-sky clearings!
+            if (presence < _cloudThreshold) continue; // Natural open-sky clearings!
 
             const jx = (_ch(gx, gy, 2) - 0.5) * cTile * 0.92;
             const jy = (_ch(gx, gy, 3) - 0.5) * cTile * 0.92;
@@ -15639,7 +15665,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         platformBridge,
         getProfileStore: () => profileStore,
         onSettingsChanged: (nextSettings) => {
+          const prevQ = runtimeSettings && runtimeSettings.graphicsQuality;
           runtimeSettings = nextSettings;
+          if (nextSettings && nextSettings.graphicsQuality && nextSettings.graphicsQuality !== prevQ) {
+            applyGraphicsQuality(nextSettings.graphicsQuality);
+          }
           setMuteIcon(AudioFX.isMuted());
         },
         onSaveImported: (jsonText) => {
@@ -15660,6 +15690,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           selectedMapIdx = Math.max(0, Math.min(MAPS.length - 1, profile.currentCampaignIdx || 0));
           const s = res.data.settings || saveService.loadSettings();
           runtimeSettings = s;
+          applyGraphicsQuality(s.graphicsQuality || 'high');
           if (AudioFX.setMasterVolume) AudioFX.setMasterVolume(s.masterVolume);
           if (AudioFX.setMusicVolume) AudioFX.setMusicVolume(s.musicVolume);
           if (AudioFX.setSfxVolume) AudioFX.setSfxVolume(s.sfxVolume);
@@ -16435,6 +16466,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       };
 
       const _bootCoronado = () => {
+        applyGraphicsQuality((runtimeSettings && runtimeSettings.graphicsQuality) || 'high');
         resizeCanvas();
         renderPilotSelector();
         renderAircraftBayUI();

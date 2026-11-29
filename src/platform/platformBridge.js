@@ -68,6 +68,11 @@ export function createPlatformBridge(options = {}) {
   setupHardwareBackBridge();
 
   function isFullscreen() {
+    if (win && win.coronadoDesktop && typeof win.coronadoDesktop.isFullscreen === 'function') {
+      try {
+        return Boolean(win.coronadoDesktop.isFullscreen());
+      } catch (_) {}
+    }
     if (!doc) return false;
     return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
   }
@@ -154,6 +159,38 @@ export function createPlatformBridge(options = {}) {
     return false;
   }
 
+  async function hideStatusBar() {
+    if (!win) return false;
+    try {
+      const statusBar = win.Capacitor && win.Capacitor.Plugins && win.Capacitor.Plugins.StatusBar;
+      if (!statusBar) return false;
+      if (typeof statusBar.setOverlaysWebView === 'function') {
+        await statusBar.setOverlaysWebView({ overlay: true });
+      }
+      if (typeof statusBar.hide === 'function') {
+        await statusBar.hide();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  const unlockedAchievements = new Set();
+  function unlockAchievement(achievementId) {
+    const id = typeof achievementId === 'string' ? achievementId.trim() : '';
+    if (!id) return false;
+    if (unlockedAchievements.has(id)) return true;
+    unlockedAchievements.add(id);
+    if (!win) return false;
+    try {
+      const swAch = win.steamworks && win.steamworks.achievements;
+      if (swAch && typeof swAch.unlock === 'function') {
+        return Boolean(swAch.unlock(id));
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function onHardwareBack(handler) {
     if (typeof handler !== 'function') return () => {};
     backHandlers.add(handler);
@@ -179,6 +216,9 @@ export function createPlatformBridge(options = {}) {
     quitToDesktop,
     haptic,
     lockLandscape,
+    hideStatusBar,
+    unlockAchievement,
+    getUnlockedAchievements: () => Array.from(unlockedAchievements),
     onHardwareBack,
     dispose
   };
