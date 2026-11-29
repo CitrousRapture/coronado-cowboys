@@ -1219,6 +1219,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       profileStore.controlSettings = controlSettings;
       const gamepadManager = createGamepadManager();
       const manualAim = createManualAimController();
+      manualAim.setGamepadAimMode((runtimeSettings && runtimeSettings.gamepadAimMode) || 'directional');
       const menuNavigator = createMenuNavigator();
       let gpFrame = gamepadManager.getLastSnapshot();
       let lastInputDevice = 'kbm';
@@ -1353,7 +1354,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         canvas.classList.toggle('manual-aim-cursor', showCursorNone);
 
         const isPureTouchMobile = isMobileTouchViewport() && !gpFrame.connected;
-        const isDirectional = aim.aimStyle === 'directional' || aim.source === 'gamepad' || aim.source === 'touchpad';
+        const isDirectional = aim.aimStyle === 'directional';
+        const isPadSource = aim.source === 'gamepad' || aim.source === 'touchpad';
+        const padModePref = (runtimeSettings && runtimeSettings.gamepadAimMode) || 'directional';
         const deviceTag = aim.active
           ? (aim.source === 'touchpad'
               ? 'D-PAD'
@@ -1362,14 +1365,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   : (aim.source === 'gamepad' ? (gpFrame.connected ? g.sourceBadge : 'PAD') : 'MOUSE')))
           : (gpFrame.connected ? g.sourceBadge : 'AUTO');
 
-        const sig = `${aim.active ? 1 : 0}|${aim.source}|${aim.aimStyle}|${deviceTag}|${g.toggleKeycap}|${activeScheme}|${isPureTouchMobile ? 1 : 0}`;
+        const sig = `${aim.active ? 1 : 0}|${aim.source}|${aim.aimStyle}|${padModePref}|${deviceTag}|${g.toggleKeycap}|${activeScheme}|${isPureTouchMobile ? 1 : 0}`;
         if (!force && sig === _lastGunPillSig) return;
         _lastGunPillSig = sig;
 
         if (pill) {
           pill.style.display = isPureTouchMobile ? 'none' : '';
           pill.classList.toggle('is-manual', Boolean(aim.active));
-          pill.classList.toggle('is-gamepad', Boolean(aim.active && (isDirectional || activeScheme === 'steamdeck')));
+          pill.classList.toggle('is-gamepad', Boolean(aim.active && (isPadSource || activeScheme === 'steamdeck')));
           if (HUD_DOM.gunControlModeLabel) {
             HUD_DOM.gunControlModeLabel.textContent = aim.active ? 'MANUAL GUNS' : 'AUTO GUNS';
             HUD_DOM.gunControlModeLabel.className = aim.active
@@ -1384,8 +1387,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           if (HUD_DOM.gunControlRangeSub) {
             HUD_DOM.gunControlRangeSub.textContent = aim.active
-              ? (isDirectional ? 'DIRECTIONAL AIM • FULL SCREEN' : 'RANGE LIMIT OFF • FULL SCREEN')
-              : (activeScheme === 'kbm' ? 'STD RANGE • MOVE MOUSE TO AIM' : `STD RANGE • ${g.aim} DIRECTIONAL`);
+              ? (aim.source === 'gamepad'
+                  ? (isDirectional ? 'CHUD POINTS WAY • DIRECTIONAL' : 'CRACKED DRONE OP • LCOS PIPPER')
+                  : (isDirectional ? 'DIRECTIONAL AIM • FULL SCREEN' : 'RANGE LIMIT OFF • FULL SCREEN'))
+              : (activeScheme === 'kbm'
+                  ? 'STD RANGE • MOVE MOUSE TO AIM'
+                  : (padModePref === 'pipper' ? `STD RANGE • ${g.aim} PIPPER` : `STD RANGE • ${g.aim} DIRECTIONAL`));
             HUD_DOM.gunControlRangeSub.className = aim.active
               ? 'font-arcade text-[7.5px] font-bold text-emerald-200 tracking-wider whitespace-nowrap'
               : 'font-arcade text-[7.5px] font-bold text-slate-400 tracking-wider whitespace-nowrap';
@@ -1400,7 +1407,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         if (HUD_DOM.pauseManualAimStateText) {
           HUD_DOM.pauseManualAimStateText.textContent = aim.active
-            ? (isDirectional ? 'MANUAL • DIRECTIONAL' : 'MANUAL • FULL SCREEN')
+            ? (aim.source === 'gamepad'
+                ? (isDirectional ? 'CHUD POINTS WAY' : 'CRACKED DRONE OP')
+                : (isDirectional ? 'MANUAL • DIRECTIONAL' : 'MANUAL • FULL SCREEN'))
             : 'AUTO • STD RANGE';
           HUD_DOM.pauseManualAimStateText.className = aim.active ? 'text-emerald-300' : 'text-amber-300';
         }
@@ -10385,8 +10394,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (switchedTo === 'manual') {
           if (aim.source === 'touchpad') {
             showBanner('◎ MANUAL GUNS: RIGHT D-PAD ACTIVE • DIRECTIONAL FIRE', 'border-cyan-300 text-cyan-200');
-          } else if (aim.aimStyle === 'directional' || aim.source === 'gamepad') {
-            showBanner(`◎ DIRECTIONAL GUNS ACTIVE • FULL SCREEN • ${g.toggleKeycap} FOR AUTO`, 'border-cyan-300 text-cyan-200');
+          } else if (aim.source === 'gamepad') {
+            if (aim.aimStyle === 'pipper') {
+              showBanner(`◎ CRACKED DRONE OPERATOR • CONTROLLER PIPPER • ${g.toggleKeycap} FOR AUTO`, 'border-amber-300 text-amber-200');
+            } else {
+              showBanner(`◎ CHUD POINTS WAY • DIRECTIONAL GUNS • ${g.toggleKeycap} FOR AUTO`, 'border-cyan-300 text-cyan-200');
+            }
           } else {
             showBanner(`◎ MANUAL GUNS ACTIVE • RANGE LIMIT OFF (FULL SCREEN) • ${g.toggleKeycap} FOR AUTO`, 'border-amber-300 text-amber-200');
           }
@@ -14871,6 +14884,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (nextSettings && nextSettings.graphicsQuality && nextSettings.graphicsQuality !== prevQ) {
             applyGraphicsQuality(nextSettings.graphicsQuality);
           }
+          manualAim.setGamepadAimMode((nextSettings && nextSettings.gamepadAimMode) || 'directional');
+          syncGunControlHudPill(true);
           setMuteIcon(AudioFX.isMuted());
         },
         onSaveImported: (jsonText) => {
@@ -14892,6 +14907,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const s = res.data.settings || saveService.loadSettings();
           runtimeSettings = s;
           applyGraphicsQuality(s.graphicsQuality || 'high');
+          manualAim.setGamepadAimMode(s.gamepadAimMode || 'directional');
+          syncGunControlHudPill(true);
           if (AudioFX.setMasterVolume) AudioFX.setMasterVolume(s.masterVolume);
           if (AudioFX.setMusicVolume) AudioFX.setMusicVolume(s.musicVolume);
           if (AudioFX.setSfxVolume) AudioFX.setSfxVolume(s.sfxVolume);

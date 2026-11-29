@@ -369,3 +369,33 @@ test('createManualAimController uses pure directional mode for gamepad and mobil
   assert.equal(aim.getState().screenX, 500);
   assert.equal(aim.getState().screenY, 260);
 });
+
+test('Controller aim switches cleanly between Chud Points Way (directional) and Cracked Drone Operator (pipper)', async () => {
+  const { normalizeSettings } = await import('../src/platform/saveService.js');
+  assert.equal(normalizeSettings({}).gamepadAimMode, 'directional');
+  assert.equal(normalizeSettings({ gamepadAimMode: 'pipper' }).gamepadAimMode, 'pipper');
+  assert.equal(normalizeSettings({ gamepadAimMode: 'bogus' }).gamepadAimMode, 'directional');
+
+  const aim = createManualAimController();
+  // Cracked Drone Operator mode -> controller uses stick-positioned LCOS pipper
+  aim.setGamepadAimMode('pipper');
+  aim.onGamepadAim(0.5, 0, 0.5, false, 640, 400, 1280, 800, 1 / 60);
+  let s = aim.getState();
+  assert.equal(s.active, true);
+  assert.equal(s.source, 'gamepad');
+  assert.equal(s.aimStyle, 'pipper');
+  assert.equal(s.gamepadAimMode, 'pipper');
+  assert.ok(s.screenX > 700 && s.screenX < 1150, `Expected pipper standoff in Cracked Drone Operator mode, got screenX=${s.screenX}`);
+
+  // Mobile right D-Pad always remains directional even when controller is in Cracked Drone Operator mode
+  aim.onTouchAim(0, -1, 0.9, true, 640, 400, 1280, 800, 1 / 60);
+  assert.equal(aim.getState().source, 'touchpad');
+  assert.equal(aim.getState().aimStyle, 'directional');
+
+  // Switching controller back to Chud Points Way mode mid-sortie restores directional aim immediately
+  aim.onGamepadAim(0.8, 0, 0.8, false, 640, 400, 1280, 800, 1 / 60);
+  assert.equal(aim.getState().aimStyle, 'pipper');
+  aim.setGamepadAimMode('directional');
+  assert.equal(aim.getState().aimStyle, 'directional');
+  assert.equal(aim.getState().gamepadAimMode, 'directional');
+});

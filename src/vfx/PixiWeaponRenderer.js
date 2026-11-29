@@ -1329,17 +1329,18 @@ export class PixiWeaponRenderer {
     if (!wg || !bg || !fg) return;
 
     const superActive = Boolean(player && player.superActive);
-    const isDirectional = aim.aimStyle === 'directional' || aim.source === 'gamepad' || aim.source === 'touchpad';
+    const isDirectional = aim.aimStyle === 'directional';
+    const isPadSource = aim.source === 'gamepad' || aim.source === 'touchpad';
     const isLocked = Boolean(aim.lockedTarget && aim.lockedTarget.hp > 0 && !superActive);
     const isAltMismatch = Boolean(!isLocked && aim.altMismatchTarget && aim.altMismatchTarget.hp > 0 && !superActive);
 
     const mainColor = superActive
       ? 0xfbbf24
-      : (isLocked ? 0xfde047 : (isAltMismatch ? 0xf59e0b : (isDirectional ? 0x22d3ee : 0x34d399)));
+      : (isLocked ? 0xfde047 : (isAltMismatch ? 0xf59e0b : (isPadSource ? 0x22d3ee : 0x34d399)));
     const baseAlpha = superActive ? 0.34 : 0.96;
 
-    // 1. World-space subtle boresight sightline (always on directional mode, or when firing on mouse)
-    if (!superActive && player && (isDirectional || aim.firing)) {
+    // 1. World-space subtle boresight sightline (always on pad/directional mode, or when firing on mouse)
+    if (!superActive && player && (isDirectional || isPadSource || aim.firing)) {
       const dx = aim.worldX - player.x;
       const dy = aim.worldY - player.y;
       const rawDist = Math.hypot(dx, dy);

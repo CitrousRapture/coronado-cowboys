@@ -14,11 +14,11 @@ export function drawJetSlewChevron(ctx, playerX, playerY, ringRadius, aimState) 
   const baseR = ringRadius + 1.5;
   const spread = 0.22;
 
-  const isDirectional = aimState.aimStyle === 'directional' || aimState.source === 'gamepad' || aimState.source === 'touchpad';
+  const isPadSource = aimState.source === 'gamepad' || aimState.source === 'touchpad';
   const isLocked = Boolean(aimState.lockedTarget);
   const col = isLocked
     ? '#fde047'
-    : (isDirectional ? '#22d3ee' : '#34d399');
+    : (isPadSource ? '#22d3ee' : '#34d399');
 
   const tx = playerX + Math.cos(ang) * tipR;
   const ty = playerY + Math.sin(ang) * tipR;
@@ -44,13 +44,13 @@ export function drawJetSlewChevron(ctx, playerX, playerY, ringRadius, aimState) 
 }
 
 /**
- * Draws the micro ALT [KEY] callout below the pipper (mouse) or opposite-plane target (directional).
+ * Draws the micro ALT [KEY] callout below the pipper (mouse/pipper pad) or opposite-plane target (directional).
  */
 export function drawPipperAltTag(ctx, aimState, W, H, time = 0, camX = null, camY = null) {
   if (!ctx || !aimState || !aimState.active) return;
   if (aimState.lockedTarget || !aimState.altMismatchTarget) return;
 
-  const isDirectional = aimState.aimStyle === 'directional' || aimState.source === 'gamepad' || aimState.source === 'touchpad';
+  const isDirectional = aimState.aimStyle === 'directional';
   const label = aimState.source === 'touchpad' ? 'SWAP ALT' : `ALT [${aimState.altHintLabel || 'E'}]`;
   let rawX = aimState.screenX;
   let rawY = aimState.screenY + 30;
@@ -86,13 +86,14 @@ export function drawPipperAltTag(ctx, aimState, W, H, time = 0, camX = null, cam
 }
 
 /**
- * Full Canvas 2D fallback renderer for the 1986 naval-aviation LCOS pipper (mouse)
- * or directional boresight vector (controller / mobile joypad) + lock brackets.
+ * Full Canvas 2D fallback renderer for the 1986 naval-aviation LCOS pipper (mouse / Cracked Drone Operator pad)
+ * or directional boresight vector (Chud Points Way pad / mobile right D-pad) + lock brackets.
  */
 export function drawFallbackPipper(ctx, aimState, playerScreenX, playerScreenY, camX, camY, W, H, time = 0, superActive = false) {
   if (!ctx || !aimState || !aimState.active) return;
 
-  const isDirectional = aimState.aimStyle === 'directional' || aimState.source === 'gamepad' || aimState.source === 'touchpad';
+  const isDirectional = aimState.aimStyle === 'directional';
+  const isPadSource = aimState.source === 'gamepad' || aimState.source === 'touchpad';
   const sx = aimState.screenX;
   const sy = aimState.screenY;
   const isLocked = Boolean(aimState.lockedTarget && !superActive);
@@ -100,13 +101,13 @@ export function drawFallbackPipper(ctx, aimState, playerScreenX, playerScreenY, 
 
   const mainCol = superActive
     ? '#fbbf24'
-    : (isLocked ? '#fde047' : (isAltMismatch ? '#f59e0b' : (isDirectional ? '#22d3ee' : '#34d399')));
+    : (isLocked ? '#fde047' : (isAltMismatch ? '#f59e0b' : (isPadSource ? '#22d3ee' : '#34d399')));
   const baseAlpha = superActive ? 0.34 : 0.96;
 
   ctx.save();
 
-  // 1. Subtle boresight sightline ray (always on directional mode, or when firing on mouse)
-  if (!superActive && (isDirectional || aimState.firing)) {
+  // 1. Subtle boresight sightline ray (always on pad/directional mode, or when firing on mouse)
+  if (!superActive && (isDirectional || isPadSource || aimState.firing)) {
     const ux = isDirectional ? Math.cos(aimState.angle) : ((sx - playerScreenX) / Math.max(1, Math.hypot(sx - playerScreenX, sy - playerScreenY)));
     const uy = isDirectional ? Math.sin(aimState.angle) : ((sy - playerScreenY) / Math.max(1, Math.hypot(sx - playerScreenX, sy - playerScreenY)));
     let endDist = isDirectional ? 260 : Math.max(0, Math.hypot(sx - playerScreenX, sy - playerScreenY) - 18);

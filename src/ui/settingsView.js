@@ -22,13 +22,19 @@ export function createSettingsView({
     screenShake: true,
     haptics: true,
     touchSensitivity: 1.0,
-    graphicsQuality: 'high'
+    graphicsQuality: 'high',
+    gamepadAimMode: 'directional'
   };
 
   const QUALITY_DESCRIPTIONS = {
     high: 'MAX DPR • FULL BLOOM',
     balanced: 'STEAM DECK / 1.5× DPR',
     eco: 'BATTERY SAVER • 1.0× DPR'
+  };
+
+  const GAMEPAD_AIM_DESCRIPTIONS = {
+    directional: 'DIRECTIONAL CONE • NO PIPPER',
+    pipper: 'FULL LCOS PIPPER • STICK CURSOR'
   };
 
   let returnFocusEl = null;
@@ -83,6 +89,25 @@ export function createSettingsView({
       btn.className = `py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer ${
         isAct
           ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+          : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
+      }`;
+    });
+
+    const curAimMode = activeSettings.gamepadAimMode === 'pipper' ? 'pipper' : 'directional';
+    const aimDesc = document.getElementById('settingsGamepadAimDesc');
+    if (aimDesc) {
+      aimDesc.textContent = GAMEPAD_AIM_DESCRIPTIONS[curAimMode] || GAMEPAD_AIM_DESCRIPTIONS.directional;
+      aimDesc.className = `text-[8.5px] font-bold text-right ${curAimMode === 'pipper' ? 'text-amber-300' : 'text-cyan-300'}`;
+    }
+    document.querySelectorAll('[data-gamepad-aim-mode]').forEach((btn) => {
+      const modeKey = btn.getAttribute('data-gamepad-aim-mode');
+      const isAct = modeKey === curAimMode;
+      btn.setAttribute('aria-pressed', String(isAct));
+      btn.className = `py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight ${
+        isAct
+          ? (modeKey === 'pipper'
+              ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
+              : 'bg-cyan-500/20 border-cyan-300 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.22)]')
           : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
       }`;
     });
@@ -231,6 +256,14 @@ export function createSettingsView({
         if (audioFX) audioFX.click();
         const nextQuality = btn.getAttribute('data-quality-preset') || 'high';
         persistPartial({ graphicsQuality: nextQuality });
+      });
+    });
+
+    document.querySelectorAll('[data-gamepad-aim-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (audioFX) audioFX.click();
+        const nextMode = btn.getAttribute('data-gamepad-aim-mode') === 'pipper' ? 'pipper' : 'directional';
+        persistPartial({ gamepadAimMode: nextMode });
       });
     });
 

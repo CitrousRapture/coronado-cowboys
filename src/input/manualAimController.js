@@ -207,6 +207,7 @@ export function createManualAimController() {
   let anchorMouseX = null;
   let anchorMouseY = null;
   let pendingModeSwitch = null; // 'manual' | 'auto' | null
+  let gamepadAimMode = 'directional'; // 'directional' (Chud Points Way) | 'pipper' (Cracked Drone Operator)
 
   const state = {
     mode: 'auto',
@@ -214,7 +215,8 @@ export function createManualAimController() {
     locked: false,
     rangeUnlocked: false,
     source: 'none',
-    aimStyle: 'pipper', // 'pipper' (mouse) | 'directional' (gamepad & mobile right D-pad)
+    aimStyle: 'pipper', // 'pipper' (mouse or Cracked Drone Operator pad) | 'directional' (Chud Points Way pad or mobile right D-pad)
+    gamepadAimMode: 'directional',
     firing: false,
     autoFireOnLock: true,
     screenX: 0,
@@ -235,7 +237,19 @@ export function createManualAimController() {
   };
 
   function resolveAimStyle(source) {
-    return (source === 'gamepad' || source === 'touchpad') ? 'directional' : 'pipper';
+    if (source === 'touchpad') return 'directional';
+    if (source === 'gamepad') return gamepadAimMode === 'pipper' ? 'pipper' : 'directional';
+    return 'pipper';
+  }
+
+  function setGamepadAimMode(mode) {
+    const next = mode === 'pipper' ? 'pipper' : 'directional';
+    gamepadAimMode = next;
+    state.gamepadAimMode = next;
+    if (state.active && state.source === 'gamepad') {
+      state.aimStyle = resolveAimStyle('gamepad');
+    }
+    return gamepadAimMode;
   }
 
   function engageManual(source, lockFlag = false) {
@@ -355,8 +369,51 @@ export function createManualAimController() {
     state.firing = state.active && (mouseFireDown || gamepadFireDown || touchFireDown);
   }
 
+  function applyGamepadPipperAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W = 1280, H = 800, dt = 1 / 60) {
+    gamepadFireDown = Boolean(fireHeld);
+    touchFireDown = false;
+    state.stickMag = Math.max(0, Math.min(1, aimMag || 0));
+
+    if (state.stickMag > 0.01) {
+      engageManual('gamepad', false);
+      const len = Math.hypot(aimX, aimY) || 1;
+      const ux = aimX / len;
+      const uy = aimY / len;
+      const screenBounds = { minX: 18, maxX: Math.max(36, W - 18), minY: 18, maxY: Math.max(36, H - 18) };
+      const edge = rayToViewportEdge(playerScreenX, playerScreenY, ux, uy, screenBounds);
+      // Cracked Drone Operator mode: full-screen LCOS pipper smoothly positioned by stick deflection
+      const minStandOff = Math.min(edge.dist, 120);
+      const maxStandOff = Math.min(edge.dist, Math.max(240, Math.hypot(W, H) * 0.46));
+      const targetDist = minStandOff + (maxStandOff - minStandOff) * state.stickMag;
+      const targetX = Math.max(14, Math.min(W - 14, playerScreenX + ux * targetDist));
+      const targetY = Math.max(14, Math.min(H - 14, playerScreenY + uy * targetDist));
+      const lerp = Math.min(1, (dt || 1 / 60) * 26);
+      if (state.screenX === 0 && state.screenY === 0) {
+        state.screenX = targetX;
+        state.screenY = targetY;
+      } else {
+        state.screenX += (targetX - state.screenX) * lerp;
+        state.screenY += (targetY - state.screenY) * lerp;
+      }
+      state.rawAngle = Math.atan2(uy, ux);
+    } else if (gamepadFireDown && !state.active) {
+      engageManual('gamepad', false);
+      const ux = Math.cos(state.rawAngle);
+      const uy = Math.sin(state.rawAngle);
+      const pt = clampScreen(playerScreenX + ux * 220, playerScreenY + uy * 220, W, H);
+      state.screenX = pt.x;
+      state.screenY = pt.y;
+    }
+
+    state.firing = state.active && (mouseFireDown || gamepadFireDown || touchFireDown);
+  }
+
   function onGamepadAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W = 1280, H = 800, dt = 1 / 60) {
-    applyDirectionalAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W, H, dt, 'gamepad');
+    if (gamepadAimMode === 'pipper') {
+      applyGamepadPipperAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W, H, dt);
+    } else {
+      applyDirectionalAim(aimX, aimY, aimMag, fireHeld, playerScreenX, playerScreenY, W, H, dt, 'gamepad');
+    }
   }
 
   function onTouchAim(aimX, aimY, aimMag, held, playerScreenX, playerScreenY, W = 1280, H = 800, dt = 1 / 60) {
@@ -478,7 +535,7 @@ export function createManualAimController() {
       state.screenX = Math.max(0, Math.min(W, W * 0.5 + (edge.x - camX)));
       state.screenY = Math.max(0, Math.min(H, H * 0.5 + (edge.y - camY)));
     } else {
-      // Exact shake-free screen-to-world conversion (Mouse Pipper mode)
+      // Exact shake-free screen-to-world conversion (Mouse & Cracked Drone Operator Pipper mode)
       state.worldX = camX + (state.screenX - W * 0.5);
       state.worldY = camY + (state.screenY - H * 0.5);
 
@@ -525,6 +582,7 @@ export function createManualAimController() {
     onMouseButton,
     onGamepadAim,
     onTouchAim,
+    setGamepadAimMode,
     toggleManual,
     setManualEnabled,
     notifyFired,

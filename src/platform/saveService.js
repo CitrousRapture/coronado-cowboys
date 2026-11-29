@@ -47,7 +47,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   screenShake: true,
   haptics: true,
   touchSensitivity: 1.0,
-  graphicsQuality: 'high'
+  graphicsQuality: 'high',
+  gamepadAimMode: 'directional'
 });
 
 function clampUnit(val, fallback) {
@@ -63,6 +64,10 @@ export function normalizeSettings(raw) {
   const graphicsQuality = Object.prototype.hasOwnProperty.call(GRAPHICS_QUALITY_PRESETS, rawQuality)
     ? rawQuality
     : DEFAULT_SETTINGS.graphicsQuality;
+  const rawAimMode = typeof src.gamepadAimMode === 'string' ? src.gamepadAimMode.toLowerCase() : '';
+  const gamepadAimMode = (rawAimMode === 'pipper' || rawAimMode === 'directional')
+    ? rawAimMode
+    : DEFAULT_SETTINGS.gamepadAimMode;
   return {
     masterVolume: clampUnit(src.masterVolume, DEFAULT_SETTINGS.masterVolume),
     musicVolume: clampUnit(src.musicVolume, DEFAULT_SETTINGS.musicVolume),
@@ -73,7 +78,8 @@ export function normalizeSettings(raw) {
     screenShake: typeof src.screenShake === 'boolean' ? src.screenShake : DEFAULT_SETTINGS.screenShake,
     haptics: typeof src.haptics === 'boolean' ? src.haptics : DEFAULT_SETTINGS.haptics,
     touchSensitivity: Number.isFinite(sens) ? Math.max(0.5, Math.min(2.0, sens)) : DEFAULT_SETTINGS.touchSensitivity,
-    graphicsQuality
+    graphicsQuality,
+    gamepadAimMode
   };
 }
 
