@@ -102,10 +102,10 @@ export const SOKOL_BOSS_CONFIG = Object.freeze({
   ]),
   enrageBannerText: '☠ RA-RA-RASPUTIN! FOILS UP! ☠',
   deathSequence: Object.freeze({
-    durationSec: 11.2,
-    breakupEndSec: 2.4,
-    capsizeEndSec: 8.3,
-    splashEndSec: 9.7
+    durationSec: 12.35,
+    breakupEndSec: 2.6,
+    capsizeEndSec: 8.8,
+    splashEndSec: 10.3
   }),
   sunkLandmark: Object.freeze({
     drawSize: 255,

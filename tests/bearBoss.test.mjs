@@ -112,8 +112,8 @@ test('11-second Bear death sequence progresses smoothly from breakup -> spiral -
   const seq = { elapsed: 0, duration: BEAR_BOSS_CONFIG.deathSequence.durationSec, startX: 1200, startY: -800, startAngle: 0.4 };
   const pBreakup = computeBearDeathPose({ ...seq, elapsed: 1.0 });
   const pSpiralMid = computeBearDeathPose({ ...seq, elapsed: 5.5 });
-  const pSplash = computeBearDeathPose({ ...seq, elapsed: 8.8 });
-  const pReveal = computeBearDeathPose({ ...seq, elapsed: 10.6 });
+  const pSplash = computeBearDeathPose({ ...seq, elapsed: 9.4 });
+  const pReveal = computeBearDeathPose({ ...seq, elapsed: 11.8 });
 
   assert.equal(pBreakup.phase, 'breakup');
   assert.equal(pBreakup.scale, 1.0);
