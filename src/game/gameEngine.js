@@ -2874,7 +2874,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             <div class="flex items-center justify-between pb-1.5 border-b border-slate-800">
               <span class="font-arcade text-[10px] font-black tracking-widest ${accentCls}">${title}</span>
               <span class="font-arcade text-[8px] px-1.5 py-0.5 rounded ${lockedTree ? 'bg-slate-900 text-slate-400 border border-slate-700' : (isMissileTree && hasFreePick ? 'bg-amber-400 text-slate-950 font-black' : 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40')}">
-                ${lockedTree ? 'LOCKED • BEAT Z1 BOSS' : (isMissileTree && hasFreePick ? 'FREE FIRST PICK!' : 'ACTIVE TREE')}
+                ${lockedTree ? 'LOCKED • BEAT Z1 SURFACE BOSS' : (isMissileTree && hasFreePick ? 'FREE FIRST PICK!' : 'ACTIVE TREE')}
               </span>
             </div>
           `;
@@ -2883,7 +2883,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             lockBox.className = 'rounded-lg p-4 bg-slate-900/65 border border-slate-800 text-center space-y-1.5 my-auto';
             lockBox.innerHTML = `
               <div class="font-arcade text-xs font-black text-slate-300 tracking-wider">WING PYLONS LOCKED</div>
-              <p class="text-[11px] text-slate-400 leading-snug">Splash the <strong class="text-amber-300">Zone 1 Boss (Tu-95 Bear)</strong> on Guns Only to unlock the Missiles Tree and earn your first missile system <strong class="text-emerald-300">FREE</strong> at base.</p>
+              <p class="text-[11px] text-slate-400 leading-snug">Clear the <strong class="text-amber-300">Tu-95 Bear</strong> and the <strong class="text-sky-300">Zone 1 Surface Boss</strong> on Guns Only to unlock the Missiles Tree and earn your first missile system <strong class="text-emerald-300">FREE</strong> at base.</p>
             `;
             col.appendChild(lockBox);
             return col;
@@ -3622,16 +3622,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // Unlock Missiles Tree & Altitude Swap (Hard Deck) now that the Bear is down!
-        const firstMissileUnlock = !profile.missilesTreeUnlocked;
-        profile.missilesTreeUnlocked = true;
-        sessionUnlocks.missiles = true;
-        if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
-          profile.freeMissilePick = true;
-          saveProfile();
-        }
-
-        // Unlock Altitude Swap (Hard Deck) with Der Schnitzel cooldown warning; keep Going Ballistic bonuses disabled for now
+        // Unlock Altitude Swap (Hard Deck) with Der Schnitzel cooldown warning; keep player Guns-Only and Going Ballistic bonuses disabled for now
         sessionUnlocks.altitude = true;
         sessionUnlocks.ballisticManeuver = false;
         syncUnlockHud();
@@ -4965,10 +4956,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (!state.enemies.some(en => en !== e && en.type === 'boss' && en.hp > 0)) {
             AudioFX.playTrack(getCurrentMap().theme, false, null);
           }
-          if (!e.isSurface && e.bossStageLvl === 1) {
+          if (e.isSurface && e.bossStageLvl === 1) {
             const firstMissileUnlock = !profile.missilesTreeUnlocked;
             profile.missilesTreeUnlocked = true;
             sessionUnlocks.missiles = true;
+            syncUnlockHud();
             if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
               profile.freeMissilePick = true;
               saveProfile();
@@ -4976,12 +4968,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               queueInstructorNote(
                 'hollywood',
                 'UHF 255.4 • LCDR "JESTER" — WEAPONS',
-                `"Splash one Bear! Command just authorized your F-14 wing pylons—the Missiles Tree is open! Return to USS Enterprise now to fit your first missile system FREE OF CHARGE!"`,
+                `"Surface threat neutralized! Command just authorized your wing pylons. The Missiles Tree is open, return to USS Enterprise to fit your first missile system FREE OF CHARGE!"`,
                 '★ RTB TO BASE: CLAIM FREE MISSILE TREE UPGRADE ★',
                 true
               );
             } else {
-              queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" — TOPGUN CO', `"Splash one Bear! Nice flying, pilot. Push outward past 16 NM into Contested Waters—faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
+              queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" — TOPGUN CO', `"Zone 1 surface threat cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
             }
           } else if (!e.isSurface && e.bossStageLvl === 2) {
             queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" — WEAPONS', `"Foxbat's down! Good tone with those missiles. Push past 36 NM into the Danger Zone—stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
