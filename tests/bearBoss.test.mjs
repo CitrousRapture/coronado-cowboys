@@ -10,7 +10,8 @@ import {
   getBearEnragedPulseScale,
   resolveBearHit,
   stepBearBossBehavior,
-  computeBearDeathPose
+  computeBearDeathPose,
+  computeEnrageTransformState
 } from '../src/engine/bearBossSystem.js';
 
 test('Tu-95 Bear initializes as a massive slow cruiser with 4 destructible turrets and armored hull', () => {
@@ -38,7 +39,7 @@ test('Bear main hull ricochets with 0 damage while any turret lives, then enters
   // Damage tail turret past 60% -> visually damaged stage
   const tail = bear.bearSys.turrets[0];
   assert.equal(getTurretDamageStage(tail), 'intact');
-  const chip = resolveBearHit(bear, { hitX: tail.wx, hitY: tail.wy, hitRadius: 12, dmg: 220 });
+  const chip = resolveBearHit(bear, { hitX: tail.wx, hitY: tail.wy, hitRadius: 12, dmg: Math.ceil(tail.maxHp * 0.52) });
   assert.equal(chip.target, 'turret');
   assert.equal(chip.ricochet, false);
   assert.equal(getTurretDamageStage(tail), 'damaged');
@@ -123,3 +124,21 @@ test('11-second Bear death sequence progresses smoothly from breakup -> spiral -
   assert.equal(pReveal.phase, 'ditched_reveal');
   assert.ok(pReveal.revealAlpha > 0.8);
 });
+
+test('Ditched bear is ~40% smaller, turrets/enraged speed are boosted, and enrage transform flashes acceleratively into enraged lock-in', () => {
+  assert.equal(BEAR_BOSS_CONFIG.ditchedLandmark.drawSize, 148);
+  assert.ok(BEAR_BOSS_CONFIG.enragedSpeed >= 410);
+  assert.ok(BEAR_BOSS_CONFIG.turrets.every((t) => t.maxHp >= 560));
+
+  let toggles = 0;
+  let prev = computeEnrageTransformState(0, 1.15).showEnraged;
+  for (let ms = 20; ms <= 1150; ms += 20) {
+    const cur = computeEnrageTransformState(ms / 1000, 1.15);
+    if (cur.showEnraged !== prev) { toggles++; prev = cur.showEnraged; }
+  }
+  const finalState = computeEnrageTransformState(1.12, 1.15);
+  assert.ok(toggles >= 6, `Expected multiple accelerating sprite flashes, got ${toggles}`);
+  assert.equal(finalState.showEnraged, true);
+  assert.equal(finalState.locked, true);
+});
+

@@ -37,38 +37,41 @@ export function drawBearBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse 
   if (!sys) return false;
   const ds = e.drawSize || BEAR_BOSS_CONFIG.drawSize;
   const scaleRatio = ds / 356;
-  const isEnraged = Boolean(sys.enraged);
+  const tf = e._enrageTransform || null;
+  const isEnraged = tf ? Boolean(tf.showEnraged) : Boolean(sys.enraged);
   const spr = isEnraged
     ? (sprites.bearEnraged || sprites.bearBoss || sprites.bear)
     : (sprites.bearBoss || sprites.bear);
-  const pulse = (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
-    ? Math.max(0, Math.min(1, beatPulse))
-    : (0.5 + 0.5 * Math.sin(time * 9.5));
+  const pulse = tf
+    ? tf.flashIntensity
+    : ((beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
+      ? Math.max(0, Math.min(1, beatPulse))
+      : (0.5 + 0.5 * Math.sin(time * 9.5)));
 
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.rotate((e.angle || 0) + Math.PI * 0.5);
-  const ragePulseScale = getBearEnragedPulseScale(time, isEnraged, beatPulse);
+  const ragePulseScale = tf ? tf.scaleBoost : getBearEnragedPulseScale(time, isEnraged, beatPulse);
   if (ragePulseScale !== 1.0) {
     ctx.scale(ragePulseScale, ragePulseScale);
   }
   ctx.globalAlpha = alpha;
 
   // Enraged crimson on-beat aura thump around MAMA BEAR (cached offscreen radial sprite)
-  if (isEnraged) {
+  if (isEnraged || tf) {
     ctx.save();
-    const auraR = ds * (0.42 + pulse * 0.10);
+    const auraR = ds * (0.42 + pulse * 0.12);
     const auraSpr = getCrimsonAuraSprite();
     if (auraSpr) {
-      ctx.globalAlpha = alpha * (0.18 + pulse * 0.42);
+      ctx.globalAlpha = alpha * Math.min(1, (tf ? 0.28 : 0.18) + pulse * 0.50);
       ctx.drawImage(auraSpr, -auraR, -auraR, auraR * 2, auraR * 2);
     }
 
-    ctx.globalAlpha = alpha * (0.24 + pulse * 0.54);
-    ctx.strokeStyle = pulse > 0.65 ? '#fca5a5' : '#ef4444';
-    ctx.lineWidth = 4.5 + pulse * 4.5;
+    ctx.globalAlpha = alpha * Math.min(1, 0.28 + pulse * 0.60);
+    ctx.strokeStyle = (tf && tf.showEnraged) || pulse > 0.65 ? '#fef08a' : '#ef4444';
+    ctx.lineWidth = 4.5 + pulse * 5.0;
     ctx.beginPath();
-    ctx.arc(0, 0, ds * 0.42 + pulse * 24, 0, Math.PI * 2);
+    ctx.arc(0, 0, ds * 0.42 + pulse * 26, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }

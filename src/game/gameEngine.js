@@ -89,7 +89,8 @@ import {
   findClosestLivingBearTurret,
   resolveBearHit,
   stepBearBossBehavior,
-  computeBearDeathPose
+  computeBearDeathPose,
+  computeEnrageTransformState
 } from "../engine/bearBossSystem.js";
 import {
   PLAYTEST_WALL_ENABLED,
@@ -1874,6 +1875,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           worldLandmarks: (_ms && Array.isArray(_ms.worldLandmarks)) ? _ms.worldLandmarks.map(l => ({ ...l })) : [],
           bearDeathSeq: null,
           sokolDeathSeq: null,
+          bossEnrageSeq: null,
           sokolWaves: [],
           rasputinTintAlpha: 0,
           discoveryCd: 14,
@@ -3644,21 +3646,49 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             addFloatingText(t.wx, t.wy - 26, `${t.label} DESTROYED!`, '#fde047', 12);
           }
           if (res.allTurretsDown) {
-            // MAMA BEAR ENRAGED PHASE! Zero projectiles, crimson sprite, high-speed chase!
-            state.enemyBullets.length = 0;
+            // Brief 1.15s accelerating Normal <-> MAMA BEAR sprite flash pause before high-speed chase!
             bear.bossPhase = 3;
-            AudioFX.bossPhaseHorn();
-            state.screenShake = 20;
-            spawnRing(bear.x, bear.y, '#ef4444', 24, 290, bear.plane);
-            spawnRing(bear.x, bear.y, '#fde047', 16, 210, bear.plane);
-            showBanner(BEAR_BOSS_CONFIG.enrageBannerText, 'border-rose-500 text-rose-200');
-            addFloatingText(bear.x, bear.y - 64, 'MAMA BEAR ENRAGED!', '#fb7185', 15);
+            startBossEnrageTransform(bear, 'bear');
           }
           return res;
         }
         // Enraged MAMA BEAR main hull hit
         damageEnemy(bear, res.appliedDmg, false, hitKind);
         return res;
+      }
+
+      function startBossEnrageTransform(boss, kind) {
+        if (!state || !boss) return;
+        const dur = kind === 'sokol'
+          ? SOKOL_BOSS_CONFIG.enrageTransformDurationSec
+          : BEAR_BOSS_CONFIG.enrageTransformDurationSec;
+        state.enemyBullets.length = 0;
+        state.mode = 'boss_enrage_transform';
+        const initTf = computeEnrageTransformState(0, dur);
+        boss._enrageTransform = initTf;
+        state.bossEnrageSeq = {
+          boss,
+          kind,
+          elapsed: 0,
+          duration: dur,
+          lastShowEnraged: initTf.showEnraged
+        };
+        AudioFX.bossPhaseHorn();
+        if (kind === 'sokol') AudioFX.waterSplash();
+        state.screenShake = 16;
+        spawnRing(boss.x, boss.y, '#ef4444', 24, 290, boss.plane);
+        spawnRing(boss.x, boss.y, '#fde047', 16, 210, boss.plane);
+        showBanner(
+          kind === 'sokol' ? SOKOL_BOSS_CONFIG.enrageBannerText : BEAR_BOSS_CONFIG.enrageBannerText,
+          'border-rose-500 text-rose-200'
+        );
+        addFloatingText(
+          boss.x,
+          boss.y - 68,
+          kind === 'sokol' ? 'RA-RA-RASPUTIN!' : 'MAMA BEAR ENRAGED!',
+          '#fb7185',
+          16
+        );
       }
 
       function startBearDeathCinematic(bear) {
@@ -3801,16 +3831,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             addFloatingText(t.wx, t.wy - 26, `${t.label} DESTROYED!`, '#fde047', 12);
           }
           if (res.allTurretsDown) {
-            // RA-RA-RASPUTIN ENRAGED FOIL-MODE! Pops onto foils, tints screen crimson, carves orbit + inward waves!
-            state.enemyBullets.length = 0;
+            // Brief 1.15s accelerating Normal <-> RA-RA-RASPUTIN sprite flash pause before foil-orbit!
             sokol.bossPhase = 3;
-            AudioFX.bossPhaseHorn();
-            AudioFX.waterSplash();
-            state.screenShake = 22;
-            spawnRing(sokol.x, sokol.y, '#ef4444', 26, 320, 0);
-            spawnRing(sokol.x, sokol.y, '#e0f2fe', 18, 240, 0);
-            showBanner(SOKOL_BOSS_CONFIG.enrageBannerText, 'border-rose-500 text-rose-200');
-            addFloatingText(sokol.x, sokol.y - 68, 'RA-RA-RASPUTIN!', '#fb7185', 16);
+            startBossEnrageTransform(sokol, 'sokol');
           }
           return res;
         }
@@ -6573,6 +6596,58 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
           if (seq.elapsed >= seq.duration) {
             finishSokolDeathCinematic();
+          }
+          return;
+        }
+        if (state.mode === 'boss_enrage_transform' && state.bossEnrageSeq) {
+          const seq = state.bossEnrageSeq;
+          const boss = seq.boss;
+          state.time += dt;
+          seq.elapsed += dt;
+          state.screenShake = Math.max(0, state.screenShake - dt * 18);
+
+          const tf = computeEnrageTransformState(seq.elapsed, seq.duration);
+          if (boss) {
+            boss._enrageTransform = tf;
+            // Nudge camera gently toward the transforming boss so the flash is unmistakable
+            const p = state.player;
+            const focusX = p ? (p.x * 0.40 + boss.x * 0.60) : boss.x;
+            const focusY = p ? (p.y * 0.40 + boss.y * 0.60) : boss.y;
+            state.camX += (focusX - state.camX) * Math.min(1, dt * 5.5);
+            state.camY += (focusY - state.camY) * Math.min(1, dt * 5.5);
+            if (seq.kind === 'sokol') {
+              state.rasputinTintAlpha = Math.min(1, tf.progress * (tf.showEnraged ? 1.0 : 0.42));
+            }
+            if (tf.showEnraged && !seq.lastShowEnraged) {
+              state.screenShake = Math.max(state.screenShake, 7 + tf.progress * 7);
+              spawnRing(boss.x, boss.y, '#ef4444', 20, 210 + tf.progress * 110, boss.plane);
+            }
+            seq.lastShowEnraged = tf.showEnraged;
+          }
+
+          for (let i = state.particles.length - 1; i >= 0; i--) {
+            const pt = state.particles[i];
+            pt.life -= dt;
+            pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+            pt.vx *= 0.96; pt.vy *= 0.96;
+            if (pt.life <= 0) swapRemove(state.particles, i);
+          }
+          for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+            const sw = state.shockwaves[i];
+            sw.life -= dt; sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 10);
+            if (sw.life <= 0) swapRemove(state.shockwaves, i);
+          }
+
+          if (seq.elapsed >= seq.duration) {
+            if (boss) {
+              boss._enrageTransform = null;
+              spawnRing(boss.x, boss.y, '#ef4444', 28, 340, boss.plane);
+              spawnRing(boss.x, boss.y, '#fef08a', 18, 250, boss.plane);
+            }
+            state.screenShake = Math.max(state.screenShake, 18);
+            AudioFX.bossPhaseHorn();
+            state.bossEnrageSeq = null;
+            state.mode = 'playing';
           }
           return;
         }

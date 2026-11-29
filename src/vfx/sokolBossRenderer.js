@@ -29,16 +29,19 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse
 
   const ds = e.drawSize || SOKOL_BOSS_CONFIG.drawSize;
   const scaleRatio = ds / 356;
-  const isEnraged = Boolean(sys.enraged);
+  const tf = e._enrageTransform || null;
+  const isEnraged = tf ? Boolean(tf.showEnraged) : Boolean(sys.enraged);
   const spr = isEnraged
     ? (sprites.sokolRasputin || sprites.sokolBoss)
     : (sprites.sokolBoss || sprites.frigate);
-  const pulse = (beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
-    ? Math.max(0, Math.min(1, beatPulse))
-    : (0.5 + 0.5 * Math.sin(time * 9.5));
+  const pulse = tf
+    ? tf.flashIntensity
+    : ((beatPulse !== null && beatPulse !== undefined && Number.isFinite(beatPulse))
+      ? Math.max(0, Math.min(1, beatPulse))
+      : (0.5 + 0.5 * Math.sin(time * 9.5)));
 
   // 1. World-space hydrofoil wake trail behind RA-RA-RASPUTIN as it carves circles
-  if (isEnraged && Array.isArray(sys.wakeTrail) && sys.wakeTrail.length > 1) {
+  if (sys.enraged && !tf && Array.isArray(sys.wakeTrail) && sys.wakeTrail.length > 1) {
     ctx.save();
     for (let i = 1; i < sys.wakeTrail.length; i++) {
       const prev = sys.wakeTrail[i - 1];
@@ -68,14 +71,14 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.rotate((e.angle || 0) + Math.PI * 0.5);
-  const ragePulseScale = getSokolEnragedPulseScale(time, isEnraged, sys.wavePulseFlash, beatPulse);
+  const ragePulseScale = tf ? tf.scaleBoost : getSokolEnragedPulseScale(time, isEnraged, sys.wavePulseFlash, beatPulse);
   if (ragePulseScale !== 1.0) {
     ctx.scale(ragePulseScale, ragePulseScale);
   }
   ctx.globalAlpha = alpha;
 
   // 2. Hull ocean wake & RA-RA-RASPUTIN pulsing crimson aura
-  if (!isEnraged) {
+  if (!isEnraged && !tf) {
     // Phase 1 hull-borne soft tapered foaming bow V-wake & stern turbine wash
     const wakeWave = 0.5 + 0.5 * Math.sin(time * 5.2);
     ctx.save();
@@ -106,18 +109,18 @@ export function drawSokolBossVisuals(ctx, e, time, sprites, alpha = 1, beatPulse
     // Phase 2 RA-RA-RASPUTIN on-beat crimson occult aura thump (cached offscreen radial sprite)
     const waveBoost = sys.wavePulseFlash || 0;
     ctx.save();
-    const auraR = ds * (0.42 + pulse * 0.11 + waveBoost * 0.05);
+    const auraR = ds * (0.42 + pulse * 0.12 + waveBoost * 0.05);
     const auraSpr = getCrimsonAuraSprite();
     if (auraSpr) {
-      ctx.globalAlpha = alpha * Math.min(1, 0.22 + pulse * 0.42 + waveBoost * 0.22);
+      ctx.globalAlpha = alpha * Math.min(1, (tf ? 0.30 : 0.22) + pulse * 0.45 + waveBoost * 0.22);
       ctx.drawImage(auraSpr, -auraR, -auraR, auraR * 2, auraR * 2);
     }
 
-    ctx.globalAlpha = alpha * (0.24 + pulse * 0.52 + waveBoost * 0.20);
-    ctx.strokeStyle = (pulse > 0.65 || waveBoost > 0.35) ? '#fca5a5' : '#ef4444';
+    ctx.globalAlpha = alpha * Math.min(1, 0.26 + pulse * 0.56 + waveBoost * 0.20);
+    ctx.strokeStyle = (tf && tf.showEnraged) ? '#fef08a' : ((pulse > 0.65 || waveBoost > 0.35) ? '#fca5a5' : '#ef4444');
     ctx.lineWidth = 4.2 + pulse * 4.8 + waveBoost * 2.4;
     ctx.beginPath();
-    ctx.arc(0, 0, ds * 0.42 + pulse * 24 + waveBoost * 12, 0, Math.PI * 2);
+    ctx.arc(0, 0, ds * 0.42 + pulse * 26 + waveBoost * 12, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }

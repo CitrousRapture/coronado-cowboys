@@ -18,8 +18,9 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
   patrolMinDistPx: 1050,
   patrolMaxDistPx: 2050,
   enragedHullHp: 2600,
-  enragedSpeed: 355,
-  enragedTurnRate: 1.85,
+  enragedSpeed: 415,
+  enragedTurnRate: 2.15,
+  enrageTransformDurationSec: 1.15,
   turrets: Object.freeze([
     Object.freeze({
       id: 'tail',
@@ -27,7 +28,7 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
       fwd: -154,
       right: 0,
       r: 21,
-      maxHp: 420,
+      maxHp: 620,
       fireRate: 1.25,
       burstCount: 3,
       burstSpread: 0.14,
@@ -41,7 +42,7 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
       fwd: -54,
       right: 0,
       r: 22,
-      maxHp: 460,
+      maxHp: 680,
       fireRate: 1.50,
       burstCount: 2,
       burstSpread: 0.20,
@@ -55,7 +56,7 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
       fwd: -8,
       right: -46,
       r: 20,
-      maxHp: 380,
+      maxHp: 560,
       fireRate: 1.70,
       burstCount: 2,
       burstSpread: 0.18,
@@ -69,7 +70,7 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
       fwd: -8,
       right: 46,
       r: 20,
-      maxHp: 380,
+      maxHp: 560,
       fireRate: 1.70,
       burstCount: 2,
       burstSpread: 0.18,
@@ -98,10 +99,40 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
     minScale: 0.36
   }),
   ditchedLandmark: Object.freeze({
-    drawSize: 245,
-    proximityRadius: 155
+    drawSize: 148,
+    proximityRadius: 120
   })
 });
+
+/**
+ * Computes accelerating Normal <-> Enraged sprite-flash telegraph state for the
+ * brief (~1.15s) enraged transformation pause shared by both Bear and Sokol bosses.
+ */
+export function computeEnrageTransformState(elapsed, duration = 1.15) {
+  const safeDur = Math.max(0.1, duration || 1.15);
+  const u = Math.max(0, Math.min(1, (elapsed || 0) / safeDur));
+  if (u >= 0.84) {
+    // Final lock-in on full enraged form with bright surge before action resumes
+    const lockU = (u - 0.84) / 0.16;
+    return {
+      progress: u,
+      showEnraged: true,
+      locked: true,
+      flashIntensity: 1.0 - lockU * 0.35,
+      scaleBoost: 1.16 - lockU * 0.04
+    };
+  }
+  // Quadratically accelerating strobe toggles: slow at start, rapid right before lock-in
+  const stepIdx = Math.floor(Math.pow(u / 0.84, 1.75) * 11);
+  const showEnraged = (stepIdx % 2) === 1;
+  return {
+    progress: u,
+    showEnraged,
+    locked: false,
+    flashIntensity: showEnraged ? (0.45 + u * 0.55) : (0.15 + u * 0.25),
+    scaleBoost: showEnraged ? (1.06 + u * 0.12) : (0.98 + u * 0.04)
+  };
+}
 
 function wrapAngle(a) {
   let out = a;
