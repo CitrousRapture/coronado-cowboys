@@ -71,6 +71,12 @@ import {
   getBallisticManeuver,
   computeBallisticPlan
 } from "../engine/ballisticManeuverSystem.js";
+import {
+  swapRemove,
+  countLivingEnemies,
+  selectNearestEnemies,
+  clearBulletsInRadius
+} from "../engine/entityUtils.js";
 import { renderRelicPowersWorld } from "../vfx/relicRenderer.js";
 import {
   THEATER_PALETTES,
@@ -3292,12 +3298,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // ============================================================
       // FX HELPERS (WORLD COORDINATES)
       // ============================================================
-      // O(1) swap-and-pop removal (zero splice array-shift overhead in 60 Hz hot loops)
-      function swapRemove(arr, idx) {
-        const last = arr.length - 1;
-        if (idx !== last) arr[idx] = arr[last];
-        arr.pop();
-      }
       let _ptCursor = 0, _trCursor = 0, _swCursor = 0, _ftCursor = 0;
       function pushParticle(pt) {
         const arr = state.particles;
@@ -3575,14 +3575,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
       const _gunScratch = [];
       const _mslScratch = [];
+      const _superTargetScratch = [];
 
       function updateWeapons(dt) {
         const p = state.player;
         const w = p.weapons;
         const t = p.timers;
+        const _curAc = getSelectedAircraftCfg();
         const _pc = getSelectedPilotCfg();
         const _pd = getSelectedPilotData();
-        const _tb = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
+        const _tb = getAircraftTreeBonuses(_curAc.id);
         if (p.gunFrenzyTimer > 0) {
           p.gunFrenzyTimer -= dt;
           if (p.gunFrenzyTimer <= 0) p.gunFrenzyStacks = 0;
@@ -3615,17 +3617,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         if (p.superActive) {
-          const ac = getSelectedAircraftCfg();
+          const ac = _curAc;
           if (ac.superType === 'amraam') {
             // F/A-18C HORNET: HIGH-ALPHA MULTI-LOCK AMRAAM SALVO (4-target simultaneous radar locks across BOTH planes!)
             t.superPhoenix -= dt;
             if (t.superPhoenix <= 0) {
               t.superPhoenix = 0.22;
-              const sorted = [...state.enemies]
-                .filter(e => e.hp > 0)
-                .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+              const sorted = selectNearestEnemies(state.enemies, p.x, p.y, 4, _superTargetScratch);
               for (let k = 0; k < 4; k++) {
-                const target = sorted[k % Math.max(1, sorted.length)] || null;
+                const target = sorted.length ? sorted[k % sorted.length] : null;
                 const spread = (k - 1.5) * 0.35;
                 const ang = p.heading + spread;
                 state.bullets.push({
@@ -3654,7 +3654,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             t.superPhoenix -= dt;
             if (t.superPhoenix <= 0) {
               t.superPhoenix = 0.24;
-              const tgts = state.enemies.filter(e => e.hp > 0);
+              const tgts = selectNearestEnemies(state.enemies, p.x, p.y, 5, _superTargetScratch);
               for (let k = 0; k < 5; k++) {
                 const target = tgts.length ? tgts[(k + Math.floor(state.time * 7)) % tgts.length] : null;
                 const ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : (p.heading + (k - 2) * 0.4);
@@ -3677,10 +3677,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
 
           if (ac.superType === 'madBoom') {
-            for (const e of state.enemies) {
-              if (e.hp <= 0) continue;
-              const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
-              if (d > 65 && d < 360 && e.type !== 'boss') {
+            for (let i = 0, n = state.enemies.length; i < n; i++) {
+              const e = state.enemies[i];
+              if (e.hp <= 0 || e.type === 'boss') continue;
+              const dx = p.x - e.x, dy = p.y - e.y, dSq = dx * dx + dy * dy;
+              if (dSq > 4225 && dSq < 129600) {
+                const d = Math.sqrt(dSq);
                 e.x += (dx / d) * 145 * dt;
                 e.y += (dy / d) * 145 * dt;
               }
@@ -3690,9 +3692,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               t.superBoom = 0.34;
               spawnRing(p.x, p.y, '#38bdf8', 18, 255, 2);
               spawnRing(p.x, p.y, '#fde047', 12, 185, 0);
-              for (const e of state.enemies) {
-                if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 260) {
-                  damageEnemy(e, (68 + p.level * 7) * dmgMult * (e.isSurface ? 1.4 : 1.0));
+              for (let i = 0, n = state.enemies.length; i < n; i++) {
+                const e = state.enemies[i];
+                if (e.hp > 0) {
+                  const dx = e.x - p.x, dy = e.y - p.y;
+                  if (dx * dx + dy * dy < 67600) {
+                    damageEnemy(e, (68 + p.level * 7) * dmgMult * (e.isSurface ? 1.4 : 1.0));
+                  }
                 }
               }
               AudioFX.explode(false);
@@ -3704,8 +3710,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             t.superPhoenix -= dt;
             if (t.superPhoenix <= 0) {
               t.superPhoenix = 0.14;
-              const tgts = state.enemies.filter(e => e.hp > 0).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
-              for (let k = 0; k < Math.min(3, tgts.length); k++) {
+              const tgts = selectNearestEnemies(state.enemies, p.x, p.y, 3, _superTargetScratch);
+              for (let k = 0; k < tgts.length; k++) {
                 const tgt = tgts[k];
                 damageEnemy(tgt, (44 + p.level * 5) * dmgMult);
                 pushTracer({ x1: p.x, y1: p.y, x2: tgt.x, y2: tgt.y, color: '#fb7185', width: 3.4, plane: p.plane, life: 0.22, maxLife: 0.22, vfxStyle: 'x29_snap' });
@@ -3840,7 +3846,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             t.superPhoenix -= dt;
             if (t.superPhoenix <= 0) {
               t.superPhoenix = 0.18;
-              const alive = state.enemies.filter(e => e.hp > 0);
+              const alive = selectNearestEnemies(state.enemies, p.x, p.y, 6, _superTargetScratch);
               for (let k = 0; k < 6; k++) {
                 const target = alive.length ? alive[k % alive.length] : null;
                 const ang = p.heading + (k - 2.5) * 0.24;
@@ -3997,20 +4003,28 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const m = state.sonobuoys[mi];
               m.life -= dt;
               let det = false;
-              for (const e of state.enemies) {
-                if (e.hp > 0 && Math.hypot(e.x - m.x, e.y - m.y) < 88) { det = true; break; }
+              for (let ei = 0, enLen = state.enemies.length; ei < enLen; ei++) {
+                const e = state.enemies[ei];
+                if (e.hp > 0) {
+                  const sdx = e.x - m.x, sdy = e.y - m.y;
+                  if (sdx * sdx + sdy * sdy < 7744) { det = true; break; }
+                }
               }
               if (det) {
                 spawnRing(m.x, m.y, '#38bdf8', 10, 125, 0);
-                for (const e of state.enemies) {
-                  if (e.hp > 0 && Math.hypot(e.x - m.x, e.y - m.y) < 128) {
-                    damageEnemy(e, (52 + p.level * 5) * dmgMult * (e.isSurface ? 1.45 : 1.0));
+                for (let ei = 0, enLen = state.enemies.length; ei < enLen; ei++) {
+                  const e = state.enemies[ei];
+                  if (e.hp > 0) {
+                    const sdx = e.x - m.x, sdy = e.y - m.y;
+                    if (sdx * sdx + sdy * sdy < 16384) {
+                      damageEnemy(e, (52 + p.level * 5) * dmgMult * (e.isSurface ? 1.45 : 1.0));
+                    }
                   }
                 }
                 AudioFX.explode(false);
-                state.sonobuoys.splice(mi, 1);
+                swapRemove(state.sonobuoys, mi);
               } else if (m.life <= 0) {
-                state.sonobuoys.splice(mi, 1);
+                swapRemove(state.sonobuoys, mi);
               }
             }
           }
@@ -4487,10 +4501,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const a = (k / 10) * Math.PI * 2;
               pushParticle({ kind: 'spark', x: p.x, y: p.y, plane: p.plane, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190, life: 0.45, maxLife: 0.45, size: 3.4, color: '#fef08a' });
             }
-            for (const e of state.enemies) {
-              if (e.plane === p.plane && Math.hypot(e.x - p.x, e.y - p.y) <= radius) damageEnemy(e, (26 + w.flares * 10) * dmgMult);
+            const radiusSq = radius * radius;
+            const flareDmg = (26 + w.flares * 10) * dmgMult;
+            for (let ei = 0, enLen = state.enemies.length; ei < enLen; ei++) {
+              const e = state.enemies[ei];
+              if (e.hp > 0 && e.plane === p.plane) {
+                const fdx = e.x - p.x, fdy = e.y - p.y;
+                if (fdx * fdx + fdy * fdy <= radiusSq) damageEnemy(e, flareDmg);
+              }
             }
-            state.enemyBullets = state.enemyBullets.filter(b => !(b.plane === p.plane && Math.hypot(b.x - p.x, b.y - p.y) <= radius));
+            clearBulletsInRadius(state.enemyBullets, p.x, p.y, radius, p.plane);
           }
         }
       }
@@ -6895,7 +6915,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 AudioFX.superIgnite();
 
                 const scrambleEscorts = (eType, hpVal, spdVal, maxNonBoss = 4) => {
-                  const cnt = state.enemies.filter(en => en.type !== 'boss' && en.hp > 0).length;
+                  const cnt = countLivingEnemies(state.enemies, { includeBoss: false });
                   if (cnt >= maxNonBoss) return false;
                   for (const side of [-1, 1]) {
                     const perp = bAng + side * (Math.PI / 2);
@@ -7092,6 +7112,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         // Update Player Bullets
+        const _curAcIdBullet = getSelectedAircraftCfg().id;
+        const _tbMslFrame = getAircraftTreeBonuses(_curAcIdBullet);
         for (let i = state.bullets.length - 1; i >= 0; i--) {
           const b = state.bullets[i];
           b.life -= dt;
@@ -7125,8 +7147,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const _hdx = e.x - b.x, _hdy = e.y - b.y, _hr = e.r + b.r;
             if (_hdx * _hdx + _hdy * _hdy < _hr * _hr) {
               const preHp = e.hp;
-              const _tbMsl = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
-              const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? (_tbMsl.missileGroundBonusMult || 1) : 1;
+              const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? (_tbMslFrame.missileGroundBonusMult || 1) : 1;
               const _hitKind = (b.kind === 'phoenix' || b.kind === 'superPhoenix') ? 'heavyMissile' : (b.isMissile || b.kind === 'sidewinder' || b.kind === 'sparrow' ? 'missile' : 'gun');
               damageEnemy(e, b.dmg * mslGndMult, false, _hitKind);
               const det = getSecondaryDetonationProfile(b);
@@ -7176,8 +7197,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
               // RIO Ripple Fire CD Shave (rate-limited) & AWG-9 Six-Shooter Alpha Strike (deliberate heavy salvo)
               if (b.isMissile && preHp > 0 && e.hp <= 0) {
-                const _tbHit = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
-                if (_tbHit.hasRioRipple && p.timers && (p._rioRippleCd || 0) <= 0) {
+                if (_tbMslFrame.hasRioRipple && p.timers && (p._rioRippleCd || 0) <= 0) {
                   const shave = SECONDARY_ORDNANCE_CONFIG.procs.rioRippleShaveSec;
                   p.timers.sidewinder = Math.max(0.25, p.timers.sidewinder - shave);
                   p.timers.sparrow = Math.max(0.25, p.timers.sparrow - shave);
@@ -7185,16 +7205,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   p._rioRippleCd = SECONDARY_ORDNANCE_CONFIG.procs.rioRippleInternalCdSec;
                   spawnRing(p.x, p.y, '#38bdf8', 14, 58, p.plane);
                 }
-                if (_tbHit.hasSixShooter) {
+                if (_tbMslFrame.hasSixShooter) {
                   p.missileKillCounter = (p.missileKillCounter || 0) + 1;
-                  const trigEvery = Math.max(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeKillsMin, _tbHit.alphaStrikeKills || 12);
-                  const stormCount = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeMaxCount, _tbHit.alphaStrikeCount || 2);
+                  const trigEvery = Math.max(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeKillsMin, _tbMslFrame.alphaStrikeKills || 12);
+                  const stormCount = Math.min(SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeMaxCount, _tbMslFrame.alphaStrikeCount || 2);
                   if (p.missileKillCounter % trigEvery === 0) {
-                    const isHornet = getSelectedAircraftCfg().id === 'f18';
+                    const isHornet = _curAcIdBullet === 'f18';
                     addFloatingText(p.x, p.y - 34, isHornet ? '★ CVW-14 ALPHA STORM! ★' : '★ AWG-9 ALPHA BARRAGE! ★', isHornet ? '#38bdf8' : '#fde047', 12);
                     spawnRing(p.x, p.y, isHornet ? '#38bdf8' : '#fde047', 16, 115, p.plane);
-                    const bTargets = state.enemies.filter(en => en.hp > 0).slice(0, stormCount);
-                    bTargets.forEach(bt => {
+                    const bTargets = selectNearestEnemies(state.enemies, p.x, p.y, stormCount, _superTargetScratch);
+                    for (let bi = 0; bi < bTargets.length; bi++) {
+                      const bt = bTargets[bi];
                       state.bullets.push({
                         kind: 'superPhoenix', hitsAllPlanes: true, speedMult: 1.24,
                         trailColor: '#fde047', vfxTier: 5,
@@ -7203,7 +7224,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                         blastR: SECONDARY_ORDNANCE_CONFIG.procs.alphaStrikeBlastR, splashDmgRatio: 0.75,
                         r: 8.5, color: '#fde047', life: 2.8
                       });
-                    });
+                    }
                     AudioFX.phoenix();
                   }
                 }
@@ -7542,17 +7563,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (airDone && surfDone) {
               const nextZ = [1,2,3,4].find(z => !state.surfaceBossDefeatedStages[z] || !state.bossDefeatedStages[z]);
               const nextNM = nextZ ? [0, 5.5, 16, 36, 76][nextZ] : 0;
-              zbp.textContent = nextZ ? `✓ Z${threat.lvl} CLEAR • PUSH TO Z${nextZ} (${nextNM}+ NM)` : `✓ ALL BOSSES CLEARED!`;
-              zbp.className = 'text-emerald-300 font-arcade';
+              setHudText(zbp, nextZ ? `✓ Z${threat.lvl} CLEAR • PUSH TO Z${nextZ} (${nextNM}+ NM)` : `✓ ALL BOSSES CLEARED!`);
+              setHudClass(zbp, 'text-emerald-300 font-arcade');
             } else if (surfAct && airAct) {
-              zbp.textContent = `⚠ DUAL BOSSES ACTIVE (${clearedTot}/8)`;
-              zbp.className = 'text-rose-400 font-arcade';
+              setHudText(zbp, `⚠ DUAL BOSSES ACTIVE (${clearedTot}/8)`);
+              setHudClass(zbp, 'text-rose-400 font-arcade');
             } else if (surfAct) {
-              zbp.textContent = `⚠ DECK: ${sCfg.shortName} (${clearedTot}/8)`;
-              zbp.className = 'text-amber-300 font-arcade';
+              setHudText(zbp, `⚠ DECK: ${sCfg.shortName} (${clearedTot}/8)`);
+              setHudClass(zbp, 'text-amber-300 font-arcade');
             } else if (airAct) {
-              zbp.textContent = `⚠ AIR: ${bCfg.shortName} (${clearedTot}/8)`;
-              zbp.className = 'text-rose-400 font-arcade';
+              setHudText(zbp, `⚠ AIR: ${bCfg.shortName} (${clearedTot}/8)`);
+              setHudClass(zbp, 'text-rose-400 font-arcade');
             } else if (!state.bossSpawnedStages[threat.lvl] && !airDone) {
               setHudText(zbp, `Z${threat.lvl} AIR BOSS: ${k}/${bCfg.killsNeeded} (${clearedTot}/8)`);
               setHudClass(zbp, 'text-sky-300 font-arcade');
@@ -7568,10 +7589,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        timerText.textContent = formatTime(state.time);
-        scoreText.textContent = state.score.toLocaleString() + ' PTS';
-        scoreTextMobile.textContent = state.score.toLocaleString() + ' PTS';
-        killsText.textContent = state.kills + ' SPLASHES';
+        setHudText(timerText, formatTime(state.time));
+        const _scoreStr = state.score.toLocaleString() + ' PTS';
+        setHudText(scoreText, _scoreStr);
+        setHudText(scoreTextMobile, _scoreStr);
+        setHudText(killsText, state.kills + ' SPLASHES');
         const nightBadgeEl = HUD_DOM.nightOpsBadge;
         if (nightBadgeEl) {
           const wantHidden = !state.isNightOps;
@@ -7586,14 +7608,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (cm.theme === 'coronado') {
             const ll = RealWorldGeo.worldToLatLng(p.x, p.y);
             const osm = RealWorldGeo.getLiveTileCount();
-            geoEl.textContent = `${state.isNightOps ? 'NIGHT OPS • ' : ''}${ll.lat.toFixed(2)}°N ${Math.abs(ll.lng).toFixed(2)}°W${osm > 0 ? ' • OSM LIVE' : ' • SD COAST'}`;
+            setHudText(geoEl, `${state.isNightOps ? 'NIGHT OPS • ' : ''}${ll.lat.toFixed(2)}°N ${Math.abs(ll.lng).toFixed(2)}°W${osm > 0 ? ' • OSM LIVE' : ' • SD COAST'}`);
           } else {
             if (state.wind) {
               // Compass bearing wind is blowing FROM (e.g. 360°/000° = North, matching carrier bow heading!)
               const fromDeg = (Math.round(((state.wind.angle - Math.PI * 0.5) * 180 / Math.PI)) + 360) % 360;
-              geoEl.textContent = `${state.isNightOps ? 'NIGHT OPS • ' : ''}${cm.baseCall} • WOD ${String(fromDeg).padStart(3, '0')}° ${Math.round(state.wind.knots)}KT`;
+              setHudText(geoEl, `${state.isNightOps ? 'NIGHT OPS • ' : ''}${cm.baseCall} • WOD ${String(fromDeg).padStart(3, '0')}° ${Math.round(state.wind.knots)}KT`);
             } else {
-              geoEl.textContent = cm.baseCall;
+              setHudText(geoEl, cm.baseCall);
             }
           }
         }
@@ -7692,25 +7714,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const fl = (!isSuper && damageRatio > 0.65 && sx > 0) ? flameLen * 0.55 : flameLen;
           const useBlueAB = abOn && ac.hasAfterburner;
 
-          // 1. Soft nozzle thermal halo
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
+          // 1. Soft nozzle thermal halo (pre-baked radial glow sprite, zero per-frame gradient allocation)
           const haloR = abOn ? 11 : 6.5;
-          const haloGrad = ctx.createRadialGradient(sx, exY + 3, 1, sx, exY + 5, haloR);
-          if (useBlueAB) {
-            haloGrad.addColorStop(0, 'rgba(125, 211, 252, 0.72)');
-            haloGrad.addColorStop(0.55, 'rgba(56, 189, 248, 0.28)');
-            haloGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
-          } else {
-            haloGrad.addColorStop(0, 'rgba(253, 224, 71, 0.62)');
-            haloGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.24)');
-            haloGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
-          }
-          ctx.fillStyle = haloGrad;
-          ctx.beginPath();
-          ctx.arc(sx, exY + 4, haloR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          const prevComp = ctx.globalCompositeOperation;
+          ctx.globalCompositeOperation = 'lighter';
+          const haloSpr = FXCache.getGlowSprite(useBlueAB ? 'ab_blue' : 'exhaust_amber');
+          ctx.drawImage(haloSpr, sx - haloR, exY + 4 - haloR, haloR * 2, haloR * 2);
+          ctx.globalCompositeOperation = prevComp;
 
           // 2. Outer supersonic flame envelope
           const outerW = abOn ? 4.1 : 3.1;
@@ -9130,13 +9140,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             ctx.save();
             ctx.translate(g.x, gy);
 
-            // Outer radial acquisition aura + pulsing radar ring
-            const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 34 + pulse * 8);
-            aura.addColorStop(0, rel.color);
-            aura.addColorStop(1, 'rgba(2, 6, 23, 0)');
-            ctx.globalAlpha = 0.34 * alpha;
-            ctx.fillStyle = aura;
-            ctx.beginPath(); ctx.arc(0, 0, 34 + pulse * 8, 0, Math.PI * 2); ctx.fill();
+            // Outer radial acquisition aura + pulsing radar ring (pre-baked glow sprite)
+            const auraR = 34 + pulse * 8;
+            ctx.globalAlpha = 0.36 * alpha;
+            ctx.drawImage(FXCache.getGlowSprite(rel.color), -auraR, -auraR, auraR * 2, auraR * 2);
 
             ctx.strokeStyle = rel.color;
             ctx.lineWidth = 2.0;
@@ -9391,14 +9398,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const ox = wx + Math.cos(state.time * 3.8 + i * 1.7) * 3.5;
               const oy = wy + orbBob;
               const orbR = 11 * sc;
+              const orbGlowR = orbR * 2.1;
               ctx.save();
-              const og = ctx.createRadialGradient(ox, oy, 1.5, ox, oy, orbR * 2.1);
-              og.addColorStop(0, 'rgba(236, 253, 245, 0.96)');
-              og.addColorStop(0.38, 'rgba(52, 211, 153, 0.78)');
-              og.addColorStop(0.72, 'rgba(6, 182, 212, 0.28)');
-              og.addColorStop(1, 'rgba(6, 182, 212, 0)');
-              ctx.fillStyle = og;
-              ctx.beginPath(); ctx.arc(ox, oy, orbR * 2.1, 0, Math.PI * 2); ctx.fill();
+              ctx.drawImage(FXCache.getGlowSprite('foo_orb'), ox - orbGlowR, oy - orbGlowR, orbGlowR * 2, orbGlowR * 2);
               ctx.strokeStyle = 'rgba(110, 231, 183, 0.85)';
               ctx.lineWidth = 1.6;
               ctx.beginPath(); ctx.arc(ox, oy, orbR * 0.95, state.time * 5 + i, state.time * 5 + i + Math.PI * 1.35); ctx.stroke();
@@ -9593,11 +9595,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
           const ballX = midX + ap.devX * 72;
           const ballY = midY - ap.devSpd * 10;
-          ctx.fillStyle = isCentered ? '#fde047' : (ap.status.includes('FAST') || ap.status.includes('LOW') ? '#f43f5e' : '#f59e0b');
-          ctx.shadowColor = isCentered ? '#fde047' : '#f43f5e';
-          ctx.shadowBlur = 11;
+          const ballCol = isCentered ? '#fde047' : (ap.status.includes('FAST') || ap.status.includes('LOW') ? '#f43f5e' : '#f59e0b');
+          const glowCol = isCentered ? '#fde047' : '#f43f5e';
+          ctx.drawImage(FXCache.getGlowSprite(glowCol), ballX - 14, ballY - 14, 28, 28);
+          ctx.fillStyle = ballCol;
           ctx.beginPath(); ctx.arc(ballX, ballY, 6.0, 0, Math.PI * 2); ctx.fill();
-          ctx.shadowBlur = 0;
 
           const barX = mbX + 14, barY = mbY + 49, barW = mbW - 28, barH = 6;
           ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
@@ -12621,7 +12623,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         if (sm.missionId === 'm6') {
           if (sm.phase === 1 || sm.phase === 2) {
-            const alive = state.enemies.filter(en => en.hp > 0 && !en.fleeing).length;
+            const alive = countLivingEnemies(state.enemies, { excludeFleeing: true });
             sm.spawnTimer -= dt;
             const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills - alive);
             if (sm.spawnTimer <= 0 && remaining > 0 && alive < 4) {
@@ -12647,7 +12649,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
           if (sm.phase === 1 || sm.phase === 2) {
-            const alive = state.enemies.filter(en => en.hp > 0 && !en.fleeing).length;
+            const alive = countLivingEnemies(state.enemies, { excludeFleeing: true });
             sm.spawnTimer -= dt;
             const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills - alive);
             if (sm.spawnTimer <= 0 && remaining > 0 && alive < 4) {
@@ -12662,7 +12664,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (sm.missionId === 'm4') {
           if (sm.phase === 1 || sm.phase === 2) {
-            const alive = state.enemies.filter(en => en.hp > 0 && !en.fleeing).length;
+            const alive = countLivingEnemies(state.enemies, { excludeFleeing: true });
             sm.spawnTimer -= dt;
             const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills - alive);
             if (sm.spawnTimer <= 0 && remaining > 0 && alive < 3) {
@@ -12677,7 +12679,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (sm.missionId === 'm3') {
           if (sm.phase === 1 || sm.phase === 2) {
-            const alive = state.enemies.filter(en => en.hp > 0 && !en.fleeing).length;
+            const alive = countLivingEnemies(state.enemies, { excludeFleeing: true });
             sm.spawnTimer -= dt;
             const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills - alive);
             if (sm.spawnTimer <= 0 && remaining > 0 && alive < 3) {
@@ -12692,7 +12694,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (sm.missionId === 'm2') {
           if (sm.phase === 1 || sm.phase === 2) {
-            const alive = state.enemies.filter(en => en.hp > 0 && !en.fleeing).length;
+            const alive = countLivingEnemies(state.enemies, { excludeFleeing: true });
             sm.spawnTimer -= dt;
             const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills - alive);
             if (sm.spawnTimer <= 0 && remaining > 0 && alive < 3) {
@@ -12706,7 +12708,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
         if (sm.phase === 1 || sm.phase === 2) {
-          const alive = state.enemies.filter(en => en.hp > 0).length;
+          const alive = countLivingEnemies(state.enemies);
           const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills);
           sm.spawnTimer -= dt;
           if (sm.spawnTimer <= 0 && alive < Math.min(3, remaining)) {

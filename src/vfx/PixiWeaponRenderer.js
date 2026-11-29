@@ -607,7 +607,7 @@ export class PixiWeaponRenderer {
         this.missileTrails.set(b, hist);
       }
       const lastPt = hist[hist.length - 1];
-      if (!lastPt || Math.hypot(b.x - lastPt.x, b.y - lastPt.y) > 2.5) {
+      if (!lastPt || ((b.x - lastPt.x) * (b.x - lastPt.x) + (b.y - lastPt.y) * (b.y - lastPt.y)) > 6.25) {
         hist.push({ x: b.x, y: b.y });
         if (hist.length > 24) hist.shift();
       }
@@ -1262,7 +1262,9 @@ export class PixiWeaponRenderer {
       const b = this.gpuBursts[i];
       b.life -= dt;
       if (b.life <= 0) {
-        this.gpuBursts.splice(i, 1);
+        const last = this.gpuBursts.length - 1;
+        if (i !== last) this.gpuBursts[i] = this.gpuBursts[last];
+        this.gpuBursts.pop();
         continue;
       }
       if (Math.abs(b.x - camX) > cullX + b.radius || Math.abs(b.y - camY) > cullY + b.radius) continue;

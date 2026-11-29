@@ -646,6 +646,42 @@ export function createFXCache() {
     return _landPatCache[key];
   }
 
+  // Cached 64x64 radial glow sprites (replaces per-frame ctx.createRadialGradient in hot render loops)
+  const _glowCache = {};
+  function getGlowSprite(key = 'exhaust_amber') {
+    if (_glowCache[key]) return _glowCache[key];
+    const sz = 64;
+    const half = sz * 0.5;
+    const c = document.createElement('canvas');
+    c.width = sz;
+    c.height = sz;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(half, half, 2, half, half, half);
+    if (key === 'ab_blue') {
+      gr.addColorStop(0, 'rgba(125, 211, 252, 0.78)');
+      gr.addColorStop(0.55, 'rgba(56, 189, 248, 0.30)');
+      gr.addColorStop(1, 'rgba(14, 165, 233, 0)');
+    } else if (key === 'exhaust_amber') {
+      gr.addColorStop(0, 'rgba(253, 224, 71, 0.68)');
+      gr.addColorStop(0.55, 'rgba(249, 115, 22, 0.26)');
+      gr.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    } else if (key === 'foo_orb') {
+      gr.addColorStop(0, 'rgba(236, 253, 245, 0.96)');
+      gr.addColorStop(0.38, 'rgba(52, 211, 153, 0.78)');
+      gr.addColorStop(0.72, 'rgba(6, 182, 212, 0.28)');
+      gr.addColorStop(1, 'rgba(6, 182, 212, 0)');
+    } else {
+      gr.addColorStop(0, key);
+      gr.addColorStop(1, 'rgba(2, 6, 23, 0)');
+    }
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(half, half, half, 0, Math.PI * 2);
+    g.fill();
+    _glowCache[key] = c;
+    return c;
+  }
+
   return {
     cloudsTop:    [11, 29, 47].map(s => bakeWispyCloud(s, CLOUD_PAL_TOP, false)),
     cloudsUnder:  [11, 29, 47].map(s => bakeWispyCloud(s, CLOUD_PAL_UNDER, false)),
@@ -653,6 +689,7 @@ export function createFXCache() {
     cloudShadows: [11, 29, 47].map(s => bakeWispyCloud(s, CLOUD_PAL_TOP, true)),
     oceanTile, oceanShimmerTile, oceanFoamTile, carrierWakeTex, shipWakeTex, bowWaveTex, firePuffs, smokePuffs, cyanFirePuffs,
     getLandPattern,
+    getGlowSprite,
     pickupEmblem, pickupCredit,
     pickupIntelA: bakeIntel('#ef4444'),
     pickupIntelB: bakeIntel('#fde047'),
