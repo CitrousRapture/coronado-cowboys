@@ -456,8 +456,8 @@ export function createAudioManager(options = {}) {
   const uiBtnDecoding = { positive: false, negative: false };
   const uiBtnHtmlFallback = { positive: null, negative: null };
   const UI_BTN_PROFILES = {
-    positive: { src: UI_BUTTON_SOUNDS.positive, gain: 0.24, offsetSec: 0.0 },
-    negative: { src: UI_BUTTON_SOUNDS.negative, gain: 0.22, offsetSec: 0.068 }
+    positive: { src: UI_BUTTON_SOUNDS.positive, gain: 0.19, offsetSec: 0.0 },
+    negative: { src: UI_BUTTON_SOUNDS.negative, gain: 0.22, offsetSec: 0.0 }
   };
   let _lastUiBtnSoundMs = -1e9;
 
