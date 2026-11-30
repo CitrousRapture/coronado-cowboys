@@ -27,7 +27,7 @@ import {
 } from './dustRoller.js';
 import { getPitModeConfig } from './pitStormSystem.js';
 import { pickAiOpponentCard } from './pitCombatBalance.js';
-import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport } from './pitTransport.js';
+import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport, normalizePitServerUrl } from './pitTransport.js';
 import { createPitArenaController } from './pitArenaEngine.js';
 
 function escapeHtml(str) {
@@ -613,10 +613,32 @@ export function createPitHubController({
       arenaCtrl.startMatch({ localCard, transport });
     }
 
+    function initSavedServerInputs() {
+      const urlInput = getEl('pitWsServerInput');
+      const codeInput = getEl('pitWsRoomInput');
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        const qpServer = params.get('pitServer');
+        const qpRoom = params.get('pitRoom');
+        const savedUrl = localStorage.getItem('cc_pit_server_url');
+        if (urlInput) {
+          if (qpServer) urlInput.value = normalizePitServerUrl(qpServer);
+          else if (savedUrl) urlInput.value = normalizePitServerUrl(savedUrl);
+        }
+        if (codeInput && qpRoom) {
+          codeInput.value = qpRoom.trim().toUpperCase();
+        }
+      } catch (_) {}
+    }
+    initSavedServerInputs();
+
     function launchOnlineWsRoom(serverUrlOverride = null, roomCodeOverride = null, modeOverride = null) {
       const urlInput = getEl('pitWsServerInput');
       const codeInput = getEl('pitWsRoomInput');
-      const serverUrl = (serverUrlOverride || (urlInput ? urlInput.value : 'ws://127.0.0.1:8787')).trim();
+      const rawUrl = (serverUrlOverride || (urlInput ? urlInput.value : 'ws://127.0.0.1:8787')).trim();
+      const serverUrl = normalizePitServerUrl(rawUrl);
+      if (urlInput && !serverUrlOverride) urlInput.value = serverUrl;
+      try { localStorage.setItem('cc_pit_server_url', serverUrl); } catch (_) {}
       const roomCode = (roomCodeOverride || (codeInput ? codeInput.value : 'ONLINE-1')).trim();
       const modeId = modeOverride || selectedModeId;
       const localCard = getActiveDuelCard(vault);

@@ -7,6 +7,7 @@ import {
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from '../src/pit/chaseCards.js';
 import { areFightersHostile } from '../src/pit/pitCombatBalance.js';
 import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
+import { normalizePitServerUrl, pitServerHealthUrl } from '../src/pit/pitTransport.js';
 import { createPitRoomServer } from '../server/pitServer.mjs';
 
 function sampleCard(idx = 0) {
@@ -61,10 +62,23 @@ test('4v4 Squadron TDM prevents friendly fire and resolves victory on team wipe'
   assert.ok(match.killFeed.length >= 1);
 });
 
-test('Authoritative WebSocket server handles 2-player join, lobby sync, 8-Jet FFA bot backfill, and live snapshots', async () => {
+test('normalizePitServerUrl converts pasted Render https/bare domains to wss:// and derives /health URL', () => {
+  assert.equal(normalizePitServerUrl('https://coronado-pit.onrender.com/'), 'wss://coronado-pit.onrender.com');
+  assert.equal(normalizePitServerUrl('coronado-pit.onrender.com'), 'wss://coronado-pit.onrender.com');
+  assert.equal(normalizePitServerUrl('http://localhost:8787/'), 'ws://localhost:8787');
+  assert.equal(normalizePitServerUrl('127.0.0.1:8787'), 'ws://127.0.0.1:8787');
+  assert.equal(pitServerHealthUrl('wss://coronado-pit.onrender.com'), 'https://coronado-pit.onrender.com/health');
+});
+
+test('Authoritative WebSocket server handles /health, 2-player join, lobby sync, 8-Jet FFA bot backfill, and live snapshots', async () => {
   const srv = createPitRoomServer({ port: 0, host: '127.0.0.1' });
   const { port } = await srv.listen();
   const url = `ws://127.0.0.1:${port}`;
+
+  const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(healthRes.status, 200);
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.ok, true);
 
   const ws1 = new WebSocket(url);
   const ws2 = new WebSocket(url);

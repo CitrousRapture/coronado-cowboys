@@ -52,6 +52,7 @@ export function createLocalAiTransport({ localCard, modeId = 'duel_1v1', aiTier 
       setTimeout(() => cb({ modeId: cfg.id, localPlayerId: 'p1', entries, role: 'host' }), 10);
     },
     onMatchEnd() {},
+    onStatus() {},
     onError() {},
     close() {}
   };
@@ -144,6 +145,7 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
     },
     onSnapshot(cb) { snapCb = cb; },
     onMatchEnd(cb) { endCb = cb; },
+    onStatus() {},
     onError() {},
     close() {
       if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
@@ -153,9 +155,32 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
 }
 
 /**
+ * Normalizes a user-pasted Pit server URL (e.g. "https://my-app.onrender.com/" or "my-app.onrender.com")
+ * into a clean ws:// or wss:// WebSocket endpoint.
+ */
+export function normalizePitServerUrl(rawUrl) {
+  let s = String(rawUrl || '').trim();
+  if (!s) return 'ws://127.0.0.1:8787';
+  if (/^https:\/\//i.test(s)) s = 'wss://' + s.slice(8);
+  else if (/^http:\/\//i.test(s)) s = 'ws://' + s.slice(7);
+  else if (!/^wss?:\/\//i.test(s)) {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(s);
+    s = (isLocal ? 'ws://' : 'wss://') + s;
+  }
+  return s.replace(/\/+$/, '');
+}
+
+export function pitServerHealthUrl(wsUrl) {
+  const clean = normalizePitServerUrl(wsUrl);
+  if (clean.startsWith('wss://')) return 'https://' + clean.slice(6) + '/health';
+  if (clean.startsWith('ws://')) return 'http://' + clean.slice(5) + '/health';
+  return clean + '/health';
+}
+
+/**
  * Online Authoritative WebSocket Room Transport (connects to server/pitServer.mjs).
  * Supports 1v1, 8-Jet FFA, 16-Jet Royale, and 4v4 Squadron TDM with server-side
- * physics, optional AI bot backfill, and tamper-proof signed match receipts.
+ * physics, optional AI bot backfill, Render cold-start wake retries, and HMAC receipts.
  */
 export function createWebSocketRoomTransport({
   serverUrl = 'ws://127.0.0.1:8787',
@@ -164,13 +189,29 @@ export function createWebSocketRoomTransport({
   localCard
 }) {
   const cleanCode = String(roomCode || 'ONLINE-1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'ONLINE-1';
+  const normalizedUrl = normalizePitServerUrl(serverUrl);
+  const isHostedRemote = /^wss:\/\//i.test(normalizedUrl) && !/localhost|127\.0\.0\.1/i.test(normalizedUrl);
+  const maxAttempts = isHostedRemote ? 12 : 2;
+  const retryDelayMs = isHostedRemote ? 4000 : 800;
+
   let ws = null;
   let localPlayerId = 'p1';
   let lobbyCb = null;
   let readyCb = null;
   let snapCb = null;
   let endCb = null;
+  let statusCb = null;
   let errCb = null;
+  let closed = false;
+  let hasOpenedOnce = false;
+  let attempt = 0;
+  let retryTimer = null;
+  let lastStatusMsg = null;
+
+  const emitStatus = (msg) => {
+    lastStatusMsg = msg;
+    if (statusCb) statusCb(msg);
+  };
 
   const send = (obj) => {
     if (ws && ws.readyState === 1) {
@@ -178,47 +219,101 @@ export function createWebSocketRoomTransport({
     }
   };
 
-  try {
-    ws = new WebSocket(serverUrl);
-    ws.onopen = () => {
-      send({ type: 'join_room', roomCode: cleanCode, modeId, card: localCard });
-    };
-    ws.onmessage = (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch (_) { return; }
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'room_lobby') {
-        localPlayerId = msg.yourPlayerId || localPlayerId;
-        if (lobbyCb) lobbyCb(msg);
-      } else if (msg.type === 'match_start') {
-        localPlayerId = msg.yourPlayerId || localPlayerId;
-        if (readyCb) {
-          readyCb({
-            modeId: msg.modeId,
-            localPlayerId,
-            entries: msg.entries,
-            role: 'remote_client'
-          });
-        }
-      } else if (msg.type === 'snapshot') {
-        if (snapCb) snapCb(msg.snapshot);
-      } else if (msg.type === 'match_end') {
-        if (endCb) endCb(msg.result);
-      } else if (msg.type === 'error') {
-        if (errCb) errCb(msg.message || 'Server error');
+  const pokeHealthEndpoint = () => {
+    if (!isHostedRemote || typeof fetch !== 'function') return;
+    try {
+      fetch(pitServerHealthUrl(normalizedUrl), { mode: 'cors', cache: 'no-store' }).catch(() => {});
+    } catch (_) {}
+  };
+
+  const scheduleRetry = () => {
+    if (closed || hasOpenedOnce) return;
+    if (attempt >= maxAttempts) {
+      if (errCb) {
+        errCb(`Cannot reach Pit Server at ${normalizedUrl}. Verify your Render service is live or run "npm run pit:server" locally.`);
       }
-    };
-    ws.onerror = () => {
-      if (errCb) errCb(`Cannot reach Pit Server at ${serverUrl}. Start it locally with "npm run pit:server" or enter a hosted wss:// URL.`);
-    };
-  } catch (err) {
-    setTimeout(() => { if (errCb) errCb(err.message || 'WebSocket unavailable'); }, 10);
+      return;
+    }
+    if (isHostedRemote) {
+      pokeHealthEndpoint();
+      emitStatus(`WAKING RENDER SERVER (ATTEMPT ${attempt + 1}/${maxAttempts}): FREE TIER COLD START CAN TAKE ~30-50s`);
+    } else {
+      emitStatus(`CONNECTING TO ${normalizedUrl} (ATTEMPT ${attempt + 1}/${maxAttempts})...`);
+    }
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      connectAttempt();
+    }, retryDelayMs);
+  };
+
+  const connectAttempt = () => {
+    if (closed) return;
+    attempt += 1;
+    let settled = false;
+    try {
+      ws = new WebSocket(normalizedUrl);
+      ws.onopen = () => {
+        if (closed) { try { ws.close(); } catch (_) {} return; }
+        settled = true;
+        hasOpenedOnce = true;
+        send({ type: 'join_room', roomCode: cleanCode, modeId, card: localCard });
+      };
+      ws.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (_) { return; }
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'room_lobby') {
+          localPlayerId = msg.yourPlayerId || localPlayerId;
+          if (lobbyCb) lobbyCb(msg);
+        } else if (msg.type === 'match_start') {
+          localPlayerId = msg.yourPlayerId || localPlayerId;
+          if (readyCb) {
+            readyCb({
+              modeId: msg.modeId,
+              localPlayerId,
+              entries: msg.entries,
+              role: 'remote_client'
+            });
+          }
+        } else if (msg.type === 'snapshot') {
+          if (snapCb) snapCb(msg.snapshot);
+        } else if (msg.type === 'match_end') {
+          if (endCb) endCb(msg.result);
+        } else if (msg.type === 'error') {
+          if (errCb) errCb(msg.message || 'Server error');
+        }
+      };
+      ws.onerror = () => {
+        if (closed || settled) return;
+        settled = true;
+        try { ws.close(); } catch (_) {}
+        scheduleRetry();
+      };
+      ws.onclose = () => {
+        if (closed) return;
+        if (!hasOpenedOnce && !settled) {
+          settled = true;
+          scheduleRetry();
+        }
+      };
+    } catch (err) {
+      if (!closed) {
+        setTimeout(() => { if (errCb) errCb(err.message || 'WebSocket unavailable'); }, 10);
+      }
+    }
+  };
+
+  if (isHostedRemote) {
+    pokeHealthEndpoint();
+    emitStatus(`CONNECTING TO ${normalizedUrl} (WAKING SERVER IF ASLEEP)...`);
   }
+  connectAttempt();
 
   return {
     kind: 'websocket',
     role: 'remote_client',
     get localPlayerId() { return localPlayerId; },
+    serverUrl: normalizedUrl,
     modeId,
     roomCode: cleanCode,
     sampleRemoteInputs() { return {}; },
@@ -232,8 +327,14 @@ export function createWebSocketRoomTransport({
     onMatchReady(cb) { readyCb = cb; },
     onSnapshot(cb) { snapCb = cb; },
     onMatchEnd(cb) { endCb = cb; },
+    onStatus(cb) {
+      statusCb = cb;
+      if (lastStatusMsg && !hasOpenedOnce) cb(lastStatusMsg);
+    },
     onError(cb) { errCb = cb; },
     close() {
+      closed = true;
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
       if (ws) { try { ws.close(); } catch (_) {} ws = null; }
     }
   };

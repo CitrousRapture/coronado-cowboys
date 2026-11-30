@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: coronado-cowboys-pit-server
+    runtime: node
+    plan: free
+    branch: test/phase1-pixi-controls
+    buildCommand: echo "Zero-dependency Pit WebSocket server ready"
+    startCommand: node server/pitServer.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PIT_HMAC_SECRET
+        generateValue: true

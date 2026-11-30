@@ -678,8 +678,26 @@ export function createPitArenaController({
         waitBanner.classList.add('hidden');
       } else {
         waitBanner.classList.remove('hidden');
-        waitBanner.innerHTML = `<div class="font-arcade text-xs text-amber-200 tracking-widest">CONNECTING TO ROOM "${transport.roomCode}"...</div>`;
+        waitBanner.innerHTML = `
+          <div class="font-arcade text-xs text-amber-200 tracking-widest mb-2">CONNECTING TO ROOM "${transport.roomCode}"...</div>
+          <button type="button" id="pitWaitExitBtn" class="btn-navy px-4 py-1.5 rounded-lg font-arcade text-[10px] font-black text-slate-300 cursor-pointer">CANCEL</button>
+        `;
+        getEl('pitWaitExitBtn')?.addEventListener('click', () => closeArenaToHub());
       }
+    }
+
+    if (typeof transport.onStatus === 'function') {
+      transport.onStatus((statusMsg) => {
+        if (waitBanner && !activeMatch) {
+          waitBanner.classList.remove('hidden');
+          waitBanner.innerHTML = `
+            <div class="font-arcade text-xs text-amber-300 tracking-wider mb-1.5 animate-pulse">⚡ ${statusMsg}</div>
+            <div class="font-arcade text-[9.5px] text-slate-400 mb-3">ROOM "${transport.roomCode}" • STAY ON DECK, AUTO-RECONNECTING</div>
+            <button type="button" id="pitWaitExitBtn" class="btn-navy px-4 py-1.5 rounded-lg font-arcade text-[10px] font-black text-slate-300 cursor-pointer">CANCEL</button>
+          `;
+          getEl('pitWaitExitBtn')?.addEventListener('click', () => closeArenaToHub());
+        }
+      });
     }
 
     transport.onError((msg) => {

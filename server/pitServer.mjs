@@ -371,8 +371,10 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const port = Number(process.env.PORT) || 8787;
-  const pitSrv = createPitRoomServer({ port });
-  pitSrv.listen().then(({ port: boundPort }) => {
-    console.log(`[THE PIT] Authoritative WebSocket Arena Server listening on ws://127.0.0.1:${boundPort}`);
+  const host = process.env.HOST || '0.0.0.0';
+  const secret = process.env.PIT_HMAC_SECRET || null;
+  const pitSrv = createPitRoomServer({ port, host, secret });
+  pitSrv.listen().then(({ port: boundPort, host: boundHost }) => {
+    console.log(`[THE PIT] Authoritative WebSocket Arena Server listening on ws://${boundHost}:${boundPort}`);
   });
 }
