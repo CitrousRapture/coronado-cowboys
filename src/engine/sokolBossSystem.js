@@ -20,15 +20,17 @@ export const SOKOL_BOSS_CONFIG = Object.freeze({
   patrolMaxDistPx: 1150,
   enragedHullHp: 2800,
   enrageTransformDurationSec: 1.15,
-  // High-speed unlocked foil-orbit parameters (actively carves full 360° laps around the player!)
-  orbitRadiusPx: 355,
-  orbitMinClearancePx: 295,
-  orbitBaseTangentialSpeed: 440,
-  orbitMaxTangentialSpeed: 740,
-  orbitRadialSpring: 5.4,
-  orbitAccel: 3400,
-  orbitMinMaxSpeed: 960,
-  orbitPlayerSpeedHeadroom: 650,
+  // High-speed unlocked foil-orbit parameters (carves tight, on-screen 360° laps around the player!)
+  orbitRadiusPx: 320,
+  orbitMinClearancePx: 245,
+  orbitMaxLeashPx: 395,
+  orbitBaseTangentialSpeed: 395,
+  orbitMaxTangentialSpeed: 625,
+  orbitRadialSpring: 7.5,
+  orbitRadialDamp: 4.8,
+  orbitAccel: 3800,
+  orbitMinMaxSpeed: 840,
+  orbitPlayerSpeedHeadroom: 540,
   wave: Object.freeze({
     baseIntervalSec: 1.55,
     minIntervalSec: 0.78,
@@ -360,7 +362,7 @@ export function resolveSokolHit(bossEnemy, { hitX = null, hitY = null, hitRadius
  * Steps the Project 1141 Sokol boss movement, turret aiming/firing, OR unlocked
  * Rasputin foil-orbit + inward wave emission for a single simulation frame.
  */
-export function stepSokolBossBehavior(bossEnemy, player, dt) {
+export function stepSokolBossBehavior(bossEnemy, player, dt, realDt = dt) {
   const sys = bossEnemy && bossEnemy.sokolSys;
   if (!sys || !player) return { bullets: [], waves: [], waveFired: false };
 
@@ -372,27 +374,39 @@ export function stepSokolBossBehavior(bossEnemy, player, dt) {
   if (sys.ricochetCueCd > 0) sys.ricochetCueCd = Math.max(0, sys.ricochetCueCd - dt);
   if (sys.wavePulseFlash > 0) sys.wavePulseFlash = Math.max(0, sys.wavePulseFlash - dt * 2.3);
 
-  // Estimate player velocity cleanly for unlocked velocity-feedforward tracking
-  let pvx = 0;
-  let pvy = 0;
+  // Estimate player velocity using REAL frame dt (never time-dilated eDt!) so climbing to
+  // Angels 20 never inflates pvx/pvy by 6.67x and slingshots Sokol off-screen.
+  const velDt = Math.max(0.004, Number(realDt) || Number(dt) || (1 / 60));
+  let rawPvx = 0;
+  let rawPvy = 0;
   if (Number.isFinite(player.vx) && Number.isFinite(player.vy)) {
-    pvx = player.vx;
-    pvy = player.vy;
-  } else if (sys.prevPlayerX !== null && dt > 0.0001) {
-    pvx = (player.x - sys.prevPlayerX) / dt;
-    pvy = (player.y - sys.prevPlayerY) / dt;
-    // Clamp sudden teleports
-    const pSpdCheck = Math.hypot(pvx, pvy);
-    if (pSpdCheck > 1200) {
-      pvx = 0;
-      pvy = 0;
+    rawPvx = player.vx;
+    rawPvy = player.vy;
+  } else if (sys.prevPlayerX !== null) {
+    rawPvx = (player.x - sys.prevPlayerX) / velDt;
+    rawPvy = (player.y - sys.prevPlayerY) / velDt;
+    const pSpdCheck = Math.hypot(rawPvx, rawPvy);
+    if (pSpdCheck > 1100) {
+      rawPvx = 0;
+      rawPvy = 0;
+    } else if (pSpdCheck > 620) {
+      const sc = 620 / pSpdCheck;
+      rawPvx *= sc;
+      rawPvy *= sc;
     }
   } else if (Number.isFinite(player.speed) && Number.isFinite(player.heading)) {
-    pvx = Math.cos(player.heading) * player.speed;
-    pvy = Math.sin(player.heading) * player.speed;
+    rawPvx = Math.cos(player.heading) * player.speed;
+    rawPvy = Math.sin(player.heading) * player.speed;
   }
   sys.prevPlayerX = player.x;
   sys.prevPlayerY = player.y;
+
+  // Low-pass filter estimated player velocity to remove single-frame spikes
+  const vSmooth = Math.min(1, velDt * 12);
+  sys.smoothPvx = (Number.isFinite(sys.smoothPvx) ? sys.smoothPvx : rawPvx) + (rawPvx - (Number.isFinite(sys.smoothPvx) ? sys.smoothPvx : rawPvx)) * vSmooth;
+  sys.smoothPvy = (Number.isFinite(sys.smoothPvy) ? sys.smoothPvy : rawPvy) + (rawPvy - (Number.isFinite(sys.smoothPvy) ? sys.smoothPvy : rawPvy)) * vSmooth;
+  const pvx = sys.smoothPvx;
+  const pvy = sys.smoothPvy;
 
   const dx = bossEnemy.x - player.x;
   const dy = bossEnemy.y - player.y;
@@ -467,7 +481,7 @@ export function stepSokolBossBehavior(bossEnemy, player, dt) {
       }
     }
   } else {
-    // ── PHASE 2: RASPUTIN ENRAGED FOIL-MODE (Unlocked Velocity-Matched Orbit + Inward Waves) ──
+    // ── PHASE 2: RASPUTIN ENRAGED FOIL-MODE (Centripetal-Compensated Tight On-Screen Orbit) ──
     sys.enrageElapsed += dt;
     const heat = getSokolEnrageHeat(bossEnemy);
 
@@ -477,35 +491,47 @@ export function stepSokolBossBehavior(bossEnemy, player, dt) {
     const tx = -ry * sys.orbitDir;
     const ty = rx * sys.orbitDir;
 
-    // Gentle starting orbital speed that escalates smoothly as HP drops
+    // Escalating orbital speed that stays exhilarating AND comfortably on-screen
     const orbitSpeed = cfg.orbitBaseTangentialSpeed + heat * (cfg.orbitMaxTangentialSpeed - cfg.orbitBaseTangentialSpeed);
-
-    // Radial spring keeps Sokol outside wave-launch clearance without hard-locking position
     const targetR = cfg.orbitRadiusPx;
-    let radialErr = targetR - distToPlayer;
-    let radialSpeed = radialErr * cfg.orbitRadialSpring;
+
+    // Centripetal inward lead compensation prevents fast orbits from centrifuging wider & wider!
+    // On a circle of radius targetR at speed orbitSpeed, lag tau shifts the tangent outward by ~v^2/r.
+    const relVx = sys.vx - pvx;
+    const relVy = sys.vy - pvy;
+    const curRadialVel = relVx * rx + relVy * ry;
+    const centripetalComp = Math.min(280, (orbitSpeed * orbitSpeed) / Math.max(180, targetR) * 0.16);
+
+    const radialErr = targetR - distToPlayer;
+    let radialSpeed = radialErr * cfg.orbitRadialSpring - curRadialVel * (cfg.orbitRadialDamp * 0.35) - centripetalComp;
     if (distToPlayer < cfg.orbitMinClearancePx) {
-      // Extra foil-thrust push outward if player charges straight at the hull
-      radialSpeed += (cfg.orbitMinClearancePx - distToPlayer) * 4.2;
+      radialSpeed += (cfg.orbitMinClearancePx - distToPlayer) * 6.5;
+    } else if (distToPlayer > cfg.orbitMaxLeashPx) {
+      // Strong inward reel-in whenever Sokol drifts past the comfortable on-screen ring
+      radialSpeed -= (distToPlayer - cfg.orbitMaxLeashPx) * 8.5;
     }
-    radialSpeed = Math.max(-440, Math.min(480, radialSpeed));
+    radialSpeed = Math.max(-720, Math.min(520, radialSpeed));
 
-    // Unlocked feedforward desired velocity: tracks global player motion + carves orbit
-    const desVx = pvx * 1.02 + tx * orbitSpeed + rx * radialSpeed;
-    const desVy = pvy * 1.02 + ty * orbitSpeed + ry * radialSpeed;
+    // When far outside the orbit ring, trade a slice of tangential speed for decisive inward recovery
+    const overLeash = Math.max(0, distToPlayer - cfg.orbitMaxLeashPx);
+    const tangentScale = overLeash > 0 ? Math.max(0.55, 1 - overLeash / 360) : 1.0;
 
-    // Dynamic top speed always stays fast enough to keep orbiting even if player uses afterburner
+    // Unlocked feedforward desired velocity: tracks player motion + carves centripetal-locked orbit
+    const desVx = pvx + tx * (orbitSpeed * tangentScale) + rx * radialSpeed;
+    const desVy = pvy + ty * (orbitSpeed * tangentScale) + ry * radialSpeed;
+
+    // Dynamic top speed stays fast enough to keep orbiting even when player hits afterburner
     const pSpeed = Math.hypot(pvx, pvy);
-    const maxAllowedSpeed = Math.max(cfg.orbitMinMaxSpeed, pSpeed + cfg.orbitPlayerSpeedHeadroom + heat * 120);
+    const maxAllowedSpeed = Math.max(cfg.orbitMinMaxSpeed, pSpeed + cfg.orbitPlayerSpeedHeadroom + heat * 100);
     const desMag = Math.hypot(desVx, desVy) || 1;
     const clampedDesVx = desMag > maxAllowedSpeed ? (desVx / desMag) * maxAllowedSpeed : desVx;
     const clampedDesVy = desMag > maxAllowedSpeed ? (desVy / desMag) * maxAllowedSpeed : desVy;
 
-    // Smooth hydrofoil acceleration (organic physical feel, never teleport-locked)
+    // Responsive hydrofoil acceleration (organic feel without centrifugal lag drift)
     const dvx = clampedDesVx - sys.vx;
     const dvy = clampedDesVy - sys.vy;
     const dvMag = Math.hypot(dvx, dvy);
-    const maxDeltaV = (cfg.orbitAccel + pSpeed * 2.2) * dt;
+    const maxDeltaV = (cfg.orbitAccel + pSpeed * 2.8 + heat * 1200) * dt;
     if (dvMag > maxDeltaV && dvMag > 0.001) {
       sys.vx += (dvx / dvMag) * maxDeltaV;
       sys.vy += (dvy / dvMag) * maxDeltaV;
@@ -516,13 +542,36 @@ export function stepSokolBossBehavior(bossEnemy, player, dt) {
 
     bossEnemy.x += sys.vx * dt;
     bossEnemy.y += sys.vy * dt;
+
+    // Soft outer distance leash on Hard Deck so Sokol NEVER spirals off-screen at low HP
+    if (player.plane === 0) {
+      const postDx = bossEnemy.x - player.x;
+      const postDy = bossEnemy.y - player.y;
+      const postDist = Math.hypot(postDx, postDy) || 1;
+      const hardMaxR = cfg.orbitMaxLeashPx + 35;
+      if (postDist > hardMaxR) {
+        const pullDist = hardMaxR + (postDist - hardMaxR) * Math.exp(-dt * 14);
+        const sc = pullDist / postDist;
+        bossEnemy.x = player.x + postDx * sc;
+        bossEnemy.y = player.y + postDy * sc;
+        // Strip outward radial velocity so it glides tangentially along the outer ring instead of bouncing
+        const nrx = postDx / postDist;
+        const nry = postDy / postDist;
+        const outV = (sys.vx - pvx) * nrx + (sys.vy - pvy) * nry;
+        if (outV > 0) {
+          sys.vx -= nrx * outV;
+          sys.vy -= nry * outV;
+        }
+      }
+    }
+
     bossEnemy.speed = Math.hypot(sys.vx, sys.vy);
 
     // Smoothly align bow heading along travel direction (looks like carving on foils!)
     if (bossEnemy.speed > 20) {
       const velAng = Math.atan2(sys.vy, sys.vx);
       const aDiff = wrapAngle(velAng - (bossEnemy.angle || 0));
-      bossEnemy.angle = wrapAngle((bossEnemy.angle || 0) + aDiff * Math.min(1, dt * 8.5));
+      bossEnemy.angle = wrapAngle((bossEnemy.angle || 0) + aDiff * Math.min(1, dt * 10.0));
     }
 
     syncSokolTurretWorldPositions(bossEnemy);

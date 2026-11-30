@@ -8308,7 +8308,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               continue;
             }
             if (e.isMultiPartSokol && e.sokolSys) {
-              const sokolStep = stepSokolBossBehavior(e, p, eDt);
+              const sokolStep = stepSokolBossBehavior(e, p, eDt, dt);
               const sSys = e.sokolSys;
 
               // Emit Phase 1 naval turret bursts on Hard Deck

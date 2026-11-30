@@ -151,3 +151,42 @@ test('getSokolBgmPlaybackRate stays 1.0x in Phase 1 and accelerates with RA-RA-R
   assert.ok(midHpRate > fullHpRate, 'BGM speed should increase at 50% HP');
   assert.ok(lowHpRate > midHpRate && lowHpRate <= 1.5, `BGM speed should peak near ~1.44x at 10% HP, got ${lowHpRate}`);
 });
+
+test('RA-RA-RASPUTIN low-HP orbit stays tightly on-screen without centrifugal drift even under Angels 20 time dilation', () => {
+  const sokol = makeSokol(320, 0);
+  for (const t of [...getAliveSokolTurrets(sokol)]) {
+    resolveSokolHit(sokol, { hitX: t.wx, hitY: t.wy, dmg: 9999, explicitTurret: t });
+  }
+  sokol.hp = sokol.maxHp * 0.05; // peak heat / max speed!
+
+  // 1) 8 seconds of sustained Hard Deck combat with player banking in circles (no explicit vx/vy, just like live engine)
+  const player = { x: 0, y: 0, plane: 0, r: 14, invuln: 0 };
+  let maxDistHardDeck = 0;
+  for (let f = 0; f < 480; f++) {
+    const t = f / 60;
+    player.x = Math.cos(t * 1.4) * 180;
+    player.y = Math.sin(t * 1.4) * 180;
+    stepSokolBossBehavior(sokol, player, 1 / 60, 1 / 60);
+    maxDistHardDeck = Math.max(maxDistHardDeck, Math.hypot(sokol.x - player.x, sokol.y - player.y));
+  }
+  assert.ok(maxDistHardDeck <= 450, `expected Sokol to stay tightly on-screen at 5% HP, maxDist was ${maxDistHardDeck.toFixed(1)}px`);
+
+  // 2) Player climbs to Angels 20 (time-dilated eDt = 0.15 * dt while player sprints at 420 px/s!)
+  // Velocity must NOT explode by 6.67x from dividing real displacement by tiny eDt!
+  player.plane = 1;
+  let maxSpeedDilated = 0;
+  for (let f = 0; f < 120; f++) {
+    player.x += 420 * (1 / 60);
+    stepSokolBossBehavior(sokol, player, (1 / 60) * 0.15, 1 / 60);
+    maxSpeedDilated = Math.max(maxSpeedDilated, sokol.speed);
+  }
+  assert.ok(maxSpeedDilated <= 1120, `time-dilated Angels 20 must not explode Sokol speed, maxSpeed was ${maxSpeedDilated.toFixed(1)}px/s`);
+
+  // 3) Diving back to Hard Deck smoothly reels Sokol right back into the tight on-screen orbit ring
+  player.plane = 0;
+  for (let f = 0; f < 180; f++) {
+    stepSokolBossBehavior(sokol, player, 1 / 60, 1 / 60);
+  }
+  const recoveredDist = Math.hypot(sokol.x - player.x, sokol.y - player.y);
+  assert.ok(recoveredDist <= 425, `expected Sokol to reel cleanly back on-screen after diving to Hard Deck, got ${recoveredDist.toFixed(1)}px`);
+});
