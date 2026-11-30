@@ -167,6 +167,8 @@ import {
   stepAltitudeCameraState,
   computePlayerAltitudeScale,
   getAltitudeSpeedMultiplier,
+  computeCloudLayerMetrics,
+  drawAltitudeAtmosphereGrade,
   drawCloudPunchVeil
 } from "../engine/altitudeCamera.js";
 import {
@@ -11653,10 +11655,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         //  - On ANGELS 20 (visualPlane >= 0.5): Bright sunlit white-gold cumulus BELOW your wings + soft shadows cast on ocean/terrain!
         //  - On HARD DECK (visualPlane < 0.5): Larger, translucent cool-underbelly clouds drifting OVERHEAD above your jet!
         const altBlend = p.superActive ? 1.0 : Math.max(0, Math.min(1, altCam.camAlt));
+        const cm = computeCloudLayerMetrics(altBlend, p.superActive, state.isNightOps);
         const _cw = state.wind || { offsetX: 0, offsetY: 0 };
         const windX = _cw.offsetX * 0.92;
         const windY = _cw.offsetY * 0.92;
-        const parFactor = 0.03 + (1 - altBlend) * 0.045; // Subtle, grounded altitude parallax without distracting drift
+        const parFactor = cm.parFactor;
         const parX = state.camX * parFactor + windX;
         const parY = state.camY * parFactor + windY;
         const cTile = 440;
@@ -11664,9 +11667,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const viewCamY = state.camY - parY;
         const cStartX = Math.floor((viewCamX - W * 0.85) / cTile) * cTile;
         const cStartY = Math.floor((viewCamY - H * 0.85) / cTile) * cTile;
-        const cScale = 1.24 - altBlend * 0.28; // Overhead clouds loom larger; below-wing clouds sit tighter
-        const cloudSet = p.superActive ? FXCache.cloudsSuper : (altBlend >= 0.5 ? FXCache.cloudsTop : FXCache.cloudsUnder);
-        const cloudAlpha = p.superActive ? 0.78 : (state.isNightOps ? (0.11 + altBlend * 0.09) : (0.48 + altBlend * 0.34));
+        const cScale = cm.cScale;
+        const cloudAlpha = cm.cloudAlpha;
 
         ctx.save();
         const _ch = (gx, gy, s) => {
@@ -11674,26 +11676,36 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           n = (n ^ (n >>> 13)) * 1274126177;
           return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
         };
-        const _drawCloudOne = (ox, oy, w, h, variant, flipX, alphaScale) => {
-          if (altBlend > 0.32) {
-            ctx.globalAlpha = (state.isNightOps ? 0.14 : 0.26) * altBlend * alphaScale;
-            const sw = w * 1.08;
-            const sh = h * 1.06;
-            if (flipX) {
-              ctx.save(); ctx.translate(ox + 42, oy + 52); ctx.scale(-1, 1);
-              ctx.drawImage(FXCache.cloudShadows[variant], -sw * 0.5, -sh * 0.5, sw, sh);
-              ctx.restore();
-            } else {
-              ctx.drawImage(FXCache.cloudShadows[variant], ox - sw * 0.5 + 42, oy - sh * 0.5 + 52, sw, sh);
-            }
-          }
-          ctx.globalAlpha = Math.min(1, cloudAlpha * alphaScale);
+        const _blitCloudSprite = (img, x, y, w, h, flipX) => {
           if (flipX) {
-            ctx.save(); ctx.translate(ox, oy); ctx.scale(-1, 1);
-            ctx.drawImage(cloudSet[variant], -w * 0.5, -h * 0.5, w, h);
+            ctx.save(); ctx.translate(x, y); ctx.scale(-1, 1);
+            ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
             ctx.restore();
           } else {
-            ctx.drawImage(cloudSet[variant], ox - w * 0.5, oy - h * 0.5, w, h);
+            ctx.drawImage(img, x - w * 0.5, y - h * 0.5, w, h);
+          }
+        };
+        const _drawCloudOne = (rawX, rawY, w, h, variant, flipX, alphaScale) => {
+          // Radial perspective parting: clouds expand gently outward around your jet as you punch through the ceiling!
+          const ox = cm.radialPartScale !== 1 ? (state.camX + (rawX - state.camX) * cm.radialPartScale) : rawX;
+          const oy = cm.radialPartScale !== 1 ? (state.camY + (rawY - state.camY) * cm.radialPartScale) : rawY;
+          if (cm.shadowAlpha > 0.01) {
+            ctx.globalAlpha = cm.shadowAlpha * alphaScale;
+            _blitCloudSprite(FXCache.cloudShadows[variant], ox + 42, oy + 52, w * 1.08, h * 1.06, flipX);
+          }
+          const baseA = Math.min(1, cloudAlpha * alphaScale);
+          if (p.superActive) {
+            ctx.globalAlpha = baseA;
+            _blitCloudSprite(FXCache.cloudsSuper[variant], ox, oy, w, h, flipX);
+          } else {
+            if (cm.underWeight > 0.01) {
+              ctx.globalAlpha = baseA * cm.underWeight;
+              _blitCloudSprite(FXCache.cloudsUnder[variant], ox, oy, w, h, flipX);
+            }
+            if (cm.topWeight > 0.01) {
+              ctx.globalAlpha = baseA * cm.topWeight;
+              _blitCloudSprite(FXCache.cloudsTop[variant], ox, oy, w, h, flipX);
+            }
           }
         };
 
@@ -11915,8 +11927,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.save();
         ctx.setTransform(DPR * baseCamZoom, 0, 0, DPR * baseCamZoom, 0, 0);
 
-        if (state.mode === 'playing' && altCam.cloudPunchAlpha > 0.01) {
-          drawCloudPunchVeil(ctx, W, H, altCam.cloudPunchAlpha, altCam.cloudPunchDir, state.time, state.isNightOps);
+        if (state.mode === 'playing') {
+          drawAltitudeAtmosphereGrade(ctx, W, H, altCam.camAlt, p.superActive, state.isNightOps);
+          if (altCam.cloudPunchAlpha > 0.01) {
+            drawCloudPunchVeil(ctx, W, H, altCam.cloudPunchAlpha, altCam.cloudPunchDir, state.time, state.isNightOps);
+          }
         }
 
         drawGlideslopeHudCue(distNM);
