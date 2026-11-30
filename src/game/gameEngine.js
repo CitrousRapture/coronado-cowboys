@@ -72,6 +72,7 @@ import {
   dealInflightCardHand,
   applyInflightCardChoice
 } from "../engine/inflightCardsSystem.js";
+import { createPitHubController } from "../pit/pitHubView.js";
 import {
   SECONDARY_ORDNANCE_CONFIG,
   getAirframeMunitionPlanePolicy,
@@ -2187,6 +2188,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function finishTowerBuzz() {
         const curMap = getCurrentMap();
+        const _mintAc = getSelectedAircraftCfg();
+        const _mintPilot = getSelectedPilotCfg();
+        const _pMint = state.player;
+        const mintSnapshot = {
+          aircraftId: _mintAc.id,
+          aircraftName: _mintAc.name,
+          pilotId: _mintPilot.id,
+          pilotCallsign: _mintPilot.callsign || 'MAVERICK',
+          mapName: curMap.name,
+          maxHp: Math.round(_pMint.maxHp || 120),
+          level: _pMint.level || 1,
+          score: Math.round(state.score || 0),
+          kills: Math.round(state.kills || 0),
+          weapons: { ..._pMint.weapons },
+          cardMods: _pMint.cardMods ? JSON.parse(JSON.stringify(_pMint.cardMods)) : {},
+          capstones: _pMint.capstones ? { ..._pMint.capstones } : { guns: null, flight: null, defense: null, munitions: null }
+        };
         const c = state.cargo;
         const clearBonusCr = 500;
         const rangeBonus = Math.round(state.maxDistNM * 2.5);
@@ -2246,6 +2264,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           credits: totalCr, intel: c.intel + 2, parts: c.parts + 2,
           maxNM: state.maxDistNM,
           buzzCleared: true,
+          mintSnapshot,
           level1Loop: loopLevel1,
           unlockedAircraftName: unlockedDemoAc ? unlockedDemoAc.name : null,
           rescuedIceman: !loopLevel1 && wasLockedL2 && curMap.id === 'indian_ocean',
@@ -2978,6 +2997,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
 
         const haulBox = document.getElementById('extractionHaulBox');
+        const mintBtn = document.getElementById('mintBuzzCardBtn');
         if (haul) {
           haulBox.classList.remove('hidden');
           const cdTxt = haul.careerDebrief && haul.careerDebrief.awarded > 0
@@ -2992,11 +3012,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               : (haul.buzzCleared
                 ? `☕ TOWER BUZZED! +${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS → NEXT: ${haul.nextMapName}${cdTxt}`
                 : `+${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS (Peak ${haul.maxNM.toFixed(1)} NM)${haul.checkpointSaved ? ' • ✓ MISSION STATE SAVED AT BASE!' : ''}${cdTxt}`));
+          if (mintBtn) {
+            const canMint = Boolean(haul.buzzCleared && haul.mintSnapshot);
+            mintBtn.classList.toggle('hidden', !canMint);
+            if (canMint) lastTowerBuzzMintSnapshot = haul.mintSnapshot;
+          }
         } else {
           haulBox.classList.add('hidden');
+          if (mintBtn) mintBtn.classList.add('hidden');
         }
         renderHangarUI();
         hangarOverlay.classList.remove('hidden'); hangarOverlay.classList.add('flex');
+        if (haul && haul.buzzCleared && haul.mintSnapshot) {
+          openPitMintModal(haul.mintSnapshot);
+        }
       }
 
       function renderWeaponTreesUI() {
@@ -12617,6 +12646,47 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       });
       const _selArcadeBtn = document.getElementById('selectArcadeModeBtn');
       if (_selArcadeBtn) _selArcadeBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openArcadeTitle(); });
+
+      let lastTowerBuzzMintSnapshot = null;
+      const pitHub = createPitHubController({
+        saveService,
+        audio: AudioFX,
+        onCloseToModes: () => openModeSelect(),
+        onLaunchArenaPreview: (stakedCard) => {
+          showBanner(`✦ STAKED CARD READY: ${(stakedCard && stakedCard.title) || 'F-14A'} (PHASE 2 1V1 ARENA NEXT!)`, 'border-rose-400 text-rose-200');
+        }
+      });
+
+      function openPitHub(tab = 'binder') {
+        hideAllMajorOverlays();
+        hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
+        if (state) { state.mode = 'title'; state.storyMode = null; }
+        pitHub.openPitHub(tab);
+      }
+
+      function openPitMintModal(customSnap = null) {
+        const snap = customSnap || lastTowerBuzzMintSnapshot || {
+          aircraftId: getSelectedAircraftCfg().id,
+          aircraftName: getSelectedAircraftCfg().name,
+          pilotId: getSelectedPilotCfg().id,
+          pilotCallsign: getSelectedPilotCfg().callsign || 'MAVERICK',
+          mapName: getCurrentMap().name,
+          maxHp: (state && state.player && state.player.maxHp) || 165,
+          level: (state && state.player && state.player.level) || 6,
+          score: (state && state.score) || 12400,
+          kills: (state && state.kills) || 148,
+          weapons: (state && state.player && state.player.weapons) || { vulcan: 4, sidewinder: 2, sparrow: 1, flares: 2, sweep: 2 },
+          cardMods: (state && state.player && state.player.cardMods) || { gunDmgBonus: 0.25, gunSplashR: 42 },
+          capstones: (state && state.player && state.player.capstones) || { guns: 'devils_anvil', flight: null, defense: null, munitions: null }
+        };
+        pitHub.openMintModal(snap);
+      }
+
+      const _selPitBtn = document.getElementById('selectPitModeBtn');
+      if (_selPitBtn) _selPitBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openPitHub('binder'); });
+
+      const _mintBuzzBtn = document.getElementById('mintBuzzCardBtn');
+      if (_mintBuzzBtn) _mintBuzzBtn.addEventListener('click', () => { AudioFX.click(); openPitMintModal(lastTowerBuzzMintSnapshot); });
       const _arcSwBtn = document.getElementById('arcadeSwitchModeBtn');
       if (_arcSwBtn) _arcSwBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openModeSelect(); });
       const _stBackBtn = document.getElementById('storyBackToModesBtn');
@@ -12707,7 +12777,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function hideAllMajorOverlays() {
-        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
+        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','pitHubOverlay','pitMintOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
           const el = document.getElementById(id);
           if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
         });
@@ -17348,6 +17418,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         completeExtraction: () => completeExtraction(),
         openModeSelect: () => openModeSelect(),
         openArcadeTitle: () => openArcadeTitle(),
+        openPitHub: (tab = 'binder') => openPitHub(tab),
+        openPitMintPreview: (snap = null) => openPitMintModal(snap),
+        getPitVault: () => (pitHub ? pitHub.getVault() : null),
         unlockSessionSystems: (includeBallistic = true) => {
           sessionUnlocks.altitude = true;
           sessionUnlocks.missiles = true;

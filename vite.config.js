@@ -21,6 +21,8 @@ export default defineConfig({
             return 'vendor';
           }
           if (id.includes('/src/data/')) return 'game-data';
+          if (id.includes('/src/pit/')) return 'pit-arena';
+          if (id.includes('/src/vfx/')) return 'game-vfx';
         }
       }
     }

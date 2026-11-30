@@ -601,6 +601,44 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.85, 0.34, 2400, 320, 'bandpass', 0.8, 'sfx', 0.02, 'pink', true, true);
       playSweepNoise(0.55, 0.24, 4200, 900, 'highpass', 0.7, 'sfx', 0.06, 'white', false, true);
     },
+    cardMint() {
+      playSubPunch(155, 44, 0.16, 0.32, 0, true);
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        playTone(freq, freq * 1.01, 0.28, 'triangle', 0.11, 'sfx', 3200, 0.03 + i * 0.045, false);
+      });
+      playChime(1567.98, 0.36, 0.085, 'sine', 0.20);
+    },
+    cardCrush() {
+      playSubPunch(135, 32, 0.18, 0.36, 0, true);
+      playSweepNoise(0.22, 0.28, 3400, 420, 'bandpass', 1.2, 'sfx', 0.01, 'white', true, true);
+      playTone(340, 110, 0.19, 'sawtooth', 0.12, 'sfx', 1400, 0.02, true);
+    },
+    dustReelTick(progress = 0) {
+      const f = 520 + Math.min(1, Math.max(0, progress)) * 540;
+      playTone(f, f * 0.85, 0.032, 'triangle', 0.065, 'sfx', 3600, 0, false);
+    },
+    dustReveal(tierId = 'standard') {
+      if (tierId === 'trash') {
+        playTone(290, 175, 0.20, 'sawtooth', 0.11, 'sfx', 900, 0, true);
+        playTone(196, 130, 0.26, 'sawtooth', 0.10, 'sfx', 720, 0.16, true);
+        return;
+      }
+      if (tierId === 'mythic' || tierId === 'topgun') {
+        playSubPunch(175, 36, 0.26, 0.42, 0, true);
+        const notes = tierId === 'mythic'
+          ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+          : [440, 554.37, 659.25, 880, 1108.73];
+        notes.forEach((n, i) => {
+          playTone(n, n * 1.01, 0.38, i < 3 ? 'sawtooth' : 'triangle', 0.10, 'sfx', 3200, 0.03 + i * 0.045, false);
+          playChime(n * 2, 0.32, 0.05, 'sine', 0.05 + i * 0.045);
+        });
+        return;
+      }
+      const base = tierId === 'classified' ? 587.33 : (tierId === 'milspec' ? 493.88 : 392.0);
+      [base, base * 1.25, base * 1.5].forEach((n, i) => {
+        playTone(n, n * 1.01, 0.22, 'triangle', 0.095, 'sfx', 2800, i * 0.045, false);
+      });
+    },
     bossVictoryFanfare() {
       // Plays custom assets/bgm_bear_victory.mp3 (11.16s) synced with the Bear ditching cutscene; falls back to synth if blocked
       if (bgmEl) {

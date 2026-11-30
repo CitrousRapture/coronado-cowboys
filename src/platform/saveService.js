@@ -6,6 +6,7 @@ export const STORAGE_KEYS = Object.freeze({
   VERSIONED_PROFILES: 'coronado_cowboys_profiles_v3',
   VERSIONED_LEADERBOARD: 'coronado_cowboys_leaderboard_v3',
   VERSIONED_SETTINGS: 'coronado_cowboys_settings_v3',
+  PIT_VAULT: 'coronado_cowboys_pit_v1',
   LEGACY_PROFILES: 'tomcat86_profiles_v2',
   LEGACY_LEADERBOARD: 'coronado_cowboys_leaderboard_v1'
 });
@@ -373,6 +374,21 @@ export function createSaveService(options = {}) {
     return next;
   }
 
+  function loadPitVault() {
+    const raw = driver.getItem(STORAGE_KEYS.PIT_VAULT);
+    return unwrapEnvelope(safeParseJson(raw));
+  }
+
+  function savePitVault(vault) {
+    if (!vault || typeof vault !== 'object') return false;
+    try {
+      driver.setItem(STORAGE_KEYS.PIT_VAULT, wrapEnvelope(vault));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function exportSaveBundle(activeProfileStore = null) {
     const profilePayload = activeProfileStore || unwrapEnvelope(safeParseJson(driver.getItem(STORAGE_KEYS.VERSIONED_PROFILES))) || safeParseJson(driver.getItem(STORAGE_KEYS.LEGACY_PROFILES)) || null;
     const bundle = {
@@ -381,7 +397,8 @@ export function createSaveService(options = {}) {
       exportedAt: new Date().toISOString(),
       profiles: profilePayload,
       leaderboard: loadLeaderboardUserRows(),
-      settings: loadSettings()
+      settings: loadSettings(),
+      pitVault: loadPitVault()
     };
     return JSON.stringify(bundle, null, 2);
   }
@@ -405,13 +422,17 @@ export function createSaveService(options = {}) {
     saveProfileStore(hydratedProfiles);
     saveLeaderboardUserRows(leaderboardRows);
     saveSettings(normalizedSettings);
+    if (parsed.pitVault && typeof parsed.pitVault === 'object') {
+      savePitVault(parsed.pitVault);
+    }
 
     return {
       ok: true,
       data: {
         profiles: hydratedProfiles,
         leaderboard: leaderboardRows,
-        settings: normalizedSettings
+        settings: normalizedSettings,
+        pitVault: parsed.pitVault || null
       }
     };
   }
@@ -431,6 +452,8 @@ export function createSaveService(options = {}) {
     saveLeaderboardUserRows,
     loadSettings,
     saveSettings,
+    loadPitVault,
+    savePitVault,
     exportSaveBundle,
     importSaveBundle,
     wipeAll
