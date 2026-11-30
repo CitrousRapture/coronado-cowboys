@@ -56,8 +56,9 @@ export function stepRelativeKeyboardSteering({
   const yawRate = KEYBOARD_STEER_DEFAULTS.baseYawRadPerSec * sens * Math.max(0.5, turnMult || 1.0) * tapRamp;
 
   const nextHeading = heading + yawDir * yawRate * safeDt;
-  const targetBank = yawDir * 0.92;
-  const nextBank = bank + (targetBank - bank) * Math.min(1, safeDt * 11);
+  const targetBank = yawDir * 1.0;
+  const bankRate = Math.abs(targetBank) > Math.abs(bank) ? 15.0 : 5.2;
+  const nextBank = bank + (targetBank - bank) * Math.min(1, safeDt * bankRate);
 
   let throttleFactor = KEYBOARD_STEER_DEFAULTS.cruiseFactor;
   let moveMult = 0.62 * abFuelMult;

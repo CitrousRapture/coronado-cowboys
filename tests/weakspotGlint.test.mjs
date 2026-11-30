@@ -7,6 +7,7 @@ import {
   selectWeakspotGlintTarget,
   isWeakspotGlintHittable,
   evaluateWeakspotGlintShot,
+  evaluateWeakspotGlintTouchTap,
   triggerWeakspotGlintPop,
   stepWeakspotGlintState
 } from '../src/engine/weakspotGlint.js';
@@ -144,4 +145,25 @@ test('swapping altitude right as a glint wind-up starts quietly aborts without b
   stepWeakspotGlintState(st, 1 / 60, { enemies: [target], playerPlane: 0, allowSpawn: false });
   assert.equal(st.active, null, 'glint quietly aborts when player leaves its plane');
   assert.ok(st.cooldown <= 1.0, `cooldown is refunded instead of burning 10-15s (got ${st.cooldown})`);
+});
+
+test('evaluateWeakspotGlintTouchTap pops on mobile taps within generous hit radius and blocks occluded Angels 20 glints', () => {
+  const st = createWeakspotGlintState();
+  const target = { x: 320, y: -140, hp: 120, plane: 1, r: 18 };
+  st.active = {
+    target,
+    plane: 1,
+    elapsed: 0.30, // inside peak window
+    windupSec: 0.13,
+    peakSec: 0.75,
+    graceAfterSec: 0.18,
+    totalSec: 1.06,
+    pan: 0.4,
+    x: target.x,
+    y: target.y
+  };
+
+  assert.equal(evaluateWeakspotGlintTouchTap(st, { tapWorldX: 355, tapWorldY: -120, camZoom: 1, angelsVis: 1 }), true, 'direct mobile tap within touch radius pops glint');
+  assert.equal(evaluateWeakspotGlintTouchTap(st, { tapWorldX: 520, tapWorldY: -140, camZoom: 1, angelsVis: 1 }), false, 'far away tap does not trigger glint');
+  assert.equal(evaluateWeakspotGlintTouchTap(st, { tapWorldX: 320, tapWorldY: -140, camZoom: 1, angelsVis: 0 }), false, 'occluded Angels 20 glint cannot be tapped from Hard Deck');
 });

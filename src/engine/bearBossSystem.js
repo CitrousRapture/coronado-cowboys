@@ -82,11 +82,11 @@ export const BEAR_BOSS_CONFIG = Object.freeze({
   flatSpin: Object.freeze({
     grabRadius: 78,
     pullDurationSec: 1.25,
-    flingDurationSec: 0.72,
-    flingSpeed: 640,
+    flingDurationSec: 1.12,
+    flingSpeed: 1620,
     flingDamage: 18,
-    postFlingInvulnSec: 1.35,
-    bearRecoveryPauseSec: 1.65,
+    postFlingInvulnSec: 1.85,
+    bearRecoveryPauseSec: 2.0,
     grabCooldownSec: 5.5,
     bannerText: 'блин! блин! FLAT SPIN!'
   }),

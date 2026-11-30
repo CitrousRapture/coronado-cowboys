@@ -197,6 +197,7 @@ import {
   WEAKSPOT_GLINT_CFG,
   createWeakspotGlintState,
   evaluateWeakspotGlintShot,
+  evaluateWeakspotGlintTouchTap,
   triggerWeakspotGlintPop,
   stepWeakspotGlintState,
   drawWeakspotGlintWorld
@@ -7266,7 +7267,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               if (fs.timer >= fsCfg.pullDurationSec) {
                 fs.phase = 'fling';
                 fs.timer = 0;
-                const flingAng = (bearRef.angle || 0) + (Math.random() < 0.5 ? 1 : -1) * (1.1 + Math.random() * 0.7);
+                let flingAng = (bearRef.angle || 0) + (Math.random() < 0.5 ? 1 : -1) * (1.1 + Math.random() * 0.7);
+                const _roeMax = getActiveRoeMaxPx();
+                const _bearDist = Math.hypot(bearRef.x, bearRef.y);
+                if (Number.isFinite(_roeMax) && _bearDist > _roeMax * 0.62) {
+                  // Bias long-range throw cleanly toward open airspace instead of straight into the ROE edge
+                  const inwardAng = Math.atan2(-bearRef.y, -bearRef.x);
+                  flingAng = inwardAng + (Math.random() - 0.5) * 1.4;
+                }
                 fs.flingVx = Math.cos(flingAng) * fsCfg.flingSpeed;
                 fs.flingVy = Math.sin(flingAng) * fsCfg.flingSpeed;
                 p.invuln = 0;
@@ -7276,25 +7284,26 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   bearRef.bearSys.recoveryTimer = fsCfg.bearRecoveryPauseSec;
                   bearRef.bearSys.grabCd = fsCfg.grabCooldownSec;
                 }
-                spawnRing(bearRef.x, bearRef.y, '#fb7185', 22, 210, p.plane);
+                spawnRing(bearRef.x, bearRef.y, '#fb7185', 22, 260, p.plane);
+                spawnRing(bearRef.x, bearRef.y, '#fde047', 14, 165, p.plane);
                 AudioFX.goingBallistic('f14');
-                state.screenShake = Math.max(state.screenShake || 0, 15);
+                state.screenShake = Math.max(state.screenShake || 0, 18);
                 addFloatingText(p.x, p.y - 42, 'FLUNG OUT! RECOVER!', '#fde047', 13);
               }
             }
           } else if (fs.phase === 'fling') {
             const prog = Math.min(1, fs.timer / fsCfg.flingDurationSec);
-            const damp = Math.max(0.18, 1 - prog * 0.78);
+            const damp = Math.max(0.18, 1 - prog * 0.76);
             p.x += fs.flingVx * damp * dt;
             p.y += fs.flingVy * damp * dt;
-            p.heading += (24.0 * (1 - prog * 0.72)) * dt;
-            p.bank = Math.sin(fs.timer * 18) * (1 - prog);
-            if (Math.random() < 0.65) {
+            p.heading += (26.0 * (1 - prog * 0.68)) * dt;
+            p.bank = Math.sin(fs.timer * 18) * (1 - prog * 0.85);
+            if (Math.random() < 0.85) {
               pushParticle({
                 kind: 'smoke', variant: 0,
                 x: p.x, y: p.y, plane: p.plane,
-                vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30,
-                life: 0.45, maxLife: 0.45, size: 16, grow: 1.4, color: '#cbd5e1'
+                vx: (Math.random() - 0.5) * 45, vy: (Math.random() - 0.5) * 45,
+                life: 0.52, maxLife: 0.52, size: 18, grow: 1.5, color: '#cbd5e1'
               });
             }
             if (fs.timer >= fsCfg.flingDurationSec) {
@@ -7606,7 +7615,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const _cmMov = p.cardMods || null;
             const turnRate = 10 * (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0));
             p.heading += diff * Math.min(1, dt * turnRate);
-            p.bank += (Math.max(-1, Math.min(1, diff * 1.8)) - p.bank) * Math.min(1, dt * 10);
+            const rawTargetBank = Math.max(-1, Math.min(1, diff * 3.4));
+            const bankRate = Math.abs(rawTargetBank) > Math.abs(p.bank) ? 16.0 : 4.4;
+            p.bank += (rawTargetBank - p.bank) * Math.min(1, dt * bankRate);
 
             const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
             const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
@@ -7623,7 +7634,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const cruiseSpeed = speed * altSpdMult * (p.abActive ? abSpd : 0.42);
             p.x += Math.cos(p.heading) * cruiseSpeed * dt;
             p.y += Math.sin(p.heading) * cruiseSpeed * dt;
-            p.bank *= Math.pow(0.01, dt);
+            p.bank *= Math.pow(0.04, dt);
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.42 * (_ac.abFuelMult || 1.0));
           }
           if (state.roeWarnCd > 0) state.roeWarnCd = Math.max(0, state.roeWarnCd - dt);
@@ -12213,7 +12224,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         // High-Contrast Weakspot Glint Star & Rippling Domino AoE Shockwaves / Lightning Arcs
         if (state.mode === 'playing') {
-          drawWeakspotGlintWorld(ctx, weakspotGlint, state.time, computeAngelsLayerVisibility(altCam.camAlt, p.superActive));
+          drawWeakspotGlintWorld(
+            ctx,
+            weakspotGlint,
+            state.time,
+            computeAngelsLayerVisibility(altCam.camAlt, p.superActive),
+            { isTouch: isMobileTouchViewport() && !gpFrame.connected }
+          );
         }
         // Pit-style Soft Restricted-Airspace Perimeter (world-space crimson exterior haze + marching dashed border)
         const _dfVis = getDevFlags();
@@ -12895,17 +12912,64 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state && state.mode === 'catshot') { triggerCatapultShot(); return; }
         if (!state || state.mode !== 'playing') return;
 
-        // Touch pointers: left virtual flight stick + 64px jet-tap swap (preserving opt-in right Gun D-Pad when enabled!)
+        // Touch pointers: direct Weakspot Glint tap-crit (multi-touch safe!) + 64px jet-tap swap + left virtual flight stick
         if (e.pointerType === 'touch') {
+          const p = state.player;
+          const tapWorldX = state.camX + (e.clientX - viewW * 0.5) / camZoom;
+          const tapWorldY = state.camY + (e.clientY - viewH * 0.5) / camZoom;
+          const angelsVis = computeAngelsLayerVisibility(altCam.camAlt, p.superActive);
+          if (evaluateWeakspotGlintTouchTap(weakspotGlint, { tapWorldX, tapWorldY, camZoom, angelsVis })) {
+            const tgt = weakspotGlint.active && weakspotGlint.active.target;
+            const tapBaseDmg = Math.max(220, (16 + ((p.weapons && p.weapons.vulcan) || 1) * 4) * 14);
+            const glintPop = triggerWeakspotGlintPop(weakspotGlint, state.enemies, {
+              baseCritDmg: tapBaseDmg,
+              camX: state.camX,
+              viewW: viewW / camZoom
+            });
+            if (glintPop && tgt) {
+              const muzX = p.x + Math.cos(p.heading) * 22;
+              const muzY = p.y + Math.sin(p.heading) * 22;
+              let hitX = glintPop.originX;
+              let hitY = glintPop.originY;
+              if (tgt.isMultiPartBear && tgt.bearSys && !tgt.bearSys.enraged) {
+                const tur = findClosestLivingBearTurret(tgt, tapWorldX, tapWorldY, Infinity);
+                if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToBearAt(tgt, glintPop.originDmg, hitX, hitY, 24, 'gun', tur); }
+                else applyDamageToBearAt(tgt, glintPop.originDmg, hitX, hitY, 16, 'gun', null);
+              } else if (tgt.isMultiPartSokol && tgt.sokolSys && !tgt.sokolSys.enraged) {
+                const tur = findNearestAliveSokolTurret(tgt, tapWorldX, tapWorldY, Infinity);
+                if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToSokolAt(tgt, glintPop.originDmg, hitX, hitY, 24, 'gun', tur); }
+                else applyDamageToSokolAt(tgt, glintPop.originDmg, hitX, hitY, 16, 'gun', null);
+              } else {
+                damageEnemy(tgt, glintPop.originDmg);
+              }
+              pushTracer({ x1: muzX, y1: muzY, x2: hitX, y2: hitY, plane: glintPop.plane, color: '#fef08a', width: 3.4, glow: 0.85, life: 0.14, maxLife: 0.14, vfxStyle: 'vulcan_crit' });
+              AudioFX.glintDetonate(0, glintPop.pan);
+              state.screenShake = Math.max(state.screenShake, 11);
+              spawnRing(hitX, hitY, '#fef08a', 10, 125, glintPop.plane);
+              addFloatingText(hitX, hitY - 26, '★ GLINT CRIT! ★', '#fef08a', 13);
+              for (let gp = 0; gp < 14; gp++) {
+                const ga = (Math.PI * 2 * gp) / 14 + Math.random() * 0.25;
+                const gs = 140 + Math.random() * 210;
+                pushParticle({
+                  x: hitX, y: hitY, plane: glintPop.plane,
+                  vx: Math.cos(ga) * gs, vy: Math.sin(ga) * gs,
+                  life: 0.34, maxLife: 0.34, size: 4.2,
+                  color: gp % 2 === 0 ? '#fef08a' : '#38bdf8'
+                });
+              }
+              if (hasPixi()) {
+                pixiVfx.spawnBurst({ kind: 'flash', x: hitX, y: hitY, plane: glintPop.plane, color: '#fef08a', radius: 95, life: 0.30 });
+              }
+            }
+            // Return cleanly without disturbing left-thumb virtual flight stick!
+            return;
+          }
+
           if (!mobileGunPadEnabled) {
             manualAim.resetToAuto();
           }
           canvas.classList.remove('manual-aim-cursor');
-          const jetScreenX = W * 0.5 + (state.player.x - state.camX);
-          const jetScreenY = H * 0.5 + (state.player.y - state.camY);
-          const tapX = e.clientX / camZoom;
-          const tapY = e.clientY / camZoom;
-          if (Math.hypot(tapX - jetScreenX, tapY - jetScreenY) < 64 / camZoom) {
+          if (Math.hypot(tapWorldX - p.x, tapWorldY - p.y) < 64 / camZoom) {
             swapPlane();
             return;
           }

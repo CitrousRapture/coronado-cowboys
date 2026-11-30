@@ -19,6 +19,7 @@ export const WEAKSPOT_GLINT_CFG = Object.freeze({
   peakSec: 0.75,
   graceAfterSec: 0.18,
   pipperHitRadiusPx: 62,
+  touchTapRadiusPx: 74,
   noseConeRad: 0.18,
   hitstopSec: 0.045,
   chainMaxHops: 7,
@@ -154,6 +155,26 @@ export function evaluateWeakspotGlintShot(glintState, {
   const angToTarget = Math.atan2(target.y - playerY, target.x - playerX);
   const diff = Math.abs(normAngleDiff(angToTarget, playerHeading));
   return diff <= WEAKSPOT_GLINT_CFG.noseConeRad;
+}
+
+/**
+ * Evaluates whether a mobile/touch tap directly struck the active Weakspot Glint
+ * during its open hittable window (using generous touch-friendly screen/world hit radius).
+ */
+export function evaluateWeakspotGlintTouchTap(glintState, {
+  tapWorldX = 0,
+  tapWorldY = 0,
+  camZoom = 1,
+  angelsVis = 1
+} = {}) {
+  if (!isWeakspotGlintHittable(glintState)) return false;
+  const act = glintState.active;
+  if (!act || !act.target || act.target.hp <= 0) return false;
+  // Never allow tapping an Angels 20 glint that is fully occluded while down at Hard Deck
+  if (act.plane === 1 && angelsVis <= 0.01) return false;
+  const safeZoom = Math.max(0.35, Number(camZoom) || 1);
+  const hitRadiusWorld = (WEAKSPOT_GLINT_CFG.touchTapRadiusPx / safeZoom) + (act.target.r || act.target.radius || 18);
+  return Math.hypot(tapWorldX - act.target.x, tapWorldY - act.target.y) <= hitRadiusWorld;
 }
 
 /**
@@ -384,7 +405,7 @@ export function stepWeakspotGlintState(glintState, dt, {
  * Draws the high-contrast Weakspot Glint star + contracting diamond lock gate
  * and the rippling domino AoE shockwaves + lightning arcs in world space.
  */
-export function drawWeakspotGlintWorld(ctx, glintState, time = 0, angelsVis = 1.0) {
+export function drawWeakspotGlintWorld(ctx, glintState, time = 0, angelsVis = 1.0, { isTouch = false } = {}) {
   if (!ctx || !glintState) return;
 
   // 1. Rippling AoE Shockwave Rings & Jagged Plasma Lightning Arcs
@@ -535,15 +556,33 @@ export function drawWeakspotGlintWorld(ctx, glintState, time = 0, angelsVis = 1.
     ctx.restore();
   }
 
+  // Mobile touch affordance: subtle pulsing circular tap target around the blazing star
+  if (isTouch) {
+    const tapRingR = diaR + 13 + Math.sin(time * 18) * 3;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([7, 6]);
+    ctx.lineDashOffset = -time * 28;
+    ctx.beginPath();
+    ctx.arc(0, 0, tapRingR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   // Crisp subtle micro-tag above peak glint
   if (!inGrace) {
+    const tag = isTouch ? 'TAP CRIT' : 'CRIT';
+    const tagY = isTouch ? (-diaR - 20) : (-diaR - 8);
     ctx.font = '900 8.5px Orbitron, sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#090d1a';
-    ctx.strokeText('CRIT', 0, -diaR - 8);
+    ctx.strokeText(tag, 0, tagY);
     ctx.fillStyle = '#fef08a';
-    ctx.fillText('CRIT', 0, -diaR - 8);
+    ctx.fillText(tag, 0, tagY);
   }
 
   ctx.restore();

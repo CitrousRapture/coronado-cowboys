@@ -24,12 +24,16 @@ test('computeBankTransform25D foreshortens wingspan symmetrically and flips rais
 
   assert.equal(level.scaleX, 1);
   assert.equal(level.skewY, 0);
+  assert.equal(level.shiftX, 0);
   assert.equal(level.highlightAlpha, 0);
+  assert.equal(level.specularAlpha, 0);
 
-  assert.ok(bankRight.scaleX < 0.94 && bankRight.scaleX > 0.72, `2.5D cosine foreshortening (got ${bankRight.scaleX})`);
+  assert.ok(bankRight.scaleX < 0.62 && bankRight.scaleX >= 0.42, `maxed 2.5D cosine foreshortening (got ${bankRight.scaleX})`);
   assert.equal(bankLeft.scaleX, bankRight.scaleX, 'left and right bank foreshorten symmetrically');
   assert.equal(bankLeft.skewY, -bankRight.skewY, 'perspective skew mirrors symmetrically');
+  assert.equal(bankLeft.shiftX, -bankRight.shiftX, '3D roll shift mirrors symmetrically');
   assert.equal(bankRight.raisedSide, -1, 'right bank lifts port (-X) wing into sunlight');
   assert.equal(bankLeft.raisedSide, 1, 'left bank lifts starboard (+X) wing into sunlight');
+  assert.ok(bankRight.specularAlpha > 0.35, 'strong moving specular highlight ridge during hard bank');
   assert.ok(bankRight.shadowAlpha > bankRight.highlightAlpha, 'dipped wing shadow reads deeper than sunlit rim');
 });

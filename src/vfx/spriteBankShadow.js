@@ -102,7 +102,22 @@ export function computeAltitudeShadowStyle({
 }
 
 /**
- * Computes continuous 2.5D roll foreshortening, perspective wing skew, and
+ * Tunable 2.5D roll banking profile (currently maxed out for live feel testing;
+ * easy to dial back by reducing maxRollRad / maxSkewY / lighting alphas).
+ */
+export const BANK_25D_CFG = Object.freeze({
+  maxRollRad: 1.12,            // ~64 deg knife-edge combat bank (cos = 0.435!)
+  minScaleX: 0.42,             // dramatic wingspan foreshortening at full bank
+  maxSkewY: 0.30,              // bold perspective wing-sweep tilt
+  maxShiftX: 4.5,              // subtle 3D pivot offset toward dipped wing
+  maxHighlightAlpha: 0.72,     // strong sunlit raised wing gleam
+  specularRidgeAlpha: 0.52,    // moving 3D fuselage spine specular highlight
+  maxShadowAlpha: 0.78,        // deep cast shadow on dipped wing
+  wingtipStreakThreshold: 0.30 // high-G wingtip condensation streaks on hard banks
+});
+
+/**
+ * Computes continuous 2.5D roll foreshortening, perspective wing skew, lateral shift, and
  * directional lighting intensities from normalized bank [-1..+1].
  * Negative bank = rolling left (port wing dips, starboard wing lifts into sun).
  * Positive bank = rolling right (starboard wing dips, port wing lifts into sun).
@@ -110,17 +125,21 @@ export function computeAltitudeShadowStyle({
 export function computeBankTransform25D(bank = 0) {
   const b = Math.max(-1, Math.min(1, Number(bank) || 0));
   const absB = Math.abs(b);
-  const rollRad = absB * 0.78; // up to ~45 deg visual bank
-  const scaleX = Number((0.70 + 0.30 * Math.cos(rollRad)).toFixed(4));
-  const skewY = Number((b * 0.115).toFixed(4));
-  const highlightAlpha = Number((absB * 0.34).toFixed(4));
-  const shadowAlpha = Number((absB * 0.44).toFixed(4));
+  const rollRad = absB * BANK_25D_CFG.maxRollRad;
+  const scaleX = Number(Math.max(BANK_25D_CFG.minScaleX, Math.cos(rollRad)).toFixed(4));
+  const skewY = Number((b * BANK_25D_CFG.maxSkewY).toFixed(4));
+  const shiftX = Number((b * BANK_25D_CFG.maxShiftX).toFixed(4));
+  const highlightAlpha = Number((absB * BANK_25D_CFG.maxHighlightAlpha).toFixed(4));
+  const specularAlpha = Number((absB * BANK_25D_CFG.specularRidgeAlpha).toFixed(4));
+  const shadowAlpha = Number((absB * BANK_25D_CFG.maxShadowAlpha).toFixed(4));
   return {
     bank: b,
     absBank: absB,
     scaleX,
     skewY,
+    shiftX,
     highlightAlpha,
+    specularAlpha,
     shadowAlpha,
     raisedSide: b >= 0 ? -1 : 1
   };
@@ -158,8 +177,9 @@ export function drawSpriteSilhouetteShadow(ctx, img, {
 }
 
 /**
- * Draws an aircraft sprite with continuous 2.5D roll foreshortening, subtle perspective skew,
- * and silhouette-clipped directional wing lighting (raised wing sunlit, dipped wing shaded).
+ * Draws an aircraft sprite with maxed-out continuous 2.5D roll foreshortening, perspective skew,
+ * cylindrical fuselage specular lighting, raised-wing sun rim, deep dipped-wing shadow,
+ * and subtle high-G wingtip condensation ribbons on hard turns.
  * Assumes caller has already translated to (x, y), rotated, and scaled by base scale * rollScaleX.
  */
 export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, { isNightOps = false } = {}) {
@@ -168,11 +188,12 @@ export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, { isNightOps 
 
   ctx.save();
   if (b25.absBank >= 0.015) {
+    if (b25.shiftX) ctx.translate(b25.shiftX, 0);
     ctx.transform(b25.scaleX, b25.skewY, 0, 1, 0, 0);
   }
 
   // Fast path when wings are nearly level
-  if (b25.absBank < 0.06) {
+  if (b25.absBank < 0.05) {
     ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
     ctx.restore();
     return;
@@ -195,31 +216,80 @@ export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, { isNightOps 
   // Scale full source image cleanly into scratch rect (never crops >256px sprites!)
   sg.drawImage(img, 0, 0, nw, nh, 0, 0, dw, dh);
 
-  // Silhouette-clipped directional roll lighting across the wingspan!
+  // Silhouette-clipped 3D cylindrical + directional wing roll lighting!
   sg.globalCompositeOperation = 'source-atop';
   const leftLit = b25.raisedSide < 0;
   const grad = sg.createLinearGradient(0, 0, dw, 0);
-  const litRgb = isNightOps ? '186, 224, 255' : '255, 250, 226';
-  const shdRgb = isNightOps ? '2, 6, 20' : '4, 14, 34';
-  const litStop = `rgba(${litRgb}, ${(b25.highlightAlpha * (isNightOps ? 0.72 : 1.0)).toFixed(3)})`;
-  const midStop = 'rgba(0, 0, 0, 0)';
-  const shdStop = `rgba(${shdRgb}, ${b25.shadowAlpha.toFixed(3)})`;
+  const litRgb = isNightOps ? '186, 224, 255' : '255, 251, 226';
+  const specRgb = isNightOps ? '224, 242, 254' : '255, 255, 255';
+  const shdRgb = isNightOps ? '2, 6, 18' : '4, 12, 30';
+  const nightLitScale = isNightOps ? 0.72 : 1.0;
 
+  const rimAlpha = Math.min(0.82, b25.highlightAlpha * nightLitScale);
+  const specAlpha = Math.min(0.68, b25.specularAlpha * nightLitScale);
+  const midLitAlpha = rimAlpha * 0.38;
+  const shdAlpha = Math.min(0.84, b25.shadowAlpha);
+  const deepShdAlpha = Math.min(0.90, shdAlpha * 1.12);
+
+  // Moving metallic specular ridge slides across the fuselage spine as the jet rolls
+  const ridgeShift = b25.absBank * 0.14;
   if (leftLit) {
-    grad.addColorStop(0.0, litStop);
-    grad.addColorStop(0.46, midStop);
-    grad.addColorStop(0.56, midStop);
-    grad.addColorStop(1.0, shdStop);
+    const ridge = Math.max(0.16, 0.36 - ridgeShift);
+    grad.addColorStop(0.0, `rgba(${litRgb}, ${rimAlpha.toFixed(3)})`);
+    grad.addColorStop(Math.max(0.08, ridge - 0.08), `rgba(${litRgb}, ${midLitAlpha.toFixed(3)})`);
+    grad.addColorStop(ridge, `rgba(${specRgb}, ${specAlpha.toFixed(3)})`);
+    grad.addColorStop(Math.min(0.56, ridge + 0.11), 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(0.66, `rgba(${shdRgb}, ${(shdAlpha * 0.56).toFixed(3)})`);
+    grad.addColorStop(1.0, `rgba(${shdRgb}, ${deepShdAlpha.toFixed(3)})`);
   } else {
-    grad.addColorStop(0.0, shdStop);
-    grad.addColorStop(0.44, midStop);
-    grad.addColorStop(0.54, midStop);
-    grad.addColorStop(1.0, litStop);
+    const ridge = Math.min(0.84, 0.64 + ridgeShift);
+    grad.addColorStop(0.0, `rgba(${shdRgb}, ${deepShdAlpha.toFixed(3)})`);
+    grad.addColorStop(0.34, `rgba(${shdRgb}, ${(shdAlpha * 0.56).toFixed(3)})`);
+    grad.addColorStop(Math.max(0.44, ridge - 0.11), 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(ridge, `rgba(${specRgb}, ${specAlpha.toFixed(3)})`);
+    grad.addColorStop(Math.min(0.92, ridge + 0.08), `rgba(${litRgb}, ${midLitAlpha.toFixed(3)})`);
+    grad.addColorStop(1.0, `rgba(${litRgb}, ${rimAlpha.toFixed(3)})`);
   }
   sg.fillStyle = grad;
   sg.fillRect(0, 0, dw, dh);
   sg.restore();
 
   ctx.drawImage(sc, 0, 0, dw, dh, -w * 0.5, -h * 0.5, w, h);
+
+  // High-G banking wingtip condensation ribbons anchored cleanly aft of the wingtips with soft fade-out
+  if (b25.absBank > BANK_25D_CFG.wingtipStreakThreshold) {
+    const gIntensity = Math.min(1, (b25.absBank - BANK_25D_CFG.wingtipStreakThreshold) / (1 - BANK_25D_CFG.wingtipStreakThreshold));
+    const raisedX = b25.raisedSide * w * 0.36;
+    const dippedX = -raisedX;
+    const yStart = h * 0.24;
+    const trailLen = 18 + gIntensity * 28;
+
+    ctx.lineCap = 'round';
+    // Raised sunlit wingtip vapor ribbon (soft fade from wingtip trailing edge aft)
+    const rGrad = ctx.createLinearGradient(raisedX, yStart, raisedX, yStart + trailLen);
+    const rAlpha = (0.24 + gIntensity * 0.44).toFixed(3);
+    rGrad.addColorStop(0, isNightOps ? `rgba(186, 230, 253, ${rAlpha})` : `rgba(255, 253, 240, ${rAlpha})`);
+    rGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.strokeStyle = rGrad;
+    ctx.lineWidth = 1.6 + gIntensity * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(raisedX, yStart);
+    ctx.lineTo(raisedX, yStart + trailLen);
+    ctx.stroke();
+
+    // Dipped shaded wingtip vapor ribbon (cooler & subtler fade)
+    const dGrad = ctx.createLinearGradient(dippedX, yStart + 2, dippedX, yStart + 2 + trailLen * 0.78);
+    const dAlpha = (0.14 + gIntensity * 0.26).toFixed(3);
+    dGrad.addColorStop(0, `rgba(148, 197, 255, ${dAlpha})`);
+    dGrad.addColorStop(1, 'rgba(148, 197, 255, 0)');
+    ctx.strokeStyle = dGrad;
+    ctx.lineWidth = 1.2 + gIntensity * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(dippedX, yStart + 2);
+    ctx.lineTo(dippedX, yStart + 2 + trailLen * 0.78);
+    ctx.stroke();
+  }
+
   ctx.restore();
 }
+
