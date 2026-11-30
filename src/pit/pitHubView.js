@@ -684,12 +684,13 @@ export function createPitHubController({
     const spinBtn = getEl('pitForgeSpinBtn');
     if (spinBtn) spinBtn.addEventListener('click', () => runDustForgeSpin());
 
-    let selectedModeId = 'duel_1v1';
+    let selectedModeId = 'ffa_4';
     const arenaCtrl = createPitArenaController({
       getVault: () => vault,
       saveVault: (v) => { vault = v; persist(); },
       audio,
-      onReturnToHub: () => openPitHub('binder')
+      onReturnToHub: () => openPitHub('binder'),
+      onRematchRoom: (room) => launchOnlineWsRoom(room.serverUrl, room.roomCode, room.modeId)
     });
 
     function syncModeFormatBar() {
@@ -773,7 +774,9 @@ export function createPitHubController({
       if (urlInput && !serverUrlOverride) urlInput.value = serverUrl;
       try { localStorage.setItem('cc_pit_server_url', serverUrl); } catch (_) {}
       const roomCode = (roomCodeOverride || (codeInput ? codeInput.value : 'ONLINE-1')).trim();
-      const modeId = modeOverride || selectedModeId;
+      const rawMode = modeOverride || selectedModeId;
+      // Keep live online testing focused on 2 to 4 players (1V1 Duel or 4-Jet Scramble)
+      const modeId = (rawMode === 'duel_1v1' || rawMode === 'ffa_4') ? rawMode : 'ffa_4';
       const baseCard = getActiveDuelCard(vault);
       const customCallsign = pilotSession && pilotSession.pilot && pilotSession.pilot.callsign;
       const localCard = customCallsign ? { ...baseCard, callsign: customCallsign } : baseCard;

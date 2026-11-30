@@ -738,7 +738,7 @@
             <!-- ONLINE WEBSOCKET ROOM (AUTHORITATIVE SERVER) -->
             <div class="rounded-xl p-3.5 bg-slate-950/90 border border-rose-500/55 space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <div class="font-arcade text-[11px] font-black text-rose-300 tracking-wider">✦ ONLINE ROOM (WEBSOCKET SERVER • UP TO 16 JETS)</div>
+                <div class="font-arcade text-[11px] font-black text-rose-300 tracking-wider">✦ ONLINE ROOM (2–4 LIVE PLAYERS • TEST BUILD)</div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <input id="pitWsServerInput" type="text" value="wss://coronado-cowboys-pit-server.onrender.com" placeholder="wss://coronado-cowboys-pit-server.onrender.com" class="sm:col-span-6 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-600 font-arcade text-[10px] text-sky-200 outline-none" />
@@ -747,7 +747,7 @@
                   CONNECT ▶
                 </button>
               </div>
-              <div class="text-[10px] text-slate-400">Defaulting to the live Render Pit Server. Share a room code (or Copy Invite inside the lobby) to fly together!</div>
+              <div class="text-[10px] text-slate-400">Online rooms run 1V1 Duel or 4-Jet Scramble on your Render server (8/16/4v4 available in Solo AI).</div>
             </div>
 
             <!-- LOCAL 2-TAB HUMAN PVP -->
@@ -894,7 +894,10 @@
 
       <!-- Center Match Clock, Alive/Team Pill & Storm Phase -->
       <div class="cockpit-panel rounded-xl px-3.5 py-1.5 text-center border-rose-400/55">
-        <div id="pitHudAliveCount" class="font-arcade text-[8px] font-black text-sky-300 tracking-widest">1V1 DUEL • ALIVE 2/2</div>
+        <div class="flex items-center justify-center gap-2">
+          <span id="pitHudAliveCount" class="font-arcade text-[8px] font-black text-sky-300 tracking-widest">1V1 DUEL • ALIVE 2/2</span>
+          <span id="pitHudPing" class="hidden font-arcade text-[7.5px] font-black px-1.5 py-0.5 rounded bg-slate-900/90 border border-emerald-500/50 text-emerald-300 tabular-nums">PING --ms</span>
+        </div>
         <div class="flex items-center justify-center gap-2 font-arcade text-[10px] font-black mt-0.5">
           <span id="pitHudClock" class="text-white tabular-nums">0:00</span>
           <span class="text-slate-500">•</span>

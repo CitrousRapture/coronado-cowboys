@@ -204,6 +204,9 @@ export function createWebSocketRoomTransport({
   let endCb = null;
   let statusCb = null;
   let errCb = null;
+  let pingCb = null;
+  let pingMs = null;
+  let pingTimer = null;
   let closed = false;
   let hasOpenedOnce = false;
   let attempt = 0;
@@ -219,6 +222,17 @@ export function createWebSocketRoomTransport({
     if (ws && ws.readyState === 1) {
       try { ws.send(JSON.stringify(obj)); } catch (_) {}
     }
+  };
+
+  const stopPingLoop = () => {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+  };
+
+  const startPingLoop = () => {
+    stopPingLoop();
+    const firePing = () => send({ type: 'ping', t: Date.now() });
+    firePing();
+    pingTimer = setInterval(firePing, 2500);
   };
 
   const pokeHealthEndpoint = () => {
@@ -258,12 +272,18 @@ export function createWebSocketRoomTransport({
         if (closed) { try { ws.close(); } catch (_) {} return; }
         settled = true;
         hasOpenedOnce = true;
+        startPingLoop();
         send({ type: 'join_room', roomCode: cleanCode, modeId, card: localCard });
       };
       ws.onmessage = (ev) => {
         let msg;
         try { msg = JSON.parse(ev.data); } catch (_) { return; }
         if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'pong' && typeof msg.t === 'number') {
+          pingMs = Math.max(1, Math.round(Date.now() - msg.t));
+          if (pingCb) pingCb(pingMs);
+          return;
+        }
         if (msg.type === 'room_lobby') {
           localPlayerId = msg.yourPlayerId || localPlayerId;
           if (lobbyCb) lobbyCb(msg);
@@ -292,6 +312,7 @@ export function createWebSocketRoomTransport({
         scheduleRetry();
       };
       ws.onclose = () => {
+        stopPingLoop();
         if (closed) return;
         if (!hasOpenedOnce && !settled) {
           settled = true;
@@ -315,6 +336,7 @@ export function createWebSocketRoomTransport({
     kind: 'websocket',
     role: 'remote_client',
     get localPlayerId() { return localPlayerId; },
+    get pingMs() { return pingMs; },
     serverUrl: normalizedUrl,
     modeId,
     roomCode: cleanCode,
@@ -329,6 +351,10 @@ export function createWebSocketRoomTransport({
     onMatchReady(cb) { readyCb = cb; },
     onSnapshot(cb) { snapCb = cb; },
     onMatchEnd(cb) { endCb = cb; },
+    onPing(cb) {
+      pingCb = cb;
+      if (pingMs !== null) cb(pingMs);
+    },
     onStatus(cb) {
       statusCb = cb;
       if (lastStatusMsg && !hasOpenedOnce) cb(lastStatusMsg);
@@ -336,6 +362,7 @@ export function createWebSocketRoomTransport({
     onError(cb) { errCb = cb; },
     close() {
       closed = true;
+      stopPingLoop();
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
       if (ws) { try { ws.close(); } catch (_) {} ws = null; }
     }

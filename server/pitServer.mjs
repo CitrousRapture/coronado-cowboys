@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { getPitModeConfig } from '../src/pit/pitStormSystem.js';
 import { pickAiOpponentCard, computeAiPilotInput } from '../src/pit/pitCombatBalance.js';
 import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
+import { buildLeanPitSnapshot } from '../src/pit/pitNetSmooth.js';
 import { createPitStore } from './pitStore.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -202,11 +203,7 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
 
       stepPitMatch(room.state, inputs, dt);
 
-      const snapshot = {
-        ...room.state,
-        // Keep snapshots crisp over the wire by trimming long particle bursts
-        particles: room.state.particles.slice(-70)
-      };
+      const snapshot = buildLeanPitSnapshot(room.state);
       for (const c of room.clients) {
         sendJson(c, { type: 'snapshot', snapshot });
       }
@@ -441,6 +438,11 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
         try { msg = JSON.parse(m.text); } catch (_) { continue; }
         if (!msg || typeof msg !== 'object') continue;
 
+        if (msg.type === 'ping') {
+          sendJson(client, { type: 'pong', t: Number(msg.t) || Date.now() });
+          continue;
+        }
+
         if (msg.type === 'join_room') {
           const code = String(msg.roomCode || 'ONLINE-1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'ONLINE-1';
           const modeId = getPitModeConfig(msg.modeId).id;
@@ -448,6 +450,11 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
           if (!room) {
             room = { code, modeId, clients: [], hostPlayerId: 'p1', state: null, tickInterval: null };
             rooms.set(code, room);
+          } else if (room.state && room.state.status === 'finished') {
+            // Reset finished room cleanly so returning testers can launch a rematch immediately
+            stopRoomLoop(room);
+            room.state = null;
+            if (room.clients.length === 0) room.modeId = modeId;
           }
           const cfg = getPitModeConfig(room.modeId);
           if (room.state && room.state.status === 'active') {
