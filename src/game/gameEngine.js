@@ -11790,6 +11790,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             _shakeX += state.camKickX || 0;
             _shakeY += state.camKickY || 0;
           }
+          if (altCam && altCam.verticalKickPx) {
+            _shakeY += altCam.verticalKickPx;
+          }
         }
 
         ctx.save();

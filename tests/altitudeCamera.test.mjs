@@ -103,3 +103,21 @@ test('computeAngelsLayerVisibility completely hides Angels 20 on Hard Deck and f
   assert.equal(computeAngelsLayerVisibility(1.0, false), 1, 'fully visible at Angels 20');
   assert.equal(computeAngelsLayerVisibility(0.0, true), 1, 'Mach 2 Super State keeps Angels 20 visible');
 });
+
+test('stepAltitudeCameraState triggers opposing vertical camera kicks on Cloud Plunge vs Sunbreak and decays smoothly', () => {
+  const cam = createAltitudeCameraState(1);
+  let sawDiveKick = false;
+  for (let i = 0; i < 60; i++) {
+    stepAltitudeCameraState(cam, 1 / 60, { targetPlane: 0, isFlightActive: true });
+    if (cam.verticalKickPx > 8) sawDiveKick = true;
+  }
+  assert.equal(sawDiveKick, true, 'crossing down into Hard Deck triggers positive downward drop kick');
+  assert.ok(Math.abs(cam.verticalKickPx) < 1.5, 'vertical kick decays smoothly back near 0');
+
+  let sawClimbKick = false;
+  for (let i = 0; i < 60; i++) {
+    stepAltitudeCameraState(cam, 1 / 60, { targetPlane: 1, isFlightActive: true });
+    if (cam.verticalKickPx < -8) sawClimbKick = true;
+  }
+  assert.equal(sawClimbKick, true, 'crossing up into Angels 20 triggers negative upward lift kick');
+});

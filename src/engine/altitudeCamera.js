@@ -51,7 +51,8 @@ export function createAltitudeCameraState(initialPlane = 1, { onDeck = false, is
     deckWeight: deckW,
     zoomMult: startZoom,
     cloudPunchAlpha: 0,
-    cloudPunchDir: 0
+    cloudPunchDir: 0,
+    verticalKickPx: 0
   };
 }
 
@@ -150,18 +151,23 @@ export function stepAltitudeCameraState(camState, dt, {
   camState.camAlt += (desiredAlt - camState.camAlt) * altAlpha;
   if (Math.abs(desiredAlt - camState.camAlt) < 0.001) camState.camAlt = desiredAlt;
 
-  // Trigger rich volumetric cloud-punch rush whenever the camera punches through the 0.5 cloud ceiling
+  // Trigger directional cloud-punch shader & camera vertical lift/drop kick when crossing the 0.5 cloud ceiling
   if (isFlightActive && !superActive) {
     const crossedDown = camState.prevCamAlt >= 0.5 && camState.camAlt < 0.5;
     const crossedUp = camState.prevCamAlt <= 0.5 && camState.camAlt > 0.5;
     if (crossedDown || crossedUp) {
       camState.cloudPunchAlpha = 1.0;
       camState.cloudPunchDir = crossedDown ? -1 : 1;
+      camState.verticalKickPx = crossedDown ? 15 : -15;
     }
   }
 
   if (camState.cloudPunchAlpha > 0) {
     camState.cloudPunchAlpha = Math.max(0, camState.cloudPunchAlpha - safeDt * ALTITUDE_CAMERA_CFG.cloudPunchDecayRate);
+  }
+  if (camState.verticalKickPx) {
+    camState.verticalKickPx *= Math.exp(-8.5 * safeDt);
+    if (Math.abs(camState.verticalKickPx) < 0.15) camState.verticalKickPx = 0;
   }
 
   const targetZoom = isFlightActive
@@ -288,8 +294,14 @@ export function drawAltitudeAtmosphereGrade(ctx, w, h, camAlt = 1, superActive =
 }
 
 /**
- * Renders layered volumetric cumulus billows + radial Mach streaks rushing across the
- * cockpit lens as the camera punches through the cloud ceiling.
+ * Renders distinct directional altitude-transition shaders across the cockpit lens:
+ * - UP (dir > 0, "SUNBREAK"): warm solar-gold/azure sky-break exposure lift, upper-third
+ *   anamorphic sunbreak flare, shrinking/falling-away clouds, downward-streaming side climb
+ *   ribbons, and a sliding upward ▲▲ ANGELS 20 peripheral chevron.
+ * - DOWN (dir < 0, "CLOUD PLUNGE"): cool deep ocean teal-indigo corner tunnel vignette,
+ *   massively swelling cumulus billows rushing outward past corners, expanding vapor shock ring,
+ *   outward canopy sea-mist streaks, and a sliding downward ▼▼ HARD DECK peripheral chevron.
+ * Center combat lane alpha stays strictly clamped so enemy bullets and Weakspot Glints remain readable.
  */
 export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNightOps = false) {
   if (!alpha || alpha <= 0.01) return;
@@ -300,56 +312,187 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
   const cy = h * 0.5;
   const maxR = Math.hypot(cx, cy);
 
-  const rgbCore = isNightOps
-    ? '148, 175, 215'
-    : (dir > 0 ? '255, 250, 236' : '226, 240, 255');
-  const rgbRim = isNightOps
-    ? '100, 128, 176'
-    : (dir > 0 ? '253, 236, 196' : '192, 220, 248');
-
   ctx.save();
 
-  const veil = ctx.createRadialGradient(cx, cy, maxR * 0.06, cx, cy, maxR);
-  veil.addColorStop(0, `rgba(${rgbCore}, ${(ease * 0.24).toFixed(3)})`);
-  veil.addColorStop(0.52, `rgba(${rgbCore}, ${(ease * 0.42).toFixed(3)})`);
-  veil.addColorStop(1, `rgba(${rgbRim}, ${(ease * 0.68).toFixed(3)})`);
-  ctx.fillStyle = veil;
-  ctx.fillRect(0, 0, w, h);
+  if (dir > 0) {
+    // ============================================================
+    // UP -> ANGELS 20: "SUNBREAK" (Warm Solar Gold & Open-Sky Azure)
+    // ============================================================
+    const goldCore = isNightOps ? '196, 224, 255' : '255, 246, 205';
+    const skyAzure = isNightOps ? '99, 138, 224' : '56, 189, 248';
+    const solarRim = isNightOps ? '147, 197, 253' : '253, 224, 71';
 
-  const puffCount = 14;
-  for (let i = 0; i < puffCount; i++) {
-    const ang = (i / puffCount) * Math.PI * 2 + (i % 2 === 0 ? 0.11 : -0.09);
-    const seed = ((i * 73) % 17) / 17;
-    const baseDist = maxR * (0.28 + seed * 0.34);
-    const travel = dir < 0 ? (progress * maxR * 0.52) : (-progress * maxR * 0.26);
-    const dist = Math.max(maxR * 0.16, baseDist + travel);
-    const px = cx + Math.cos(ang) * dist;
-    const py = cy + Math.sin(ang) * dist;
-    const puffR = (95 + seed * 115) * (0.85 + progress * (dir < 0 ? 0.55 : -0.18));
+    // 1. Soft screen-blend solar exposure lift (center kept <= 0.08 so bullets & glints stay sharp!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const lift = ctx.createRadialGradient(cx, h * 0.24, maxR * 0.06, cx, cy, maxR);
+    lift.addColorStop(0, `rgba(${goldCore}, ${(ease * 0.16).toFixed(3)})`);
+    lift.addColorStop(0.35, `rgba(${goldCore}, ${(ease * 0.07).toFixed(3)})`);
+    lift.addColorStop(0.72, `rgba(${skyAzure}, ${(ease * 0.26).toFixed(3)})`);
+    lift.addColorStop(1, `rgba(${solarRim}, ${(ease * 0.44).toFixed(3)})`);
+    ctx.fillStyle = lift;
+    ctx.fillRect(0, 0, w, h);
 
-    const pGrad = ctx.createRadialGradient(px, py, puffR * 0.08, px, py, puffR);
-    pGrad.addColorStop(0, `rgba(${rgbCore}, ${(ease * 0.46).toFixed(3)})`);
-    pGrad.addColorStop(0.55, `rgba(${rgbRim}, ${(ease * 0.24).toFixed(3)})`);
-    pGrad.addColorStop(1, `rgba(${rgbRim}, 0)`);
-    ctx.fillStyle = pGrad;
+    // 2. Crisp Upper-Third Horizontal Anamorphic Sunbreak Lens Flare (safely above center combat)
+    const flareY = h * 0.19 - progress * 22;
+    const flareSpan = w * (0.42 + progress * 0.48);
+    const flareGrad = ctx.createLinearGradient(cx - flareSpan, flareY, cx + flareSpan, flareY);
+    flareGrad.addColorStop(0, `rgba(${skyAzure}, 0)`);
+    flareGrad.addColorStop(0.28, `rgba(${solarRim}, ${(ease * 0.42).toFixed(3)})`);
+    flareGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(ease * 0.82).toFixed(3)})`);
+    flareGrad.addColorStop(0.72, `rgba(${solarRim}, ${(ease * 0.42).toFixed(3)})`);
+    flareGrad.addColorStop(1, `rgba(${skyAzure}, 0)`);
+    ctx.fillStyle = flareGrad;
+    ctx.fillRect(cx - flareSpan, flareY - 3.5, flareSpan * 2, 7);
+
+    // Soft solar corona halo behind the anamorphic bar
+    const corR = Math.min(w, h) * (0.19 + progress * 0.08);
+    const cor = ctx.createRadialGradient(cx, flareY, 2, cx, flareY, corR);
+    cor.addColorStop(0, `rgba(255, 255, 255, ${(ease * 0.52).toFixed(3)})`);
+    cor.addColorStop(0.4, `rgba(${solarRim}, ${(ease * 0.26).toFixed(3)})`);
+    cor.addColorStop(1, `rgba(${skyAzure}, 0)`);
+    ctx.fillStyle = cor;
     ctx.beginPath();
-    ctx.arc(px, py, puffR, 0, Math.PI * 2);
+    ctx.arc(cx, flareY, corR, 0, Math.PI * 2);
     ctx.fill();
-  }
+    ctx.restore();
 
-  const streakCount = 24;
-  const spread = progress * (dir < 0 ? 170 : -110);
-  ctx.strokeStyle = `rgba(${rgbCore}, ${(ease * 0.48).toFixed(3)})`;
-  ctx.lineCap = 'round';
-  for (let i = 0; i < streakCount; i++) {
-    const ang = (i / streakCount) * Math.PI * 2 + Math.sin(time * 2.5 + i) * 0.03;
-    ctx.lineWidth = (i % 3 === 0) ? 3.0 : 1.8;
-    const r0 = Math.max(maxR * 0.24, maxR * 0.38 + spread + (i % 4) * 18);
-    const r1 = r0 + 84 + (i % 3) * 34;
+    // 3. Cloud billows shrinking & falling AWAY downward as you burst above the cloud tops
+    const puffCount = 12;
+    for (let i = 0; i < puffCount; i++) {
+      const ang = (i / puffCount) * Math.PI * 2 + 0.15;
+      const seed = ((i * 67) % 19) / 19;
+      const dist = maxR * Math.max(0.26, 0.62 - progress * 0.28) + seed * maxR * 0.14;
+      const px = cx + Math.cos(ang) * dist;
+      const py = cy + Math.sin(ang) * dist + progress * h * 0.24;
+      const puffR = (92 + seed * 85) * Math.max(0.38, 1.0 - progress * 0.52);
+
+      const pGrad = ctx.createRadialGradient(px, py, puffR * 0.1, px, py, puffR);
+      pGrad.addColorStop(0, `rgba(${goldCore}, ${(ease * 0.34).toFixed(3)})`);
+      pGrad.addColorStop(0.6, `rgba(${skyAzure}, ${(ease * 0.14).toFixed(3)})`);
+      pGrad.addColorStop(1, `rgba(${skyAzure}, 0)`);
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(px, py, puffR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Downward-streaming peripheral climb ribbons along left & right outer edges (sells upward elevator speed!)
+    const ribbonCount = 14;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < ribbonCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const seed = ((i * 53) % 13) / 13;
+      const rx = side < 0 ? (w * (0.04 + seed * 0.15)) : (w * (0.81 + seed * 0.15));
+      const ry0 = ((seed * h * 1.15) + progress * h * 0.95) % (h + 140) - 90;
+      const rLen = 75 + (i % 3) * 42;
+      ctx.strokeStyle = i % 3 === 0
+        ? `rgba(${solarRim}, ${(ease * 0.64).toFixed(3)})`
+        : `rgba(${skyAzure}, ${(ease * 0.52).toFixed(3)})`;
+      ctx.lineWidth = i % 3 === 0 ? 3.0 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry0);
+      ctx.lineTo(rx, ry0 + rLen);
+      ctx.stroke();
+    }
+
+    // 5. Peripheral Upward Altimeter Chevron (▲▲ ANGELS 20 sliding UP on right margin)
+    const chX = w - 68;
+    const chY = h * 0.56 - progress * 64;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ease * 1.25);
+    ctx.font = '900 10px Orbitron, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
+    ctx.strokeText('▲▲', chX, chY - 12);
+    ctx.fillStyle = isNightOps ? '#93c5fd' : '#fef08a';
+    ctx.fillText('▲▲', chX, chY - 12);
+    ctx.font = '900 8.5px Orbitron, sans-serif';
+    ctx.strokeText('ANGELS 20', chX, chY + 2);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText('ANGELS 20', chX, chY + 2);
+    ctx.restore();
+  } else {
+    // ============================================================
+    // DOWN -> HARD DECK: "CLOUD PLUNGE" (Cool Ocean Teal-Indigo Tunnel)
+    // ============================================================
+    const deepTeal = isNightOps ? '4, 14, 34' : '6, 42, 74';
+    const mistSilver = isNightOps ? '125, 162, 212' : '186, 230, 253';
+    const sprayCyan = isNightOps ? '56, 132, 198' : '56, 189, 248';
+
+    // 1. Deep ocean teal-indigo corner tunnel vignette (center strictly clear for combat readability!)
+    const tunnel = ctx.createRadialGradient(cx, cy, maxR * 0.24, cx, cy, maxR);
+    tunnel.addColorStop(0, `rgba(${deepTeal}, 0)`);
+    tunnel.addColorStop(0.54, `rgba(${deepTeal}, ${(ease * 0.28).toFixed(3)})`);
+    tunnel.addColorStop(1, `rgba(${deepTeal}, ${(ease * 0.68).toFixed(3)})`);
+    ctx.fillStyle = tunnel;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Expanding canopy condensation shock-ring rushing outward
+    const shockR = maxR * (0.18 + progress * 0.86);
+    ctx.save();
+    ctx.strokeStyle = `rgba(${mistSilver}, ${(ease * 0.56).toFixed(3)})`;
+    ctx.lineWidth = 3 + ease * 7;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
-    ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+    ctx.arc(cx, cy, shockR, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+
+    // 3. Dense cumulus billows SWELLING HUGE and blasting OUTWARD past the corners
+    const puffCount = 14;
+    for (let i = 0; i < puffCount; i++) {
+      const ang = (i / puffCount) * Math.PI * 2 + (i % 2 === 0 ? 0.10 : -0.08);
+      const seed = ((i * 73) % 17) / 17;
+      const dist = maxR * (0.34 + seed * 0.24 + progress * 0.58);
+      const px = cx + Math.cos(ang) * dist;
+      const py = cy + Math.sin(ang) * dist - progress * h * 0.08;
+      const puffR = (105 + seed * 115) * (0.78 + progress * 0.85);
+
+      const pGrad = ctx.createRadialGradient(px, py, puffR * 0.08, px, py, puffR);
+      pGrad.addColorStop(0, `rgba(${mistSilver}, ${(ease * 0.44).toFixed(3)})`);
+      pGrad.addColorStop(0.55, `rgba(${sprayCyan}, ${(ease * 0.22).toFixed(3)})`);
+      pGrad.addColorStop(1, `rgba(${deepTeal}, 0)`);
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(px, py, puffR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Radial outward canopy sea-mist dive streaks rushing toward screen corners
+    const streakCount = 26;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < streakCount; i++) {
+      const ang = (i / streakCount) * Math.PI * 2 + Math.sin(time * 3 + i) * 0.03;
+      const r0 = maxR * (0.30 + progress * 0.34) + (i % 4) * 16;
+      const r1 = r0 + 96 + (i % 3) * 44;
+      ctx.strokeStyle = i % 3 === 0
+        ? `rgba(${mistSilver}, ${(ease * 0.62).toFixed(3)})`
+        : `rgba(${sprayCyan}, ${(ease * 0.48).toFixed(3)})`;
+      ctx.lineWidth = i % 3 === 0 ? 3.2 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+      ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+      ctx.stroke();
+    }
+
+    // 5. Peripheral Downward Altimeter Chevron (▼▼ HARD DECK sliding DOWN on right margin)
+    const chX = w - 68;
+    const chY = h * 0.44 + progress * 64;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, ease * 1.25);
+    ctx.font = '900 8.5px Orbitron, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.94)';
+    ctx.strokeText('HARD DECK', chX, chY - 2);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('HARD DECK', chX, chY - 2);
+    ctx.font = '900 10px Orbitron, sans-serif';
+    ctx.strokeText('▼▼', chX, chY + 12);
+    ctx.fillStyle = '#5eead4';
+    ctx.fillText('▼▼', chX, chY + 12);
+    ctx.restore();
   }
 
   ctx.restore();

@@ -572,9 +572,18 @@ export function createAudioManager(options = {}) {
       });
     },
     planeSwap(toHigh) {
-      playSweepNoise(0.24, 0.24, toHigh ? 1950 : 680, toHigh ? 540 : 185, 'bandpass', 0.95, 'sfx', 0, 'pink', false, true);
-      playSubPunch(toHigh ? 110 : 145, toHigh ? 48 : 34, 0.14, 0.20, 0, false);
-      playTone(toHigh ? 240 : 560, toHigh ? 720 : 195, 0.22, 'triangle', 0.12, 'sfx', 1500, 0, false);
+      if (toHigh) {
+        // SUNBREAK (UP -> ANGELS 20): Airy high-pass whoosh opening upward + crisp sunlit harmonic shimmer
+        playSweepNoise(0.28, 0.21, 620, 5200, 'highpass', 1.15, 'sfx', 0, 'white', false, true);
+        playSubPunch(105, 58, 0.12, 0.16, 0, false);
+        playTone(310, 960, 0.24, 'triangle', 0.125, 'sfx', 3200, 0, false);
+        playChime(1318.51, 0.20, 0.085, 'sine', 0.085);
+      } else {
+        // CLOUD PLUNGE (DOWN -> HARD DECK): Muffled bassy low-pass pressure rush + deep canopy drop thump
+        playSweepNoise(0.32, 0.30, 1550, 180, 'lowpass', 1.65, 'sfx', 0, 'pink', true, true);
+        playSubPunch(175, 32, 0.26, 0.36, 0, true);
+        playTone(460, 130, 0.26, 'sawtooth', 0.12, 'sfx', 720, 0, true);
+      }
     },
     dodgeBonus() {
       playChime(659.25, 0.11, 0.09, 'triangle', 0);
