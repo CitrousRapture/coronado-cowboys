@@ -1,5 +1,7 @@
 // Coronado Cowboys — Audio Manager (BGM Soundtrack + WebAudio Arcade SFX + Volume Persistence)
 
+import { installGlobalUiButtonAudio } from './uiButtonSound.js';
+
 export const BGM_TRACKS = Object.freeze({
   menu:        'assets/level1_bgm.mp3',
   dangerzone:  'assets/bgm_danger_zone.mp3',
@@ -21,6 +23,11 @@ export const BGM_TRACKS = Object.freeze({
   sokol_boss:  'assets/bgm_sokol_boss.mp3',
   bear_victory:'assets/bgm_bear_victory.mp3',
   boss_victory:'assets/bgm_bear_victory.mp3'
+});
+
+export const UI_BUTTON_SOUNDS = Object.freeze({
+  positive: 'assets/UI_button_da.mp3',
+  negative: 'assets/UI_button_nye.mp3'
 });
 
 export const STREAK_ARPEGGIO_SCALE = Object.freeze([
@@ -272,6 +279,7 @@ export function createAudioManager(options = {}) {
     if (actx.state === 'suspended') {
       actx.resume().catch(() => {});
     }
+    decodeUiButtonSamples();
     return true;
   }
 
@@ -440,6 +448,111 @@ export function createAudioManager(options = {}) {
     osc.stop(now + dur + 0.02);
   }
 
+  // ============================================================
+  // CUSTOM UI BUTTON MP3 SAMPLES (positive: da, negative: nye)
+  // ============================================================
+  const uiBtnRawBytes = { positive: null, negative: null };
+  const uiBtnBuffers = { positive: null, negative: null };
+  const uiBtnDecoding = { positive: false, negative: false };
+  const uiBtnHtmlFallback = { positive: null, negative: null };
+  const UI_BTN_PROFILES = {
+    positive: { src: UI_BUTTON_SOUNDS.positive, gain: 0.24, offsetSec: 0.0 },
+    negative: { src: UI_BUTTON_SOUNDS.negative, gain: 0.22, offsetSec: 0.068 }
+  };
+  let _lastUiBtnSoundMs = -1e9;
+
+  function preloadUiButtonSamples() {
+    if (typeof fetch !== 'function' || typeof window === 'undefined') return;
+    for (const key of ['positive', 'negative']) {
+      const prof = UI_BTN_PROFILES[key];
+      if (typeof Audio === 'function' && !uiBtnHtmlFallback[key]) {
+        try {
+          const el = new Audio(prof.src);
+          el.preload = 'auto';
+          uiBtnHtmlFallback[key] = el;
+        } catch (_) {}
+      }
+      fetch(prof.src)
+        .then((res) => (res && res.ok ? res.arrayBuffer() : null))
+        .then((buf) => {
+          if (!buf) return;
+          uiBtnRawBytes[key] = buf;
+          if (actx) decodeUiButtonSample(key);
+        })
+        .catch(() => {});
+    }
+  }
+
+  function decodeUiButtonSample(key) {
+    if (!actx || uiBtnBuffers[key] || uiBtnDecoding[key] || !uiBtnRawBytes[key]) return;
+    uiBtnDecoding[key] = true;
+    try {
+      const copy = uiBtnRawBytes[key].slice(0);
+      actx.decodeAudioData(copy).then((decoded) => {
+        uiBtnBuffers[key] = decoded;
+        uiBtnDecoding[key] = false;
+      }).catch(() => {
+        uiBtnDecoding[key] = false;
+      });
+    } catch (_) {
+      uiBtnDecoding[key] = false;
+    }
+  }
+
+  function decodeUiButtonSamples() {
+    decodeUiButtonSample('positive');
+    decodeUiButtonSample('negative');
+  }
+
+  function playUiButtonSound(kind = 'positive', force = false) {
+    if (muted) return false;
+    const key = kind === 'negative' ? 'negative' : 'positive';
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (!force && (nowMs - _lastUiBtnSoundMs) < 55) return false;
+    _lastUiBtnSoundMs = nowMs;
+
+    const prof = UI_BTN_PROFILES[key];
+    const hasCtx = ensureContext();
+    if (hasCtx && actx && sfxBus && uiBtnBuffers[key]) {
+      try {
+        const src = actx.createBufferSource();
+        const gain = actx.createGain();
+        src.buffer = uiBtnBuffers[key];
+        gain.gain.value = prof.gain;
+        src.connect(gain);
+        gain.connect(sfxBus);
+        const startOffset = Math.min(prof.offsetSec, Math.max(0, src.buffer.duration - 0.05));
+        src.start(actx.currentTime, startOffset);
+        return true;
+      } catch (_) {}
+    }
+
+    // Immediate HTMLAudio fallback if clicked before WebAudio decode finishes
+    const htmlEl = uiBtnHtmlFallback[key];
+    if (htmlEl && typeof htmlEl.cloneNode === 'function') {
+      try {
+        const inst = htmlEl.cloneNode(true);
+        inst.volume = Math.max(0, Math.min(1, 0.72 * masterVolume * sfxVolume));
+        if (prof.offsetSec > 0) {
+          try { inst.currentTime = prof.offsetSec; } catch (_) {}
+        }
+        const p = inst.play();
+        if (p && p.catch) p.catch(() => {});
+        return true;
+      } catch (_) {}
+    }
+
+    // Headless / offline synth fallback
+    if (key === 'negative') {
+      playTone(520, 310, 0.075, 'triangle', 0.085);
+    } else {
+      playTone(880, 1240, 0.045, 'triangle', 0.075);
+    }
+    return true;
+  }
+
+  preloadUiButtonSamples();
+
   const api = {
     unlock,
     setMuted,
@@ -448,7 +561,9 @@ export function createAudioManager(options = {}) {
     setMusicVolume,
     setSfxVolume,
     getVolumes,
-    click() { playTone(880, 1240, 0.045, 'triangle', 0.075); },
+    click(force = false) { return playUiButtonSound('positive', force); },
+    clickPositive(force = false) { return playUiButtonSound('positive', force); },
+    clickNegative(force = false) { return playUiButtonSound('negative', force); },
     sampleBossBeat(dt = 0.016) {
       if (!this._bands) this._bands = new Float32Array(16);
       const bands = this._bands;
@@ -959,8 +1074,18 @@ export function createAudioManager(options = {}) {
         bgmBaseVolume = targetBaseVol;
         applyGainLevels();
       }
+    },
+    getUiButtonAudioStatus() {
+      return {
+        positiveLoaded: Boolean(uiBtnRawBytes.positive),
+        negativeLoaded: Boolean(uiBtnRawBytes.negative),
+        positiveDecoded: Boolean(uiBtnBuffers.positive),
+        negativeDecoded: Boolean(uiBtnBuffers.negative)
+      };
     }
   };
+
+  installGlobalUiButtonAudio(api);
 
   return api;
 }
