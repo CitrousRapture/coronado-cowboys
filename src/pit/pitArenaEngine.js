@@ -27,6 +27,10 @@ import {
   clampKeyboardYawSens,
   normalizeKeyboardSteerMode
 } from '../engine/keyboardSteering.js';
+import {
+  drawSpriteSilhouetteShadow,
+  drawBankedAircraftSprite
+} from '../vfx/spriteBankShadow.js';
 
 export { createPitMatchState, stepPitMatch };
 
@@ -260,19 +264,29 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
   ctx.save();
   ctx.translate(jet.x, jet.y);
 
-  // Altitude-scaled ocean drop shadow (sprite-matched silhouette when loaded)
+  // Altitude-scaled ocean drop shadow (fast cached sprite-matched silhouette)
   if (!isGhost) {
-    ctx.save();
-    ctx.translate(shadowOffX, shadowOffY);
-    ctx.rotate(jet.heading + Math.PI / 2);
     const shScale = jet.plane === 1 ? 0.88 : 0.94;
-    ctx.scale(sx * shScale, shScale);
     if (sprite) {
-      ctx.globalAlpha = jet.plane === 1 ? 0.22 : 0.42;
-      ctx.filter = 'brightness(0)';
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(sprite, -28, -28, 56, 56);
+      drawSpriteSilhouetteShadow(ctx, sprite, {
+        x: 0,
+        y: 0,
+        rotation: jet.heading + Math.PI / 2,
+        w: 56,
+        h: 56,
+        scaleX: sx,
+        scaleY: 1,
+        skewY: (jet.bank || 0) * 0.10,
+        offsetX: shadowOffX,
+        offsetY: shadowOffY,
+        shadowScale: shScale,
+        alpha: jet.plane === 1 ? 0.22 : 0.42
+      });
     } else {
+      ctx.save();
+      ctx.translate(shadowOffX, shadowOffY);
+      ctx.rotate(jet.heading + Math.PI / 2);
+      ctx.scale(sx * shScale, shScale);
       ctx.fillStyle = jet.plane === 1 ? 'rgba(2, 6, 23, 0.24)' : 'rgba(2, 6, 23, 0.44)';
       ctx.beginPath();
       ctx.moveTo(0, -24);
@@ -281,12 +295,12 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
       ctx.lineTo(-22, 8);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   ctx.rotate(jet.heading + Math.PI / 2);
-  ctx.scale(sx * altScale, altScale);
+  ctx.scale(Math.max(0.24, Math.abs(rollScaleX)) * altScale, altScale);
   if (isGhost) ctx.globalAlpha = 0.34;
 
   // Wingtip contrails / Mach vapor when sprinting
@@ -331,7 +345,7 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
       ctx.shadowColor = 'rgba(250, 204, 21, 0.85)';
       ctx.shadowBlur = 14;
     }
-    ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+    drawBankedAircraftSprite(ctx, sprite, size, size, jet.bank || 0, { isNightOps: false });
     ctx.restore();
   } else {
     const bodyCol = jet.hitFlash > 0 ? '#ffffff' : (isLocal ? '#f8fafc' : (isAlly ? '#bae6fd' : '#fca5a5'));

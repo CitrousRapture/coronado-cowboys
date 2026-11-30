@@ -163,6 +163,13 @@ import {
   getVertrepCooldownSec
 } from "../vfx/bossCiwsLockout.js";
 import {
+  getSpriteShadowCanvas,
+  computeAltitudeShadowStyle,
+  computeBankTransform25D,
+  drawSpriteSilhouetteShadow,
+  drawBankedAircraftSprite
+} from "../vfx/spriteBankShadow.js";
+import {
   ALTITUDE_CAMERA_CFG,
   createAltitudeCameraState,
   computeFlightDeckProximity,
@@ -9497,14 +9504,61 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // ============================================================
       function drawF14Tomcat(x, y, heading, scale, bank, rollTimer, wingSweep, isSuper, damageRatio = 0, acCfg = null) {
         const ac = acCfg || AIRCRAFT[0];
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(heading + Math.PI / 2);
         let rollScaleX = 1;
         if (rollTimer > 0) {
           rollScaleX = Math.cos((rollTimer / 0.36) * Math.PI * 2);
           if (Math.abs(rollScaleX) < 0.25) rollScaleX = 0.25 * Math.sign(rollScaleX || 1);
         }
+
+        const useBelly = isSuper && ac.bellySprite && spriteReady(ac.bellySprite);
+        const useSwept = !isSuper && ac.hasSwingWings && wingSweep > 0.42 && ac.sweptSprite && spriteReady(ac.sweptSprite);
+        const baseKey = spriteReady(ac.sprite) ? ac.sprite : 'f14';
+        let activeIm = null;
+        let activeSw = 64;
+        let activeSh = 68;
+        if (useBelly || useSwept || spriteReady(baseKey)) {
+          const activeKey = useBelly ? ac.bellySprite : (useSwept ? ac.sweptSprite : baseKey);
+          const nightKey = activeKey + 'Night';
+          activeIm = (state && state.isNightOps && !isSuper && spriteReady(nightKey))
+            ? SPRITES[nightKey]
+            : SPRITES[activeKey];
+          activeSh = useSwept ? 72 : (ac.id === 'a6' ? 70 : (68 + (ac.hasSwingWings ? wingSweep * 4 : 0)));
+          activeSw = (useSwept || !ac.hasSwingWings)
+            ? (activeSh * (activeIm.naturalWidth / Math.max(1, activeIm.naturalHeight)))
+            : (64 - wingSweep * 10);
+        }
+
+        // Exact sprite-matched silhouette drop shadow (matches wing sweep, banking & altitude height!)
+        const effBank = isSuper ? 0 : (Number(bank) || 0);
+        const b25 = computeBankTransform25D(effBank);
+        if (activeIm) {
+          const vp = (state && state.player) ? state.player.visualPlane : 1;
+          const dw = altCam ? altCam.deckWeight : 0;
+          const shStyle = computeAltitudeShadowStyle({
+            visualPlane: vp,
+            deckWeight: dw,
+            isSuper,
+            isNightOps: !!(state && state.isNightOps)
+          });
+          drawSpriteSilhouetteShadow(ctx, activeIm, {
+            x,
+            y,
+            rotation: heading + Math.PI / 2,
+            w: activeSw,
+            h: activeSh,
+            scaleX: scale * rollScaleX * b25.scaleX,
+            scaleY: scale,
+            skewY: scale * b25.skewY,
+            offsetX: shStyle.offsetX,
+            offsetY: shStyle.offsetY,
+            shadowScale: shStyle.shadowScale,
+            alpha: shStyle.alpha
+          });
+        }
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(heading + Math.PI / 2);
         ctx.scale(scale * rollScaleX, scale);
 
         const abOn = isSuper || (state && state.player && state.player.abActive && scale >= 0.8);
@@ -9563,23 +9617,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
         }
-        const useBelly = isSuper && ac.bellySprite && spriteReady(ac.bellySprite);
-        const useSwept = !isSuper && ac.hasSwingWings && wingSweep > 0.42 && ac.sweptSprite && spriteReady(ac.sweptSprite);
-        const baseKey = spriteReady(ac.sprite) ? ac.sprite : 'f14';
-        if (useBelly || useSwept || spriteReady(baseKey)) {
-          const activeKey = useBelly ? ac.bellySprite : (useSwept ? ac.sweptSprite : baseKey);
-          const nightKey = activeKey + 'Night';
-          const im = (state && state.isNightOps && !isSuper && spriteReady(nightKey))
-            ? SPRITES[nightKey]
-            : SPRITES[activeKey];
-          const sh = useSwept ? 72 : (ac.id === 'a6' ? 70 : (68 + (ac.hasSwingWings ? wingSweep * 4 : 0)));
-          const sw = (useSwept || !ac.hasSwingWings) ? (sh * (im.naturalWidth / Math.max(1, im.naturalHeight))) : (64 - wingSweep * 10);
+        if (activeIm) {
+          const im = activeIm;
+          const sw = activeSw;
+          const sh = activeSh;
           if ((useSwept || ac.hasLexVapor) && abOn) {
             // Supersonic wingtip / F/A-18 LEX vapor streaks!
             ctx.save();
             ctx.strokeStyle = 'rgba(224, 242, 254, 0.48)';
             ctx.lineWidth = 1.6;
-            for (const wx of [-sw * 0.44, sw * 0.44]) {
+            for (const wx of [-sw * 0.44 * b25.scaleX, sw * 0.44 * b25.scaleX]) {
               ctx.beginPath(); ctx.moveTo(wx, 18); ctx.lineTo(wx * 1.05, 42 + Math.random() * 10); ctx.stroke();
             }
             ctx.restore();
@@ -9600,7 +9647,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               ctx.beginPath(); ctx.arc(0, 0, sh * 0.56, 0, Math.PI * 2); ctx.fill();
             }
           }
-          ctx.drawImage(im, -sw / 2, -sh / 2, sw, sh);
+          drawBankedAircraftSprite(ctx, im, sw, sh, effBank, { isNightOps: !!(state && state.isNightOps) });
 
           // Progressive Battle Damage Decals (Player F-14 only; wingmen pass damageRatio = 0)
           if (!isSuper && damageRatio > 0.28) {
@@ -10028,6 +10075,26 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 drawIm = SPRITES[_nightPairs[_ni][1]];
                 break;
               }
+            }
+          }
+          if (!e.isSurface && !e.isNaval) {
+            const sil = getSpriteShadowCanvas(drawIm);
+            if (sil) {
+              const rot = (e.bossKey === 'kosmos' || e.bossKey === 'zetaPrime' || e.bossKey === 'overlordCore' || e.bossKey === 'abductor01' || e.bossKey === 'greyHarvester')
+                ? (state.time * 1.4)
+                : (e.angle + Math.PI / 2);
+              const cosR = Math.cos(-rot);
+              const sinR = Math.sin(-rot);
+              const offX = e.plane === 0 ? 11 : 18;
+              const offY = e.plane === 0 ? 13 : 22;
+              const invSc = 1 / Math.max(0.2, scale);
+              const lx = (offX * cosR - offY * sinR) * invSc;
+              const ly = (offX * sinR + offY * cosR) * invSc;
+              const shSc = e.plane === 0 ? 0.92 : 0.85;
+              const prevA = ctx.globalAlpha;
+              ctx.globalAlpha = prevA * (e.plane === 0 ? 0.34 : 0.24);
+              ctx.drawImage(sil, lx - drawW * 0.5 * shSc, ly - drawH * 0.5 * shSc, drawW * shSc, drawH * shSc);
+              ctx.globalAlpha = prevA;
             }
           }
           ctx.drawImage(drawIm, -drawW / 2, -drawH / 2, drawW, drawH);
@@ -11042,20 +11109,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.restore();
         }
 
-        // Batched enemy ground shadows (1 path + 1 fill per plane!)
-        ctx.save();
-        ctx.globalAlpha = 0.24 * alpha;
-        ctx.fillStyle = '#020617';
-        ctx.beginPath();
-        for (let i = 0, n = state.enemies.length; i < n; i++) {
-          const e = state.enemies[i];
-          if (e.isSurface || e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + 120 || Math.abs(e.y - camY) > cullY + 120) continue;
-          const rx = e.r * scale * 0.8, ry = e.r * scale * 0.6;
-          ctx.moveTo(e.x + 14 + rx, e.y + 16);
-          ctx.ellipse(e.x + 14, e.y + 16, rx, ry, 0, 0, Math.PI * 2);
-        }
-        ctx.fill();
-        ctx.restore();
+        // Note: sprite-rendered air enemies now cast exact silhouette drop shadows in drawMiG28!
 
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
