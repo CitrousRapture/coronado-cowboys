@@ -158,6 +158,11 @@ import {
 } from "../vfx/screenGlowCache.js";
 import { drawTowerBuzzWorldGuide } from "../vfx/towerBuzzRenderer.js";
 import {
+  drawBossCiwsLockoutBubble,
+  enforcePlayerBossCiwsLockout,
+  getVertrepCooldownSec
+} from "../vfx/bossCiwsLockout.js";
+import {
   THEATER_PALETTES,
   MAPS,
   PAX_LAND_POLY,
@@ -503,6 +508,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         boss: "assets/sprite_boss.png",
         carrier: "assets/sprite_carrier.png",
         carrierNight: "assets/sprite_carrier_night.png",
+        bossCiwsLockout: "assets/boss_ciws_lockout.png",
         bear: "assets/sprite_bear.png",
         bearBoss: "assets/sprite_bear_boss.png",
         bearEnraged: "assets/sprite_bear_enraged.png",
@@ -1429,6 +1435,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function canLandAtBase(p) {
+        if (state && state._hasActiveBoss) return false;
         return !p.superActive && (p.plane === 0 || !sessionUnlocks.altitude);
       }
 
@@ -7453,81 +7460,129 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // TIGHT CARRIER CIWS (266px) + 4 AEGIS ESCORT CRUISER CIWS BUBBLES (132px each)!
         const _isCarrierTheater = getCurrentMap().baseType !== 'airbase';
-        if (distNM < SAFE_ZONE_NM && state.trapGrace <= 0) {
-          if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 8 * dt);
-          if (p.fuel < p.maxFuel) p.fuel = Math.min(p.maxFuel, p.fuel + 18 * dt);
+        let _bossLockout = false;
+        for (let bi = 0, bn = state.enemies.length; bi < bn; bi++) {
+          const be = state.enemies[bi];
+          if (be.type === 'boss' && be.hp > 0) { _bossLockout = true; break; }
         }
-        state.ciwsTimer -= dt;
-        if (state.ciwsTimer <= 0) {
-          state.ciwsTimer = 0.065;
-          const _cRadSq = (SAFE_ZONE_PX - 12) * (SAFE_ZONE_PX - 12);
-          const _eRadSq = (ESCORT_CIWS_PX - 8) * (ESCORT_CIWS_PX - 8);
-          // Intercept hostile projectiles entering Carrier OR any Aegis Escort CIWS bubble
-          for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
-            const b = state.enemyBullets[i];
-            let shotDown = (b.x * b.x + b.y * b.y) < _cRadSq;
-            if (!shotDown && _isCarrierTheater) {
-              for (let k = 0; k < escortOffsets.length; k++) {
-                const es = escortOffsets[k];
-                const ep = getEscortPos(es, k);
-                const er = (es.ciwsR || ESCORT_CIWS_PX) + 14;
-                const dx = b.x - ep.x, dy = b.y - ep.y;
-                if (dx * dx + dy * dy < er * er) { shotDown = true; break; }
-              }
-            }
-            if (shotDown) {
-              pushParticle({ x: b.x, y: b.y, plane: b.plane, vx: 0, vy: 0, life: 0.16, maxLife: 0.16, size: 3.8, color: '#fef08a' });
-              swapRemove(state.enemyBullets, i);
-            }
+        state._hasActiveBoss = _bossLockout;
+
+        if (_bossLockout) {
+          // Boss Fight Lockout: Carrier deck & all CIWS bubbles are strictly off limits!
+          if (state.ballState) {
+            state.ballState.active = false;
+            state.ballState.called = false;
+            state.ballState.grooveLock = 0;
           }
-          // Carrier Quad-Phalanx engages intruders inside tight 266px Carrier bubble
-          const intruders = [];
-          const _cZoneSq = SAFE_ZONE_PX * SAFE_ZONE_PX;
-          for (let i = 0, n = state.enemies.length; i < n; i++) {
-            const e = state.enemies[i];
-            if (e.hp <= 0) continue;
-            const dSq = e.x * e.x + e.y * e.y;
-            if (dSq < _cZoneSq) intruders.push({ e, dSq });
-          }
-          if (intruders.length) {
-            intruders.sort((a, b) => a.dSq - b.dSq);
-            const mounts = [[-42, -76], [42, -76], [-42, 76], [42, 76]];
-            const targets = intruders.slice(0, 2);
-            targets.forEach((entry, idx) => {
-              const t = entry.e;
-              const pair = idx === 0 ? [mounts[0], mounts[1]] : [mounts[2], mounts[3]];
-              for (const [mx, my] of pair) {
-                pushTracer({
-                  x1: mx, y1: my, x2: t.x + (Math.random() - 0.5) * 12, y2: t.y + (Math.random() - 0.5) * 12,
-                  plane: t.plane, color: '#fef08a', width: 2.8, life: 0.08, maxLife: 0.08
-                });
-              }
-              damageEnemy(t, t.type === 'boss' ? 115 : 165, false, 'gun');
-            });
-            if (Math.random() < 0.22 && distNM < 6.5) addFloatingText(0, -165, 'CARRIER CIWS ENGAGED!', '#4ade80', 11);
-            if (distNM < 5.5) AudioFX.vulcan();
-          }
-          // Each Aegis Escort Cruiser fires its own tight 132px CIWS defense bubble!
+          state.trapProgress = 0;
+          const lockedBubbles = [{ x: 0, y: 0, r: SAFE_ZONE_PX, label: 'CARRIER' }];
           if (_isCarrierTheater) {
             for (let k = 0; k < escortOffsets.length; k++) {
               const es = escortOffsets[k];
               const ep = getEscortPos(es, k);
-              const ex0 = ep.x, ey0 = ep.y;
-              const _er = es.ciwsR || ESCORT_CIWS_PX;
-              let bestTgt = null, bestSq = _er * _er;
-              for (let i = 0, n = state.enemies.length; i < n; i++) {
-                const e = state.enemies[i];
-                if (e.hp <= 0) continue;
-                const dx = e.x - ex0, dy = e.y - ey0;
-                const dSq = dx * dx + dy * dy;
-                if (dSq < bestSq) { bestSq = dSq; bestTgt = e; }
-              }
-              if (bestTgt) {
-                pushTracer({
-                  x1: ex0, y1: ey0 - 16, x2: bestTgt.x + (Math.random() - 0.5) * 10, y2: bestTgt.y + (Math.random() - 0.5) * 10,
-                  plane: bestTgt.plane, color: '#4ade80', width: 2.4, life: 0.08, maxLife: 0.08
+              lockedBubbles.push({ x: ep.x, y: ep.y, r: es.ciwsR || ESCORT_CIWS_PX, label: es.hull });
+            }
+          }
+          if (state.trapGrace <= 0) {
+            const rep = enforcePlayerBossCiwsLockout(p, lockedBubbles, 14);
+            if (rep.blocked) {
+              for (let sp = 0; sp < 6; sp++) {
+                pushParticle({
+                  x: p.x - rep.nx * 10 + (Math.random() - 0.5) * 16,
+                  y: p.y - rep.ny * 10 + (Math.random() - 0.5) * 16,
+                  plane: p.plane,
+                  vx: rep.nx * (90 + Math.random() * 90) + (Math.random() - 0.5) * 60,
+                  vy: rep.ny * (90 + Math.random() * 90) + (Math.random() - 0.5) * 60,
+                  life: 0.28, maxLife: 0.28, size: 3.4, color: '#ef4444'
                 });
-                damageEnemy(bestTgt, bestTgt.type === 'boss' ? 75 : 120, false, 'gun');
+              }
+              if ((state._ciwsLockoutWarnTimer || 0) <= 0) {
+                state._ciwsLockoutWarnTimer = 2.2;
+                addFloatingText(p.x, p.y - 34, '⛔ CIWS & CARRIER LOCKED DURING BOSS!', '#fca5a5', 11);
+                AudioFX.armed();
+              }
+            }
+          }
+          if (state._ciwsLockoutWarnTimer > 0) {
+            state._ciwsLockoutWarnTimer = Math.max(0, state._ciwsLockoutWarnTimer - dt);
+          }
+        } else {
+          if (distNM < SAFE_ZONE_NM && state.trapGrace <= 0) {
+            if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 8 * dt);
+            if (p.fuel < p.maxFuel) p.fuel = Math.min(p.maxFuel, p.fuel + 18 * dt);
+          }
+          state.ciwsTimer -= dt;
+          if (state.ciwsTimer <= 0) {
+            state.ciwsTimer = 0.065;
+            const _cRadSq = (SAFE_ZONE_PX - 12) * (SAFE_ZONE_PX - 12);
+            const _eRadSq = (ESCORT_CIWS_PX - 8) * (ESCORT_CIWS_PX - 8);
+            // Intercept hostile projectiles entering Carrier OR any Aegis Escort CIWS bubble
+            for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+              const b = state.enemyBullets[i];
+              let shotDown = (b.x * b.x + b.y * b.y) < _cRadSq;
+              if (!shotDown && _isCarrierTheater) {
+                for (let k = 0; k < escortOffsets.length; k++) {
+                  const es = escortOffsets[k];
+                  const ep = getEscortPos(es, k);
+                  const er = (es.ciwsR || ESCORT_CIWS_PX) + 14;
+                  const dx = b.x - ep.x, dy = b.y - ep.y;
+                  if (dx * dx + dy * dy < er * er) { shotDown = true; break; }
+                }
+              }
+              if (shotDown) {
+                pushParticle({ x: b.x, y: b.y, plane: b.plane, vx: 0, vy: 0, life: 0.16, maxLife: 0.16, size: 3.8, color: '#fef08a' });
+                swapRemove(state.enemyBullets, i);
+              }
+            }
+            // Carrier Quad-Phalanx engages intruders inside tight 266px Carrier bubble
+            const intruders = [];
+            const _cZoneSq = SAFE_ZONE_PX * SAFE_ZONE_PX;
+            for (let i = 0, n = state.enemies.length; i < n; i++) {
+              const e = state.enemies[i];
+              if (e.hp <= 0) continue;
+              const dSq = e.x * e.x + e.y * e.y;
+              if (dSq < _cZoneSq) intruders.push({ e, dSq });
+            }
+            if (intruders.length) {
+              intruders.sort((a, b) => a.dSq - b.dSq);
+              const mounts = [[-42, -76], [42, -76], [-42, 76], [42, 76]];
+              const targets = intruders.slice(0, 2);
+              targets.forEach((entry, idx) => {
+                const t = entry.e;
+                const pair = idx === 0 ? [mounts[0], mounts[1]] : [mounts[2], mounts[3]];
+                for (const [mx, my] of pair) {
+                  pushTracer({
+                    x1: mx, y1: my, x2: t.x + (Math.random() - 0.5) * 12, y2: t.y + (Math.random() - 0.5) * 12,
+                    plane: t.plane, color: '#fef08a', width: 2.8, life: 0.08, maxLife: 0.08
+                  });
+                }
+                damageEnemy(t, t.type === 'boss' ? 115 : 165, false, 'gun');
+              });
+              if (Math.random() < 0.22 && distNM < 6.5) addFloatingText(0, -165, 'CARRIER CIWS ENGAGED!', '#4ade80', 11);
+              if (distNM < 5.5) AudioFX.vulcan();
+            }
+            // Each Aegis Escort Cruiser fires its own tight 132px CIWS defense bubble!
+            if (_isCarrierTheater) {
+              for (let k = 0; k < escortOffsets.length; k++) {
+                const es = escortOffsets[k];
+                const ep = getEscortPos(es, k);
+                const ex0 = ep.x, ey0 = ep.y;
+                const _er = es.ciwsR || ESCORT_CIWS_PX;
+                let bestTgt = null, bestSq = _er * _er;
+                for (let i = 0, n = state.enemies.length; i < n; i++) {
+                  const e = state.enemies[i];
+                  if (e.hp <= 0) continue;
+                  const dx = e.x - ex0, dy = e.y - ey0;
+                  const dSq = dx * dx + dy * dy;
+                  if (dSq < bestSq) { bestSq = dSq; bestTgt = e; }
+                }
+                if (bestTgt) {
+                  pushTracer({
+                    x1: ex0, y1: ey0 - 16, x2: bestTgt.x + (Math.random() - 0.5) * 10, y2: bestTgt.y + (Math.random() - 0.5) * 10,
+                    plane: bestTgt.plane, color: '#4ade80', width: 2.4, life: 0.08, maxLife: 0.08
+                  });
+                  damageEnemy(bestTgt, bestTgt.type === 'boss' ? 75 : 120, false, 'gun');
+                }
               }
             }
           }
@@ -7631,10 +7686,28 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state.vertrepCd > 0) state.vertrepCd = Math.max(0, state.vertrepCd - dt);
         if (state.skyhookCd > 0) state.skyhookCd = Math.max(0, state.skyhookCd - dt);
         if (!(state.storyMode && state.storyMode.active) && sessionUnlocks.vertrep && state.vertrepPos && state.vertrepPos.t >= 0.95) {
+          // During boss fights, slide Sea King VERTREP safely outside the red Carrier lockout circle!
+          const targetVx = _bossLockout ? 368 : 250;
+          const targetVy = _bossLockout ? -115 : -95;
+          state.vertrepPos.x += (targetVx - state.vertrepPos.x) * Math.min(1, dt * 3.2);
+          state.vertrepPos.y += (targetVy - state.vertrepPos.y) * Math.min(1, dt * 3.2);
           const vx = state.vertrepPos.x, vy = state.vertrepPos.y;
           if (Math.hypot(p.x - vx, p.y - vy) < 96 && state.vertrepCd <= 0) {
+            const cdSec = getVertrepCooldownSec(_bossLockout);
             const banked = bankCargoInFlight('⚓ SEA KING VERTREP', 25, 15);
-            if (banked) state.vertrepCd = 8.0;
+            if (banked) {
+              state.vertrepCd = cdSec;
+              state.vertrepCdMax = cdSec;
+            } else if (_bossLockout && (p.hp < p.maxHp || p.fuel < p.maxFuel)) {
+              p.fuel = Math.min(p.maxFuel, p.fuel + 25);
+              p.hp = Math.min(p.maxHp, p.hp + 15);
+              state.vertrepCd = cdSec;
+              state.vertrepCdMax = cdSec;
+              AudioFX.pickup(3);
+              spawnRing(p.x, p.y, '#4ade80', 18, 115, p.plane);
+              showBanner(`⚓ SEA KING VERTREP RESUPPLY (+25 FUEL • +15 HULL • ${Math.round(cdSec)}s CD)`, 'border-emerald-400 text-emerald-200');
+              addFloatingText(p.x, p.y - 34, '⚓ VERTREP +25 FUEL / +15 HP', '#4ade80', 12);
+            }
           }
         }
         if (state.skyhook) {
@@ -10252,10 +10325,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
             if (!state.allBossesCleared) {
               ctx.font = '800 10px Orbitron, sans-serif'; ctx.textAlign = 'center';
-              const msg = state.trapProgress > 0
-                ? `TRAPPING 3-WIRE... ${Math.round(state.trapProgress * 100)}%`
-                : (canTrap ? '⚓ LAND ON DECK TO BANK CARGO' : '▼ SWAP TO HARD DECK TO TRAP');
-              fillOutlinedText(msg, 0, -142, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
+              if (state._hasActiveBoss) {
+                fillOutlinedText('⛔ CARRIER DECK LOCKED DURING BOSS', 0, -142, '#fca5a5', '#000000', 3.4);
+              } else {
+                const msg = state.trapProgress > 0
+                  ? `TRAPPING 3-WIRE... ${Math.round(state.trapProgress * 100)}%`
+                  : (canTrap ? '⚓ LAND ON DECK TO BANK CARGO' : '▼ SWAP TO HARD DECK TO TRAP');
+                fillOutlinedText(msg, 0, -142, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
+              }
             }
           }
           ctx.restore();
@@ -10271,17 +10348,34 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // SH-3H SEA KING "PLANE GUARD" VERTREP STATION (Launches off deck on Zone 2 unlock!)
         if (!(state.storyMode && state.storyMode.active) && sessionUnlocks.vertrep) {
           const vp = state.vertrepPos || { x: 250, y: -95, t: 1 };
+          const vOnCd = (state.vertrepCd || 0) > 0;
+          const vCdMax = Math.max(1, state.vertrepCdMax || getVertrepCooldownSec(Boolean(state._hasActiveBoss)));
+          const vReadyFrac = vOnCd ? Math.max(0, Math.min(1, 1 - state.vertrepCd / vCdMax)) : 1;
           ctx.save();
           const vx = vp.x, vy = vp.y + Math.sin(state.time * 2.4) * (vp.t >= 0.98 ? 7 : 2);
           ctx.translate(vx, vy);
           if (vp.t >= 0.75) {
             const ringAlpha = Math.min(1, (vp.t - 0.75) / 0.25);
             const vPulse = (0.55 + Math.sin(state.time * 6) * 0.3) * ringAlpha;
-            ctx.strokeStyle = `rgba(52, 211, 153, ${vPulse})`;
-            ctx.fillStyle = `rgba(16, 185, 129, ${0.08 * ringAlpha})`;
-            ctx.lineWidth = 2.2; ctx.setLineDash([7, 5]);
-            ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-            ctx.setLineDash([]);
+            if (vOnCd) {
+              ctx.strokeStyle = `rgba(251, 191, 36, ${0.38 * ringAlpha})`;
+              ctx.fillStyle = `rgba(15, 23, 42, ${0.14 * ringAlpha})`;
+              ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+              ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+              ctx.setLineDash([]);
+              // Live recharge progress arc
+              ctx.strokeStyle = `rgba(52, 211, 153, ${0.85 * ringAlpha})`;
+              ctx.lineWidth = 3.2;
+              ctx.beginPath();
+              ctx.arc(0, 0, 86, -Math.PI / 2, -Math.PI / 2 + vReadyFrac * Math.PI * 2);
+              ctx.stroke();
+            } else {
+              ctx.strokeStyle = `rgba(52, 211, 153, ${vPulse})`;
+              ctx.fillStyle = `rgba(16, 185, 129, ${0.08 * ringAlpha})`;
+              ctx.lineWidth = 2.2; ctx.setLineDash([7, 5]);
+              ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+              ctx.setLineDash([]);
+            }
           }
           if (spriteReady('seaking')) {
             const sc = 0.85 + Math.sin(Math.min(1, vp.t) * Math.PI) * 0.22 + (vp.t >= 1 ? 0.15 : 0);
@@ -10295,7 +10389,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             ctx.beginPath(); ctx.moveTo(-Math.cos(a) * 34, -Math.sin(a) * 34); ctx.lineTo(Math.cos(a) * 34, Math.sin(a) * 34); ctx.stroke();
           }
           ctx.font = '800 9px Orbitron, sans-serif'; ctx.textAlign = 'center';
-          fillOutlinedText(vp.t < 0.95 ? '⚓ PLANE GUARD 61 LAUNCHING!' : '⚓ VERTREP FLYOVER BANK', 0, -52, '#6ee7b7', '#000000', 3);
+          const vertrepLbl = vp.t < 0.95
+            ? '⚓ PLANE GUARD 61 LAUNCHING!'
+            : (vOnCd ? `⏳ VERTREP REARMING ${Math.ceil(state.vertrepCd)}s` : (state._hasActiveBoss ? '⚓ VERTREP OPEN (RESUPPLY/BANK)' : '⚓ VERTREP FLYOVER BANK'));
+          fillOutlinedText(vertrepLbl, 0, -52, vOnCd ? '#fde047' : '#6ee7b7', '#000000', 3);
           ctx.restore();
         }
 
@@ -10902,6 +10999,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function drawGlideslopeHudCue(distNM) {
         if (state.mode !== 'playing' || state.trapGrace > 0) return;
+        if (state._hasActiveBoss) return;
         if (!state.allBossesCleared && distNM > 6.4) return;
         const p = state.player;
         const pulse = 0.72 + Math.sin(state.time * 10) * 0.28;
@@ -11416,35 +11514,65 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.beginPath(); ctx.ellipse(p.x + shadowOff, p.y + shadowOff * 1.05, 22, 14, 0, 0, Math.PI * 2); ctx.fill();
 
         // Tight Carrier CIWS Perimeter Ring (266px) + 4 Aegis Escort Cruiser CIWS Bubbles (132px)
-        ctx.save();
-        ctx.strokeStyle = 'rgba(74, 222, 128, 0.34)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([10, 8]);
-        ctx.beginPath();
-        ctx.arc(0, 0, SAFE_ZONE_PX, 0, Math.PI * 2);
-        ctx.stroke();
-        if (getCurrentMap().baseType !== 'airbase') {
-          ctx.strokeStyle = 'rgba(74, 222, 128, 0.26)';
-          ctx.lineWidth = 1.6;
-          ctx.setLineDash([7, 7]);
-          for (let ei = 0; ei < escortOffsets.length; ei++) {
-            const es = escortOffsets[ei];
-            const ep = getEscortPos(es, ei);
-            const _cr = es.ciwsR || ESCORT_CIWS_PX;
-            if (Math.abs(ep.x - state.camX) > W * 0.75 + _cr + 60 || Math.abs(ep.y - state.camY) > H * 0.75 + _cr + 60) continue;
-            ctx.strokeStyle = es.role === 'aegis' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(74, 222, 128, 0.24)';
-            ctx.lineWidth = es.role === 'aegis' ? 1.9 : 1.5;
-            ctx.beginPath();
-            ctx.arc(ep.x, ep.y, es.ciwsR || ESCORT_CIWS_PX, 0, Math.PI * 2);
-            ctx.stroke();
+        if (state._hasActiveBoss) {
+          const lockoutPhoto = spriteReady('bossCiwsLockout') ? SPRITES.bossCiwsLockout : null;
+          if (Math.abs(-state.camX) <= W * 0.85 + SAFE_ZONE_PX + 120 && Math.abs(-state.camY) <= H * 0.85 + SAFE_ZONE_PX + 120) {
+            drawBossCiwsLockoutBubble(ctx, {
+              x: 0,
+              y: 0,
+              r: SAFE_ZONE_PX,
+              time: state.time,
+              photo: lockoutPhoto,
+              isCarrier: true
+            });
           }
+          if (getCurrentMap().baseType !== 'airbase') {
+            for (let ei = 0; ei < escortOffsets.length; ei++) {
+              const es = escortOffsets[ei];
+              const ep = getEscortPos(es, ei);
+              const _cr = es.ciwsR || ESCORT_CIWS_PX;
+              if (Math.abs(ep.x - state.camX) > W * 0.85 + _cr + 120 || Math.abs(ep.y - state.camY) > H * 0.85 + _cr + 120) continue;
+              drawBossCiwsLockoutBubble(ctx, {
+                x: ep.x,
+                y: ep.y,
+                r: _cr,
+                time: state.time + ei * 0.9,
+                photo: lockoutPhoto,
+                isCarrier: false
+              });
+            }
+          }
+        } else {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.34)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.arc(0, 0, SAFE_ZONE_PX, 0, Math.PI * 2);
+          ctx.stroke();
+          if (getCurrentMap().baseType !== 'airbase') {
+            ctx.strokeStyle = 'rgba(74, 222, 128, 0.26)';
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([7, 7]);
+            for (let ei = 0; ei < escortOffsets.length; ei++) {
+              const es = escortOffsets[ei];
+              const ep = getEscortPos(es, ei);
+              const _cr = es.ciwsR || ESCORT_CIWS_PX;
+              if (Math.abs(ep.x - state.camX) > W * 0.75 + _cr + 60 || Math.abs(ep.y - state.camY) > H * 0.75 + _cr + 60) continue;
+              ctx.strokeStyle = es.role === 'aegis' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(74, 222, 128, 0.24)';
+              ctx.lineWidth = es.role === 'aegis' ? 1.9 : 1.5;
+              ctx.beginPath();
+              ctx.arc(ep.x, ep.y, es.ciwsR || ESCORT_CIWS_PX, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+          ctx.setLineDash([]);
+          ctx.font = '800 9px Orbitron, sans-serif';
+          ctx.fillStyle = 'rgba(74, 222, 128, 0.65)';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚓ CARRIER CIWS PERIMETER', 0, -SAFE_ZONE_PX - 10);
+          ctx.restore();
         }
-        ctx.setLineDash([]);
-        ctx.font = '800 9px Orbitron, sans-serif';
-        ctx.fillStyle = 'rgba(74, 222, 128, 0.65)';
-        ctx.textAlign = 'center';
-        ctx.fillText('⚓ CARRIER CIWS PERIMETER', 0, -SAFE_ZONE_PX - 10);
-        ctx.restore();
 
         // Catapult Deck Crew & Jet Blast Deflector
         drawCatShotDeckCrewWorld();
