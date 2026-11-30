@@ -9,14 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-C3W8Yzkj.js"></script>
+  <script type="module" crossorigin src="./bundle/index-LWEzLI41.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-CEQhMapy.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-vfx-Dp1HkzAv.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-sZIuMFOv.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-DpM_QbK6.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-DOlD6kyE.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-pmXeA2kS.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-DwQg58pb.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -716,8 +716,9 @@
             <!-- MATCH FORMAT SELECTOR -->
             <div class="rounded-xl p-3.5 bg-slate-950/90 border border-sky-400/45">
               <div class="font-arcade text-[9.5px] font-black text-sky-300 tracking-widest mb-2">SELECT ARENA FORMAT</div>
-              <div id="pitModeFormatBar" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div id="pitModeFormatBar" class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                 <button type="button" data-pit-mode="duel_1v1" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-black bg-amber-400/25 border border-amber-400 text-amber-200 cursor-pointer">1V1 DUEL</button>
+                <button type="button" data-pit-mode="ffa_4" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">4-JET FFA</button>
                 <button type="button" data-pit-mode="ffa_8" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">8-JET FFA</button>
                 <button type="button" data-pit-mode="ffa_16" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">16 ROYALE</button>
                 <button type="button" data-pit-mode="tdm_4v4" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">4V4 TDM</button>
@@ -933,6 +934,14 @@
 
     <!-- Storm / Event Toast Banner -->
     <div id="pitArenaBanner" class="hidden fixed top-48 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-4 py-1.5 rounded-full bg-slate-950/90 border border-amber-400/70 font-arcade text-[10.5px] font-black tracking-widest shadow-xl"></div>
+
+    <!-- Non-Blocking Eliminated Spectator Bar (Watch Match Finish or Return to Lobby) -->
+    <div id="pitSpectatorBar" class="hidden fixed bottom-12 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-950/95 border border-rose-500/70 shadow-2xl">
+      <span id="pitSpectatorLbl" class="font-arcade text-[10px] font-black text-rose-300 tracking-wider whitespace-nowrap">☠ SHOT DOWN • SPECTATING</span>
+      <button id="pitSpecPrevBtn" type="button" class="btn-navy px-2.5 py-1 rounded-md font-arcade text-[9px] font-black text-sky-200 border border-sky-400/45 cursor-pointer">◀ PREV</button>
+      <button id="pitSpecNextBtn" type="button" class="btn-navy px-2.5 py-1 rounded-md font-arcade text-[9px] font-black text-sky-200 border border-sky-400/45 cursor-pointer">NEXT ▶</button>
+      <button id="pitSpecLeaveBtn" type="button" class="btn-catapult px-3 py-1 rounded-md font-arcade text-[9px] font-black tracking-wider cursor-pointer">RETURN TO LOBBY</button>
+    </div>
 
     <!-- Bottom Controls Strip -->
     <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-4 py-1.5 rounded-full bg-slate-950/82 border border-slate-700/80 font-arcade text-[9px] font-bold text-slate-300 tracking-wider whitespace-nowrap">
