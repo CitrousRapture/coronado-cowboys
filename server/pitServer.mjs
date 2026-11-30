@@ -1,0 +1,378 @@
+#!/usr/bin/env node
+// ============================================================
+// CORONADO COWBOYS — THE PIT AUTHORITATIVE MULTIPLAYER SERVER
+// ============================================================
+// Zero-dependency Node.js 22 RFC 6455 WebSocket room server!
+// Runs the exact shared `pitMatchSim.js` physics at 30 Hz for 1v1, 8-Jet FFA,
+// 16-Jet Royale, and 4v4 Squadron TDM with HMAC-signed Pink-Slip receipts.
+//
+// Usage: npm run pit:server   (default ws://127.0.0.1:8787, or PORT=xxxx)
+
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { getPitModeConfig } from '../src/pit/pitStormSystem.js';
+import { pickAiOpponentCard, computeAiPilotInput } from '../src/pit/pitCombatBalance.js';
+import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
+
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+function encodeWsFrame(text) {
+  const payload = Buffer.from(text, 'utf8');
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x81;
+    header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+function decodeWsFrames(buf) {
+  const messages = [];
+  let offset = 0;
+  while (offset + 2 <= buf.length) {
+    const b0 = buf[offset];
+    const b1 = buf[offset + 1];
+    const opcode = b0 & 0x0f;
+    const masked = (b1 & 0x80) !== 0;
+    let payloadLen = b1 & 0x7f;
+    let pos = offset + 2;
+
+    if (payloadLen === 126) {
+      if (pos + 2 > buf.length) break;
+      payloadLen = buf.readUInt16BE(pos);
+      pos += 2;
+    } else if (payloadLen === 127) {
+      if (pos + 8 > buf.length) break;
+      payloadLen = Number(buf.readBigUInt64BE(pos));
+      pos += 8;
+    }
+
+    const maskSize = masked ? 4 : 0;
+    if (pos + maskSize + payloadLen > buf.length) break;
+
+    let maskKey = null;
+    if (masked) {
+      maskKey = buf.subarray(pos, pos + 4);
+      pos += 4;
+    }
+    const data = Buffer.allocUnsafe(payloadLen);
+    for (let i = 0; i < payloadLen; i++) {
+      data[i] = masked ? (buf[pos + i] ^ maskKey[i & 3]) : buf[pos + i];
+    }
+    pos += payloadLen;
+    offset = pos;
+
+    if (opcode === 0x8) {
+      messages.push({ close: true });
+    } else if (opcode === 0x9) {
+      messages.push({ ping: data });
+    } else if (opcode === 0x1) {
+      messages.push({ text: data.toString('utf8') });
+    }
+  }
+  return { messages, remaining: buf.subarray(offset) };
+}
+
+export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = null } = {}) {
+  const serverSecret = secret || crypto.randomBytes(24).toString('hex');
+  const rooms = new Map();
+
+  function signReceipt(payload) {
+    const body = JSON.stringify(payload);
+    return crypto.createHmac('sha256', serverSecret).update(body).digest('hex').slice(0, 24);
+  }
+
+  function sendJson(client, obj) {
+    if (!client || client.closed || !client.socket || client.socket.destroyed) return;
+    try {
+      client.socket.write(encodeWsFrame(JSON.stringify(obj)));
+    } catch (_) {}
+  }
+
+  function broadcastRoomLobby(room) {
+    const cfg = getPitModeConfig(room.modeId);
+    const roster = room.clients.map((c) => ({
+      playerId: c.playerId,
+      callsign: (c.card && c.card.callsign) || c.playerId.toUpperCase(),
+      cardTitle: (c.card && c.card.title) || 'F-14A',
+      rarity: (c.card && c.card.rarity) || 'standard',
+      powerScore: (c.card && c.card.powerScore) || 150,
+      isHost: c.playerId === room.hostPlayerId
+    }));
+    for (const c of room.clients) {
+      sendJson(c, {
+        type: 'room_lobby',
+        roomCode: room.code,
+        modeId: room.modeId,
+        modeLabel: cfg.label,
+        maxPlayers: cfg.maxPlayers,
+        yourPlayerId: c.playerId,
+        isHost: c.playerId === room.hostPlayerId,
+        players: roster
+      });
+    }
+  }
+
+  function stopRoomLoop(room) {
+    if (room.tickInterval) {
+      clearInterval(room.tickInterval);
+      room.tickInterval = null;
+    }
+  }
+
+  function startRoomMatch(room, fillWithBots = true) {
+    if (room.state && room.state.status === 'active') return;
+    const cfg = getPitModeConfig(room.modeId);
+    const entries = [];
+    const half = Math.ceil(cfg.maxPlayers / 2);
+
+    room.clients.forEach((c, idx) => {
+      c.playerId = `p${idx + 1}`;
+      entries.push({
+        id: c.playerId,
+        card: c.card,
+        team: cfg.teamBased ? (idx < half ? 'blue' : 'red') : null,
+        isAi: false
+      });
+    });
+
+    if (fillWithBots) {
+      const refCard = room.clients[0] ? room.clients[0].card : null;
+      for (let i = entries.length; i < cfg.maxPlayers; i++) {
+        entries.push({
+          id: `p${i + 1}`,
+          card: pickAiOpponentCard('match', refCard),
+          team: cfg.teamBased ? (i < half ? 'blue' : 'red') : null,
+          isAi: true
+        });
+      }
+    }
+
+    if (entries.length < 2) {
+      sendJson(room.clients[0], { type: 'error', message: 'Need at least 2 jets (enable Bot Fill or wait for another player).' });
+      return;
+    }
+
+    room.state = createPitMatchState({ modeId: room.modeId, entries });
+    room.entries = entries;
+
+    for (const c of room.clients) {
+      sendJson(c, {
+        type: 'match_start',
+        modeId: room.modeId,
+        yourPlayerId: c.playerId,
+        entries
+      });
+    }
+
+    const tickHz = 30;
+    const dt = 1 / tickHz;
+    room.tickInterval = setInterval(() => {
+      if (!room.state || room.state.status !== 'active') {
+        stopRoomLoop(room);
+        return;
+      }
+      const inputs = {};
+      for (const c of room.clients) {
+        inputs[c.playerId] = { ...c.input };
+        c.input.swap = false;
+        c.input.flare = false;
+      }
+      for (const pid of room.state.playerOrder) {
+        const f = room.state.fighters[pid];
+        if (f && f.isAi && f.hp > 0) {
+          inputs[pid] = computeAiPilotInput(f, null, room.state);
+        }
+      }
+
+      stepPitMatch(room.state, inputs, dt);
+
+      const snapshot = {
+        ...room.state,
+        // Keep snapshots crisp over the wire by trimming long particle bursts
+        particles: room.state.particles.slice(-70)
+      };
+      for (const c of room.clients) {
+        sendJson(c, { type: 'snapshot', snapshot });
+      }
+
+      if (room.state.status === 'finished') {
+        stopRoomLoop(room);
+        const receiptPayload = {
+          roomCode: room.code,
+          modeId: room.modeId,
+          winnerId: room.state.winnerId,
+          winnerTeam: room.state.winnerTeam,
+          elapsed: Number(room.state.elapsed.toFixed(2)),
+          endedAt: Date.now()
+        };
+        const result = {
+          ...receiptPayload,
+          receiptSig: signReceipt(receiptPayload),
+          defeatedCards: room.state.defeatedCards,
+          killFeed: room.state.killFeed,
+          scoreboard: room.state.playerOrder.map((id) => {
+            const f = room.state.fighters[id];
+            return { id, callsign: f.callsign, title: f.title, team: f.team, kills: f.kills || 0, damageDealt: f.damageDealt || 0, alive: f.hp > 0 };
+          })
+        };
+        for (const c of room.clients) {
+          sendJson(c, { type: 'match_end', result });
+        }
+      }
+    }, Math.round(1000 / tickHz));
+  }
+
+  function removeClient(client) {
+    client.closed = true;
+    const room = client.room;
+    if (!room) return;
+    room.clients = room.clients.filter((c) => c !== client);
+    if (room.clients.length === 0) {
+      stopRoomLoop(room);
+      rooms.delete(room.code);
+    } else {
+      if (room.hostPlayerId === client.playerId) {
+        room.hostPlayerId = room.clients[0].playerId;
+      }
+      if (!room.state || room.state.status !== 'active') {
+        broadcastRoomLobby(room);
+      }
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    if (req.url === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptimeSec: Math.round(process.uptime()) }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('Coronado Cowboys — The Pit Authoritative WebSocket Server (ws://)');
+  });
+
+  server.on('upgrade', (req, socket) => {
+    const key = req.headers['sec-websocket-key'];
+    if (!key) { socket.destroy(); return; }
+    const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+
+    const client = {
+      socket,
+      closed: false,
+      buffer: Buffer.alloc(0),
+      room: null,
+      playerId: null,
+      card: null,
+      input: { ix: 0, iy: 0, ab: false, swap: false, flare: false, fire: true }
+    };
+
+    socket.on('data', (chunk) => {
+      client.buffer = Buffer.concat([client.buffer, chunk]);
+      const { messages, remaining } = decodeWsFrames(client.buffer);
+      client.buffer = remaining;
+
+      for (const m of messages) {
+        if (m.close) {
+          removeClient(client);
+          socket.end();
+          return;
+        }
+        if (m.ping) {
+          // Pong frame
+          const pong = Buffer.concat([Buffer.from([0x8a, m.ping.length]), m.ping]);
+          try { socket.write(pong); } catch (_) {}
+          continue;
+        }
+        if (!m.text) continue;
+        let msg;
+        try { msg = JSON.parse(m.text); } catch (_) { continue; }
+        if (!msg || typeof msg !== 'object') continue;
+
+        if (msg.type === 'join_room') {
+          const code = String(msg.roomCode || 'ONLINE-1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'ONLINE-1';
+          const modeId = getPitModeConfig(msg.modeId).id;
+          let room = rooms.get(code);
+          if (!room) {
+            room = { code, modeId, clients: [], hostPlayerId: 'p1', state: null, tickInterval: null };
+            rooms.set(code, room);
+          }
+          const cfg = getPitModeConfig(room.modeId);
+          if (room.state && room.state.status === 'active') {
+            sendJson(client, { type: 'error', message: `Room ${code} is already in flight.` });
+            continue;
+          }
+          if (room.clients.length >= cfg.maxPlayers) {
+            sendJson(client, { type: 'error', message: `Room ${code} is full (${cfg.maxPlayers}/${cfg.maxPlayers}).` });
+            continue;
+          }
+          client.room = room;
+          client.card = msg.card || null;
+          client.playerId = `p${room.clients.length + 1}`;
+          if (room.clients.length === 0) room.hostPlayerId = client.playerId;
+          room.clients.push(client);
+          broadcastRoomLobby(room);
+        } else if (msg.type === 'start_match' && client.room) {
+          if (client.playerId === client.room.hostPlayerId) {
+            startRoomMatch(client.room, msg.fillWithBots !== false);
+          }
+        } else if (msg.type === 'input' && client.room) {
+          const inp = msg.input || {};
+          client.input.ix = Math.max(-1, Math.min(1, Number(inp.ix) || 0));
+          client.input.iy = Math.max(-1, Math.min(1, Number(inp.iy) || 0));
+          client.input.ab = Boolean(inp.ab);
+          if (inp.swap) client.input.swap = true;
+          if (inp.flare) client.input.flare = true;
+        }
+      }
+    });
+
+    socket.on('close', () => removeClient(client));
+    socket.on('error', () => removeClient(client));
+  });
+
+  return {
+    server,
+    rooms,
+    listen() {
+      return new Promise((resolve) => {
+        server.listen(port, host, () => {
+          const addr = server.address();
+          resolve({ port: addr.port, host });
+        });
+      });
+    },
+    close() {
+      for (const room of rooms.values()) stopRoomLoop(room);
+      rooms.clear();
+      return new Promise((resolve) => server.close(() => resolve()));
+    }
+  };
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  const port = Number(process.env.PORT) || 8787;
+  const pitSrv = createPitRoomServer({ port });
+  pitSrv.listen().then(({ port: boundPort }) => {
+    console.log(`[THE PIT] Authoritative WebSocket Arena Server listening on ws://127.0.0.1:${boundPort}`);
+  });
+}

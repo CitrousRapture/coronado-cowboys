@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs",
+    "pit:server": "node server/pitServer.mjs",
     "desktop:start": "npm run build && electron electron/main.cjs",
     "desktop:pack": "npm run build && electron-builder --config electron/electron-builder.yml",
     "mobile:sync": "npm run build && cap sync",

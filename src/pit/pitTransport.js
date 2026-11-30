@@ -1,39 +1,64 @@
 // ============================================================
-// THE PIT: TRANSPORT ABSTRACTION (LOCAL AI + 2-TAB BROADCASTCHANNEL PVP)
+// THE PIT: TRANSPORT ABSTRACTION (SOLO AI, 2-TAB LOCAL, ONLINE WEBSOCKET)
 // ============================================================
-// Cleanly decouples the Pit match simulation from networking so Phase 3 can
-// drop in a WebSocketRoomTransport (1v1 -> 8-16 FFA) with zero combat rewrite.
+// Supports 1v1, 8-Jet FFA, 16-Jet Royale, and 4v4 Squadron TDM seamlessly across
+// solo play, local 2-tab BroadcastChannel, and authoritative WebSocket rooms.
 
-import { computeAiPilotInput } from './pitCombatBalance.js';
+import { getPitModeConfig } from './pitStormSystem.js';
+import { pickAiOpponentCard, computeAiPilotInput } from './pitCombatBalance.js';
 
 /**
- * Local AI Sparring transport: instant 1v1 against an AI pilot flying any card.
+ * Solo / AI Squadron transport: supports 1v1, 8 FFA, 16 Royale, and 4v4 TDM offline!
  */
-export function createLocalAiTransport(opponentCard) {
+export function createLocalAiTransport({ localCard, modeId = 'duel_1v1', aiTier = 'match' }) {
+  const cfg = getPitModeConfig(modeId);
+  const totalSlots = cfg.maxPlayers;
+  const entries = [{ id: 'p1', card: localCard, team: cfg.teamBased ? 'blue' : null, isAi: false }];
+  const half = Math.ceil(totalSlots / 2);
+
+  for (let i = 1; i < totalSlots; i++) {
+    const team = cfg.teamBased ? (i < half ? 'blue' : 'red') : null;
+    entries.push({
+      id: `p${i + 1}`,
+      card: pickAiOpponentCard(aiTier, localCard),
+      team,
+      isAi: true
+    });
+  }
+
   return {
     kind: 'local_ai',
     role: 'host',
-    roomCode: 'AI-SPARRING',
-    getOpponentCard: () => opponentCard,
-    sampleRemoteInput(aiJet, playerJet, matchState) {
-      return computeAiPilotInput(aiJet, playerJet, matchState);
+    localPlayerId: 'p1',
+    modeId: cfg.id,
+    roomCode: `${cfg.shortLabel}-AI`,
+    getEntries: () => entries,
+    sampleRemoteInputs(matchState) {
+      const inputs = {};
+      for (const id of matchState.playerOrder) {
+        if (id === 'p1') continue;
+        const f = matchState.fighters[id];
+        if (f && f.hp > 0) inputs[id] = computeAiPilotInput(f, null, matchState);
+      }
+      return inputs;
     },
     sendLocalInput() {},
     broadcastSnapshot() {},
     sendMatchEnd() {},
+    requestLaunchMatch() {},
+    onLobbyUpdate() {},
     onSnapshot() {},
     onMatchReady(cb) {
-      setTimeout(() => cb({ opponentCard, role: 'host' }), 10);
+      setTimeout(() => cb({ modeId: cfg.id, localPlayerId: 'p1', entries, role: 'host' }), 10);
     },
     onMatchEnd() {},
+    onError() {},
     close() {}
   };
 }
 
 /**
  * Local 2-Tab Human PvP transport via browser BroadcastChannel API.
- * Open the game in two browser tabs, enter the same Room Code (e.g. PIT-1),
- * Host in Tab 1 and Join in Tab 2 for real-time 2-player head-to-head PvP!
  */
 export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'host', localCard }) {
   const cleanCode = String(roomCode || 'PIT-1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'PIT-1';
@@ -54,6 +79,16 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
     try { bc.postMessage(msg); } catch (_) {}
   };
 
+  const emitReady = () => {
+    if (readyFired || !readyCb || !opponentCard) return;
+    readyFired = true;
+    if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
+    const entries = role === 'host'
+      ? [{ id: 'p1', card: localCard, team: null, isAi: false }, { id: 'p2', card: opponentCard, team: null, isAi: false }]
+      : [{ id: 'p1', card: opponentCard, team: null, isAi: false }, { id: 'p2', card: localCard, team: null, isAi: false }];
+    readyCb({ modeId: 'duel_1v1', localPlayerId: role === 'host' ? 'p1' : 'p2', entries, role });
+  };
+
   if (bc) {
     bc.onmessage = (ev) => {
       const msg = ev && ev.data;
@@ -61,18 +96,10 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
       if (msg.type === 'pit_hello' && msg.role !== role) {
         opponentCard = msg.card;
         post({ type: 'pit_ack', role, card: localCard });
-        if (!readyFired && readyCb) {
-          readyFired = true;
-          if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
-          readyCb({ opponentCard, role });
-        }
+        emitReady();
       } else if (msg.type === 'pit_ack' && msg.role !== role) {
         opponentCard = msg.card;
-        if (!readyFired && readyCb) {
-          readyFired = true;
-          if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
-          readyCb({ opponentCard, role });
-        }
+        emitReady();
       } else if (msg.type === 'pit_input' && role === 'host') {
         remoteInput = msg.input || remoteInput;
       } else if (msg.type === 'pit_snapshot' && role === 'guest') {
@@ -82,7 +109,6 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
       }
     };
 
-    // Periodically announce presence until peer connects
     post({ type: 'pit_hello', role, card: localCard });
     helloTimer = setInterval(() => {
       if (!readyFired) post({ type: 'pit_hello', role, card: localCard });
@@ -92,11 +118,11 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
   return {
     kind: 'broadcast_channel',
     role,
+    localPlayerId: role === 'host' ? 'p1' : 'p2',
+    modeId: 'duel_1v1',
     roomCode: cleanCode,
-    getOpponentCard: () => opponentCard,
-    sampleRemoteInput() {
-      const out = { ...remoteInput };
-      // Clear edge-triggered flags after consumption
+    sampleRemoteInputs() {
+      const out = { p2: { ...remoteInput } };
       remoteInput.swap = false;
       remoteInput.flare = false;
       return out;
@@ -110,15 +136,105 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
     sendMatchEnd(result) {
       if (role === 'host') post({ type: 'pit_match_end', result });
     },
+    requestLaunchMatch() {},
+    onLobbyUpdate() {},
     onMatchReady(cb) {
       readyCb = cb;
-      if (readyFired && opponentCard) cb({ opponentCard, role });
+      if (opponentCard) emitReady();
     },
     onSnapshot(cb) { snapCb = cb; },
     onMatchEnd(cb) { endCb = cb; },
+    onError() {},
     close() {
       if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
       if (bc) { try { bc.close(); } catch (_) {} }
+    }
+  };
+}
+
+/**
+ * Online Authoritative WebSocket Room Transport (connects to server/pitServer.mjs).
+ * Supports 1v1, 8-Jet FFA, 16-Jet Royale, and 4v4 Squadron TDM with server-side
+ * physics, optional AI bot backfill, and tamper-proof signed match receipts.
+ */
+export function createWebSocketRoomTransport({
+  serverUrl = 'ws://127.0.0.1:8787',
+  roomCode = 'ONLINE-1',
+  modeId = 'duel_1v1',
+  localCard
+}) {
+  const cleanCode = String(roomCode || 'ONLINE-1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'ONLINE-1';
+  let ws = null;
+  let localPlayerId = 'p1';
+  let lobbyCb = null;
+  let readyCb = null;
+  let snapCb = null;
+  let endCb = null;
+  let errCb = null;
+
+  const send = (obj) => {
+    if (ws && ws.readyState === 1) {
+      try { ws.send(JSON.stringify(obj)); } catch (_) {}
+    }
+  };
+
+  try {
+    ws = new WebSocket(serverUrl);
+    ws.onopen = () => {
+      send({ type: 'join_room', roomCode: cleanCode, modeId, card: localCard });
+    };
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'room_lobby') {
+        localPlayerId = msg.yourPlayerId || localPlayerId;
+        if (lobbyCb) lobbyCb(msg);
+      } else if (msg.type === 'match_start') {
+        localPlayerId = msg.yourPlayerId || localPlayerId;
+        if (readyCb) {
+          readyCb({
+            modeId: msg.modeId,
+            localPlayerId,
+            entries: msg.entries,
+            role: 'remote_client'
+          });
+        }
+      } else if (msg.type === 'snapshot') {
+        if (snapCb) snapCb(msg.snapshot);
+      } else if (msg.type === 'match_end') {
+        if (endCb) endCb(msg.result);
+      } else if (msg.type === 'error') {
+        if (errCb) errCb(msg.message || 'Server error');
+      }
+    };
+    ws.onerror = () => {
+      if (errCb) errCb(`Cannot reach Pit Server at ${serverUrl}. Start it locally with "npm run pit:server" or enter a hosted wss:// URL.`);
+    };
+  } catch (err) {
+    setTimeout(() => { if (errCb) errCb(err.message || 'WebSocket unavailable'); }, 10);
+  }
+
+  return {
+    kind: 'websocket',
+    role: 'remote_client',
+    get localPlayerId() { return localPlayerId; },
+    modeId,
+    roomCode: cleanCode,
+    sampleRemoteInputs() { return {}; },
+    sendLocalInput(input) { send({ type: 'input', input }); },
+    broadcastSnapshot() {},
+    sendMatchEnd() {},
+    requestLaunchMatch(fillWithBots = true) {
+      send({ type: 'start_match', fillWithBots: Boolean(fillWithBots) });
+    },
+    onLobbyUpdate(cb) { lobbyCb = cb; },
+    onMatchReady(cb) { readyCb = cb; },
+    onSnapshot(cb) { snapCb = cb; },
+    onMatchEnd(cb) { endCb = cb; },
+    onError(cb) { errCb = cb; },
+    close() {
+      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
     }
   };
 }

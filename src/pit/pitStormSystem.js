@@ -1,9 +1,69 @@
 // ============================================================
-// THE PIT: 4-STAGE SHRINKING STORM RING & WANDERING SUDDEN DEATH EYE
+// THE PIT: MULTI-MODE SHRINKING STORM RING & CARRIER PLACEMENT
 // ============================================================
-// Pure deterministic zone math shared by 1v1 duels today and 8-16 plane FFA later.
+// Pure deterministic zone math supporting 1v1 Duel, 8-Jet FFA, 16-Jet Royale,
+// and 4v4 Squadron Team Deathmatch.
 
 export const PIT_NM_TO_PX = 140;
+
+export const PIT_MATCH_MODES = Object.freeze({
+  duel_1v1: Object.freeze({
+    id: 'duel_1v1',
+    label: '1V1 DUEL',
+    shortLabel: '1V1',
+    maxPlayers: 2,
+    teamBased: false,
+    openRadiusNM: 16.0,
+    carrierRadiusNM: 11.5,
+    phase2RadiusNM: 10.0,
+    phase3RadiusNM: 5.5,
+    suddenDeathRadiusNM: 2.4,
+    maxPickups: 5
+  }),
+  ffa_8: Object.freeze({
+    id: 'ffa_8',
+    label: '8-JET FREE-FOR-ALL',
+    shortLabel: '8 FFA',
+    maxPlayers: 8,
+    teamBased: false,
+    openRadiusNM: 22.0,
+    carrierRadiusNM: 16.5,
+    phase2RadiusNM: 13.5,
+    phase3RadiusNM: 7.2,
+    suddenDeathRadiusNM: 2.8,
+    maxPickups: 9
+  }),
+  ffa_16: Object.freeze({
+    id: 'ffa_16',
+    label: '16-JET FURBALL ROYALE',
+    shortLabel: '16 ROYALE',
+    maxPlayers: 16,
+    teamBased: false,
+    openRadiusNM: 26.0,
+    carrierRadiusNM: 20.5,
+    phase2RadiusNM: 16.0,
+    phase3RadiusNM: 8.5,
+    suddenDeathRadiusNM: 3.0,
+    maxPickups: 14
+  }),
+  tdm_4v4: Object.freeze({
+    id: 'tdm_4v4',
+    label: '4V4 SQUADRON TDM',
+    shortLabel: '4V4 TDM',
+    maxPlayers: 8,
+    teamBased: true,
+    openRadiusNM: 22.0,
+    carrierRadiusNM: 16.5,
+    phase2RadiusNM: 13.5,
+    phase3RadiusNM: 7.0,
+    suddenDeathRadiusNM: 2.8,
+    maxPickups: 10
+  })
+});
+
+export function getPitModeConfig(modeId = 'duel_1v1') {
+  return PIT_MATCH_MODES[modeId] || PIT_MATCH_MODES.duel_1v1;
+}
 
 export const PIT_STORM_CONFIG = Object.freeze({
   openRadiusNM: 16.0,
@@ -29,15 +89,21 @@ function lerp(a, b, t) {
   return a + (b - a) * c;
 }
 
-export function createPitStormState(rng = Math.random) {
+export function createPitStormState(rng = Math.random, modeId = 'duel_1v1') {
+  const modeCfg = getPitModeConfig(modeId);
   const angle = rng() * Math.PI * 2;
   const dist = (3.5 + rng() * 4.0) * PIT_NM_TO_PX;
   return {
+    modeId: modeCfg.id,
     elapsed: 0,
     centerX: 0,
     centerY: 0,
-    radiusPx: PIT_STORM_CONFIG.openRadiusNM * PIT_NM_TO_PX,
-    radiusNM: PIT_STORM_CONFIG.openRadiusNM,
+    openRadiusNM: modeCfg.openRadiusNM,
+    phase2RadiusNM: modeCfg.phase2RadiusNM,
+    phase3RadiusNM: modeCfg.phase3RadiusNM,
+    suddenDeathRadiusNM: modeCfg.suddenDeathRadiusNM,
+    radiusPx: modeCfg.openRadiusNM * PIT_NM_TO_PX,
+    radiusNM: modeCfg.openRadiusNM,
     phase: 'open', // 'open' | 'closing_1' | 'closing_2' | 'sudden_death' | 'wandering'
     phaseLabel: 'OPEN AIRSPACE • CARRIERS ACTIVE',
     suddenDeathTriggered: false,
@@ -47,38 +113,68 @@ export function createPitStormState(rng = Math.random) {
   };
 }
 
+const CARRIER_NAMES = [
+  'USS ENTERPRISE', 'USS RANGER', 'USS KITTY HAWK', 'USS CONSTELLATION',
+  'USS CARL VINSON', 'USS NIMITZ', 'USS MIDWAY', 'USS CORAL SEA',
+  'USS SARATOGA', 'USS FORRESTAL', 'USS INDEPENDENCE', 'USS AMERICA',
+  'USS KENNEDY', 'USS ROOSEVELT', 'USS LINCOLN', 'USS WASHINGTON'
+];
+
 /**
- * Generates two opposing carriers at ~11.5 NM from center (~23 NM apart) with
- * randomized bearing so every 1v1 launches from a fresh axis.
+ * Generates N carriers around the arena perimeter (2 opposite for 1v1, evenly
+ * spaced clock-face for 8/16 FFA, or opposing task forces for 4v4 Squadron TDM).
+ */
+export function generateArenaCarriers(playerIds = ['p1', 'p2'], modeId = 'duel_1v1', rng = Math.random) {
+  const modeCfg = getPitModeConfig(modeId);
+  const count = Math.max(2, playerIds.length);
+  const r = modeCfg.carrierRadiusNM * PIT_NM_TO_PX;
+  const baseAng = rng() * Math.PI * 2;
+
+  if (modeCfg.teamBased) {
+    // Blue Squadron (first half) on one hemisphere, Red Aggressors (second half) directly opposite!
+    const half = Math.ceil(count / 2);
+    return playerIds.map((pid, idx) => {
+      const isBlue = idx < half;
+      const lane = isBlue ? idx : (idx - half);
+      const laneTotal = isBlue ? half : Math.max(1, count - half);
+      const spread = (lane - (laneTotal - 1) / 2) * 0.34;
+      const ang = (isBlue ? baseAng : baseAng + Math.PI) + spread;
+      return {
+        id: `carrier_${pid}`,
+        owner: pid,
+        team: isBlue ? 'blue' : 'red',
+        name: CARRIER_NAMES[idx % CARRIER_NAMES.length],
+        x: Math.cos(ang) * r,
+        y: Math.sin(ang) * r,
+        heading: Math.atan2(-Math.sin(ang), -Math.cos(ang)),
+        ciwsRadius: PIT_STORM_CONFIG.carrierCiwsRadiusPx,
+        color: isBlue ? '#38bdf8' : '#fb7185'
+      };
+    });
+  }
+
+  return playerIds.map((pid, idx) => {
+    const jitter = count === 2 && idx === 1 ? (rng() - 0.5) * 0.45 : (rng() - 0.5) * 0.12;
+    const ang = baseAng + (idx / count) * Math.PI * 2 + jitter;
+    return {
+      id: `carrier_${pid}`,
+      owner: pid,
+      team: null,
+      name: CARRIER_NAMES[idx % CARRIER_NAMES.length],
+      x: Math.cos(ang) * r,
+      y: Math.sin(ang) * r,
+      heading: Math.atan2(-Math.sin(ang), -Math.cos(ang)),
+      ciwsRadius: PIT_STORM_CONFIG.carrierCiwsRadiusPx,
+      color: idx === 0 ? '#38bdf8' : '#fb7185'
+    };
+  });
+}
+
+/**
+ * Legacy helper preserved for 1v1 calls & unit tests.
  */
 export function generateOpposingCarriers(rng = Math.random) {
-  const r = PIT_STORM_CONFIG.carrierRadiusNM * PIT_NM_TO_PX;
-  const baseAng = rng() * Math.PI * 2;
-  const oppJitter = (rng() - 0.5) * 0.45;
-  const angA = baseAng;
-  const angB = baseAng + Math.PI + oppJitter;
-  return [
-    {
-      id: 'carrier_p1',
-      owner: 'p1',
-      name: 'USS ENTERPRISE',
-      x: Math.cos(angA) * r,
-      y: Math.sin(angA) * r,
-      heading: Math.atan2(-Math.sin(angA), -Math.cos(angA)),
-      ciwsRadius: PIT_STORM_CONFIG.carrierCiwsRadiusPx,
-      color: '#38bdf8'
-    },
-    {
-      id: 'carrier_p2',
-      owner: 'p2',
-      name: 'USS RANGER',
-      x: Math.cos(angB) * r,
-      y: Math.sin(angB) * r,
-      heading: Math.atan2(-Math.sin(angB), -Math.cos(angB)),
-      ciwsRadius: PIT_STORM_CONFIG.carrierCiwsRadiusPx,
-      color: '#fb7185'
-    }
-  ];
+  return generateArenaCarriers(['p1', 'p2'], 'duel_1v1', rng);
 }
 
 /**
@@ -86,36 +182,40 @@ export function generateOpposingCarriers(rng = Math.random) {
  */
 export function stepPitStorm(storm, dt, rng = Math.random) {
   const cfg = PIT_STORM_CONFIG;
+  const openNM = storm.openRadiusNM || cfg.openRadiusNM;
+  const p2NM = storm.phase2RadiusNM || cfg.phase2RadiusNM;
+  const p3NM = storm.phase3RadiusNM || cfg.phase3RadiusNM;
+  const sdNM = storm.suddenDeathRadiusNM || cfg.suddenDeathRadiusNM;
   const prevPhase = storm.phase;
+
   storm.elapsed += Math.max(0, dt);
   const t = storm.elapsed;
 
-  let radNM = cfg.openRadiusNM;
+  let radNM = openNM;
   if (t < cfg.phase1EndSec) {
     storm.phase = 'open';
-    radNM = cfg.openRadiusNM;
+    radNM = openNM;
     storm.phaseLabel = 'OPEN AIRSPACE • CARRIERS ACTIVE';
   } else if (t < cfg.phase2EndSec) {
     storm.phase = 'closing_1';
     const frac = (t - cfg.phase1EndSec) / (cfg.phase2EndSec - cfg.phase1EndSec);
-    radNM = lerp(cfg.phase1RadiusNM, cfg.phase2RadiusNM, frac);
+    radNM = lerp(openNM, p2NM, frac);
     storm.phaseLabel = 'STORM CLOSING • PHASE 1';
   } else if (t < cfg.phase3EndSec) {
     storm.phase = 'closing_2';
     const frac = (t - cfg.phase2EndSec) / (cfg.phase3EndSec - cfg.phase2EndSec);
-    radNM = lerp(cfg.phase2RadiusNM, cfg.phase3RadiusNM, frac);
+    radNM = lerp(p2NM, p3NM, frac);
     storm.phaseLabel = 'ARENA SQUEEZE • PHASE 2';
   } else if (t < cfg.suddenDeathEndSec) {
     storm.phase = 'sudden_death';
     const frac = (t - cfg.phase3EndSec) / (cfg.suddenDeathEndSec - cfg.phase3EndSec);
-    radNM = lerp(cfg.phase3RadiusNM, cfg.suddenDeathRadiusNM, frac);
+    radNM = lerp(p3NM, sdNM, frac);
     storm.phaseLabel = '☠ SUDDEN DEATH PINCH';
   } else {
     storm.phase = 'wandering';
-    radNM = cfg.suddenDeathRadiusNM;
+    radNM = sdNM;
     storm.phaseLabel = '☠ WANDERING EYE • KEEP MOVING';
 
-    // Glide smoothly toward curved random waypoints across the central ocean
     const dx = storm.targetX - storm.centerX;
     const dy = storm.targetY - storm.centerY;
     const dist = Math.hypot(dx, dy);

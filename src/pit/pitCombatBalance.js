@@ -1,45 +1,27 @@
 // ============================================================
-// THE PIT: PVP FIGHTER FACTORY, OCEAN PICKUPS & AI DUELIST
+// THE PIT: N-PLAYER FIGHTER FACTORY, PICKUPS & MULTI-HOSTILE AI
 // ============================================================
-// Translates any PitCard into a live 1v1 Arena fighter, spawns mid-ocean
-// tactical pickups, and powers a smart solo sparring opponent.
+// Translates any PitCard into a live Arena fighter for 1v1, 8/16 FFA, and
+// 4v4 Squadron TDM, with friendly-fire-aware AI targeting.
 
 import { computeArenaCombatStats } from './cardSchema.js';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from './chaseCards.js';
 import { PIT_NM_TO_PX, isInsidePitStormSafeZone } from './pitStormSystem.js';
 
 export const PIT_PICKUP_TYPES = Object.freeze([
-  Object.freeze({
-    id: 'jp5_ab',
-    label: 'JP-5 BURNER CELL',
-    short: 'AB+HP',
-    color: '#38bdf8',
-    radius: 18
-  }),
-  Object.freeze({
-    id: 'overcharge',
-    label: 'OVERCHARGE EMBLEM',
-    short: 'OVERCHG',
-    color: '#fde047',
-    radius: 20
-  }),
-  Object.freeze({
-    id: 'flare_pack',
-    label: 'ALE-39 FLARE PACK',
-    short: '+2 FLR',
-    color: '#fb923c',
-    radius: 18
-  }),
-  Object.freeze({
-    id: 'wildcard_crate',
-    label: 'WILDCARD ORDNANCE',
-    short: 'BOOST',
-    color: '#c084fc',
-    radius: 21
-  })
+  Object.freeze({ id: 'jp5_ab', label: 'JP-5 BURNER CELL', short: 'AB+HP', color: '#38bdf8', radius: 18 }),
+  Object.freeze({ id: 'overcharge', label: 'OVERCHARGE EMBLEM', short: 'OVERCHG', color: '#fde047', radius: 20 }),
+  Object.freeze({ id: 'flare_pack', label: 'ALE-39 FLARE PACK', short: '+2 FLR', color: '#fb923c', radius: 18 }),
+  Object.freeze({ id: 'wildcard_crate', label: 'WILDCARD ORDNANCE', short: 'BOOST', color: '#c084fc', radius: 21 })
 ]);
 
-export function createArenaFighter(id, card, carrier) {
+export function areFightersHostile(a, b) {
+  if (!a || !b || a.id === b.id) return false;
+  if (a.team && b.team && a.team === b.team) return false;
+  return true;
+}
+
+export function createArenaFighter(id, card, carrier, { team = null, isAi = false, slotIndex = 0 } = {}) {
   const stats = computeArenaCombatStats(card);
   const perks = Array.isArray(card && card.customPerks) ? card.customPerks : [];
   const hasPerk = (key) => perks.some((p) => p && p.key === key);
@@ -49,16 +31,19 @@ export function createArenaFighter(id, card, carrier) {
 
   return {
     id,
+    slotIndex,
+    team: team || (carrier && carrier.team) || null,
+    isAi: Boolean(isAi),
     card,
     title: (card && card.title) || 'F-14A TOMCAT',
-    callsign: (card && card.callsign) || (id === 'p1' ? 'PILOT-1' : 'PILOT-2'),
+    callsign: (card && card.callsign) || id.toUpperCase(),
     aircraftId: (card && card.aircraftId) || 'f14',
     rarity: (card && card.rarity) || 'standard',
     x: carrier.x + Math.cos(carrier.heading) * 60,
     y: carrier.y + Math.sin(carrier.heading) * 60,
     heading: carrier.heading,
     bank: 0,
-    plane: 1, // 1 = Angels 20, 0 = Hard Deck
+    plane: 1,
     visualPlane: 1,
     hp: stats.arenaHull,
     maxHp: stats.arenaHull,
@@ -80,7 +65,7 @@ export function createArenaFighter(id, card, carrier) {
     rollTimer: 0,
     invuln: 1.5,
     gunCd: 0,
-    missileCd: 2.2,
+    missileCd: 2.0 + (slotIndex % 3) * 0.35,
     missileCdMax: Math.max(2.1, (4.4 - Math.min(1.4, ((w.sidewinder || 0) + (w.sparrow || 0) + (w.phoenix || 0)) * 0.16)) * (1 - Math.min(0.35, m.munitionCdReduction || 0))),
     missileVolley: Math.min(3, 1 + ((w.phoenix || 0) >= 2 || (m.munitionBonusVolley || 0) > 0 || hasPerk('apex_salvo') ? 1 : 0)),
     missileDmg: Math.round(28 + stats.ordnanceRating * 0.28),
@@ -102,20 +87,18 @@ export function createArenaFighter(id, card, carrier) {
     sapheiSplashR: Math.max((m.gunSplashR || 0), caps.guns === 'devils_anvil' ? 58 : 0),
     gunCritChance: Math.min(0.55, 0.08 + (m.gunCritChance || 0)),
     damageDealt: 0,
-    hitsLanded: 0
+    hitsLanded: 0,
+    kills: 0
   };
 }
 
-/**
- * Picks an AI sparring opponent card matched to the requested difficulty tier.
- */
 export function pickAiOpponentCard(mode = 'match', playerCard = null, rng = Math.random) {
   let pool = CHASE_CARD_BLUEPRINTS;
   if (mode === 'match' && playerCard) {
     const pwr = playerCard.powerScore || 300;
     const near = CHASE_CARD_BLUEPRINTS.filter((bp) => {
       const inst = instantiateBlueprintCard(bp, 'ai');
-      return Math.abs(inst.powerScore - pwr) <= 150;
+      return Math.abs(inst.powerScore - pwr) <= 180;
     });
     if (near.length > 0) pool = near;
   } else if (mode !== 'match') {
@@ -126,9 +109,6 @@ export function pickAiOpponentCard(mode = 'match', playerCard = null, rng = Math
   return instantiateBlueprintCard(chosen, 'ai_opponent');
 }
 
-/**
- * Spawns a tactical ocean pickup strictly inside the safe storm ring.
- */
 export function spawnPitPickup(storm, rng = Math.random) {
   const cfg = PIT_PICKUP_TYPES[Math.floor(rng() * PIT_PICKUP_TYPES.length)];
   const maxR = Math.max(90, storm.radiusPx * 0.72);
@@ -148,25 +128,49 @@ export function spawnPitPickup(storm, rng = Math.random) {
 }
 
 /**
- * Computes responsive Top Gun dogfight controls for the solo AI sparring pilot.
+ * Finds the nearest alive hostile fighter (preferring same altitude within guns range).
  */
-export function computeAiPilotInput(ai, enemy, state) {
+export function findNearestHostileFighter(jet, fightersMap) {
+  let best = null;
+  let bestScore = Infinity;
+  for (const id of Object.keys(fightersMap)) {
+    const cand = fightersMap[id];
+    if (!cand || cand.hp <= 0 || !areFightersHostile(jet, cand)) continue;
+    const d = Math.hypot(cand.x - jet.x, cand.y - jet.y);
+    const altBias = cand.plane === jet.plane ? 0.82 : 1.0;
+    const sc = d * altBias;
+    if (sc < bestScore) {
+      bestScore = sc;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+/**
+ * Computes responsive Top Gun dogfight controls for an AI fighter in 1v1, 8/16 FFA, or 4v4 TDM.
+ * Accepts either a single enemy object (backwards-compatible) or uses state.fighters automatically.
+ */
+export function computeAiPilotInput(ai, enemyOrNull, state) {
   const input = { ix: 0, iy: 0, ab: false, swap: false, flare: false, fire: true };
-  if (!ai || !enemy || ai.hp <= 0 || enemy.hp <= 0) return input;
+  if (!ai || ai.hp <= 0 || !state) return input;
+
+  const enemy = (enemyOrNull && enemyOrNull.hp > 0 && areFightersHostile(ai, enemyOrNull))
+    ? enemyOrNull
+    : findNearestHostileFighter(ai, state.fighters || {});
+  if (!enemy) return input;
 
   const storm = state.storm;
   const dxCenter = storm.centerX - ai.x;
   const dyCenter = storm.centerY - ai.y;
   const distCenter = Math.hypot(dxCenter, dyCenter);
 
-  // 1. Urgent storm safety steering
   if (distCenter > storm.radiusPx * 0.84) {
     const inv = 1 / Math.max(1, distCenter);
     input.ix = dxCenter * inv;
     input.iy = dyCenter * inv;
     input.ab = ai.abFuel > 28;
   } else {
-    // 2. Look for juicy nearby pickups if hurt or low AB
     let bestPk = null;
     let bestPkDist = (ai.hp < ai.maxHp * 0.55) ? 560 : 320;
     for (let i = 0; i < state.pickups.length; i++) {
@@ -182,44 +186,36 @@ export function computeAiPilotInput(ai, enemy, state) {
       input.iy = (bestPk.y - ai.y) / d;
       input.ab = ai.abFuel > 45;
     } else {
-      // 3. Aggressive dogfight intercept / knife-fight orbit
       const dx = enemy.x - ai.x;
       const dy = enemy.y - ai.y;
       const dist = Math.hypot(dx, dy) || 1;
       const ux = dx / dist;
       const uy = dy / dist;
       if (dist > 310) {
-        // Close distance fast with slight lead angle
         input.ix = ux - uy * 0.18;
         input.iy = uy + ux * 0.18;
         input.ab = ai.abFuel > 35 && dist > 480;
       } else if (dist < 145) {
-        // Break off into crisp guns-range turn circle
         input.ix = -uy * 0.9 - ux * 0.4;
         input.iy = ux * 0.9 - uy * 0.4;
       } else {
-        // Tight guns-range firing pass
         input.ix = ux * 0.65 - uy * 0.75;
         input.iy = uy * 0.65 + ux * 0.75;
       }
     }
   }
 
-  // Normalize steering
   const mag = Math.hypot(input.ix, input.iy);
   if (mag > 0.01) { input.ix /= mag; input.iy /= mag; }
 
-  // 4. Flare incoming enemy missiles when close
   if (ai.flares > 0 && ai.flareCd <= 0) {
     for (let i = 0; i < state.projectiles.length; i++) {
       const pr = state.projectiles[i];
-      if (pr.owner === ai.id || !pr.isMissile) continue;
-      const d = Math.hypot(pr.x - ai.x, pr.y - ai.y);
-      if (d < 155) { input.flare = true; break; }
+      if (pr.owner === ai.id || pr.targetId !== ai.id || !pr.isMissile) continue;
+      if (Math.hypot(pr.x - ai.x, pr.y - ai.y) < 155) { input.flare = true; break; }
     }
   }
 
-  // 5. Tactical altitude swap: match opponent for guns pass, or break off if low HP
   if (ai.swapCd <= 0) {
     const dist = Math.hypot(enemy.x - ai.x, enemy.y - ai.y);
     if (ai.plane !== enemy.plane && dist < 440 && Math.random() < 0.045) {

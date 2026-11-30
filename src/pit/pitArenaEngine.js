@@ -1,22 +1,13 @@
 // ============================================================
-// THE PIT: 1V1 INDIAN OCEAN SHRINKING-RING PVP ARENA ENGINE
+// THE PIT: N-PLAYER INDIAN OCEAN ARENA RENDERER, HUD & SPOILS CONTROLLER
 // ============================================================
-// Pure match simulation (`createPitMatchState` / `stepPitMatch`) plus full-screen
-// 2D tactical canvas renderer, HUD sync, and Pink-Slip Claim/Crush post-match flow.
+// Renders 1v1 Duel, 8-Jet FFA, 16-Jet Royale, and 4v4 Squadron TDM using the
+// shared authoritative `pitMatchSim.js` engine.
 
-import { getPitTierMeta, getCardCrushDust } from './cardSchema.js';
-import {
-  PIT_NM_TO_PX,
-  createPitStormState,
-  generateOpposingCarriers,
-  stepPitStorm,
-  isInsidePitStormSafeZone,
-  computeStormBurnDps
-} from './pitStormSystem.js';
-import {
-  createArenaFighter,
-  spawnPitPickup
-} from './pitCombatBalance.js';
+import { getCardCrushDust } from './cardSchema.js';
+import { PIT_NM_TO_PX, isInsidePitStormSafeZone } from './pitStormSystem.js';
+import { areFightersHostile, findNearestHostileFighter } from './pitCombatBalance.js';
+import { createPitMatchState, stepPitMatch } from './pitMatchSim.js';
 import { renderPitTradingCardHtml } from './pitHubView.js';
 import {
   PIT_BINDER_CAP,
@@ -24,479 +15,13 @@ import {
   resolvePinkSlipDefeat
 } from './cardVault.js';
 
-function normAngleDiff(target, cur) {
-  let d = target - cur;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
-export function createPitMatchState({ p1Card, p2Card, rng = Math.random }) {
-  const storm = createPitStormState(rng);
-  const carriers = generateOpposingCarriers(rng);
-  const p1 = createArenaFighter('p1', p1Card, carriers[0]);
-  const p2 = createArenaFighter('p2', p2Card, carriers[1]);
-
-  // Seed 3 contested mid-ocean pickups right away to spark early center clashes
-  const pickups = [
-    spawnPitPickup({ centerX: 0, centerY: 0, radiusPx: 520 }, rng),
-    spawnPitPickup({ centerX: 0, centerY: 0, radiusPx: 980 }, rng),
-    spawnPitPickup({ centerX: 0, centerY: 0, radiusPx: 980 }, rng)
-  ];
-
-  return {
-    status: 'active', // 'active' | 'finished'
-    winnerId: null,
-    loserId: null,
-    endReason: null,
-    elapsed: 0,
-    storm,
-    carriers,
-    fighters: { p1, p2 },
-    projectiles: [],
-    tracers: [],
-    rings: [],
-    particles: [],
-    floatingTexts: [],
-    pickups,
-    pickupTimer: 7.5,
-    screenShake: 0,
-    bannerText: 'WEAPONS FREE • CLASH AT CENTER!',
-    bannerColor: '#fde047',
-    bannerTimer: 3.0
-  };
-}
-
-function pushRing(state, x, y, color, startR, maxR, plane = 1) {
-  state.rings.push({ x, y, color, r: startR, startR, maxR, plane, life: 0.36, maxLife: 0.36 });
-}
-
-function pushFloat(state, x, y, text, color = '#fde047', size = 12) {
-  state.floatingTexts.push({ x, y, text, color, size, life: 1.15, maxLife: 1.15 });
-}
-
-function pushSparks(state, x, y, color, count = 8, speed = 150) {
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = speed * (0.45 + Math.random() * 0.75);
-    state.particles.push({
-      x, y,
-      vx: Math.cos(a) * s,
-      vy: Math.sin(a) * s,
-      color,
-      size: 2.2 + Math.random() * 2.4,
-      life: 0.25 + Math.random() * 0.22,
-      maxLife: 0.45
-    });
-  }
-}
-
-function applyArenaDamage(state, attacker, victim, rawDmg, hitKind = 'gun', hooks = {}) {
-  if (!victim || victim.hp <= 0 || victim.invuln > 0) return 0;
-  const mitigated = Math.max(1, Math.round(rawDmg * (1 - Math.min(0.55, victim.armorMit || 0))));
-  victim.hp = Math.max(0, victim.hp - mitigated);
-  victim.hitFlash = 0.12;
-  if (attacker) {
-    attacker.damageDealt = (attacker.damageDealt || 0) + mitigated;
-    attacker.hitsLanded = (attacker.hitsLanded || 0) + 1;
-  }
-  if (hooks.onHit) hooks.onHit(hitKind, victim);
-  if (victim.hp <= 0 && state.status === 'active') {
-    state.status = 'finished';
-    state.loserId = victim.id;
-    state.winnerId = victim.id === 'p1' ? 'p2' : 'p1';
-    state.endReason = attacker ? 'splash' : 'storm';
-    state.screenShake = 18;
-    pushRing(state, victim.x, victim.y, '#fde047', 16, 210, victim.plane);
-    pushSparks(state, victim.x, victim.y, '#f97316', 28, 240);
-    pushSparks(state, victim.x, victim.y, '#fde047', 18, 190);
-    if (hooks.onSplash) hooks.onSplash(state.winnerId, state.loserId);
-  }
-  return mitigated;
-}
-
-function triggerFighterFlare(state, jet, hooks = {}) {
-  if (jet.flares <= 0 || jet.flareCd > 0) return false;
-  jet.flares -= 1;
-  jet.flareCd = 1.6;
-  const clearR = 215;
-  pushRing(state, jet.x, jet.y, '#fde047', 14, clearR, jet.plane);
-  pushSparks(state, jet.x, jet.y, '#fef08a', 14, 175);
-  pushFloat(state, jet.x, jet.y - 28, 'CHAFF & FLARES!', '#fde047', 11);
-  for (let i = state.projectiles.length - 1; i >= 0; i--) {
-    const pr = state.projectiles[i];
-    if (pr.owner === jet.id) continue;
-    const d = Math.hypot(pr.x - jet.x, pr.y - jet.y);
-    if (d <= clearR) {
-      pushSparks(state, pr.x, pr.y, '#fb923c', 6, 120);
-      state.projectiles.splice(i, 1);
-    }
-  }
-  if (hooks.onFlare) hooks.onFlare(jet);
-  return true;
-}
-
-function triggerFighterAltitudeSwap(state, jet, enemy, hooks = {}) {
-  if (jet.swapCd > 0) return false;
-  jet.plane = jet.plane === 1 ? 0 : 1;
-  jet.swapCd = jet.swapCdMax;
-  jet.rollTimer = 0.38;
-  jet.invuln = Math.max(jet.invuln, 0.32);
-  jet.postRollRofTimer = jet.hasMachGhost ? 3.0 : 1.8;
-  pushRing(state, jet.x, jet.y, jet.plane === 1 ? '#38bdf8' : '#fbbf24', 12, 68, jet.plane);
-  pushFloat(state, jet.x, jet.y - 26, jet.plane === 1 ? 'ANGELS 20' : 'HARD DECK', jet.plane === 1 ? '#38bdf8' : '#fbbf24', 11);
-  if (jet.hasMachGhost) {
-    pushRing(state, jet.x, jet.y, '#fde047', 18, 195, jet.plane);
-    pushFloat(state, jet.x, jet.y - 44, '★ MACH GHOST BOOM!', '#fde047', 12);
-    for (let i = state.projectiles.length - 1; i >= 0; i--) {
-      const pr = state.projectiles[i];
-      if (pr.owner !== jet.id && Math.hypot(pr.x - jet.x, pr.y - jet.y) <= 195) {
-        state.projectiles.splice(i, 1);
-      }
-    }
-    if (enemy && enemy.hp > 0 && Math.hypot(enemy.x - jet.x, enemy.y - jet.y) <= 195) {
-      applyArenaDamage(state, jet, enemy, 36, 'missile', hooks);
-    }
-  }
-  if (hooks.onSwap) hooks.onSwap(jet);
-  return true;
-}
-
-/**
- * Pure deterministic 1-step simulation of a 1v1 Pit Arena duel.
- */
-export function stepPitMatch(state, p1Input, p2Input, dt, hooks = {}, rng = Math.random) {
-  if (!state || state.status !== 'active') return state;
-  const safeDt = Math.min(0.05, Math.max(0, dt));
-  state.elapsed += safeDt;
-  if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - safeDt * 28);
-  if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - safeDt);
-
-  // 1. Advance 4-stage closing storm + wandering eye
-  const stormEvents = stepPitStorm(state.storm, safeDt, rng);
-  for (const ev of stormEvents) {
-    if (ev === 'closing_1') {
-      state.bannerText = '⚠ STORM CLOSING • CARRIERS UNDER THREAT';
-      state.bannerColor = '#fb923c';
-      state.bannerTimer = 3.2;
-    } else if (ev === 'closing_2') {
-      state.bannerText = '⚠ ARENA SQUEEZE • ENGAGE AT CENTER!';
-      state.bannerColor = '#f97316';
-      state.bannerTimer = 3.2;
-    } else if (ev === 'sudden_death') {
-      state.bannerText = '☠ SUDDEN DEATH PINCH • FINAL RING CLOSING! ☠';
-      state.bannerColor = '#f43f5e';
-      state.bannerTimer = 4.2;
-      if (hooks.onKlaxon) hooks.onKlaxon('sudden_death');
-    } else if (ev === 'wandering') {
-      state.bannerText = '☠ WANDERING EYE • STAY INSIDE THE MOVING RING! ☠';
-      state.bannerColor = '#fde047';
-      state.bannerTimer = 4.2;
-      if (hooks.onKlaxon) hooks.onKlaxon('wandering');
-    }
-  }
-
-  // 2. Spawn mid-ocean pickups inside the safe ring
-  state.pickupTimer -= safeDt;
-  if (state.pickupTimer <= 0 && state.pickups.length < 5) {
-    state.pickupTimer = 7.5;
-    state.pickups.push(spawnPitPickup(state.storm, rng));
-  }
-  for (let i = state.pickups.length - 1; i >= 0; i--) {
-    const pk = state.pickups[i];
-    pk.life -= safeDt;
-    if (pk.life <= 0) state.pickups.splice(i, 1);
-  }
-
-  // 3. Step both fighters
-  const pairs = [
-    { jet: state.fighters.p1, enemy: state.fighters.p2, input: p1Input || {}, carrier: state.carriers[0] },
-    { jet: state.fighters.p2, enemy: state.fighters.p1, input: p2Input || {}, carrier: state.carriers[1] }
-  ];
-
-  for (const { jet, enemy, input, carrier } of pairs) {
-    if (jet.hp <= 0) continue;
-    jet.invuln = Math.max(0, jet.invuln - safeDt);
-    jet.hitFlash = Math.max(0, jet.hitFlash - safeDt);
-    jet.rollTimer = Math.max(0, jet.rollTimer - safeDt);
-    jet.swapCd = Math.max(0, jet.swapCd - safeDt);
-    jet.flareCd = Math.max(0, jet.flareCd - safeDt);
-    jet.gunCd = Math.max(0, jet.gunCd - safeDt);
-    jet.missileCd = Math.max(0, jet.missileCd - safeDt);
-    jet.postRollRofTimer = Math.max(0, jet.postRollRofTimer - safeDt);
-    jet.overchargeTimer = Math.max(0, jet.overchargeTimer - safeDt);
-    jet.wildcardTimer = Math.max(0, jet.wildcardTimer - safeDt);
-    jet.guardianAutoFlareCd = Math.max(0, jet.guardianAutoFlareCd - safeDt);
-    jet.visualPlane += (jet.plane - jet.visualPlane) * Math.min(1, safeDt * 10);
-
-    // Incendiary burn tick (Devil's Anvil)
-    if (jet.burnTimer > 0) {
-      jet.burnTimer = Math.max(0, jet.burnTimer - safeDt);
-      jet._burnAcc = (jet._burnAcc || 0) + safeDt;
-      if (jet._burnAcc >= 0.4) {
-        jet._burnAcc = 0;
-        applyArenaDamage(state, enemy, jet, Math.max(3, Math.round((jet.burnDps || 14) * 0.4)), 'gun', hooks);
-        pushSparks(state, jet.x, jet.y, '#f97316', 2, 70);
-        if (state.status !== 'active') return state;
-      }
-    }
-
-    if (input.swap) triggerFighterAltitudeSwap(state, jet, enemy, hooks);
-    if (input.flare) triggerFighterFlare(state, jet, hooks);
-
-    // Afterburner fuel & boost
-    const wantAb = Boolean(input.ab) && jet.abFuel > 2;
-    if (wantAb) {
-      jet.abActive = true;
-      jet.abFuel = Math.max(0, jet.abFuel - 32 * safeDt);
-      if (Math.random() < 0.65) {
-        state.particles.push({
-          x: jet.x - Math.cos(jet.heading) * 20,
-          y: jet.y - Math.sin(jet.heading) * 20,
-          vx: -Math.cos(jet.heading) * 140 + (Math.random() - 0.5) * 30,
-          vy: -Math.sin(jet.heading) * 140 + (Math.random() - 0.5) * 30,
-          color: Math.random() < 0.6 ? '#38bdf8' : '#fef08a',
-          size: 3.4,
-          life: 0.22,
-          maxLife: 0.22
-        });
-      }
-    } else {
-      jet.abActive = false;
-      jet.abFuel = Math.min(100, jet.abFuel + jet.abRechargeRate * safeDt);
-    }
-
-    // Steering & forward jet momentum
-    const ix = Number(input.ix) || 0;
-    const iy = Number(input.iy) || 0;
-    const overSpd = jet.overchargeTimer > 0 ? 1.24 : 1.0;
-    const altSpd = jet.plane === 1 ? 1.08 : 0.94;
-    const baseSpd = jet.speedPx * overSpd * altSpd;
-
-    if (Math.abs(ix) > 0.05 || Math.abs(iy) > 0.05) {
-      const targetAng = Math.atan2(iy, ix);
-      const diff = normAngleDiff(targetAng, jet.heading);
-      jet.heading += diff * Math.min(1, safeDt * jet.turnRate);
-      jet.bank += (Math.max(-1, Math.min(1, diff * 1.9)) - jet.bank) * Math.min(1, safeDt * 10);
-      const spd = baseSpd * (jet.abActive ? jet.abSpeedMult : 1.0);
-      jet.x += Math.cos(jet.heading) * spd * safeDt;
-      jet.y += Math.sin(jet.heading) * spd * safeDt;
-    } else {
-      const spd = baseSpd * (jet.abActive ? jet.abSpeedMult : 0.58);
-      jet.x += Math.cos(jet.heading) * spd * safeDt;
-      jet.y += Math.sin(jet.heading) * spd * safeDt;
-      jet.bank *= Math.pow(0.02, safeDt);
-    }
-
-    // Home Carrier CIWS protection & gentle repair while carrier stays inside the safe ring
-    const carrierSafe = isInsidePitStormSafeZone(state.storm, carrier.x, carrier.y);
-    if (carrierSafe) {
-      const dc = Math.hypot(jet.x - carrier.x, jet.y - carrier.y);
-      if (dc <= carrier.ciwsRadius) {
-        if (jet.hp < jet.maxHp) jet.hp = Math.min(jet.maxHp, jet.hp + 11 * safeDt);
-        jet.abFuel = Math.min(100, jet.abFuel + 20 * safeDt);
-      }
-      // Carrier CIWS shoots down enemy missiles approaching home deck
-      for (let bi = state.projectiles.length - 1; bi >= 0; bi--) {
-        const pr = state.projectiles[bi];
-        if (pr.owner !== jet.id && Math.hypot(pr.x - carrier.x, pr.y - carrier.y) <= carrier.ciwsRadius) {
-          pushSparks(state, pr.x, pr.y, '#38bdf8', 5, 110);
-          state.projectiles.splice(bi, 1);
-        }
-      }
-    }
-
-    // Soft-edge escalating Storm Burn outside the safe ring
-    if (!isInsidePitStormSafeZone(state.storm, jet.x, jet.y)) {
-      jet.stormExposureSec += safeDt;
-      jet._stormTick = (jet._stormTick || 0) + safeDt;
-      if (jet._stormTick >= 0.35) {
-        jet._stormTick = 0;
-        const dps = computeStormBurnDps(jet.stormExposureSec, jet.hasStormProof);
-        applyArenaDamage(state, null, jet, Math.max(2, Math.round(dps * 0.35)), 'storm', hooks);
-        if (state.status !== 'active') return state;
-      }
-    } else {
-      jet.stormExposureSec = Math.max(0, jet.stormExposureSec - safeDt * 1.5);
-    }
-
-    // Pickup collection
-    for (let pi = state.pickups.length - 1; pi >= 0; pi--) {
-      const pk = state.pickups[pi];
-      if (Math.hypot(pk.x - jet.x, pk.y - jet.y) <= pk.r + 22) {
-        if (pk.kind === 'jp5_ab') {
-          jet.abFuel = 100;
-          jet.hp = Math.min(jet.maxHp, jet.hp + 42);
-          pushFloat(state, jet.x, jet.y - 30, '+42 HULL & FULL AB!', '#38bdf8', 11);
-        } else if (pk.kind === 'overcharge') {
-          jet.overchargeTimer = 6.5;
-          pushFloat(state, jet.x, jet.y - 30, '★ OVERCHARGE (6.5s)!', '#fde047', 12);
-        } else if (pk.kind === 'flare_pack') {
-          jet.flares = Math.min(jet.maxFlares + 2, jet.flares + 2);
-          pushFloat(state, jet.x, jet.y - 30, '+2 ALE-39 FLARES!', '#fb923c', 11);
-        } else if (pk.kind === 'wildcard_crate') {
-          jet.wildcardTimer = 8.0;
-          jet.missileCd = 0;
-          pushFloat(state, jet.x, jet.y - 30, '✦ WILDCARD ORDNANCE!', '#c084fc', 12);
-        }
-        pushRing(state, pk.x, pk.y, pk.color, 8, 72, jet.plane);
-        if (hooks.onPickup) hooks.onPickup(pk, jet);
-        state.pickups.splice(pi, 1);
-      }
-    }
-
-    // 4. Weapons: Auto-Vulcan 20mm (same altitude) & Homing Missiles
-    if (enemy && enemy.hp > 0) {
-      const distToEnemy = Math.hypot(enemy.x - jet.x, enemy.y - jet.y);
-      const rofBoost = (jet.postRollRofTimer > 0 ? 1.30 : 1.0) * (jet.overchargeTimer > 0 ? 1.32 : 1.0);
-      const dmgBoost = (jet.overchargeTimer > 0 ? 1.28 : 1.0) * (jet.wildcardTimer > 0 ? 1.18 : 1.0);
-
-      // Primary 20mm Vulcan guns (must match altitude!)
-      if (jet.gunCd <= 0 && jet.plane === enemy.plane && distToEnemy <= jet.gunRangePx) {
-        jet.gunCd = jet.gunRofSec / rofBoost;
-        const isCrit = rng() < jet.gunCritChance;
-        const shotDmg = Math.max(4, Math.round(jet.gunDps * jet.gunRofSec * dmgBoost * (isCrit ? 1.6 : 1.0)));
-        const ex = enemy.x + (rng() - 0.5) * 14;
-        const ey = enemy.y + (rng() - 0.5) * 14;
-        const tracerCol = jet.hasDevilsAnvil || isCrit ? '#fde047' : (jet.id === 'p1' ? '#7dd3fc' : '#fda4af');
-        state.tracers.push({
-          x1: jet.x + Math.cos(jet.heading) * 18,
-          y1: jet.y + Math.sin(jet.heading) * 18,
-          x2: ex, y2: ey,
-          color: tracerCol,
-          width: (jet.hasDevilsAnvil || jet.hasTwinSaphei || isCrit) ? 3.0 : 1.9,
-          life: 0.11,
-          maxLife: 0.11
-        });
-        applyArenaDamage(state, jet, enemy, shotDmg, isCrit ? 'gunCrit' : 'gun', hooks);
-        if (jet.hasDevilsAnvil) {
-          enemy.burnTimer = Math.max(enemy.burnTimer, 2.8);
-          enemy.burnDps = Math.max(enemy.burnDps, 14);
-        }
-        if (jet.sapheiSplashR > 0) {
-          pushRing(state, ex, ey, '#fb923c', 5, Math.min(48, jet.sapheiSplashR), jet.plane);
-        }
-        pushSparks(state, ex, ey, tracerCol, isCrit ? 6 : 3, 120);
-        if (hooks.onGunFire) hooks.onGunFire(jet);
-        if (state.status !== 'active') return state;
-      }
-
-      // Secondary Homing Missiles (tracks across altitude if Sparrow/Phoenix/Alpha Dom/Wildcard!)
-      const hasMissiles = (jet.card && jet.card.weapons && ((jet.card.weapons.sidewinder || 0) + (jet.card.weapons.sparrow || 0) + (jet.card.weapons.phoenix || 0) > 0)) || jet.wildcardTimer > 0;
-      const canCrossPlane = Boolean((jet.card && jet.card.weapons && ((jet.card.weapons.sparrow || 0) > 0 || (jet.card.weapons.phoenix || 0) > 0)) || jet.hasAlphaDom || jet.wildcardTimer > 0);
-      if (hasMissiles && jet.missileCd <= 0 && distToEnemy <= 760 && distToEnemy >= 120 && (canCrossPlane || jet.plane === enemy.plane)) {
-        const cdScale = jet.wildcardTimer > 0 ? 0.65 : 1.0;
-        jet.missileCd = jet.missileCdMax * cdScale;
-        const volley = jet.missileVolley + (jet.wildcardTimer > 0 ? 1 : 0);
-        for (let k = 0; k < volley; k++) {
-          const spread = (k - (volley - 1) / 2) * 0.34;
-          const a = jet.heading + spread;
-          state.projectiles.push({
-            id: `msl_${Date.now().toString(36)}_${Math.floor(rng() * 9999)}`,
-            owner: jet.id,
-            targetId: enemy.id,
-            isMissile: true,
-            crossPlane: canCrossPlane,
-            plane: jet.plane,
-            x: jet.x + Math.cos(a) * 18,
-            y: jet.y + Math.sin(a) * 18,
-            vx: Math.cos(a) * 280,
-            vy: Math.sin(a) * 280,
-            speed: 445 + (jet.hasAlphaDom ? 55 : 0),
-            turnRate: 4.3,
-            dmg: Math.round(jet.missileDmg * dmgBoost),
-            color: jet.id === 'p1' ? '#38bdf8' : '#fb7185',
-            life: 3.6
-          });
-        }
-        if (hooks.onMissileFire) hooks.onMissileFire(jet);
-      }
-    }
-  }
-
-  // 5. Update Homing Missiles + Goose's Guardian Auto-Flare
-  for (let i = state.projectiles.length - 1; i >= 0; i--) {
-    const pr = state.projectiles[i];
-    pr.life -= safeDt;
-    if (pr.life <= 0) { state.projectiles.splice(i, 1); continue; }
-    const tgt = state.fighters[pr.targetId];
-    const atk = state.fighters[pr.owner];
-    if (tgt && tgt.hp > 0) {
-      const angToTgt = Math.atan2(tgt.y - pr.y, tgt.x - pr.x);
-      const curAng = Math.atan2(pr.vy, pr.vx);
-      const nextAng = curAng + normAngleDiff(angToTgt, curAng) * Math.min(1, safeDt * pr.turnRate);
-      pr.vx = Math.cos(nextAng) * pr.speed;
-      pr.vy = Math.sin(nextAng) * pr.speed;
-      pr.x += pr.vx * safeDt;
-      pr.y += pr.vy * safeDt;
-
-      // Smoke trail
-      if (Math.random() < 0.65) {
-        state.particles.push({
-          x: pr.x, y: pr.y, vx: -pr.vx * 0.1, vy: -pr.vy * 0.1,
-          color: pr.color, size: 2.6, life: 0.28, maxLife: 0.28
-        });
-      }
-
-      const dist = Math.hypot(tgt.x - pr.x, tgt.y - pr.y);
-      // Goose's Guardian automatic near-miss counter-flare!
-      if ((tgt.hasGuardian || tgt.hasDualGuardian) && tgt.guardianAutoFlareCd <= 0 && dist < 86) {
-        tgt.guardianAutoFlareCd = tgt.hasDualGuardian ? 3.2 : 5.5;
-        pushRing(state, tgt.x, tgt.y, '#fde047', 12, 165, tgt.plane);
-        pushFloat(state, tgt.x, tgt.y - 36, "★ GUARDIAN COUNTER-FLARE!", '#fde047', 11);
-        if (hooks.onFlare) hooks.onFlare(tgt);
-        state.projectiles.splice(i, 1);
-        continue;
-      }
-
-      if (dist <= 22 && (pr.crossPlane || pr.plane === tgt.plane)) {
-        applyArenaDamage(state, atk, tgt, pr.dmg, 'missile', hooks);
-        pushRing(state, pr.x, pr.y, pr.color, 8, 66, tgt.plane);
-        pushSparks(state, pr.x, pr.y, '#fde047', 14, 180);
-        state.screenShake = Math.max(state.screenShake, 8);
-        state.projectiles.splice(i, 1);
-        if (state.status !== 'active') return state;
-      }
-    } else {
-      pr.x += pr.vx * safeDt;
-      pr.y += pr.vy * safeDt;
-    }
-  }
-
-  // 6. Decay VFX lists
-  for (let i = state.tracers.length - 1; i >= 0; i--) {
-    state.tracers[i].life -= safeDt;
-    if (state.tracers[i].life <= 0) state.tracers.splice(i, 1);
-  }
-  for (let i = state.rings.length - 1; i >= 0; i--) {
-    const r = state.rings[i];
-    r.life -= safeDt;
-    r.r = r.startR + (r.maxR - r.startR) * (1 - Math.max(0, r.life / r.maxLife));
-    if (r.life <= 0) state.rings.splice(i, 1);
-  }
-  for (let i = state.particles.length - 1; i >= 0; i--) {
-    const pt = state.particles[i];
-    pt.life -= safeDt;
-    pt.x += pt.vx * safeDt;
-    pt.y += pt.vy * safeDt;
-    if (pt.life <= 0) state.particles.splice(i, 1);
-  }
-  for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
-    const ft = state.floatingTexts[i];
-    ft.life -= safeDt;
-    ft.y -= 28 * safeDt;
-    if (ft.life <= 0) state.floatingTexts.splice(i, 1);
-  }
-
-  return state;
-}
+export { createPitMatchState, stepPitMatch };
 
 function drawTopDownCarrier(ctx, c, isSafe) {
   ctx.save();
   ctx.translate(c.x, c.y);
   ctx.rotate(c.heading + Math.PI / 2);
 
-  // Wake
   ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
   ctx.beginPath();
   ctx.moveTo(-22, 70);
@@ -506,7 +31,6 @@ function drawTopDownCarrier(ctx, c, isSafe) {
   ctx.closePath();
   ctx.fill();
 
-  // Hull deck
   ctx.fillStyle = '#1e293b';
   ctx.strokeStyle = isSafe ? c.color : '#64748b';
   ctx.lineWidth = 2.2;
@@ -520,7 +44,6 @@ function drawTopDownCarrier(ctx, c, isSafe) {
   ctx.fill();
   ctx.stroke();
 
-  // Centerline & angled landing deck paint
   ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
   ctx.lineWidth = 1.6;
   ctx.setLineDash([7, 6]);
@@ -530,18 +53,16 @@ function drawTopDownCarrier(ctx, c, isSafe) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Island superstructure
   ctx.fillStyle = '#334155';
   ctx.fillRect(10, -24, 12, 34);
   ctx.fillStyle = c.color;
   ctx.fillRect(13, -16, 6, 6);
   ctx.restore();
 
-  // CIWS Protection Bubble
   if (isSafe) {
     ctx.save();
     ctx.strokeStyle = c.color;
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.24;
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 8]);
     ctx.beginPath();
@@ -552,7 +73,7 @@ function drawTopDownCarrier(ctx, c, isSafe) {
   }
 }
 
-function drawArenaJet(ctx, jet, isLocal, isGhost, elapsed) {
+function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
   ctx.save();
   ctx.translate(jet.x, jet.y);
 
@@ -574,11 +95,8 @@ function drawArenaJet(ctx, jet, isLocal, isGhost, elapsed) {
   const rollScaleX = jet.rollTimer > 0 ? Math.cos((jet.rollTimer / 0.38) * Math.PI * 2) : 1;
   ctx.scale(Math.max(0.22, Math.abs(rollScaleX)) * (1 - Math.abs(jet.bank) * 0.14), 1);
 
-  if (isGhost) {
-    ctx.globalAlpha = 0.38;
-  }
+  if (isGhost) ctx.globalAlpha = 0.36;
 
-  // Afterburner plumes
   if (jet.abActive && !isGhost) {
     const fl = 14 + Math.sin(elapsed * 48) * 5;
     ctx.fillStyle = '#38bdf8';
@@ -593,8 +111,8 @@ function drawArenaJet(ctx, jet, isLocal, isGhost, elapsed) {
     ctx.fill();
   }
 
-  const bodyCol = jet.hitFlash > 0 ? '#ffffff' : (isLocal ? '#e2e8f0' : '#fca5a5');
-  const accent = isLocal ? '#38bdf8' : '#f43f5e';
+  const bodyCol = jet.hitFlash > 0 ? '#ffffff' : (isLocal ? '#f8fafc' : (isAlly ? '#bae6fd' : '#fca5a5'));
+  const accent = isLocal ? '#34d399' : (isAlly ? '#38bdf8' : '#f43f5e');
   ctx.fillStyle = bodyCol;
   ctx.strokeStyle = jet.hasDevilsAnvil ? '#fde047' : accent;
   ctx.lineWidth = 2;
@@ -618,34 +136,40 @@ function drawArenaJet(ctx, jet, isLocal, isGhost, elapsed) {
   ctx.fill();
   ctx.stroke();
 
-  // Canopy
   ctx.fillStyle = jet.overchargeTimer > 0 ? '#fde047' : accent;
   ctx.beginPath();
   ctx.ellipse(0, -8, 2.6, 6.2, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Altitude mismatch / lock-on HUD ring around opponent
-  if (isGhost) {
+  // Callsign + compact HP bar over non-local jets
+  if (!isLocal) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.65)';
-    ctx.setLineDash([4, 4]);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(jet.x, jet.y, 28, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = '800 9px Orbitron, monospace';
+    if (isGhost) {
+      ctx.strokeStyle = isAlly ? 'rgba(56, 189, 248, 0.55)' : 'rgba(244, 63, 94, 0.65)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(jet.x, jet.y, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const barW = 36;
+    const hpFrac = Math.max(0, Math.min(1, jet.hp / Math.max(1, jet.maxHp)));
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.8)';
+    ctx.fillRect(jet.x - barW / 2, jet.y - 34, barW, 4);
+    ctx.fillStyle = isAlly ? '#38bdf8' : '#f43f5e';
+    ctx.fillRect(jet.x - barW / 2, jet.y - 34, barW * hpFrac, 4);
+
+    ctx.font = '800 8px Orbitron, monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#fda4af';
-    ctx.fillText(jet.plane === 1 ? 'ANGELS 20 • PRESS E' : 'HARD DECK • PRESS E', jet.x, jet.y - 34);
+    ctx.fillStyle = isAlly ? '#7dd3fc' : '#fda4af';
+    const tag = isGhost ? `${jet.callsign} • ${jet.plane === 1 ? 'A20' : 'DECK'}` : jet.callsign;
+    ctx.fillText(tag, jet.x, jet.y - 38);
     ctx.restore();
   }
 }
 
-/**
- * Mounts and runs a full-screen 1v1 Pit Arena duel inside #pitArenaOverlay.
- */
 export function createPitArenaController({
   getVault,
   saveVault,
@@ -655,6 +179,7 @@ export function createPitArenaController({
   let activeMatch = null;
   let activeTransport = null;
   let localId = 'p1';
+  let localStakedCard = null;
   let rafId = null;
   let lastTs = 0;
   let snapAccum = 0;
@@ -700,8 +225,10 @@ export function createPitArenaController({
   }
 
   function syncArenaHud(match) {
-    const me = match.fighters[localId];
-    const opp = match.fighters[localId === 'p1' ? 'p2' : 'p1'];
+    const me = match.fighters[localId] || match.fighters[match.playerOrder[0]];
+    const opp = findNearestHostileFighter(me, match.fighters)
+      || match.playerOrder.map((id) => match.fighters[id]).find((f) => f && f.id !== me.id)
+      || me;
     const st = match.storm;
 
     const mins = Math.floor(match.elapsed / 60);
@@ -709,6 +236,9 @@ export function createPitArenaController({
     const clockEl = getEl('pitHudClock');
     const phaseEl = getEl('pitHudStormPhase');
     const radEl = getEl('pitHudStormRadius');
+    const aliveEl = getEl('pitHudAliveCount');
+    const feedEl = getEl('pitHudKillFeed');
+
     if (clockEl) clockEl.textContent = `${mins}:${secs}`;
     if (phaseEl) {
       phaseEl.textContent = st.phaseLabel;
@@ -716,13 +246,32 @@ export function createPitArenaController({
     }
     if (radEl) radEl.textContent = `RING ${st.radiusNM.toFixed(1)} NM`;
 
+    if (aliveEl) {
+      const all = match.playerOrder.map((id) => match.fighters[id]).filter(Boolean);
+      const alive = all.filter((f) => f.hp > 0);
+      if (match.teamBased) {
+        const b = alive.filter((f) => f.team === 'blue').length;
+        const r = alive.filter((f) => f.team === 'red').length;
+        aliveEl.textContent = `BLUE ${b} vs RED ${r}`;
+      } else {
+        aliveEl.textContent = `${match.modeLabel} • ALIVE ${alive.length}/${all.length}`;
+      }
+    }
+
+    if (feedEl) {
+      const lines = (match.killFeed || []).slice(0, 4);
+      feedEl.innerHTML = lines.map((l) => (
+        `<div class="px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700/70 font-arcade text-[8px] font-bold tracking-wider" style="color:${l.color || '#fde047'}">${l.text}</div>`
+      )).join('');
+    }
+
     const myName = getEl('pitHudMyName');
     const myHpBar = getEl('pitHudMyHpBar');
     const myHpTxt = getEl('pitHudMyHpTxt');
     const myAbBar = getEl('pitHudMyAbBar');
     const myAlt = getEl('pitHudMyAlt');
     const myFlr = getEl('pitHudMyFlares');
-    if (myName) myName.textContent = me.title;
+    if (myName) myName.textContent = me.hp > 0 ? `${me.title} (${me.kills || 0}K)` : `☠ SPLASHED • SPECTATING`;
     if (myHpBar) myHpBar.style.width = `${Math.max(0, (me.hp / Math.max(1, me.maxHp)) * 100).toFixed(1)}%`;
     if (myHpTxt) myHpTxt.textContent = `${Math.ceil(me.hp)} / ${me.maxHp}`;
     if (myAbBar) myAbBar.style.width = `${Math.max(0, me.abFuel).toFixed(0)}%`;
@@ -736,10 +285,10 @@ export function createPitArenaController({
     const oppHpBar = getEl('pitHudOppHpBar');
     const oppHpTxt = getEl('pitHudOppHpTxt');
     const oppAlt = getEl('pitHudOppAlt');
-    if (oppName) oppName.textContent = opp.title;
+    if (oppName) oppName.textContent = match.playerOrder.length > 2 ? `NEAREST: ${opp.title}` : opp.title;
     if (oppHpBar) oppHpBar.style.width = `${Math.max(0, (opp.hp / Math.max(1, opp.maxHp)) * 100).toFixed(1)}%`;
     if (oppHpTxt) oppHpTxt.textContent = `${Math.ceil(opp.hp)} / ${opp.maxHp}`;
-    if (oppAlt) oppAlt.textContent = opp.plane === 1 ? 'OPP: ANGELS 20' : 'OPP: HARD DECK';
+    if (oppAlt) oppAlt.textContent = opp.plane === 1 ? 'TGT: ANGELS 20' : 'TGT: HARD DECK';
 
     const banner = getEl('pitArenaBanner');
     if (banner) {
@@ -767,14 +316,16 @@ export function createPitArenaController({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    const me = match.fighters[localId];
-    const opp = match.fighters[localId === 'p1' ? 'p2' : 'p1'];
+    const me = match.fighters[localId] || match.fighters[match.playerOrder[0]];
+    const camTarget = (me && me.hp > 0)
+      ? me
+      : (match.playerOrder.map((id) => match.fighters[id]).find((f) => f && f.hp > 0) || me);
+
     const shakeX = match.screenShake > 0 ? (Math.random() - 0.5) * match.screenShake : 0;
     const shakeY = match.screenShake > 0 ? (Math.random() - 0.5) * match.screenShake : 0;
-    const camX = me.x + shakeX;
-    const camY = me.y + shakeY;
+    const camX = camTarget.x + shakeX;
+    const camY = camTarget.y + shakeY;
 
-    // 1. Deep Indian Ocean backdrop
     const oceanGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
     oceanGrad.addColorStop(0, '#0a2744');
     oceanGrad.addColorStop(1, '#041224');
@@ -784,7 +335,6 @@ export function createPitArenaController({
     ctx.save();
     ctx.translate(W * 0.5 - camX, H * 0.5 - camY);
 
-    // Subtle ocean latitude/longitude tactical wave grid
     const gridStep = 140;
     const startX = Math.floor((camX - W * 0.6) / gridStep) * gridStep;
     const endX = camX + W * 0.6;
@@ -793,20 +343,17 @@ export function createPitArenaController({
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let gx = startX; gx <= endX; gx += gridStep) {
-      ctx.moveTo(gx, startY); ctx.lineTo(gx, endY);
-    }
-    for (let gy = startY; gy <= endY; gy += gridStep) {
-      ctx.moveTo(startX, gy); ctx.lineTo(endX, gy);
-    }
+    for (let gx = startX; gx <= endX; gx += gridStep) { ctx.moveTo(gx, startY); ctx.lineTo(gx, endY); }
+    for (let gy = startY; gy <= endY; gy += gridStep) { ctx.moveTo(startX, gy); ctx.lineTo(endX, gy); }
     ctx.stroke();
 
-    // 2. Opposing Carriers
+    // Carriers
     for (const car of match.carriers) {
+      if (Math.abs(car.x - camX) > W * 0.9 || Math.abs(car.y - camY) > H * 0.9) continue;
       drawTopDownCarrier(ctx, car, isInsidePitStormSafeZone(match.storm, car.x, car.y));
     }
 
-    // 3. Mid-Ocean Pickups
+    // Mid-Ocean Pickups
     for (const pk of match.pickups) {
       const pulse = 1 + Math.sin(match.elapsed * 6) * 0.14;
       ctx.save();
@@ -824,7 +371,7 @@ export function createPitArenaController({
       ctx.restore();
     }
 
-    // 4. Shockwave Rings & Particles
+    // Shockwave Rings & Particles
     for (const rg of match.rings) {
       ctx.save();
       ctx.strokeStyle = rg.color;
@@ -845,7 +392,7 @@ export function createPitArenaController({
       ctx.restore();
     }
 
-    // 5. Tracers & Homing Missiles
+    // Tracers & Missiles
     for (const tr of match.tracers) {
       ctx.save();
       ctx.strokeStyle = tr.color;
@@ -870,7 +417,6 @@ export function createPitArenaController({
       ctx.stroke();
       ctx.restore();
 
-      // Lock-on warning diamond when enemy missile is tracking local jet
       if (pr.targetId === localId) {
         ctx.save();
         ctx.strokeStyle = '#f43f5e';
@@ -882,11 +428,18 @@ export function createPitArenaController({
       }
     }
 
-    // 6. Both Jets (draw opposite-altitude opponent as radar ghost!)
-    if (opp.hp > 0) drawArenaJet(ctx, opp, false, opp.plane !== me.plane, match.elapsed);
-    if (me.hp > 0) drawArenaJet(ctx, me, true, false, match.elapsed);
+    // All Alive Fighters
+    for (const pid of match.playerOrder) {
+      const f = match.fighters[pid];
+      if (!f || f.hp <= 0 || pid === localId) continue;
+      const isAlly = !areFightersHostile(me, f);
+      drawArenaJet(ctx, f, false, isAlly, f.plane !== camTarget.plane, match.elapsed);
+    }
+    if (me && me.hp > 0) {
+      drawArenaJet(ctx, me, true, true, false, match.elapsed);
+    }
 
-    // 7. Floating Combat Text
+    // Floating Combat Text
     for (const ft of match.floatingTexts) {
       ctx.save();
       ctx.font = `900 ${ft.size}px Orbitron, monospace`;
@@ -897,7 +450,7 @@ export function createPitArenaController({
       ctx.restore();
     }
 
-    // 8. Shrinking Crimson Storm Wall (even-odd mask outside safe radius!)
+    // Shrinking Crimson Storm Wall
     const st = match.storm;
     ctx.save();
     ctx.fillStyle = (st.phase === 'sudden_death' || st.phase === 'wandering')
@@ -908,7 +461,6 @@ export function createPitArenaController({
     ctx.arc(st.centerX, st.centerY, st.radiusPx, 0, Math.PI * 2, true);
     ctx.fill('evenodd');
 
-    // Glowing storm border ring
     ctx.strokeStyle = (st.phase === 'sudden_death' || st.phase === 'wandering') ? '#fb7185' : '#f43f5e';
     ctx.lineWidth = 4;
     ctx.setLineDash([18, 10]);
@@ -921,36 +473,39 @@ export function createPitArenaController({
 
     ctx.restore(); // end world transform
 
-    // 9. Off-screen Opponent Directional Chevron
-    const oppSX = W * 0.5 + (opp.x - camX);
-    const oppSY = H * 0.5 + (opp.y - camY);
-    if (opp.hp > 0 && (oppSX < 40 || oppSX > W - 40 || oppSY < 40 || oppSY > H - 40)) {
-      const ang = Math.atan2(opp.y - me.y, opp.x - me.x);
-      const edgeR = Math.min(W, H) * 0.40;
-      const ix = W * 0.5 + Math.cos(ang) * edgeR;
-      const iy = H * 0.5 + Math.sin(ang) * edgeR;
-      ctx.save();
-      ctx.translate(ix, iy);
-      ctx.rotate(ang);
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath();
-      ctx.moveTo(12, 0); ctx.lineTo(-7, -7); ctx.lineTo(-4, 0); ctx.lineTo(-7, 7); ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-      ctx.font = '800 9px Orbitron, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fda4af';
-      ctx.fillText(`${(Math.hypot(opp.x - me.x, opp.y - me.y) / PIT_NM_TO_PX).toFixed(1)} NM`, ix, iy - 13);
+    // Off-screen Nearest Hostile Chevron
+    const nearestHostile = findNearestHostileFighter(camTarget, match.fighters);
+    if (nearestHostile && nearestHostile.hp > 0) {
+      const oppSX = W * 0.5 + (nearestHostile.x - camX);
+      const oppSY = H * 0.5 + (nearestHostile.y - camY);
+      if (oppSX < 40 || oppSX > W - 40 || oppSY < 40 || oppSY > H - 40) {
+        const ang = Math.atan2(nearestHostile.y - camTarget.y, nearestHostile.x - camTarget.x);
+        const edgeR = Math.min(W, H) * 0.40;
+        const ix = W * 0.5 + Math.cos(ang) * edgeR;
+        const iy = H * 0.5 + Math.sin(ang) * edgeR;
+        ctx.save();
+        ctx.translate(ix, iy);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.moveTo(12, 0); ctx.lineTo(-7, -7); ctx.lineTo(-4, 0); ctx.lineTo(-7, 7); ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        ctx.font = '800 9px Orbitron, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText(`${(Math.hypot(nearestHostile.x - camTarget.x, nearestHostile.y - camTarget.y) / PIT_NM_TO_PX).toFixed(1)} NM`, ix, iy - 13);
+      }
     }
 
-    // 10. Top-Center Mini Tactical Radar (shows shrinking ring, carriers, pickups, jets!)
-    const radR = 54;
+    // Top-Center Tactical Mini-Radar (auto-scaled to mode openRadiusNM!)
+    const radR = 56;
     const radCX = W * 0.5;
-    const radCY = 104;
-    const mapMaxPx = 17.5 * PIT_NM_TO_PX;
+    const radCY = 114;
+    const mapMaxPx = ((st.openRadiusNM || 16) + 2.0) * PIT_NM_TO_PX;
     const radScale = (radR - 5) / mapMaxPx;
     ctx.save();
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -958,37 +513,28 @@ export function createPitArenaController({
     ctx.fill();
     ctx.stroke();
 
-    // Safe storm circle on radar
     ctx.strokeStyle = '#fb7185';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(radCX + st.centerX * radScale, radCY + st.centerY * radScale, Math.max(4, st.radiusPx * radScale), 0, Math.PI * 2);
     ctx.stroke();
 
-    // Carriers on radar
     for (const car of match.carriers) {
       ctx.fillStyle = car.color;
-      ctx.fillRect(radCX + car.x * radScale - 2.5, radCY + car.y * radScale - 2.5, 5, 5);
+      ctx.fillRect(radCX + car.x * radScale - 2, radCY + car.y * radScale - 2, 4, 4);
     }
-    // Pickups on radar
     for (const pk of match.pickups) {
       ctx.fillStyle = pk.color;
       ctx.beginPath();
-      ctx.arc(radCX + pk.x * radScale, radCY + pk.y * radScale, 2, 0, Math.PI * 2);
+      ctx.arc(radCX + pk.x * radScale, radCY + pk.y * radScale, 1.8, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Opponent blip
-    if (opp.hp > 0) {
-      ctx.fillStyle = '#f43f5e';
+    for (const pid of match.playerOrder) {
+      const f = match.fighters[pid];
+      if (!f || f.hp <= 0) continue;
+      ctx.fillStyle = pid === localId ? '#34d399' : (!areFightersHostile(me, f) ? '#38bdf8' : '#f43f5e');
       ctx.beginPath();
-      ctx.arc(radCX + opp.x * radScale, radCY + opp.y * radScale, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Local jet blip
-    if (me.hp > 0) {
-      ctx.fillStyle = '#34d399';
-      ctx.beginPath();
-      ctx.arc(radCX + me.x * radScale, radCY + me.y * radScale, 3.8, 0, Math.PI * 2);
+      ctx.arc(radCX + f.x * radScale, radCY + f.y * radScale, pid === localId ? 3.8 : 3.0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -996,7 +542,7 @@ export function createPitArenaController({
     ctx.restore();
   }
 
-  function showPostMatchOverlay({ didWin, myCard, oppCard, elapsed, damageDealt }) {
+  function showPostMatchOverlay({ didWin, myCard, spoilsCards = [], elapsed, damageDealt, kills = 0, modeLabel = '1V1 DUEL', receiptSig = null }) {
     const ov = getEl('pitPostMatchOverlay');
     const badge = getEl('pitPostBadge');
     const title = getEl('pitPostTitle');
@@ -1009,13 +555,14 @@ export function createPitArenaController({
     const vault = getVault();
     const mins = Math.floor((elapsed || 0) / 60);
     const secs = String(Math.floor((elapsed || 0) % 60)).padStart(2, '0');
+    const oppCard = spoilsCards[0] || myCard;
     const crushDust = oppCard && !oppCard.isRental ? getCardCrushDust(oppCard) : 20;
     resolvedMatchResult = { didWin, myCard, oppCard, resolved: false };
 
     if (didWin) {
-      if (badge) badge.textContent = '★ VICTORY IN THE PIT • PINK-SLIP STAKES ★';
-      if (title) { title.textContent = 'SPLASH ONE! CLAIM YOUR SPOILS'; title.style.color = '#fde047'; }
-      if (sub) sub.textContent = `Duel Time ${mins}:${secs} • Damage Dealt ${Math.round(damageDealt || 0)} • Choose whether to Claim their Trading Card or Crush it into Card Dust.`;
+      if (badge) badge.textContent = `★ ${modeLabel} VICTORY • PINK-SLIP SPOILS${receiptSig ? ` • VERIFIED #${receiptSig.slice(0, 6).toUpperCase()}` : ''} ★`;
+      if (title) { title.textContent = 'SPLASHED! CLAIM YOUR SPOILS'; title.style.color = '#fde047'; }
+      if (sub) sub.textContent = `Time ${mins}:${secs} • ${kills} Kills • ${Math.round(damageDealt || 0)} Damage • Claim the top trophy card or crush it into Card Dust.`;
       if (cardWrap) cardWrap.innerHTML = renderPitTradingCardHtml(oppCard, { compact: false, showActions: false });
       const binderFull = vault.cards.length >= PIT_BINDER_CAP;
       if (actionsWrap) {
@@ -1023,61 +570,56 @@ export function createPitArenaController({
           ? `<button type="button" id="pitPostCrushBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">⚡ COLLECT LOANER BOUNTY (+20 DUST)</button>`
           : `
             <button type="button" id="pitPostClaimBtn" ${binderFull ? 'disabled' : ''} class="btn-emerald flex-1 py-3 px-4 rounded-xl font-arcade text-xs font-black tracking-wider text-white cursor-pointer ${binderFull ? 'opacity-45 cursor-not-allowed' : ''}">
-              ${binderFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ CLAIM OPPONENT CARD'}
+              ${binderFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ CLAIM TROPHY CARD'}
             </button>
             <button type="button" id="pitPostCrushBtn" class="btn-danger flex-1 py-3 px-4 rounded-xl font-arcade text-xs font-black tracking-wider text-rose-100 cursor-pointer">
               💥 CRUSH FOR +${crushDust} DUST
             </button>
           `;
       }
-      if (statusEl) statusEl.textContent = binderFull ? 'Your 24-card binder is full. Crush this card for Dust or free a slot later.' : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used.`;
+      if (statusEl) statusEl.textContent = binderFull ? 'Your 24-card binder is full. Crush this trophy for Dust.' : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used.`;
 
-      const claimBtn = getEl('pitPostClaimBtn');
-      const crushBtn = getEl('pitPostCrushBtn');
-      if (claimBtn) {
-        claimBtn.addEventListener('click', () => {
-          if (resolvedMatchResult.resolved) return;
-          const res = resolvePinkSlipVictory(vault, oppCard, 'claim');
-          if (res.ok) {
-            resolvedMatchResult.resolved = true;
-            saveVault(vault);
-            if (audio && audio.cardMint) audio.cardMint();
-            if (statusEl) statusEl.textContent = `✓ CLAIMED "${oppCard.title}" INTO YOUR PIT BINDER!`;
-            if (actionsWrap) actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
-            getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
-          }
-        });
-      }
-      if (crushBtn) {
-        crushBtn.addEventListener('click', () => {
-          if (resolvedMatchResult.resolved) return;
-          const res = resolvePinkSlipVictory(vault, oppCard, 'crush');
-          if (res.ok) {
-            resolvedMatchResult.resolved = true;
-            saveVault(vault);
-            if (audio && audio.cardCrush) audio.cardCrush();
-            if (statusEl) statusEl.textContent = `💥 CRUSHED FOR +${res.dustGained} CARD DUST (TOTAL: ${vault.cardDust} DUST)!`;
-            if (actionsWrap) actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
-            getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
-          }
-        });
-      }
+      getEl('pitPostClaimBtn')?.addEventListener('click', () => {
+        if (resolvedMatchResult.resolved) return;
+        const res = resolvePinkSlipVictory(vault, oppCard, 'claim');
+        if (res.ok) {
+          resolvedMatchResult.resolved = true;
+          saveVault(vault);
+          if (audio && audio.cardMint) audio.cardMint();
+          if (statusEl) statusEl.textContent = `✓ CLAIMED "${oppCard.title}" INTO YOUR PIT BINDER!`;
+          if (actionsWrap) actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
+          getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
+        }
+      });
+
+      getEl('pitPostCrushBtn')?.addEventListener('click', () => {
+        if (resolvedMatchResult.resolved) return;
+        const res = resolvePinkSlipVictory(vault, oppCard, 'crush');
+        if (res.ok) {
+          resolvedMatchResult.resolved = true;
+          saveVault(vault);
+          if (audio && audio.cardCrush) audio.cardCrush();
+          if (statusEl) statusEl.textContent = `💥 CRUSHED FOR +${res.dustGained} CARD DUST (TOTAL: ${vault.cardDust} DUST)!`;
+          if (actionsWrap) actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
+          getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
+        }
+      });
     } else {
       resolvePinkSlipDefeat(vault, myCard && myCard.id);
       saveVault(vault);
-      if (badge) badge.textContent = '☠ SHOT DOWN IN THE PIT ☠';
+      if (badge) badge.textContent = `☠ SHOT DOWN IN ${modeLabel} ☠`;
       if (title) { title.textContent = 'MAYDAY! PINK-SLIP LOST'; title.style.color = '#fb7185'; }
       if (sub) {
         sub.textContent = myCard && myCard.isRental
-          ? `Duel Time ${mins}:${secs} • Loaner F-14A protected from theft. Regroup and launch again!`
-          : `Duel Time ${mins}:${secs} • "${myCard.title}" was forfeited to ${oppCard.callsign} in the Pit.`;
+          ? `Time ${mins}:${secs} • ${kills} Kills • Stock Cadet Loaner protected from theft.`
+          : `Time ${mins}:${secs} • ${kills} Kills • "${myCard.title}" was forfeited in the Pit.`;
       }
       if (cardWrap) cardWrap.innerHTML = renderPitTradingCardHtml(myCard, { compact: false, showActions: false });
       if (actionsWrap) {
         actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
         getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
       }
-      if (statusEl) statusEl.textContent = `Remaining Binder Cards: ${vault.cards.length} / ${PIT_BINDER_CAP} (Stock Cadet Loaner always available at 0 cards).`;
+      if (statusEl) statusEl.textContent = `Remaining Binder Cards: ${vault.cards.length} / ${PIT_BINDER_CAP} (Loaner always available at 0 cards).`;
     }
 
     ov.classList.remove('hidden');
@@ -1095,6 +637,7 @@ export function createPitArenaController({
     cleanupLoop();
     activeMatch = null;
     getEl('pitArenaOverlay')?.classList.add('hidden');
+    getEl('pitArenaWaitBanner')?.classList.add('hidden');
     getEl('pitPostMatchOverlay')?.classList.add('hidden');
     getEl('pitPostMatchOverlay')?.classList.remove('flex');
     if (onReturnToHub) onReturnToHub();
@@ -1104,26 +647,79 @@ export function createPitArenaController({
     closeArenaToHub();
   }
 
+  function pickTopSpoilsCards(match, myId) {
+    const mine = match.fighters[myId];
+    const defeated = (match.defeatedCards || [])
+      .map((d) => d.card)
+      .filter((c) => c && (!mine || c.id !== mine.card.id));
+    if (defeated.length > 0) {
+      return defeated.sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0)).slice(0, 3);
+    }
+    const fallback = match.playerOrder
+      .map((id) => match.fighters[id])
+      .filter((f) => f && f.id !== myId && f.card)
+      .map((f) => f.card)
+      .sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0));
+    return fallback.slice(0, 3);
+  }
+
   function startMatch({ localCard, transport }) {
     cleanupLoop();
     activeTransport = transport;
-    localId = transport.role === 'guest' ? 'p2' : 'p1';
+    localStakedCard = localCard;
+    localId = transport.localPlayerId || (transport.role === 'guest' ? 'p2' : 'p1');
 
     const arenaOv = getEl('pitArenaOverlay');
     const waitBanner = getEl('pitArenaWaitBanner');
-    if (arenaOv) {
-      arenaOv.classList.remove('hidden');
-    }
+    if (arenaOv) arenaOv.classList.remove('hidden');
+
     if (waitBanner) {
-      waitBanner.classList.toggle('hidden', transport.kind === 'local_ai');
-      waitBanner.textContent = `WAITING FOR OPPONENT IN ROOM "${transport.roomCode}" (OPEN A 2ND TAB & CLICK JOIN)...`;
+      if (transport.kind === 'local_ai') {
+        waitBanner.classList.add('hidden');
+      } else {
+        waitBanner.classList.remove('hidden');
+        waitBanner.innerHTML = `<div class="font-arcade text-xs text-amber-200 tracking-widest">CONNECTING TO ROOM "${transport.roomCode}"...</div>`;
+      }
     }
 
-    transport.onMatchReady(({ opponentCard }) => {
+    transport.onError((msg) => {
+      if (waitBanner) {
+        waitBanner.classList.remove('hidden');
+        waitBanner.innerHTML = `
+          <div class="font-arcade text-xs text-rose-300 mb-2">⚠ ${msg}</div>
+          <button type="button" id="pitWaitExitBtn" class="btn-navy px-4 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 cursor-pointer">RETURN TO PIT VAULT</button>
+        `;
+        getEl('pitWaitExitBtn')?.addEventListener('click', () => closeArenaToHub());
+      }
+    });
+
+    transport.onLobbyUpdate((lobby) => {
+      localId = lobby.yourPlayerId || localId;
+      if (!waitBanner) return;
+      waitBanner.classList.remove('hidden');
+      const rows = (lobby.players || []).map((pl) => (
+        `<div class="flex items-center justify-between gap-4 px-2.5 py-1 rounded bg-slate-900/90 border border-slate-700 text-[10px] font-arcade">
+          <span class="text-sky-200">${pl.callsign} ${pl.isHost ? '★ HOST' : ''}</span>
+          <span class="text-amber-300">${pl.cardTitle} (PWR ${pl.powerScore})</span>
+        </div>`
+      )).join('');
+      waitBanner.innerHTML = `
+        <div class="font-arcade text-xs text-amber-300 tracking-widest mb-1">ONLINE ROOM "${lobby.roomCode}" • ${lobby.modeLabel}</div>
+        <div class="font-arcade text-[9.5px] text-slate-300 mb-2.5">CONNECTED PILOTS: ${lobby.players.length} / ${lobby.maxPlayers}</div>
+        <div class="space-y-1 mb-3 text-left max-w-sm mx-auto">${rows}</div>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          ${lobby.isHost ? `<button type="button" id="pitWsLaunchBtn" class="btn-catapult px-5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-widest cursor-pointer">⚡ LAUNCH NOW (FILL EMPTY SLOTS WITH AI)</button>` : '<span class="font-arcade text-[9px] text-emerald-300">WAITING FOR HOST TO LAUNCH...</span>'}
+          <button type="button" id="pitWaitExitBtn" class="btn-navy px-3 py-2 rounded-lg font-arcade text-[9.5px] font-bold text-slate-300 cursor-pointer">LEAVE</button>
+        </div>
+      `;
+      getEl('pitWsLaunchBtn')?.addEventListener('click', () => transport.requestLaunchMatch(true));
+      getEl('pitWaitExitBtn')?.addEventListener('click', () => closeArenaToHub());
+    });
+
+    transport.onMatchReady(({ modeId, localPlayerId, entries }) => {
+      localId = localPlayerId || localId;
       if (waitBanner) waitBanner.classList.add('hidden');
-      const p1Card = localId === 'p1' ? localCard : opponentCard;
-      const p2Card = localId === 'p1' ? opponentCard : localCard;
-      activeMatch = createPitMatchState({ p1Card, p2Card });
+      activeMatch = createPitMatchState({ modeId, entries });
       lastTs = performance.now();
       snapAccum = 0;
 
@@ -1132,27 +728,36 @@ export function createPitArenaController({
 
       const sfxHooks = {
         onHit: (kind) => { if (audio && audio.hit) audio.hit(kind === 'storm' ? 'gun' : kind); },
-        onGunFire: () => { if (audio && audio.vulcan) audio.vulcan(); },
-        onMissileFire: () => { if (audio && audio.foxTwo) audio.foxTwo(); },
-        onFlare: () => { if (audio && audio.chaff) audio.chaff(); },
-        onSwap: (j) => { if (audio && audio.planeSwap) audio.planeSwap(j.plane === 1); },
-        onPickup: () => { if (audio && audio.pickup) audio.pickup(3); },
+        onGunFire: (j) => { if (j.id === localId && audio && audio.vulcan) audio.vulcan(); },
+        onMissileFire: (j) => { if (j.id === localId && audio && audio.foxTwo) audio.foxTwo(); },
+        onFlare: (j) => { if (j.id === localId && audio && audio.chaff) audio.chaff(); },
+        onSwap: (j) => { if (j.id === localId && audio && audio.planeSwap) audio.planeSwap(j.plane === 1); },
+        onPickup: (_pk, j) => { if (j.id === localId && audio && audio.pickup) audio.pickup(3); },
         onKlaxon: () => { if (audio && audio.bossPhaseHorn) audio.bossPhaseHorn(); },
         onSplash: () => { if (audio && audio.explode) audio.explode(true); }
       };
 
-      if (transport.role === 'guest') {
+      if (transport.role === 'guest' || transport.role === 'remote_client') {
         transport.onSnapshot((snap) => {
           if (snap) activeMatch = snap;
         });
         transport.onMatchEnd((res) => {
+          const finalMatch = activeMatch;
+          const myF = finalMatch && finalMatch.fighters && finalMatch.fighters[localId];
+          const didWin = finalMatch && finalMatch.teamBased
+            ? (myF && myF.team && res.winnerTeam === myF.team)
+            : (res.winnerId === localId);
+          const spoils = (res.defeatedCards || []).map((d) => d.card).filter((c) => c && c.id !== localStakedCard.id);
           cleanupLoop();
           showPostMatchOverlay({
-            didWin: res.winnerId === localId,
-            myCard: localCard,
-            oppCard: opponentCard,
+            didWin,
+            myCard: localStakedCard,
+            spoilsCards: spoils.length ? spoils : (finalMatch ? pickTopSpoilsCards(finalMatch, localId) : []),
             elapsed: res.elapsed,
-            damageDealt: res.p2Damage
+            damageDealt: myF ? myF.damageDealt : 0,
+            kills: myF ? myF.kills : 0,
+            modeLabel: finalMatch ? finalMatch.modeLabel : 'THE PIT',
+            receiptSig: res.receiptSig || null
           });
         });
       }
@@ -1164,8 +769,9 @@ export function createPitArenaController({
 
         const myInput = sampleLocalInput();
         if (transport.role === 'host') {
-          const remoteInput = transport.sampleRemoteInput(activeMatch.fighters.p2, activeMatch.fighters.p1, activeMatch);
-          stepPitMatch(activeMatch, myInput, remoteInput, dt, sfxHooks);
+          const remoteInputs = transport.sampleRemoteInputs(activeMatch);
+          remoteInputs[localId] = myInput;
+          stepPitMatch(activeMatch, remoteInputs, dt, sfxHooks);
           snapAccum += dt;
           if (snapAccum >= 0.033) {
             snapAccum = 0;
@@ -1173,19 +779,27 @@ export function createPitArenaController({
           }
           if (activeMatch.status === 'finished') {
             const finalMatch = activeMatch;
+            const myF = finalMatch.fighters[localId];
+            const didWin = finalMatch.teamBased
+              ? (myF && myF.team && finalMatch.winnerTeam === myF.team)
+              : (finalMatch.winnerId === localId);
+            const spoilsCards = pickTopSpoilsCards(finalMatch, localId);
             transport.sendMatchEnd({
               winnerId: finalMatch.winnerId,
+              winnerTeam: finalMatch.winnerTeam,
               loserId: finalMatch.loserId,
               elapsed: finalMatch.elapsed,
-              p2Damage: finalMatch.fighters.p2.damageDealt
+              defeatedCards: finalMatch.defeatedCards
             });
             cleanupLoop();
             showPostMatchOverlay({
-              didWin: finalMatch.winnerId === localId,
-              myCard: localCard,
-              oppCard: opponentCard,
+              didWin,
+              myCard: localStakedCard,
+              spoilsCards,
               elapsed: finalMatch.elapsed,
-              damageDealt: finalMatch.fighters.p1.damageDealt
+              damageDealt: myF ? myF.damageDealt : 0,
+              kills: myF ? myF.kills : 0,
+              modeLabel: finalMatch.modeLabel
             });
             return;
           }
@@ -1217,9 +831,11 @@ export function createPitArenaController({
       showPostMatchOverlay({
         didWin: true,
         myCard,
-        oppCard,
+        spoilsCards: [oppCard],
         elapsed: 64,
-        damageDealt: 342
+        damageDealt: 342,
+        kills: 4,
+        modeLabel: '8-JET FREE-FOR-ALL'
       });
     }
   };

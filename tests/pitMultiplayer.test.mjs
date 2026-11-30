@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PIT_MATCH_MODES,
+  generateArenaCarriers
+} from '../src/pit/pitStormSystem.js';
+import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from '../src/pit/chaseCards.js';
+import { areFightersHostile } from '../src/pit/pitCombatBalance.js';
+import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
+import { createPitRoomServer } from '../server/pitServer.mjs';
+
+function sampleCard(idx = 0) {
+  return instantiateBlueprintCard(CHASE_CARD_BLUEPRINTS[idx % CHASE_CARD_BLUEPRINTS.length], 'dust_roll');
+}
+
+test('8-Jet FFA and 16-Jet Royale place evenly spaced carriers with scaled storm radii', () => {
+  const ids8 = Array.from({ length: 8 }, (_, i) => `p${i + 1}`);
+  const car8 = generateArenaCarriers(ids8, 'ffa_8', () => 0.5);
+  assert.equal(car8.length, 8);
+
+  const ids16 = Array.from({ length: 16 }, (_, i) => `p${i + 1}`);
+  const entries16 = ids16.map((id, i) => ({ id, card: sampleCard(i), isAi: true }));
+  const match16 = createPitMatchState({ modeId: 'ffa_16', entries: entries16, rng: () => 0.5 });
+
+  assert.equal(match16.carriers.length, 16);
+  assert.equal(match16.playerOrder.length, 16);
+  assert.equal(match16.storm.radiusNM, PIT_MATCH_MODES.ffa_16.openRadiusNM);
+  assert.ok(match16.pickups.length >= 6);
+});
+
+test('4v4 Squadron TDM prevents friendly fire and resolves victory on team wipe', () => {
+  const entries = Array.from({ length: 8 }, (_, i) => ({
+    id: `p${i + 1}`,
+    card: sampleCard(i + 5),
+    team: i < 4 ? 'blue' : 'red',
+    isAi: true
+  }));
+  const match = createPitMatchState({ modeId: 'tdm_4v4', entries, rng: () => 0.3 });
+
+  assert.equal(areFightersHostile(match.fighters.p1, match.fighters.p2), false);
+  assert.equal(areFightersHostile(match.fighters.p1, match.fighters.p5), true);
+
+  // Place two Blue teammates next to each other and verify guns do NOT damage allies
+  match.fighters.p1.x = 0; match.fighters.p1.y = 0; match.fighters.p1.invuln = 0;
+  match.fighters.p2.x = 80; match.fighters.p2.y = 0; match.fighters.p2.invuln = 0;
+  // Move Red far away temporarily
+  for (let i = 5; i <= 8; i++) { match.fighters[`p${i}`].x = 4000; match.fighters[`p${i}`].y = 4000; }
+  const p2HpBefore = match.fighters.p2.hp;
+  stepPitMatch(match, {}, 0.04, {}, () => 0.3);
+  assert.equal(match.fighters.p2.hp, p2HpBefore, 'Blue teammates must never damage each other');
+
+  // Wipe Red team down to 1 low-HP jet next to p1 and confirm Blue team victory triggers
+  match.fighters.p6.hp = 0;
+  match.fighters.p7.hp = 0;
+  match.fighters.p8.hp = 0;
+  match.fighters.p5.x = 90; match.fighters.p5.y = 0; match.fighters.p5.hp = 1; match.fighters.p5.invuln = 0;
+  match.fighters.p1.gunCd = 0;
+  stepPitMatch(match, {}, 0.04, {}, () => 0.3);
+  assert.equal(match.status, 'finished');
+  assert.equal(match.winnerTeam, 'blue');
+  assert.ok(match.killFeed.length >= 1);
+});
+
+test('Authoritative WebSocket server handles 2-player join, lobby sync, 8-Jet FFA bot backfill, and live snapshots', async () => {
+  const srv = createPitRoomServer({ port: 0, host: '127.0.0.1' });
+  const { port } = await srv.listen();
+  const url = `ws://127.0.0.1:${port}`;
+
+  const ws1 = new WebSocket(url);
+  const ws2 = new WebSocket(url);
+  const msgs1 = [];
+  const msgs2 = [];
+
+  try {
+    await Promise.all([
+      new Promise((res, rej) => { ws1.onopen = res; ws1.onerror = rej; }),
+      new Promise((res, rej) => { ws2.onopen = res; ws2.onerror = rej; })
+    ]);
+
+    ws1.onmessage = (e) => msgs1.push(JSON.parse(e.data));
+    ws2.onmessage = (e) => msgs2.push(JSON.parse(e.data));
+
+    ws1.send(JSON.stringify({ type: 'join_room', roomCode: 'WS-TEST', modeId: 'ffa_8', card: sampleCard(6) }));
+    await new Promise((r) => setTimeout(r, 80));
+    ws2.send(JSON.stringify({ type: 'join_room', roomCode: 'WS-TEST', modeId: 'ffa_8', card: sampleCard(7) }));
+    await new Promise((r) => setTimeout(r, 120));
+
+    const lobby1 = msgs1.filter((m) => m.type === 'room_lobby').at(-1);
+    const lobby2 = msgs2.filter((m) => m.type === 'room_lobby').at(-1);
+    assert.ok(lobby1 && lobby1.players.length === 2);
+    assert.ok(lobby2 && lobby2.players.length === 2);
+    assert.equal(lobby1.isHost, true);
+
+    // Host starts 8-Jet FFA with AI backfill!
+    ws1.send(JSON.stringify({ type: 'start_match', fillWithBots: true }));
+    await new Promise((r) => setTimeout(r, 220));
+
+    const start1 = msgs1.find((m) => m.type === 'match_start');
+    const start2 = msgs2.find((m) => m.type === 'match_start');
+    assert.ok(start1 && start1.entries.length === 8);
+    assert.ok(start2 && start2.entries.length === 8);
+
+    const snap1 = msgs1.find((m) => m.type === 'snapshot');
+    const snap2 = msgs2.find((m) => m.type === 'snapshot');
+    assert.ok(snap1 && snap1.snapshot.playerOrder.length === 8);
+    assert.ok(snap2 && snap2.snapshot.playerOrder.length === 8);
+  } finally {
+    ws1.close();
+    ws2.close();
+    await srv.close();
+  }
+});

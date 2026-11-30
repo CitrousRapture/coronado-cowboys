@@ -25,8 +25,9 @@ import {
   PITY_THRESHOLD_ROLLS,
   executeDustForgeRoll
 } from './dustRoller.js';
+import { getPitModeConfig } from './pitStormSystem.js';
 import { pickAiOpponentCard } from './pitCombatBalance.js';
-import { createLocalAiTransport, createBroadcastChannelTransport } from './pitTransport.js';
+import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport } from './pitTransport.js';
 import { createPitArenaController } from './pitArenaEngine.js';
 
 function escapeHtml(str) {
@@ -560,6 +561,7 @@ export function createPitHubController({
     const spinBtn = getEl('pitForgeSpinBtn');
     if (spinBtn) spinBtn.addEventListener('click', () => runDustForgeSpin());
 
+    let selectedModeId = 'duel_1v1';
     const arenaCtrl = createPitArenaController({
       getVault: () => vault,
       saveVault: (v) => { vault = v; persist(); },
@@ -567,12 +569,35 @@ export function createPitHubController({
       onReturnToHub: () => openPitHub('binder')
     });
 
-    function launchAiDuel(tierOverride = null) {
+    function syncModeFormatBar() {
+      const bar = getEl('pitModeFormatBar');
+      const cfg = getPitModeConfig(selectedModeId);
+      if (bar) {
+        bar.querySelectorAll('button[data-pit-mode]').forEach((b) => {
+          const active = b.dataset.pitMode === selectedModeId;
+          b.className = active
+            ? 'px-2 py-2 rounded-lg font-arcade text-[9.5px] font-black bg-amber-400/25 border border-amber-400 text-amber-200 cursor-pointer'
+            : 'px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 hover:text-white cursor-pointer';
+        });
+      }
+      const launchBtn = getEl('pitLaunchAiDuelBtn');
+      if (launchBtn) launchBtn.textContent = `⚡ LAUNCH ${cfg.label} ▶`;
+    }
+
+    getEl('pitModeFormatBar')?.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-pit-mode]');
+      if (!b) return;
+      selectedModeId = b.dataset.pitMode;
+      if (audio && audio.click) audio.click();
+      syncModeFormatBar();
+    });
+
+    function launchAiDuel(tierOverride = null, modeOverride = null) {
       const sel = getEl('pitAiTierSelect');
-      const tier = tierOverride || (sel ? sel.value : 'match');
+      const aiTier = tierOverride || (sel ? sel.value : 'match');
+      const modeId = modeOverride || selectedModeId;
       const localCard = getActiveDuelCard(vault);
-      const oppCard = pickAiOpponentCard(tier, localCard);
-      const transport = createLocalAiTransport(oppCard);
+      const transport = createLocalAiTransport({ localCard, modeId, aiTier });
       getEl('pitHubOverlay')?.classList.add('hidden');
       getEl('pitHubOverlay')?.classList.remove('flex');
       arenaCtrl.startMatch({ localCard, transport });
@@ -588,9 +613,26 @@ export function createPitHubController({
       arenaCtrl.startMatch({ localCard, transport });
     }
 
+    function launchOnlineWsRoom(serverUrlOverride = null, roomCodeOverride = null, modeOverride = null) {
+      const urlInput = getEl('pitWsServerInput');
+      const codeInput = getEl('pitWsRoomInput');
+      const serverUrl = (serverUrlOverride || (urlInput ? urlInput.value : 'ws://127.0.0.1:8787')).trim();
+      const roomCode = (roomCodeOverride || (codeInput ? codeInput.value : 'ONLINE-1')).trim();
+      const modeId = modeOverride || selectedModeId;
+      const localCard = getActiveDuelCard(vault);
+      const transport = createWebSocketRoomTransport({ serverUrl, roomCode, modeId, localCard });
+      getEl('pitHubOverlay')?.classList.add('hidden');
+      getEl('pitHubOverlay')?.classList.remove('flex');
+      arenaCtrl.startMatch({ localCard, transport });
+    }
+
     getEl('pitLaunchAiDuelBtn')?.addEventListener('click', () => {
       if (audio && audio.click) audio.click();
       launchAiDuel();
+    });
+    getEl('pitJoinOnlineRoomBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      launchOnlineWsRoom();
     });
     getEl('pitHostRoomBtn')?.addEventListener('click', () => {
       if (audio && audio.click) audio.click();
@@ -632,7 +674,8 @@ export function createPitHubController({
       });
     }
 
-    return { arenaCtrl, launchAiDuel, launchTwoTabRoom };
+    syncModeFormatBar();
+    return { arenaCtrl, launchAiDuel, launchTwoTabRoom, launchOnlineWsRoom };
   }
 
   const arenaBindings = bindDomEvents();
@@ -646,6 +689,7 @@ export function createPitHubController({
     runDustForgeSpin,
     launchAiDuel: arenaBindings.launchAiDuel,
     launchTwoTabRoom: arenaBindings.launchTwoTabRoom,
+    launchOnlineWsRoom: arenaBindings.launchOnlineWsRoom,
     getArenaMatch: () => arenaBindings.arenaCtrl.getActiveMatch(),
     debugTriggerVictory: (tier = 'mythic') => {
       const oppCard = pickAiOpponentCard(tier, getActiveDuelCard(vault));

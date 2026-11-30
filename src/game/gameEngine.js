@@ -17421,7 +17421,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         openPitHub: (tab = 'binder') => openPitHub(tab),
         openPitMintPreview: (snap = null) => openPitMintModal(snap),
         getPitVault: () => (pitHub ? pitHub.getVault() : null),
-        launchPitDuel: (tier = 'match') => pitHub && pitHub.launchAiDuel(tier),
+        launchPitDuel: (tier = 'match', modeId = 'duel_1v1') => pitHub && pitHub.launchAiDuel(tier, modeId),
         getPitArenaMatch: () => (pitHub ? pitHub.getArenaMatch() : null),
         debugPitVictory: (tier = 'mythic') => pitHub && pitHub.debugTriggerVictory(tier),
         unlockSessionSystems: (includeBallistic = true) => {
