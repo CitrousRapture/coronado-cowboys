@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ALTITUDE_CAMERA_CFG,
   createAltitudeCameraState,
+  computeFlightDeckProximity,
   computeTargetCameraZoomMult,
   stepAltitudeCameraState,
   computePlayerAltitudeScale,
@@ -17,7 +18,7 @@ test('altitude camera zooms strongly on Hard Deck dive and triggers cloud-punch 
 
   let sawCloudPunchDown = false;
   for (let i = 0; i < 90; i++) {
-    stepAltitudeCameraState(cam, 1 / 60, { targetPlane: 0, abActive: false, superActive: false, isMobile: false, isPlaying: true });
+    stepAltitudeCameraState(cam, 1 / 60, { targetPlane: 0, abActive: false, superActive: false, isMobile: false, isFlightActive: true });
     if (cam.cloudPunchAlpha > 0.5 && cam.cloudPunchDir === -1) sawCloudPunchDown = true;
   }
 
@@ -27,7 +28,7 @@ test('altitude camera zooms strongly on Hard Deck dive and triggers cloud-punch 
 
   let sawCloudPunchUp = false;
   for (let i = 0; i < 90; i++) {
-    stepAltitudeCameraState(cam, 1 / 60, { targetPlane: 1, abActive: false, superActive: false, isMobile: false, isPlaying: true });
+    stepAltitudeCameraState(cam, 1 / 60, { targetPlane: 1, abActive: false, superActive: false, isMobile: false, isFlightActive: true });
     if (cam.cloudPunchAlpha > 0.5 && cam.cloudPunchDir === 1) sawCloudPunchUp = true;
   }
   assert.equal(sawCloudPunchUp, true, 'crossing 0.5 upward triggers upward cloud-punch veil');
@@ -68,4 +69,26 @@ test('computeCloudLayerMetrics crossfades smoothly and swells/parts clouds at mi
   assert.ok(mid.topWeight > 0.3 && mid.underWeight > 0.3, 'mid-ceiling smoothly blends both cloud layers');
   assert.ok(mid.cScale > high.cScale && mid.cScale > low.cScale, 'clouds swell biggest right at the 0.5 pass-through');
   assert.ok(mid.radialPartScale > 1.2, 'clouds radially part outward as camera punches through ceiling');
+});
+
+test('Flight Deck zoom engages tightly on Catapult 1 and Final Approach, but cancels on Boss Lockout or Bolter', () => {
+  assert.equal(computeFlightDeckProximity({ mode: 'catshot' }), 1.0);
+  assert.equal(computeFlightDeckProximity({ mode: 'preflight' }), 1.0);
+
+  const far = computeFlightDeckProximity({ mode: 'playing', canLand: true, distPx: 600 });
+  const midApproach = computeFlightDeckProximity({ mode: 'playing', canLand: true, distPx: 260 });
+  const overWires = computeFlightDeckProximity({ mode: 'playing', canLand: true, distPx: 110 });
+  assert.equal(far, 0);
+  assert.ok(midApproach > 0.25 && midApproach < 0.85, `smooth mid-approach ramp (got ${midApproach})`);
+  assert.equal(overWires, 1.0);
+
+  // Suppressed during Boss Lockout, Bolter trapGrace, or Afterburner go-around
+  assert.equal(computeFlightDeckProximity({ mode: 'playing', canLand: true, distPx: 100, bossLockout: true }), 0);
+  assert.equal(computeFlightDeckProximity({ mode: 'playing', canLand: true, distPx: 100, trapGrace: 1.5 }), 0);
+  assert.equal(computeFlightDeckProximity({ mode: 'playing', canLand: true, distPx: 100, abActive: true }), 0);
+
+  const deckIdleZoom = computeTargetCameraZoomMult({ camAlt: 0, deckWeight: 1, catRpm: 0.15, isMobile: false });
+  const deckMaxRpmZoom = computeTargetCameraZoomMult({ camAlt: 0, deckWeight: 1, catRpm: 0.92, isMobile: false });
+  assert.ok(deckIdleZoom >= ALTITUDE_CAMERA_CFG.flightDeckZoomDesktop);
+  assert.ok(deckMaxRpmZoom > deckIdleZoom, 'RPM tension adds extra subtle zoom creep on Catapult 1');
 });

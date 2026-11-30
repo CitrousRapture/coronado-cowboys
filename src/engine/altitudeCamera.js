@@ -1,13 +1,16 @@
 // ============================================================
-// DYNAMIC ALTITUDE CAMERA FOLLOW, SPEED BREATHING & CLOUD PUNCH VFX
+// DYNAMIC ALTITUDE CAMERA FOLLOW, FLIGHT DECK ZOOM & CLOUD PUNCH VFX
 // ============================================================
-// Exaggerated, cinema-grade arcade altitude feel:
-// - Camera swoops down with the jet into Hard Deck (1.40x desktop / 1.25x mobile)
-//   and pulls wide on Angels 20 (0.93x), with extra zoom-out on Afterburner & Mach 2+
-// - Heroic close-up player jet scale on Hard Deck (1.14x) vs sleek agile Angels 20 (0.98x)
-// - Seamless cloud-ceiling crossfade, radial cloud parting & layered cumulus punch veil
+// Exaggerated, cinema-grade arcade altitude & carrier deck camera:
+// - Flight Deck Zoom (1.92x desktop / 1.60x mobile) on Catapult 1 & Final Approach
+// - Hard Deck Zoom (1.40x desktop / 1.25x mobile) with bold 1.14x hero jet scale
+// - Angels 20 Wide View (0.93x) pulling wider on Afterburner & Mach 2+ Super State
+// - Seamless volumetric cloud-ceiling crossfade, radial cloud parting & cumulus punch veil
 
 export const ALTITUDE_CAMERA_CFG = Object.freeze({
+  flightDeckZoomDesktop: 1.92,
+  flightDeckZoomMobile: 1.60,
+  catRpmTensionZoomBonus: 0.08,
   hardDeckZoomDesktop: 1.40,
   hardDeckZoomMobile: 1.25,
   angelsZoom: 0.93,
@@ -16,8 +19,12 @@ export const ALTITUDE_CAMERA_CFG = Object.freeze({
   superZoomMult: 0.80,
   angelsSpeedMult: 1.14,
   hardDeckSpeedMult: 0.88,
+  finalApproachStartPx: 390,
+  finalApproachFullPx: 145,
+  catClimbDelaySec: 0.46,
   camAltLerpRate: 4.1,
-  zoomLerpRate: 3.9,
+  deckWeightLerpRate: 4.6,
+  zoomLerpRate: 4.0,
   cloudPunchDecayRate: 2.6
 });
 
@@ -26,15 +33,50 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
-export function createAltitudeCameraState(initialPlane = 1) {
-  const alt = initialPlane === 0 ? 0 : 1;
+export function createAltitudeCameraState(initialPlane = 1, { onDeck = false, isMobile = false } = {}) {
+  const alt = onDeck ? 0 : (initialPlane === 0 ? 0 : 1);
+  const deckW = onDeck ? 1 : 0;
+  const startZoom = onDeck
+    ? (isMobile ? ALTITUDE_CAMERA_CFG.flightDeckZoomMobile : ALTITUDE_CAMERA_CFG.flightDeckZoomDesktop)
+    : (alt === 0
+        ? (isMobile ? ALTITUDE_CAMERA_CFG.hardDeckZoomMobile : ALTITUDE_CAMERA_CFG.hardDeckZoomDesktop)
+        : ALTITUDE_CAMERA_CFG.angelsZoom);
   return {
     camAlt: alt,
     prevCamAlt: alt,
-    zoomMult: alt === 0 ? ALTITUDE_CAMERA_CFG.hardDeckZoomDesktop : ALTITUDE_CAMERA_CFG.angelsZoom,
+    deckWeight: deckW,
+    zoomMult: startZoom,
     cloudPunchAlpha: 0,
     cloudPunchDir: 0
   };
+}
+
+/**
+ * Computes how deeply the camera should engage tight Flight Deck Zoom [0..1]:
+ * - 1.0 during 'preflight' and 'catshot' on Catapult 1
+ * - Smoothly eases down from 1.0 during the bow sprint right after catapult launch
+ * - Smoothly ramps 0 -> 1 during Final Approach onto the angled carrier deck for landing
+ * - Always 0 during Boss Lockout, Tower Buzz, or Afterburner go-arounds/bolters
+ */
+export function computeFlightDeckProximity({
+  mode = 'playing',
+  canLand = false,
+  distPx = Infinity,
+  trapGrace = 0,
+  allBossesCleared = false,
+  bossLockout = false,
+  abActive = false,
+  catClimbTimer = 0
+} = {}) {
+  if (mode === 'preflight' || mode === 'catshot') return 1.0;
+  if (mode !== 'playing') return 0.0;
+  if (catClimbTimer > 0) {
+    const frac = Math.max(0, Math.min(1, catClimbTimer / Math.max(0.01, ALTITUDE_CAMERA_CFG.catClimbDelaySec)));
+    return 0.35 + frac * 0.65;
+  }
+  if (!canLand || trapGrace > 0 || allBossesCleared || bossLockout || abActive) return 0.0;
+  if (distPx >= ALTITUDE_CAMERA_CFG.finalApproachStartPx) return 0.0;
+  return 1 - smoothstep(ALTITUDE_CAMERA_CFG.finalApproachFullPx, ALTITUDE_CAMERA_CFG.finalApproachStartPx, distPx);
 }
 
 /**
@@ -42,33 +84,51 @@ export function createAltitudeCameraState(initialPlane = 1) {
  */
 export function computeTargetCameraZoomMult({
   camAlt = 1,
+  deckWeight = 0,
+  catRpm = 0,
   abActive = false,
   superActive = false,
   isMobile = false
 } = {}) {
   if (superActive) return ALTITUDE_CAMERA_CFG.superZoomMult;
   const clampedAlt = Math.max(0, Math.min(1, Number(camAlt) || 0));
+  const clampedDeck = Math.max(0, Math.min(1, Number(deckWeight) || 0));
   const deckZoom = isMobile ? ALTITUDE_CAMERA_CFG.hardDeckZoomMobile : ALTITUDE_CAMERA_CFG.hardDeckZoomDesktop;
-  const baseAltZoom = deckZoom + (ALTITUDE_CAMERA_CFG.angelsZoom - deckZoom) * clampedAlt;
+  const flightDeckZoom = isMobile ? ALTITUDE_CAMERA_CFG.flightDeckZoomMobile : ALTITUDE_CAMERA_CFG.flightDeckZoomDesktop;
 
-  if (!abActive) return baseAltZoom;
+  const baseAltZoom = deckZoom + (ALTITUDE_CAMERA_CFG.angelsZoom - deckZoom) * clampedAlt;
+  const withDeckZoom = baseAltZoom + (flightDeckZoom - baseAltZoom) * clampedDeck;
+  const rpmTension = clampedDeck > 0.9 ? Math.max(0, Math.min(1, Number(catRpm) || 0)) * ALTITUDE_CAMERA_CFG.catRpmTensionZoomBonus : 0;
+
+  if (!abActive || clampedDeck > 0.5) return withDeckZoom + rpmTension;
   const abMult = ALTITUDE_CAMERA_CFG.afterburnerZoomMultDeck
     + (ALTITUDE_CAMERA_CFG.afterburnerZoomMultAngels - ALTITUDE_CAMERA_CFG.afterburnerZoomMultDeck) * clampedAlt;
-  return baseAltZoom * abMult;
+  return (withDeckZoom + rpmTension) * abMult;
 }
 
 /**
- * Advances smooth altitude camera follow, dynamic speed zoom, and cloud-punch veil.
+ * Advances smooth altitude camera follow, Flight Deck close-up zoom,
+ * dynamic speed zoom, and volumetric cloud-punch veil.
  */
 export function stepAltitudeCameraState(camState, dt, {
   targetPlane = 1,
+  deckWeightTarget = 0,
+  catRpm = 0,
   abActive = false,
   superActive = false,
   isMobile = false,
-  isPlaying = true
+  isFlightActive = true
 } = {}) {
   const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
-  const desiredAlt = (!isPlaying || superActive) ? 1 : (targetPlane === 0 ? 0 : 1);
+  const dwTarget = isFlightActive && !superActive ? Math.max(0, Math.min(1, Number(deckWeightTarget) || 0)) : 0;
+  const dwAlpha = 1 - Math.exp(-ALTITUDE_CAMERA_CFG.deckWeightLerpRate * safeDt);
+  camState.deckWeight = (camState.deckWeight || 0) + (dwTarget - (camState.deckWeight || 0)) * dwAlpha;
+  if (Math.abs(dwTarget - camState.deckWeight) < 0.001) camState.deckWeight = dwTarget;
+
+  // Whenever on deck or descending on final approach, pull camera altitude cleanly down to Hard Deck (0)
+  const desiredAlt = (!isFlightActive || superActive)
+    ? 1
+    : (dwTarget > 0.25 ? 0 : (targetPlane === 0 ? 0 : 1));
 
   camState.prevCamAlt = camState.camAlt;
   const altAlpha = 1 - Math.exp(-ALTITUDE_CAMERA_CFG.camAltLerpRate * safeDt);
@@ -76,7 +136,7 @@ export function stepAltitudeCameraState(camState, dt, {
   if (Math.abs(desiredAlt - camState.camAlt) < 0.001) camState.camAlt = desiredAlt;
 
   // Trigger rich volumetric cloud-punch rush whenever the camera punches through the 0.5 cloud ceiling
-  if (isPlaying && !superActive) {
+  if (isFlightActive && !superActive) {
     const crossedDown = camState.prevCamAlt >= 0.5 && camState.camAlt < 0.5;
     const crossedUp = camState.prevCamAlt <= 0.5 && camState.camAlt > 0.5;
     if (crossedDown || crossedUp) {
@@ -89,8 +149,15 @@ export function stepAltitudeCameraState(camState, dt, {
     camState.cloudPunchAlpha = Math.max(0, camState.cloudPunchAlpha - safeDt * ALTITUDE_CAMERA_CFG.cloudPunchDecayRate);
   }
 
-  const targetZoom = isPlaying
-    ? computeTargetCameraZoomMult({ camAlt: camState.camAlt, abActive, superActive, isMobile })
+  const targetZoom = isFlightActive
+    ? computeTargetCameraZoomMult({
+        camAlt: camState.camAlt,
+        deckWeight: camState.deckWeight,
+        catRpm,
+        abActive,
+        superActive,
+        isMobile
+      })
     : 1.0;
 
   const zoomAlpha = 1 - Math.exp(-ALTITUDE_CAMERA_CFG.zoomLerpRate * safeDt);
@@ -101,17 +168,19 @@ export function stepAltitudeCameraState(camState, dt, {
 }
 
 /**
- * Bold arcade hero jet scaling paired with the diving camera:
- * - On Hard Deck (vp=0): 1.14x world scale so your F-14A looms bold & detailed right over the waves!
+ * Bold arcade hero jet scaling paired with the diving & flight-deck camera:
+ * - On Flight Deck (deckWeight=1): 1.04x world scale (massive & razor-crisp at 1.92x zoom)
+ * - On Hard Deck (vp=0): 1.14x world scale so your F-14A looms bold & detailed over the waves
  * - On Angels 20 (vp=1): 0.98x sleek, agile high-altitude profile
- * - Dive-lead depth kick: briefly dips as the jet plunges ahead of the swooping camera, then swells up big!
+ * - Dive-lead depth kick: briefly dips plunging down; surges climbing up!
  */
-export function computePlayerAltitudeScale(visualPlane = 1, camAlt = 1, superActive = false) {
+export function computePlayerAltitudeScale(visualPlane = 1, camAlt = 1, superActive = false, deckWeight = 0) {
   if (superActive) return 1.06;
   const vp = Math.max(0, Math.min(1, Number(visualPlane) || 0));
   const ca = Math.max(0, Math.min(1, Number(camAlt) || 0));
-  const steadyScale = 1.14 - vp * 0.16; // 1.14 on Hard Deck, 0.98 on Angels 20
-  const depthLead = (vp - ca) * 0.22;   // Brief plunge dip diving down; crisp surge climbing up
+  const dw = Math.max(0, Math.min(1, Number(deckWeight) || 0));
+  const steadyScale = (1.14 - vp * 0.16) * (1 - dw * 0.09);
+  const depthLead = (vp - ca) * 0.22;
   return Math.max(0.84, Math.min(1.32, steadyScale + depthLead));
 }
 
@@ -129,8 +198,9 @@ export function getAltitudeSpeedMultiplier(plane = 1, superActive = false) {
  * Computes seamless volumetric cloud deck transition metrics (zero hard snap at 0.5):
  * - Smooth sunlit-top <-> cool-underbelly crossfade weights across [0.26, 0.74]
  * - Perspective swell & radial parting boost peaking right at the 0.5 cloud ceiling
+ * - Gently thins overhead clouds when zoomed tight onto the Flight Deck so deck ops stay crystal clear!
  */
-export function computeCloudLayerMetrics(altBlend = 1, isSuper = false, isNightOps = false) {
+export function computeCloudLayerMetrics(altBlend = 1, isSuper = false, isNightOps = false, deckWeight = 0) {
   if (isSuper) {
     return {
       topWeight: 1,
@@ -144,15 +214,17 @@ export function computeCloudLayerMetrics(altBlend = 1, isSuper = false, isNightO
     };
   }
   const ab = Math.max(0, Math.min(1, Number(altBlend) || 0));
+  const dw = Math.max(0, Math.min(1, Number(deckWeight) || 0));
   const passThroughBoost = Math.exp(-Math.pow((ab - 0.5) / 0.21, 2));
   const topWeight = smoothstep(0.26, 0.74, ab);
   const underWeight = 1 - topWeight;
-  const baseScale = 1.36 - ab * 0.42; // 1.36 looming overhead on Hard Deck, 0.94 crisp below on Angels 20
+  const baseScale = 1.36 - ab * 0.42;
   const cScale = baseScale * (1 + passThroughBoost * 0.48);
   const radialPartScale = 1 + passThroughBoost * 0.30;
   const parFactor = 0.03 + (1 - ab) * 0.075;
   const baseAlpha = isNightOps ? (0.12 + ab * 0.10) : (0.44 + ab * 0.38);
-  const cloudAlpha = Math.min(0.92, baseAlpha + passThroughBoost * (isNightOps ? 0.12 : 0.18));
+  const deckClarityMult = 1 - dw * 0.58; // Softly clear overhead clouds while on carrier deck / final approach
+  const cloudAlpha = Math.min(0.92, (baseAlpha + passThroughBoost * (isNightOps ? 0.12 : 0.18)) * deckClarityMult);
   const shadowAlpha = (isNightOps ? 0.14 : 0.26) * smoothstep(0.32, 0.80, ab);
 
   return {
@@ -196,12 +268,11 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
   if (!alpha || alpha <= 0.01) return;
   const a = Math.max(0, Math.min(1, alpha));
   const ease = a * a * (3 - 2 * a);
-  const progress = 1 - a; // 0 at impact -> 1 as cloud clears
+  const progress = 1 - a;
   const cx = w * 0.5;
   const cy = h * 0.5;
   const maxR = Math.hypot(cx, cy);
 
-  // Climbing into Angels 20 breaks into warm sunlit ivory; diving to Hard Deck plunges through cool sea-mist silver
   const rgbCore = isNightOps
     ? '148, 175, 215'
     : (dir > 0 ? '255, 250, 236' : '226, 240, 255');
@@ -211,7 +282,6 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
 
   ctx.save();
 
-  // 1. Soft full-screen cloud-deck mist flash
   const veil = ctx.createRadialGradient(cx, cy, maxR * 0.06, cx, cy, maxR);
   veil.addColorStop(0, `rgba(${rgbCore}, ${(ease * 0.24).toFixed(3)})`);
   veil.addColorStop(0.52, `rgba(${rgbCore}, ${(ease * 0.42).toFixed(3)})`);
@@ -219,7 +289,6 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
   ctx.fillStyle = veil;
   ctx.fillRect(0, 0, w, h);
 
-  // 2. 14 layered volumetric cumulus billows rushing radially past the viewport corners
   const puffCount = 14;
   for (let i = 0; i < puffCount; i++) {
     const ang = (i / puffCount) * Math.PI * 2 + (i % 2 === 0 ? 0.11 : -0.09);
@@ -241,7 +310,6 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
     ctx.fill();
   }
 
-  // 3. 24 crisp radial Mach wind/vapor streaks framing the plunge
   const streakCount = 24;
   const spread = progress * (dir < 0 ? 170 : -110);
   ctx.strokeStyle = `rgba(${rgbCore}, ${(ease * 0.48).toFixed(3)})`;

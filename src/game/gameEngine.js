@@ -163,7 +163,9 @@ import {
   getVertrepCooldownSec
 } from "../vfx/bossCiwsLockout.js";
 import {
+  ALTITUDE_CAMERA_CFG,
   createAltitudeCameraState,
+  computeFlightDeckProximity,
   stepAltitudeCameraState,
   computePlayerAltitudeScale,
   getAltitudeSpeedMultiplier,
@@ -437,7 +439,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let DPR = Math.min(window.devicePixelRatio || 1, ENGINE_CFG.maxDpr);
 
       function syncDynamicCameraTransform() {
-        const zMult = (state && state.mode === 'playing') ? (altCam.zoomMult || 1.0) : 1.0;
+        const isFlightZoomMode = Boolean(state && (state.mode === 'playing' || state.mode === 'catshot' || state.mode === 'preflight'));
+        const zMult = isFlightZoomMode ? (altCam.zoomMult || 1.0) : 1.0;
         camZoom = baseCamZoom * zMult;
         W = viewW / camZoom;
         H = viewH / camZoom;
@@ -1975,10 +1978,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           pendingRelics: [],
           relicFx: createRelicFxState(),
           pendingCareerXp: 0,
-          // Interactive Catapult Shot Mini-Game state + post-launch boost!
-          catShot: (mode === 'catshot' || mode === 'preflight') ? { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null } : null,
+          // Interactive Catapult Shot Mini-Game state + post-launch boost & climb-out!
+          catShot: (mode === 'catshot' || mode === 'preflight') ? { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null, targetPlane: 1 } : null,
           catBoostTimer: 0,
           catBoostMult: 1.0,
+          catClimbTimer: 0,
+          catClimbTargetPlane: 1,
+          catClimbRibbonTimer: 0,
           // Catapult launch boost timer (prevents immediate re-landing for 3.5s after launch!)
           launchTimer: (mode === 'playing' || mode === 'catshot') ? 1.25 : 0,
           trapGrace: (mode === 'playing' || mode === 'catshot') ? 4.5 : 0,
@@ -1996,8 +2002,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             x: 0, y: -10, // Starts right on USS Enterprise Catapult 1!
             heading: -Math.PI / 2, // Pointing North (up) off the bow!
             bank: 0,
-            plane: 1,
-            visualPlane: 1,
+            plane: (mode === 'catshot' || mode === 'preflight') ? 0 : 1,
+            visualPlane: (mode === 'catshot' || mode === 'preflight') ? 0 : 1,
             savedPlane: 1,
             wingSweep: 0.25,
             hp: baseMaxHp, maxHp: baseMaxHp,
@@ -6300,6 +6306,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         state.launchTimer = 1.25;
         state.trapGrace = 4.6;
+        // Start blast-off down the bow at Hard Deck, then pitch up into an Angels 20 climb-out!
+        p.plane = 0;
+        p.visualPlane = 0;
+        const _climbTgt = (typeof cs.targetPlane === 'number') ? cs.targetPlane : 1;
+        state.catClimbTargetPlane = _climbTgt;
+        state.catClimbTimer = _climbTgt === 1 ? ALTITUDE_CAMERA_CFG.catClimbDelaySec : 0;
+        state.catClimbRibbonTimer = _climbTgt === 1 ? 1.05 : 0.45;
         if (r >= 0.76 && r <= 0.94) {
           cs.grade = 'PERFECT';
           state.catBoostTimer = 5.0;
@@ -6333,7 +6346,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.camKickY = -Math.sin(p.heading) * 26;
         const _aftX = -Math.cos(p.heading), _aftY = -Math.sin(p.heading);
         const _latX = -_aftY, _latY = _aftX;
-        for (let i = 0; i < 22; i++) {
+        for (let i = 0; i < 26; i++) {
           const lat = (Math.random() - 0.5) * 34;
           const aft = 18 + Math.random() * 14;
           const spdAft = 95 + Math.random() * 130;
@@ -6353,6 +6366,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const cs = state.catShot;
         if (!cs) return;
         const p = state.player;
+        if (!cs._deckInit) {
+          cs._deckInit = true;
+          if (typeof cs.targetPlane !== 'number') {
+            cs.targetPlane = (state.storyMode && state.storyMode.active && p.plane === 0) ? 0 : 1;
+          }
+          p.plane = 0;
+          p.visualPlane = 0;
+        }
+        p.plane = 0;
+        p.visualPlane = 0;
         cs.timer += dt;
         state.time += dt;
         const sweepSpeed = 1.18 + Math.min(0.45, cs.timer * 0.08);
@@ -6364,8 +6387,18 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         p.x = -Math.sin(_ftCat) * _catY;
         p.y = Math.cos(_ftCat) * _catY;
         p.heading = -Math.PI / 2 + _ftCat;
-        state.camX += (p.x - state.camX) * 0.12;
-        state.camY += ((p.y - 30) - state.camY) * 0.12;
+        state.camX += (p.x - state.camX) * 0.14;
+        state.camY += ((p.y - 22) - state.camY) * 0.14;
+        stepAltitudeCameraState(altCam, dt, {
+          targetPlane: 0,
+          deckWeightTarget: 1.0,
+          catRpm: cs.rpm,
+          abActive: false,
+          superActive: false,
+          isMobile: isMobileTouchViewport(),
+          isFlightActive: true
+        });
+        syncDynamicCameraTransform();
         if (Math.random() < 0.45 + cs.rpm * 0.4) {
           const _ax = -Math.cos(p.heading), _ay = -Math.sin(p.heading);
           const _lx = -_ay, _ly = _ax;
@@ -6427,7 +6460,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const gw = Math.min(380, W - 32);
         const gh = 92;
         const gx = W * 0.5 - gw * 0.5;
-        const gy = Math.min(H - gh - 120, Math.max(H * 0.58, H * 0.64));
+        const gy = Math.min(H - gh - 42, Math.max(H * 0.72, H * 0.76));
 
         ctx.save();
         ctx.fillStyle = 'rgba(6, 15, 32, 0.92)';
@@ -7461,16 +7494,79 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         });
         emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
 
+        // Two-Beat Catapult Launch Climb-Out: sprint off the bow at Hard Deck, then punch up to Angels 20!
+        if (state.catClimbTimer > 0) {
+          state.catClimbTimer = Math.max(0, state.catClimbTimer - dt);
+          if (state.catClimbTimer === 0 && state.catClimbTargetPlane === 1 && p.plane === 0 && !p.superActive) {
+            p.plane = 1;
+            AudioFX.planeSwap(true);
+            spawnRing(p.x, p.y, '#fde047', 16, 175, 1);
+            spawnRing(p.x, p.y, '#38bdf8', 10, 125, 1);
+            addFloatingText(p.x, p.y - 42, '▲ CLIMBING TO ANGELS 20!', '#7dd3fc', 11);
+            for (let ci = 0; ci < 16; ci++) {
+              const ang = (Math.PI * 2 * ci) / 16 + (Math.random() - 0.5) * 0.25;
+              const spd = 65 + Math.random() * 110;
+              pushParticle({
+                x: p.x + Math.cos(ang) * 14,
+                y: p.y + Math.sin(ang) * 14,
+                plane: 1,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                life: 0.42 + Math.random() * 0.18,
+                maxLife: 0.60,
+                size: 11 + Math.random() * 10,
+                color: ci % 2 === 0 ? 'rgba(255, 251, 235, 0.78)' : 'rgba(186, 230, 253, 0.65)'
+              });
+            }
+          }
+        }
+        if (state.catClimbRibbonTimer > 0) {
+          state.catClimbRibbonTimer = Math.max(0, state.catClimbRibbonTimer - dt);
+          const _perpR = p.heading + Math.PI * 0.5;
+          const _aftX = -Math.cos(p.heading), _aftY = -Math.sin(p.heading);
+          for (const side of [-1, 1]) {
+            pushParticle({
+              x: p.x + Math.cos(_perpR) * (20 * side) + _aftX * 14,
+              y: p.y + Math.sin(_perpR) * (20 * side) + _aftY * 14,
+              plane: p.plane,
+              vx: _aftX * 110 + (Math.random() - 0.5) * 16,
+              vy: _aftY * 110 + (Math.random() - 0.5) * 16,
+              life: 0.34,
+              maxLife: 0.34,
+              size: 4.2,
+              color: 'rgba(224, 242, 254, 0.72)'
+            });
+          }
+        }
+
+        const _distBasePx = Math.hypot(p.x, p.y);
+        const _deckWeightTarget = computeFlightDeckProximity({
+          mode: state.mode,
+          canLand: canLandAtBase(p),
+          distPx: _distBasePx,
+          trapGrace: state.trapGrace,
+          allBossesCleared: state.allBossesCleared,
+          bossLockout: Boolean(state._hasActiveBoss),
+          abActive: p.abActive,
+          catClimbTimer: state.catClimbTimer || 0
+        });
+        // On Sortie 1 (before Altitude Swap is unlocked), ease plane onto Hard Deck during close final approach!
+        if (!sessionUnlocks.altitude && _deckWeightTarget > 0.55 && p.plane !== 0 && !p.superActive) {
+          p.plane = 0;
+        }
+
         p.visualPlane += (p.plane - p.visualPlane) * Math.min(1, dt * 11);
         stepAltitudeCameraState(altCam, dt, {
           targetPlane: p.plane,
+          deckWeightTarget: _deckWeightTarget,
+          catRpm: 0,
           abActive: p.abActive,
           superActive: p.superActive,
           isMobile: isMobileTouchViewport(),
-          isPlaying: state.mode === 'playing'
+          isFlightActive: state.mode === 'playing'
         });
         syncDynamicCameraTransform();
-        const targetSweep = p.abActive ? 1.0 : 0.0;
+        const targetSweep = (p.abActive || state.catClimbRibbonTimer > 0) ? 1.0 : 0.0;
         p.wingSweep += (targetSweep - p.wingSweep) * Math.min(1, dt * 11);
 
         p.invuln = Math.max(0, p.invuln - dt);
@@ -10947,7 +11043,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function drawPlayerFormationWorld() {
         const p = state.player;
-        const sc = computePlayerAltitudeScale(p.visualPlane, altCam.camAlt, p.superActive);
+        const sc = computePlayerAltitudeScale(p.visualPlane, altCam.camAlt, p.superActive, altCam.deckWeight);
         const accent = p.superActive ? '#fde047' : PLANE_CFG[p.plane].color;
 
         ctx.save();
@@ -11655,7 +11751,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         //  - On ANGELS 20 (visualPlane >= 0.5): Bright sunlit white-gold cumulus BELOW your wings + soft shadows cast on ocean/terrain!
         //  - On HARD DECK (visualPlane < 0.5): Larger, translucent cool-underbelly clouds drifting OVERHEAD above your jet!
         const altBlend = p.superActive ? 1.0 : Math.max(0, Math.min(1, altCam.camAlt));
-        const cm = computeCloudLayerMetrics(altBlend, p.superActive, state.isNightOps);
+        const cm = computeCloudLayerMetrics(altBlend, p.superActive, state.isNightOps, altCam.deckWeight);
         const _cw = state.wind || { offsetX: 0, offsetY: 0 };
         const windX = _cw.offsetX * 0.92;
         const windY = _cw.offsetY * 0.92;
@@ -12064,8 +12160,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (pfOv) { pfOv.classList.add('hidden'); pfOv.classList.remove('flex'); }
         if (_preflightAnimTimer) { clearInterval(_preflightAnimTimer); _preflightAnimTimer = null; }
         if (state && state.mode === 'preflight') {
-          if (!state.catShot) state.catShot = { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null };
+          if (!state.catShot) state.catShot = { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null, targetPlane: 1 };
           state.mode = 'catshot';
+          state.player.plane = 0;
+          state.player.visualPlane = 0;
+          altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
+          syncDynamicCameraTransform();
           AudioFX.armed();
         }
       }
@@ -12086,7 +12186,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _hasMidSave = !!(profile.missionSave && profile.missionSave.mapId === getCurrentMap().id);
         const showPreflight = !_hasMidSave && !profile.skipPreflightCheck;
         state = createInitialState(showPreflight ? 'preflight' : 'catshot');
-        altCam = createAltitudeCameraState(state && state.player ? state.player.plane : 1);
+        altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
         syncDynamicCameraTransform();
         if (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state.storyMode && state.storyMode.active)) { state.player.weapons.wingman = (state.player.weapons.wingman || 0) + 1; }
         if (showPreflight) {
