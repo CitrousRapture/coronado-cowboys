@@ -163,6 +163,13 @@ import {
   getVertrepCooldownSec
 } from "../vfx/bossCiwsLockout.js";
 import {
+  createAltitudeCameraState,
+  stepAltitudeCameraState,
+  computePlayerAltitudeScale,
+  getAltitudeSpeedMultiplier,
+  drawCloudPunchVeil
+} from "../engine/altitudeCamera.js";
+import {
   THEATER_PALETTES,
   MAPS,
   PAX_LAND_POLY,
@@ -238,7 +245,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const ctx = canvas.getContext('2d', { alpha: false });
       let viewW = window.innerWidth;
       let viewH = window.innerHeight;
-      let camZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
+      let baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
+      let altCam = createAltitudeCameraState(1);
+      let camZoom = baseCamZoom;
       let W = viewW / camZoom;
       let H = viewH / camZoom;
       // ============================================================
@@ -385,18 +394,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const weirdHueDeg = Math.min(32, Math.max(0, Math.round((pLvl - 1) * 4.5)));
             const topCol = isSuper ? '#1e1038' : (threat.lvl >= 3 ? threat.seaTop : pal.seaTop);
             const botCol = isSuper ? '#091632' : (threat.lvl >= 3 ? threat.seaBot : pal.seaBot);
-            ctx.drawImage(ensureOcean(W, H, topCol, botCol, weirdHueDeg), 0, 0, W, H);
-            ctx.drawImage(ensureSun(W, H, pal, weirdHueDeg, threat.lvl, isSuper), 0, 0, W, Math.ceil(H * 0.55));
+            const cw = Math.max(1, Math.round(viewW));
+            const ch = Math.max(1, Math.round(viewH));
+            ctx.drawImage(ensureOcean(cw, ch, topCol, botCol, weirdHueDeg), 0, 0, W, H);
+            ctx.drawImage(ensureSun(cw, ch, pal, weirdHueDeg, threat.lvl, isSuper), 0, 0, W, Math.ceil(H * 0.55));
           },
           blitSuperVignette() {
-            ctx.drawImage(ensureVig(W, H), 0, 0, W, H);
+            const cw = Math.max(1, Math.round(viewW));
+            const ch = Math.max(1, Math.round(viewH));
+            ctx.drawImage(ensureVig(cw, ch), 0, 0, W, H);
           },
           blitBossVignette(alpha) {
             if (alpha <= 0.01) return;
+            const cw = Math.max(1, Math.round(viewW));
+            const ch = Math.max(1, Math.round(viewH));
             ctx.save();
             ctx.setTransform(DPR * camZoom, 0, 0, DPR * camZoom, 0, 0);
             ctx.globalAlpha = Math.min(0.45, alpha);
-            ctx.drawImage(ensureBossVig(W, H), 0, 0, W, H);
+            ctx.drawImage(ensureBossVig(cw, ch), 0, 0, W, H);
             ctx.restore();
           }
         };
@@ -419,6 +434,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let fastFrameStreak = 0;
       let DPR = Math.min(window.devicePixelRatio || 1, ENGINE_CFG.maxDpr);
 
+      function syncDynamicCameraTransform() {
+        const zMult = (state && state.mode === 'playing') ? (altCam.zoomMult || 1.0) : 1.0;
+        camZoom = baseCamZoom * zMult;
+        W = viewW / camZoom;
+        H = viewH / camZoom;
+        ctx.setTransform(DPR * camZoom, 0, 0, DPR * camZoom, 0, 0);
+      }
+
       function applyCanvasScale() {
         const baseDpr = Math.min(window.devicePixelRatio || 1, ENGINE_CFG.maxDpr);
         DPR = Math.max(0.5, baseDpr * ENGINE_CFG.renderScales[renderScaleIdx]);
@@ -426,7 +449,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         canvas.height = Math.max(1, Math.floor(viewH * DPR));
         canvas.style.width = viewW + 'px';
         canvas.style.height = viewH + 'px';
-        ctx.setTransform(DPR * camZoom, 0, 0, DPR * camZoom, 0, 0);
+        syncDynamicCameraTransform();
       }
 
       let activeQualityPreset = GRAPHICS_QUALITY_PRESETS.high;
@@ -476,9 +499,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function resizeCanvas() {
         viewW = window.innerWidth;
         viewH = window.innerHeight;
-        camZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
-        W = viewW / camZoom;
-        H = viewH / camZoom;
+        baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
         applyCanvasScale();
         BgCache.invalidate();
         if (typeof manualAim !== 'undefined' && manualAim) {
@@ -7311,7 +7332,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.bank += (Math.max(-1, Math.min(1, diff * 1.8)) - p.bank) * Math.min(1, dt * 10);
 
             const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
-            const curSpeed = speed * (p.abActive ? abSpd : 1.0);
+            const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
+            const curSpeed = speed * altSpdMult * (p.abActive ? abSpd : 1.0);
             p.x += Math.cos(p.heading) * curSpeed * dt;
             p.y += Math.sin(p.heading) * curSpeed * dt;
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.78 * (_ac.abFuelMult || 1.0));
@@ -7319,7 +7341,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             // Fighter Jet Physics: Always cruising forward smoothly along current heading!
             const _cmMov = p.cardMods || null;
             const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
-            const cruiseSpeed = speed * (p.abActive ? abSpd : 0.42);
+            const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
+            const cruiseSpeed = speed * altSpdMult * (p.abActive ? abSpd : 0.42);
             p.x += Math.cos(p.heading) * cruiseSpeed * dt;
             p.y += Math.sin(p.heading) * cruiseSpeed * dt;
             p.bank *= Math.pow(0.01, dt);
@@ -7437,6 +7460,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
 
         p.visualPlane += (p.plane - p.visualPlane) * Math.min(1, dt * 11);
+        stepAltitudeCameraState(altCam, dt, {
+          targetPlane: p.plane,
+          abActive: p.abActive,
+          superActive: p.superActive,
+          isMobile: isMobileTouchViewport(),
+          isPlaying: state.mode === 'playing'
+        });
+        syncDynamicCameraTransform();
         const targetSweep = p.abActive ? 1.0 : 0.0;
         p.wingSweep += (targetSweep - p.wingSweep) * Math.min(1, dt * 11);
 
@@ -10914,7 +10945,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function drawPlayerFormationWorld() {
         const p = state.player;
-        const sc = 0.72 + p.visualPlane * 0.44;
+        const sc = computePlayerAltitudeScale(p.visualPlane, altCam.camAlt, p.superActive);
         const accent = p.superActive ? '#fde047' : PLANE_CFG[p.plane].color;
 
         ctx.save();
@@ -11455,6 +11486,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function render(frameDt = 1 / 60) {
         _lastRenderDt = frameDt;
+        syncDynamicCameraTransform();
         if (!state || state.mode !== 'playing') {
           if (canvas.classList.contains('manual-aim-cursor')) {
             canvas.classList.remove('manual-aim-cursor');
@@ -11620,7 +11652,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Visual Altitude Cue:
         //  - On ANGELS 20 (visualPlane >= 0.5): Bright sunlit white-gold cumulus BELOW your wings + soft shadows cast on ocean/terrain!
         //  - On HARD DECK (visualPlane < 0.5): Larger, translucent cool-underbelly clouds drifting OVERHEAD above your jet!
-        const altBlend = p.superActive ? 1.0 : Math.max(0, Math.min(1, p.visualPlane));
+        const altBlend = p.superActive ? 1.0 : Math.max(0, Math.min(1, altCam.camAlt));
         const _cw = state.wind || { offsetX: 0, offsetY: 0 };
         const windX = _cw.offsetX * 0.92;
         const windY = _cw.offsetY * 0.92;
@@ -11876,6 +11908,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             ctx.restore();
           }
         }
+        // Rock-steady Screen-Space Cockpit HUD & Cloud-Punch Lens Veil (unaffected by altitude dive zoom!)
+        const _worldW = W, _worldH = H, _worldZoom = camZoom;
+        W = viewW / baseCamZoom;
+        H = viewH / baseCamZoom;
+        ctx.save();
+        ctx.setTransform(DPR * baseCamZoom, 0, 0, DPR * baseCamZoom, 0, 0);
+
+        if (state.mode === 'playing' && altCam.cloudPunchAlpha > 0.01) {
+          drawCloudPunchVeil(ctx, W, H, altCam.cloudPunchAlpha, altCam.cloudPunchDir, state.time, state.isNightOps);
+        }
+
         drawGlideslopeHudCue(distNM);
         if (state.mode === 'playing' && state.multiKill && state.multiKill.count >= 2 && state.multiKill.timer > 0) {
           const mk = state.multiKill;
@@ -11934,7 +11977,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // Floating Virtual Flight Stick visual for mobile/touch play
+        // Floating Virtual Flight Stick visual for mobile/touch play (pure CSS pixels under thumb)
         if (pointer.active && state.mode === 'playing') {
           const dx = pointer.x - pointer.startX;
           const dy = pointer.y - pointer.startY;
@@ -11943,6 +11986,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const kx = pointer.startX + (d > maxR ? (dx / d) * maxR : dx);
           const ky = pointer.startY + (d > maxR ? (dy / d) * maxR : dy);
           ctx.save();
+          ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
           ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
           ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
           ctx.lineWidth = 2;
@@ -11951,6 +11995,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.beginPath(); ctx.arc(kx, ky, 18, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
+        ctx.restore();
+        W = _worldW; H = _worldH; camZoom = _worldZoom;
+        ctx.setTransform(DPR * camZoom, 0, 0, DPR * camZoom, 0, 0);
 
         if (state.mode === 'playing' && state.player) {
           const _aimDraw = manualAim.getState();
@@ -12024,6 +12071,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _hasMidSave = !!(profile.missionSave && profile.missionSave.mapId === getCurrentMap().id);
         const showPreflight = !_hasMidSave && !profile.skipPreflightCheck;
         state = createInitialState(showPreflight ? 'preflight' : 'catshot');
+        altCam = createAltitudeCameraState(state && state.player ? state.player.plane : 1);
+        syncDynamicCameraTransform();
         if (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state.storyMode && state.storyMode.active)) { state.player.weapons.wingman = (state.player.weapons.wingman || 0) + 1; }
         if (showPreflight) {
           const pfOv = document.getElementById('preflightOverlay');
@@ -17543,7 +17592,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),
-        getCameraZoom: () => ({ camZoom, W, H, viewW, viewH }),
+        getCameraZoom: () => ({ camZoom, baseCamZoom, altCam: { ...altCam }, W, H, viewW, viewH }),
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),
