@@ -175,6 +175,12 @@ import {
 } from "../engine/altitudeCamera.js";
 import { stepRelativeKeyboardSteering } from "../engine/keyboardSteering.js";
 import {
+  createArcadeBoundaryState,
+  stepArcadeSoftBoundary,
+  drawArcadeSoftBoundaryWorld,
+  drawArcadeSoftBoundaryOverlay
+} from "../engine/arcadeSoftBoundary.js";
+import {
   THEATER_PALETTES,
   MAPS,
   PAX_LAND_POLY,
@@ -252,6 +258,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let viewH = window.innerHeight;
       let baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
       let altCam = createAltitudeCameraState(1);
+      let softBoundary = createArcadeBoundaryState();
       let camZoom = baseCamZoom;
       let W = viewW / camZoom;
       let H = viewH / camZoom;
@@ -7362,7 +7369,62 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             iy = -iy;
           }
 
-          if (p.superActive && _ac.superType === 'vtolBlossom') {
+          const _dfRun = getDevFlags();
+          if (_dfRun && _dfRun.unlockAllSystems) {
+            const _changedUnlock = !sessionUnlocks.altitude || !sessionUnlocks.missiles || !sessionUnlocks.afterburner || !sessionUnlocks.superState;
+            sessionUnlocks.altitude = true;
+            sessionUnlocks.missiles = true;
+            sessionUnlocks.afterburner = true;
+            sessionUnlocks.superState = true;
+            if (_changedUnlock) syncUnlockHud();
+          }
+          if (_dfRun && _dfRun.instantSuper && !p.superActive) {
+            p.burnCharge = 100;
+            p.aceStreak = Math.max(p.aceStreak, 10);
+            p.superCooldown = 0;
+            checkSuperArmed();
+          }
+          const _roe = ((_dfRun && _dfRun.noRoeWall) || (state && state.storyMode && state.storyMode.active))
+            ? { maxPx: Infinity, maxNM: Infinity, maxZone: 4, lockedNext: null }
+            : getClearedAirspaceInfo();
+          const _sbRes = stepArcadeSoftBoundary(softBoundary, {
+            x: p.x,
+            y: p.y,
+            heading: p.heading,
+            bank: p.bank,
+            maxPx: _roe.maxPx,
+            maxZone: _roe.maxZone,
+            baseSpeed: speed * getAltitudeSpeedMultiplier(p.plane, p.superActive),
+            bypassBoundary: false,
+            dt
+          });
+          if (_sbRes.triggered) {
+            AudioFX.dodgeBonus();
+          }
+
+          if (_sbRes.overrideControl) {
+            // Soft Pit-style boundary: hidden high-G autopilot banks the jet cleanly back inbounds with short lockout!
+            p._kbYawHold = 0;
+            p.x = _sbRes.x;
+            p.y = _sbRes.y;
+            p.heading = _sbRes.heading;
+            p.bank = _sbRes.bank;
+            p._moveMult = _sbRes.moveMult;
+            // Crisp high-G wingtip vapor puffs during the turnback arc
+            if (Math.random() < 0.72) {
+              const _perp = p.heading + Math.PI * 0.5;
+              const _side = Math.random() < 0.5 ? 1 : -1;
+              pushParticle({
+                x: p.x + Math.cos(_perp) * 18 * _side,
+                y: p.y + Math.sin(_perp) * 18 * _side,
+                plane: p.plane,
+                vx: -Math.cos(p.heading) * 65,
+                vy: -Math.sin(p.heading) * 65,
+                life: 0.28, maxLife: 0.28, size: 3.4,
+                color: '#f8fafc'
+              });
+            }
+          } else if (p.superActive && _ac.superType === 'vtolBlossom') {
             // ★ F-35B VTOL HOVER MODE: Stops forward auto-cruise completely, hovers dead-still (or gentle omnidirectional strafe), and spins in 360° Death Blossom!
             const hoverSpd = speed * 0.45;
             p.x += ix * hoverSpd * dt;
@@ -7427,43 +7489,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.y += Math.sin(p.heading) * cruiseSpeed * dt;
             p.bank *= Math.pow(0.01, dt);
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.42 * (_ac.abFuelMult || 1.0));
-          }
-
-          // 🛑 AWACS ROE CLEARED-AIRSPACE BOUNDARY (Walls off locked outer zones until current zone's bosses are cleared!)
-          const _dfRun = getDevFlags();
-          if (_dfRun && _dfRun.unlockAllSystems) {
-            const _changedUnlock = !sessionUnlocks.altitude || !sessionUnlocks.missiles || !sessionUnlocks.afterburner || !sessionUnlocks.superState;
-            sessionUnlocks.altitude = true;
-            sessionUnlocks.missiles = true;
-            sessionUnlocks.afterburner = true;
-            sessionUnlocks.superState = true;
-            if (_changedUnlock) syncUnlockHud();
-          }
-          if (_dfRun && _dfRun.instantSuper && !p.superActive) {
-            p.burnCharge = 100;
-            p.aceStreak = Math.max(p.aceStreak, 10);
-            p.superCooldown = 0;
-            checkSuperArmed();
-          }
-          const _roe = ((_dfRun && _dfRun.noRoeWall) || (state && state.storyMode && state.storyMode.active)) ? { maxPx: Infinity, maxNM: Infinity, maxZone: 4, lockedNext: null } : getClearedAirspaceInfo();
-          if (_roe.maxPx < Infinity) {
-            const _pDist = Math.hypot(p.x, p.y);
-            if (_pDist > _roe.maxPx) {
-              const _scaleBack = _roe.maxPx / Math.max(1, _pDist);
-              p.x *= _scaleBack;
-              p.y *= _scaleBack;
-              // Gently bank nose inward toward cleared airspace
-              const _inwardAng = Math.atan2(-p.y, -p.x);
-              let _rDiff = _inwardAng - p.heading;
-              while (_rDiff > Math.PI) _rDiff -= Math.PI * 2;
-              while (_rDiff < -Math.PI) _rDiff += Math.PI * 2;
-              p.heading += _rDiff * Math.min(1, dt * 4.2);
-              if (!state.roeWarnCd || state.roeWarnCd <= 0) {
-                state.roeWarnCd = 3.5;
-                AudioFX.dodgeBonus();
-                showBanner(`⚠ AWACS ROE LIMIT (${_roe.maxNM.toFixed(0)} NM) — CLEAR ZONE ${_roe.maxZone} BOSSES TO UNLOCK ZONE ${_roe.lockedNext}!`, 'border-rose-400 text-rose-200');
-              }
-            }
           }
           if (state.roeWarnCd > 0) state.roeWarnCd = Math.max(0, state.roeWarnCd - dt);
 
@@ -10067,24 +10092,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.strokeStyle = _ringCols[idx];
           ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.stroke();
         }
-        if (_roeVis.maxPx < Infinity && Math.abs(_camDist - _roeVis.maxPx) <= _viewDiag) {
-          const rPulse = 0.55 + Math.sin(state.time * 6) * 0.25;
-          ctx.strokeStyle = `rgba(244, 63, 94, ${rPulse.toFixed(2)})`;
-          ctx.lineWidth = 4;
-          ctx.setLineDash([22, 12]);
-          ctx.beginPath(); ctx.arc(0, 0, _roeVis.maxPx, 0, Math.PI * 2); ctx.stroke();
-          ctx.setLineDash([]);
-          const lblAng = Math.atan2(state.camY, state.camX);
-          const lx = Math.cos(lblAng) * (_roeVis.maxPx - 26);
-          const ly = Math.sin(lblAng) * (_roeVis.maxPx - 26);
-          ctx.save();
-          ctx.translate(lx, ly);
-          ctx.rotate(lblAng + Math.PI * 0.5);
-          ctx.font = '900 11px Orbitron, sans-serif';
-          ctx.textAlign = 'center';
-          fillOutlinedText(`⚠ AWACS ROE LIMIT • CLEAR ZONE ${_roeVis.maxZone} BOSSES TO ADVANCE ⚠`, 0, 0, '#fda4af', '#000', 3.0);
-          ctx.restore();
-        }
         ctx.setLineDash([]);
 
         const curMap = getCurrentMap();
@@ -12011,6 +12018,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           fillOutlinedText(ft.text, ft.x, ft.y, ft.color, '#000000', 3.0);
           ctx.restore();
         }
+        // Pit-style Soft Restricted-Airspace Perimeter (world-space crimson exterior haze + marching dashed border)
+        const _dfVis = getDevFlags();
+        const _roeSoftVis = ((_dfVis && _dfVis.noRoeWall) || (state && state.storyMode && state.storyMode.active))
+          ? { maxPx: Infinity, maxZone: 4 }
+          : getClearedAirspaceInfo();
+        if (_roeSoftVis.maxPx < Infinity) {
+          drawArcadeSoftBoundaryWorld(ctx, {
+            camX: state.camX,
+            camY: state.camY,
+            viewW: W,
+            viewH: H,
+            maxPx: _roeSoftVis.maxPx,
+            maxZone: _roeSoftVis.maxZone,
+            time: state.time,
+            isOutside: softBoundary.outsideDepth > 0 || softBoundary.autopilotActive,
+            fillOutlinedText
+          });
+        }
         ctx.restore(); // Exit World Space
 
         // Subdued 80s/90s hardware palette-register shift (dirty-checked so DOM only updates on level/theater change!)
@@ -12080,6 +12105,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (altCam.cloudPunchAlpha > 0.01) {
             drawCloudPunchVeil(ctx, W, H, altCam.cloudPunchAlpha, altCam.cloudPunchDir, state.time, state.isNightOps);
           }
+          drawArcadeSoftBoundaryOverlay(ctx, W, H, softBoundary, state.time);
         }
 
         drawGlideslopeHudCue(distNM);
@@ -12217,6 +12243,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state.player.plane = 0;
           state.player.visualPlane = 0;
           altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
+          softBoundary = createArcadeBoundaryState();
           syncDynamicCameraTransform();
           AudioFX.armed();
         }
@@ -12239,6 +12266,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const showPreflight = !_hasMidSave && !profile.skipPreflightCheck;
         state = createInitialState(showPreflight ? 'preflight' : 'catshot');
         altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
+        softBoundary = createArcadeBoundaryState();
         syncDynamicCameraTransform();
         if (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state.storyMode && state.storyMode.active)) { state.player.weapons.wingman = (state.player.weapons.wingman || 0) + 1; }
         if (showPreflight) {
