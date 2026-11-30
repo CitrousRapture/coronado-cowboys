@@ -20,6 +20,19 @@ export const PIT_MATCH_MODES = Object.freeze({
     suddenDeathRadiusNM: 2.4,
     maxPickups: 5
   }),
+  ffa_4: Object.freeze({
+    id: 'ffa_4',
+    label: '4-JET SCRAMBLE',
+    shortLabel: '4 FFA',
+    maxPlayers: 4,
+    teamBased: false,
+    openRadiusNM: 18.5,
+    carrierRadiusNM: 13.8,
+    phase2RadiusNM: 11.5,
+    phase3RadiusNM: 6.2,
+    suddenDeathRadiusNM: 2.5,
+    maxPickups: 7
+  }),
   ffa_8: Object.freeze({
     id: 'ffa_8',
     label: '8-JET FREE-FOR-ALL',

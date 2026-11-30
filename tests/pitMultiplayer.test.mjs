@@ -124,3 +124,50 @@ test('Authoritative WebSocket server handles /health, 2-player join, lobby sync,
     await srv.close();
   }
 });
+
+test('4-Jet Scramble (ffa_4) lets 3 human testers launch a pure Humans-Only lobby with zero bots', async () => {
+  const srv = createPitRoomServer({ port: 0, host: '127.0.0.1' });
+  const { port } = await srv.listen();
+  const url = `ws://127.0.0.1:${port}`;
+  const clients = [new WebSocket(url), new WebSocket(url), new WebSocket(url)];
+  const logs = [[], [], []];
+
+  try {
+    await Promise.all(clients.map((ws, i) => new Promise((res, rej) => {
+      ws.onopen = res;
+      ws.onerror = rej;
+      ws.onmessage = (e) => logs[i].push(JSON.parse(e.data));
+    })));
+
+    const names = ['WAFFLE', 'KESTREL', 'NOODLE'];
+    for (let i = 0; i < clients.length; i++) {
+      clients[i].send(JSON.stringify({
+        type: 'join_room',
+        roomCode: 'TEST-4P',
+        modeId: 'ffa_4',
+        card: { ...sampleCard(i + 5), callsign: names[i] }
+      }));
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    await new Promise((r) => setTimeout(r, 100));
+
+    const lobby = logs[0].filter((m) => m.type === 'room_lobby').at(-1);
+    assert.ok(lobby);
+    assert.equal(lobby.maxPlayers, 4);
+    assert.equal(lobby.players.length, 3);
+    assert.deepEqual(lobby.players.map((p) => p.callsign), names);
+
+    // Host launches Humans Only (fillWithBots: false)
+    clients[0].send(JSON.stringify({ type: 'start_match', fillWithBots: false }));
+    await new Promise((r) => setTimeout(r, 180));
+
+    const started = logs[0].find((m) => m.type === 'match_start');
+    assert.ok(started);
+    assert.equal(started.modeId, 'ffa_4');
+    assert.equal(started.entries.length, 3);
+    assert.equal(started.entries.every((e) => e.isAi === false), true);
+  } finally {
+    clients.forEach((ws) => ws.close());
+    await srv.close();
+  }
+});

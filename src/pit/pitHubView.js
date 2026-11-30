@@ -743,6 +743,7 @@ export function createPitHubController({
         const params = new URLSearchParams(window.location.search || '');
         const qpServer = params.get('pitServer');
         const qpRoom = params.get('pitRoom');
+        const qpMode = params.get('pitMode');
         const savedUrl = localStorage.getItem('cc_pit_server_url');
         const isHttpsPage = window.location && window.location.protocol === 'https:';
         if (urlInput) {
@@ -757,6 +758,9 @@ export function createPitHubController({
         if (codeInput && qpRoom) {
           codeInput.value = qpRoom.trim().toUpperCase();
         }
+        if (qpMode && getPitModeConfig(qpMode).id === qpMode) {
+          selectedModeId = qpMode;
+        }
       } catch (_) {}
     }
     initSavedServerInputs();
@@ -770,7 +774,9 @@ export function createPitHubController({
       try { localStorage.setItem('cc_pit_server_url', serverUrl); } catch (_) {}
       const roomCode = (roomCodeOverride || (codeInput ? codeInput.value : 'ONLINE-1')).trim();
       const modeId = modeOverride || selectedModeId;
-      const localCard = getActiveDuelCard(vault);
+      const baseCard = getActiveDuelCard(vault);
+      const customCallsign = pilotSession && pilotSession.pilot && pilotSession.pilot.callsign;
+      const localCard = customCallsign ? { ...baseCard, callsign: customCallsign } : baseCard;
       const transport = createWebSocketRoomTransport({ serverUrl, roomCode, modeId, localCard });
       getEl('pitHubOverlay')?.classList.add('hidden');
       getEl('pitHubOverlay')?.classList.remove('flex');
