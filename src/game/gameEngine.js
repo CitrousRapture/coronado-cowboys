@@ -181,6 +181,14 @@ import {
   drawArcadeSoftBoundaryOverlay
 } from "../engine/arcadeSoftBoundary.js";
 import {
+  WEAKSPOT_GLINT_CFG,
+  createWeakspotGlintState,
+  evaluateWeakspotGlintShot,
+  triggerWeakspotGlintPop,
+  stepWeakspotGlintState,
+  drawWeakspotGlintWorld
+} from "../engine/weakspotGlint.js";
+import {
   THEATER_PALETTES,
   MAPS,
   PAX_LAND_POLY,
@@ -259,6 +267,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
       let altCam = createAltitudeCameraState(1);
       let softBoundary = createArcadeBoundaryState();
+      let weakspotGlint = createWeakspotGlintState();
       let camZoom = baseCamZoom;
       let W = viewW / camZoom;
       let H = viewH / camZoom;
@@ -4916,6 +4925,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
                 const shotDmg = baseShotDmg * (_tb.hasSapheiSplash && tgt.type === 'boss' ? 1.35 : 1.0);
                 const preHp = tgt.hp;
+                const isGlintHit = evaluateWeakspotGlintShot(weakspotGlint, {
+                  target: tgt,
+                  isManualFire,
+                  aimStyle: _aimW ? _aimW.aimStyle : 'directional',
+                  aimWorldX: _aimW ? _aimW.worldX : 0,
+                  aimWorldY: _aimW ? _aimW.worldY : 0,
+                  playerX: p.x,
+                  playerY: p.y,
+                  playerHeading: p.heading
+                });
+                const glintPop = isGlintHit
+                  ? triggerWeakspotGlintPop(weakspotGlint, state.enemies, {
+                      baseCritDmg: Math.max(220, baseShotDmg * 14),
+                      camX: state.camX,
+                      viewW: W
+                    })
+                  : null;
+                const totalShotDmg = glintPop ? (shotDmg + glintPop.originDmg) : shotDmg;
                 if (tgt.isMultiPartBear && tgt.bearSys && !tgt.bearSys.enraged) {
                   let aimedTurret = null;
                   if (isManualFire) {
@@ -4933,12 +4960,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   if (aimedTurret) {
                     endX = aimedTurret.wx + jx * 0.45;
                     endY = aimedTurret.wy + jy * 0.45;
-                    applyDamageToBearAt(tgt, shotDmg, endX, endY, 22, 'gun', aimedTurret);
+                    applyDamageToBearAt(tgt, totalShotDmg, endX, endY, 22, 'gun', aimedTurret);
                   } else {
                     const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                     const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
                     endX = rx; endY = ry;
-                    applyDamageToBearAt(tgt, shotDmg, rx, ry, 10, 'gun', null);
+                    applyDamageToBearAt(tgt, totalShotDmg, rx, ry, 10, 'gun', null);
                   }
                 } else if (tgt.isMultiPartSokol && tgt.sokolSys && !tgt.sokolSys.enraged) {
                   let aimedTurret = null;
@@ -4954,15 +4981,34 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   if (aimedTurret) {
                     endX = aimedTurret.wx + jx * 0.45;
                     endY = aimedTurret.wy + jy * 0.45;
-                    applyDamageToSokolAt(tgt, shotDmg, endX, endY, 22, 'gun', aimedTurret);
+                    applyDamageToSokolAt(tgt, totalShotDmg, endX, endY, 22, 'gun', aimedTurret);
                   } else {
                     const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                     const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
                     endX = rx; endY = ry;
-                    applyDamageToSokolAt(tgt, shotDmg, rx, ry, 10, 'gun', null);
+                    applyDamageToSokolAt(tgt, totalShotDmg, rx, ry, 10, 'gun', null);
                   }
                 } else {
-                  damageEnemy(tgt, shotDmg);
+                  damageEnemy(tgt, totalShotDmg);
+                }
+                if (glintPop) {
+                  AudioFX.glintDetonate(0, glintPop.pan);
+                  state.screenShake = Math.max(state.screenShake, 11);
+                  spawnRing(glintPop.originX, glintPop.originY, '#fef08a', 10, 125, glintPop.plane);
+                  addFloatingText(glintPop.originX, glintPop.originY - 26, '★ GLINT CRIT! ★', '#fef08a', 13);
+                  for (let gp = 0; gp < 14; gp++) {
+                    const ga = (Math.PI * 2 * gp) / 14 + Math.random() * 0.25;
+                    const gs = 140 + Math.random() * 210;
+                    pushParticle({
+                      x: glintPop.originX, y: glintPop.originY, plane: glintPop.plane,
+                      vx: Math.cos(ga) * gs, vy: Math.sin(ga) * gs,
+                      life: 0.34, maxLife: 0.34, size: 4.2,
+                      color: gp % 2 === 0 ? '#fef08a' : '#38bdf8'
+                    });
+                  }
+                  if (hasPixi()) {
+                    pixiVfx.spawnBurst({ kind: 'flash', x: glintPop.originX, y: glintPop.originY, plane: glintPop.plane, color: '#fef08a', radius: 95, life: 0.30 });
+                  }
                 }
                 if (preHp > 0 && tgt.hp <= 0 && _tb.hasGunOverclock) {
                   p.gunFrenzyStacks = Math.min(12, (p.gunFrenzyStacks || 0) + 1);
@@ -7002,6 +7048,67 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         state.time += dt;
         state.screenShake = Math.max(0, state.screenShake - dt * 28);
+
+        // Weakspot Glint Crit & Staggered Domino AoE Wave (with 45ms impact hitstop!)
+        const _glintStep = stepWeakspotGlintState(weakspotGlint, dt, {
+          enemies: state.enemies,
+          playerX: p.x,
+          playerY: p.y,
+          playerPlane: p.plane,
+          camX: state.camX,
+          camY: state.camY,
+          viewW: W,
+          viewH: H,
+          isSuper: p.superActive,
+          allowSpawn: true
+        });
+        if (_glintStep.spawnedGlint) {
+          AudioFX.glintCue(_glintStep.spawnedGlint.pan);
+        }
+        if (_glintStep.firedHops.length > 0) {
+          const splashR = WEAKSPOT_GLINT_CFG.splashDamageRadiusPx;
+          const splashRSq = splashR * splashR;
+          for (let hi = 0; hi < _glintStep.firedHops.length; hi++) {
+            const hop = _glintStep.firedHops[hi];
+            AudioFX.glintDetonate(hop.hopIdx, hop.pan);
+            state.screenShake = Math.max(state.screenShake, 7.5);
+            if (hop.target && hop.target.hp > 0) {
+              const preH = hop.target.hp;
+              damageEnemy(hop.target, hop.baseDmg, true, 'glint');
+              if (preH > 0 && hop.target.hp <= 0) weakspotGlint.stats.chainKills++;
+            }
+            // Secondary AoE shockwave splash around each domino node
+            for (let ei = state.enemies.length - 1; ei >= 0; ei--) {
+              const other = state.enemies[ei];
+              if (!other || other.hp <= 0 || other === hop.target || other.plane !== hop.plane) continue;
+              const dx = other.x - hop.x;
+              const dy = other.y - hop.y;
+              if (dx * dx + dy * dy <= splashRSq) {
+                const preO = other.hp;
+                damageEnemy(other, Math.round(hop.baseDmg * 0.58), true, 'glint');
+                if (preO > 0 && other.hp <= 0) weakspotGlint.stats.chainKills++;
+              }
+            }
+            spawnRing(hop.x, hop.y, hop.hopIdx % 2 === 0 ? '#38bdf8' : '#fef08a', 8, 108, hop.plane);
+            addFloatingText(hop.x, hop.y - 20, `CHAIN ×${hop.hopIdx + 1}!`, hop.hopIdx % 2 === 0 ? '#7dd3fc' : '#fde047', 11);
+            for (let sp = 0; sp < 10; sp++) {
+              const sa = (Math.PI * 2 * sp) / 10 + Math.random() * 0.3;
+              const spd = 110 + Math.random() * 170;
+              pushParticle({
+                x: hop.x, y: hop.y, plane: hop.plane,
+                vx: Math.cos(sa) * spd, vy: Math.sin(sa) * spd,
+                life: 0.28, maxLife: 0.28, size: 3.6,
+                color: sp % 2 === 0 ? '#fef08a' : '#38bdf8'
+              });
+            }
+            if (hasPixi()) {
+              pixiVfx.spawnBurst({ kind: 'flash', x: hop.x, y: hop.y, plane: hop.plane, color: hop.hopIdx % 2 === 0 ? '#38bdf8' : '#fde047', radius: 74, life: 0.24 });
+            }
+          }
+        }
+        if (_glintStep.inHitstop) {
+          return;
+        }
 
         const distNM = Math.hypot(p.x, p.y) / 140;
         state.maxDistNM = Math.max(state.maxDistNM, distNM);
@@ -12018,6 +12125,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           fillOutlinedText(ft.text, ft.x, ft.y, ft.color, '#000000', 3.0);
           ctx.restore();
         }
+        // High-Contrast Weakspot Glint Star & Rippling Domino AoE Shockwaves / Lightning Arcs
+        if (state.mode === 'playing') {
+          drawWeakspotGlintWorld(ctx, weakspotGlint, state.time);
+        }
         // Pit-style Soft Restricted-Airspace Perimeter (world-space crimson exterior haze + marching dashed border)
         const _dfVis = getDevFlags();
         const _roeSoftVis = ((_dfVis && _dfVis.noRoeWall) || (state && state.storyMode && state.storyMode.active))
@@ -12244,6 +12355,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state.player.visualPlane = 0;
           altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
           softBoundary = createArcadeBoundaryState();
+          weakspotGlint = createWeakspotGlintState();
           syncDynamicCameraTransform();
           AudioFX.armed();
         }
@@ -12267,6 +12379,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state = createInitialState(showPreflight ? 'preflight' : 'catshot');
         altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
         softBoundary = createArcadeBoundaryState();
+        weakspotGlint = createWeakspotGlintState();
         syncDynamicCameraTransform();
         if (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state.storyMode && state.storyMode.active)) { state.player.weapons.wingman = (state.player.weapons.wingman || 0) + 1; }
         if (showPreflight) {

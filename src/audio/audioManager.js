@@ -347,6 +347,36 @@ export function createAudioManager(options = {}) {
     osc.start(now); osc.stop(now + dur + 0.025);
   }
 
+  function playPannedTone(freq, endFreq, dur, type = 'triangle', vol = 0.14, pan = 0, delay = 0, wet = false) {
+    if (muted || !ensureContext() || !freq) return;
+    const now = actx.currentTime + delay;
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(18, endFreq), now + dur);
+
+    const atk = Math.min(0.004, dur * 0.18);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(vol, now + atk);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    osc.connect(gain);
+    const clampedPan = Math.max(-0.85, Math.min(0.85, Number(pan) || 0));
+    if (typeof actx.createStereoPanner === 'function') {
+      const panner = actx.createStereoPanner();
+      panner.pan.setValueAtTime(clampedPan, now);
+      gain.connect(panner);
+      panner.connect(sfxBus);
+      if (wet && sfxReverb) panner.connect(sfxReverb);
+    } else {
+      gain.connect(sfxBus);
+      if (wet && sfxReverb) gain.connect(sfxReverb);
+    }
+    osc.start(now);
+    osc.stop(now + dur + 0.03);
+  }
+
   function playSubPunch(startHz = 135, endHz = 28, dur = 0.28, vol = 0.36, delay = 0, wet = false) {
     if (muted || !ensureContext()) return;
     const now = actx.currentTime + delay;
@@ -550,6 +580,30 @@ export function createAudioManager(options = {}) {
       playChime(659.25, 0.11, 0.09, 'triangle', 0);
       playChime(987.77, 0.16, 0.11, 'triangle', 0.055);
       playTone(1318.51, 1480, 0.11, 'sine', 0.065, 'sfx', 0, 0.09, false);
+    },
+    glintCue(pan = 0) {
+      if (!this._allowSfx('glintCue', 260)) return;
+      // Stage 1 (0..130ms): subtle rising metallic "shing" wind-up panned toward the target
+      playPannedTone(520, 1760, 0.135, 'triangle', 0.085, pan, 0, false);
+      playSweepNoise(0.125, 0.095, 2200, 6200, 'bandpass', 2.4, 'sfx', 0, 'white', false, false);
+      // Stage 2 (+130ms, exact frame the glint blooms): razor-crisp stereo-panned twin-harmonic chime
+      playPannedTone(1760, 1820, 0.24, 'sine', 0.145, pan, 0.128, true);
+      playPannedTone(2637.02, 2637.02, 0.20, 'triangle', 0.085, pan, 0.132, true);
+    },
+    glintDetonate(hopIdx = 0, pan = 0) {
+      if (hopIdx === 0) {
+        // Initial precision crit snap: deep sub-punch + shattering plasma chime!
+        playSubPunch(158, 34, 0.24, 0.42, 0, true);
+        playSweepNoise(0.09, 0.28, 5200, 1200, 'bandpass', 1.2, 'sfx', 0, 'white', true, true);
+        playPannedTone(2093, 1046.5, 0.19, 'triangle', 0.16, pan, 0, true);
+        playPannedTone(3135.96, 2093, 0.16, 'sine', 0.10, pan, 0.015, true);
+      } else {
+        // Staggered domino chain pop climbing smoothly across the stereo field
+        const pitch = 440 * Math.pow(1.11, Math.min(8, hopIdx));
+        playSubPunch(125, 42, 0.14, 0.24, 0, false);
+        playPannedTone(pitch, pitch * 1.35, 0.17, 'triangle', 0.12, pan, 0, true);
+        playPannedTone(pitch * 2, pitch * 1.5, 0.13, 'sine', 0.075, pan, 0.012, true);
+      }
     },
     streakStep(step = 1, maxStep = 10) {
       if (!this._allowSfx('streakStep', 65)) return;
