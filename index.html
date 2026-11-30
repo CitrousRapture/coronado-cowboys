@@ -9,14 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-DUJoc56j.js"></script>
+  <script type="module" crossorigin src="./bundle/index-CEvgUcPi.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-CEQhMapy.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-vfx-DK6X62Uf.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-sZIuMFOv.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-DmYsFG5y.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-B2M7QnKw.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-DXRsWSMz.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-CugrMmMB.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -836,34 +836,123 @@
     </div>
   </div>
 
-  <!-- TOWER BUZZ: MINT TRADING CARD MODAL -->
-  <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/88">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-amber-400/75 my-auto">
+  <!-- TOWER BUZZ: 3-PHASE CARD MINTING CEREMONY MODAL -->
+  <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-4 bg-slate-950/90">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/75 my-auto relative overflow-hidden">
       <div class="text-center mb-3">
-        <div class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
-          ★ TOWER BUZZ VICTORY • CARD MINTING PRESS ★
+        <div id="pitMintPhaseBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
+          ★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★
         </div>
-        <h3 class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight">MINT YOUR SORTIE BUILD</h3>
+        <h3 id="pitMintHeadline" class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight">KEEP THE AIR BOSS COFFEE UPRIGHT</h3>
+        <p id="pitMintSubtitle" class="text-[11px] text-slate-300 mt-0.5">Hold A/D, Arrow Keys, or Left/Right buttons to balance through the tower shockwaves for a higher Trophy Mint Grade.</p>
       </div>
 
-      <div id="pitMintCardPreview" class="mb-3"></div>
+      <!-- PHASE 1: AIR BOSS COFFEE CUP BALANCE MINIGAME (OR SKIP & ROLL) -->
+      <div id="pitMintStepCoffee">
+        <div class="relative rounded-xl overflow-hidden border border-amber-400/50 bg-slate-950 mb-2.5">
+          <canvas id="pitMintCoffeeCanvas" width="520" height="210" class="block w-full h-[195px] sm:h-[210px] touch-none select-none"></canvas>
+          <div class="absolute top-2 left-2.5 flex items-center gap-1.5">
+            <span id="pitMintLiveGradeBadge" class="font-arcade text-[9px] font-black px-2 py-0.5 rounded bg-slate-950/90 border border-amber-300/80 text-amber-200">G2 DECK BREW</span>
+            <span id="pitMintLivePct" class="font-arcade text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-950/85 text-slate-200 tabular-nums">75%</span>
+          </div>
+          <div class="absolute top-2 right-2.5 font-arcade text-[9px] font-bold px-2 py-0.5 rounded bg-slate-950/85 text-rose-300 tabular-nums" id="pitMintSpillCount">SPILLS: 0</div>
+        </div>
 
-      <div class="mb-3 text-left">
-        <label for="pitMintNameInput" class="block font-arcade text-[9px] font-bold text-slate-300 tracking-wider mb-1">CUSTOM CARD TITLE (OPTIONAL)</label>
-        <input id="pitMintNameInput" type="text" maxlength="28" placeholder="MAVERICK F-14A" class="w-full px-3 py-2 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-xs text-white" />
-      </div>
-
-      <div id="pitMintStatusText" class="text-[11px] text-slate-300 text-center mb-3"></div>
-
-      <div class="flex flex-col gap-2">
-        <button id="pitConfirmMintBtn" type="button" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
-          ★ MINT TRADING CARD INTO BINDER
-        </button>
-        <div class="flex items-center gap-2">
-          <button id="pitMintOpenBinderBtn" type="button" class="btn-navy flex-1 py-2 rounded-lg font-arcade text-[10px] font-black text-rose-200 border border-rose-400/50 cursor-pointer">
-            OPEN THE PIT BINDER
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <button id="pitCoffeeLeftBtn" type="button" class="btn-navy py-2.5 rounded-lg font-arcade text-xs font-black tracking-wider text-sky-200 border border-sky-400/50 cursor-pointer select-none touch-none">
+            ◀ TILT LEFT (A)
           </button>
-          <button id="pitMintCloseBtn" type="button" class="btn-navy flex-1 py-2 rounded-lg font-arcade text-[10px] font-bold text-slate-300 cursor-pointer">
+          <button id="pitCoffeeRightBtn" type="button" class="btn-navy py-2.5 rounded-lg font-arcade text-xs font-black tracking-wider text-sky-200 border border-sky-400/50 cursor-pointer select-none touch-none">
+            TILT RIGHT (D) ▶
+          </button>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <button id="pitCoffeeStartBtn" type="button" class="btn-catapult flex-1 py-2.5 px-4 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+            ☕ START BALANCE CHALLENGE (6.5s)
+          </button>
+          <button id="pitCoffeeSkipRollBtn" type="button" class="btn-navy py-2.5 px-4 rounded-xl font-arcade text-[10px] font-black tracking-wider text-amber-200 border border-amber-400/50 cursor-pointer whitespace-nowrap" title="Skip the minigame and roll with harsher RNG odds">
+            🎲 SKIP &amp; ROLL GRADE
+          </button>
+        </div>
+        <div id="pitCoffeeSkipHint" class="text-[10px] text-slate-400 text-center mt-1.5">
+          Playing the balance game earns higher Trophy Weight much more reliably than Skip &amp; Roll.
+        </div>
+      </div>
+
+      <!-- PHASE 2: CARD CUSTOMIZER (PORTRAIT, TITLE, FINISH, MOTTO OR RANDOMIZE) -->
+      <div id="pitMintStepCustomize" class="hidden">
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-400/60 mb-3">
+          <div>
+            <div class="font-arcade text-[8.5px] text-slate-400 tracking-widest">LOCKED MINT GRADE</div>
+            <div id="pitMintLockedGradeLabel" class="font-arcade text-xs font-black text-amber-300">G4 • ★ ZERO SPILL (+18% PIT WEIGHT)</div>
+          </div>
+          <div class="text-right">
+            <div class="font-arcade text-[8px] text-slate-400 tracking-widest">PERMANENT STAMP</div>
+            <div id="pitMintStampPreview" class="font-arcade text-[10px] font-black text-emerald-300">MINTED BY ANONYMOUS MINTER</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 items-start">
+          <div id="pitMintCardPreview"></div>
+
+          <div class="space-y-2.5 text-left">
+            <div>
+              <label for="pitMintNameInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">CARD TITLE</label>
+              <input id="pitMintNameInput" type="text" maxlength="28" placeholder="MAVERICK F-14A" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-[11px] text-white" />
+            </div>
+
+            <div>
+              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT PORTRAIT</div>
+              <div id="pitMintPortraitGrid" class="grid grid-cols-3 gap-1.5"></div>
+            </div>
+
+            <div>
+              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">FOIL FINISH</div>
+              <div id="pitMintFinishGrid" class="flex flex-wrap gap-1"></div>
+            </div>
+
+            <div>
+              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">TOWER BUZZ MOTTO</div>
+              <div id="pitMintMottoGrid" class="flex flex-wrap gap-1"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="pitMintStatusText" class="text-[11px] text-slate-300 text-center mb-2.5"></div>
+
+        <div class="flex flex-col gap-2">
+          <button id="pitConfirmMintBtn" type="button" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+            ★ STAMP &amp; MINT TROPHY CARD
+          </button>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="pitMintRandomizeBtn" type="button" class="btn-navy py-2 rounded-lg font-arcade text-[9.5px] font-black text-sky-200 border border-sky-400/50 cursor-pointer">
+              🔀 RANDOMIZE LOOK
+            </button>
+            <button id="pitMintSkipRandomBtn" type="button" class="btn-navy py-2 rounded-lg font-arcade text-[9.5px] font-black text-amber-200 border border-amber-400/50 cursor-pointer">
+              ⚡ SKIP &amp; RANDOM MINT
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 3: EPIC MINT REVEAL & PERMANENT MINTER STAMP SPOTLIGHT -->
+      <div id="pitMintStepReveal" class="hidden">
+        <div class="relative rounded-2xl overflow-hidden border border-amber-300/75 bg-slate-950/95 p-4 mb-3 pit-mint-stage min-h-[340px] flex flex-col items-center justify-center">
+          <canvas id="pitMintRevealFxCanvas" width="540" height="380" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
+          <div id="pitMintRevealCardSlot" class="relative z-10 w-full max-w-[300px]"></div>
+          <div id="pitMintRevealStampCallout" class="relative z-20 mt-3 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-200 font-arcade text-[10px] font-black tracking-widest opacity-0 transition-opacity duration-500">
+            ✦ PERMANENTLY STAMPED • TROPHY READY FOR THE PIT ✦
+          </div>
+        </div>
+
+        <div id="pitMintRevealBonusSummary" class="text-[11px] text-amber-200/95 font-arcade text-center mb-3"></div>
+
+        <div class="flex items-center gap-2">
+          <button id="pitMintOpenBinderBtn" type="button" class="btn-catapult flex-1 py-2.5 rounded-xl font-arcade text-[10.5px] font-black tracking-wider cursor-pointer">
+            ★ OPEN THE PIT BINDER
+          </button>
+          <button id="pitMintCloseBtn" type="button" class="btn-navy flex-1 py-2.5 rounded-xl font-arcade text-[10px] font-bold text-slate-300 cursor-pointer">
             RETURN TO HANGAR
           </button>
         </div>
