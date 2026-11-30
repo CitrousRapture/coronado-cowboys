@@ -713,6 +713,25 @@ export function createAudioManager(options = {}) {
       playTone(baseHz, baseHz * 1.12, 0.075, 'triangle', vol, 'sfx', 2400, 0, false);
       playTone(baseHz * 1.24, baseHz * 1.18, 0.095, 'sine', vol * 0.85, 'sfx', 2800, 0.085, false);
     },
+    vlastitelGeigerWarn() {
+      if (!this._allowSfx('vlastitelGeigerWarn', 900)) return;
+      // Rising Cold War nuclear siren + rapid Geiger-counter crackle burst
+      playTone(320, 960, 0.65, 'sawtooth', 0.11, 'sfx', 1800, 0, true);
+      playTone(480, 1440, 0.65, 'triangle', 0.075, 'sfx', 2600, 0.05, false);
+      for (let i = 0; i < 6; i++) {
+        playTone(2400 + i * 280, 1800, 0.018, 'square', 0.055, 'sfx', 4800, i * 0.085, false);
+      }
+    },
+    vlastitelShockwave() {
+      playSubPunch(125, 26, 0.55, 0.50, 0, true);
+      playSweepNoise(0.45, 0.34, 4200, 260, 'bandpass', 1.1, 'sfx', 0, 'white', true, true);
+      playTone(1320, 240, 0.42, 'sine', 0.14, 'sfx', 3200, 0.02, true);
+    },
+    vlastitelMineDetonate() {
+      playSubPunch(148, 36, 0.32, 0.44, 0, true);
+      playSweepNoise(0.24, 0.28, 2200, 240, 'lowpass', 1.0, 'sfx', 0, 'brown', true, true);
+      playTone(540, 110, 0.22, 'sawtooth', 0.12, 'sfx', 1200, 0, true);
+    },
     glintCue(pan = 0) {
       if (!this._allowSfx('glintCue', 260)) return;
       // Stage 1 (0..130ms): subtle rising metallic "shing" wind-up panned toward the target

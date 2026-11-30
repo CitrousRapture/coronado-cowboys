@@ -229,12 +229,12 @@ export const STAGE_BOSSES = {
     relicId: 'bear_transponder'
   },
   2: {
-    key: 'foxbat', bossMusic: 'boss_air2',
-    title: 'STAGE 2 BOSS • MiG-25 "FOXBAT" MACH-3',
-    shortName: 'MiG-25 "FOXBAT"',
-    sprite: 'foxbat',
-    hp: 13500, speed: 168, r: 48, drawSize: 136, fireRate: 0.92,
-    killsNeeded: 68, score: 5400, xp: 240, crDrop: 310, intelDrop: 2, partDrop: 3,
+    key: 'vlastitel', bossMusic: 'boss_air2',
+    title: 'STAGE 2 BOSS • PROJECT 66 "VLASTITEL" ATOMIC DIRIGIBLE',
+    shortName: 'P-66 "VLASTITEL"',
+    sprite: 'vlastitelBoss',
+    hp: 5600, speed: 38, r: 112, drawSize: 420, fireRate: 1.35,
+    killsNeeded: 68, score: 5800, xp: 260, crDrop: 340, intelDrop: 2, partDrop: 3,
     relicId: 'foxbat_scramjet'
   },
   3: {

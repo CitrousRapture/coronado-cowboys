@@ -147,6 +147,22 @@ import {
   drawSunkSokolLandmark
 } from "../vfx/sokolBossRenderer.js";
 import {
+  VLASTITEL_BOSS_CONFIG,
+  initVlastitelBossState,
+  getAliveVlastitelSubsystems,
+  getVlastitelSubsystemStage,
+  findNearestAliveVlastitelSubsystem,
+  resolveVlastitelHit,
+  damageVlastitelGasMine,
+  stepVlastitelBossBehavior,
+  computeVlastitelDeathPose
+} from "../engine/vlastitelBossSystem.js";
+import {
+  drawVlastitelBossVisuals,
+  drawVlastitelDeathCinematic,
+  drawVlastitelWreckLandmark
+} from "../vfx/vlastitelBossRenderer.js";
+import {
   drawBossShotBeatLighting,
   drawBossParticleBeatLighting,
   drawSokolWaveBeatLighting
@@ -582,6 +598,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         sokolTurretDestroyed: "assets/sprite_sokol_turret_destroyed.png",
         sokolWaveA: "assets/sprite_sokol_wave_a.png",
         sokolWaveB: "assets/sprite_sokol_wave_b.png",
+        vlastitelBoss: "assets/sprite_vlastitel_boss.png",
+        vlastitelWreck: "assets/sprite_vlastitel_wreck.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -1990,6 +2008,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           worldLandmarks: (_ms && Array.isArray(_ms.worldLandmarks)) ? _ms.worldLandmarks.map(l => ({ ...l })) : [],
           bearDeathSeq: null,
           sokolDeathSeq: null,
+          vlastitelDeathSeq: null,
           bossEnrageSeq: null,
           sokolWaves: [],
           rasputinTintAlpha: 0,
@@ -3847,7 +3866,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !boss) return;
         const dur = kind === 'sokol'
           ? SOKOL_BOSS_CONFIG.enrageTransformDurationSec
-          : BEAR_BOSS_CONFIG.enrageTransformDurationSec;
+          : (kind === 'vlastitel' ? VLASTITEL_BOSS_CONFIG.enrageTransformDurationSec : BEAR_BOSS_CONFIG.enrageTransformDurationSec);
         state.enemyBullets.length = 0;
         state.mode = 'boss_enrage_transform';
         const initTf = computeEnrageTransformState(0, dur);
@@ -3861,18 +3880,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         };
         AudioFX.bossPhaseHorn();
         if (kind === 'sokol') AudioFX.waterSplash();
+        if (kind === 'vlastitel') AudioFX.vlastitelGeigerWarn();
         state.screenShake = 16;
-        spawnRing(boss.x, boss.y, '#ef4444', 24, 290, boss.plane);
+        spawnRing(boss.x, boss.y, kind === 'vlastitel' ? '#38bdf8' : '#ef4444', 24, 290, boss.plane);
         spawnRing(boss.x, boss.y, '#fde047', 16, 210, boss.plane);
         showBanner(
-          kind === 'sokol' ? SOKOL_BOSS_CONFIG.enrageBannerText : BEAR_BOSS_CONFIG.enrageBannerText,
-          'border-rose-500 text-rose-200'
+          kind === 'sokol'
+            ? SOKOL_BOSS_CONFIG.enrageBannerText
+            : (kind === 'vlastitel' ? VLASTITEL_BOSS_CONFIG.enrageBannerText : BEAR_BOSS_CONFIG.enrageBannerText),
+          kind === 'vlastitel' ? 'border-sky-400 text-sky-100' : 'border-rose-500 text-rose-200'
         );
         addFloatingText(
           boss.x,
           boss.y - 68,
-          kind === 'sokol' ? 'RA-RA-RASPUTIN!' : 'MAMA BEAR ENRAGED!',
-          '#fb7185',
+          kind === 'sokol' ? 'RA-RA-RASPUTIN!' : (kind === 'vlastitel' ? 'CHERENKOV MELTDOWN!' : 'MAMA BEAR ENRAGED!'),
+          kind === 'vlastitel' ? '#38bdf8' : '#fb7185',
           16
         );
       }
@@ -4123,6 +4145,180 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
       }
 
+      function triggerVlastitelGasMineHit(vlastitel, mine, dmg) {
+        const out = damageVlastitelGasMine(vlastitel, mine, dmg);
+        if (!out.detonated) {
+          AudioFX.hit('gun');
+          return out;
+        }
+        AudioFX.vlastitelMineDetonate();
+        state.screenShake = Math.max(state.screenShake || 0, 15);
+        for (let i = 0; i < out.blasts.length; i++) {
+          const bl = out.blasts[i];
+          spawnExplosion(bl.x, bl.y, 1, '#f97316', 24, true);
+          spawnRing(bl.x, bl.y, '#fde047', 16, bl.radius, 1);
+          spawnRing(bl.x, bl.y, '#38bdf8', 10, bl.radius * 0.72, 1);
+          addFloatingText(bl.x, bl.y - 24, bl.hullDmg > 0 ? `GAS CHAIN! -${bl.hullDmg}` : 'GAS MINE BOOM!', '#fde047', 12);
+          for (let ei = 0; ei < state.enemies.length; ei++) {
+            const en = state.enemies[ei];
+            if (!en || en === vlastitel || en.hp <= 0 || en.plane !== 1) continue;
+            if (Math.hypot(en.x - bl.x, en.y - bl.y) <= bl.radius) {
+              damageEnemy(en, 320, true, 'heavyMissile');
+            }
+          }
+        }
+        if (out.totalHullDmg > 0 && vlastitel && vlastitel.hp > 0) {
+          damageEnemy(vlastitel, out.totalHullDmg, true, 'heavyMissile');
+        }
+        return out;
+      }
+
+      function applyDamageToVlastitelAt(vlastitel, dmg, hitX, hitY, hitRadius = 20, hitKind = 'gun', explicitSubsystem = null) {
+        if (!vlastitel || !vlastitel.isMultiPartVlastitel) {
+          damageEnemy(vlastitel, dmg, false, hitKind);
+          return { ricochet: false };
+        }
+        const res = resolveVlastitelHit(vlastitel, { hitX, hitY, hitRadius, dmg, explicitSubsystem });
+        if (res.ricochet) {
+          AudioFX.ricochet();
+          const rx = hitX !== null && hitX !== undefined ? hitX : vlastitel.x;
+          const ry = hitY !== null && hitY !== undefined ? hitY : vlastitel.y;
+          for (let k = 0; k < 4; k++) {
+            const sa = Math.random() * Math.PI * 2;
+            const spd = 120 + Math.random() * 140;
+            pushParticle({
+              kind: 'spark',
+              x: rx, y: ry, plane: 1,
+              vx: Math.cos(sa) * spd, vy: Math.sin(sa) * spd,
+              life: 0.22, maxLife: 0.22, size: 2.2,
+              color: k % 2 === 0 ? '#ffffff' : '#cbd5e1'
+            });
+          }
+          if (vlastitel.vlastitelSys && vlastitel.vlastitelSys.ricochetCueCd <= 0) {
+            vlastitel.vlastitelSys.ricochetCueCd = 1.65;
+            addFloatingText(rx, ry - 20, 'ARMORED ENVELOPE! HIT SUBSYSTEMS', '#cbd5e1', 10);
+          }
+          return res;
+        }
+        if (res.target === 'subsystem' && res.subsystem) {
+          const s = res.subsystem;
+          AudioFX.hit(hitKind);
+          for (let k = 0; k < 3; k++) {
+            const sa = Math.random() * Math.PI * 2;
+            pushParticle({
+              kind: 'spark',
+              x: s.wx, y: s.wy, plane: 1,
+              vx: Math.cos(sa) * 115, vy: Math.sin(sa) * 115,
+              life: 0.18, maxLife: 0.18, size: 2.2, color: s.id === 'reactor' ? '#38bdf8' : '#fde047'
+            });
+          }
+          if (res.destroyedNow) {
+            spawnExplosion(s.wx, s.wy, 1, s.id === 'reactor' ? '#38bdf8' : '#f97316', 28, true);
+            spawnRing(s.wx, s.wy, '#fde047', 12, 108, 1);
+            AudioFX.explode(true);
+            state.screenShake = Math.max(state.screenShake || 0, 14);
+            addFloatingText(s.wx, s.wy - 26, `${s.label} DESTROYED!`, '#fde047', 12);
+          }
+          if (res.allSubsystemsDown) {
+            vlastitel.bossPhase = 3;
+            startBossEnrageTransform(vlastitel, 'vlastitel');
+          }
+          return res;
+        }
+        damageEnemy(vlastitel, res.appliedDmg, false, hitKind);
+        return res;
+      }
+
+      function startVlastitelDeathCinematic(vlastitel) {
+        if (!state || !vlastitel) return;
+        state.mode = 'boss_death_cinematic';
+        state.enemyBullets.length = 0;
+        state.enemies.length = 0;
+        state.bullets.length = 0;
+        state.floatingTexts.length = 0;
+        state.screenShake = 20;
+        setCinematicHudVisible(false);
+        AudioFX.explode(true);
+        AudioFX.vlastitelShockwave();
+        AudioFX.bossVictoryFanfare();
+        state.vlastitelDeathSeq = {
+          elapsed: 0,
+          duration: VLASTITEL_BOSS_CONFIG.deathSequence.durationSec,
+          startX: vlastitel.x,
+          startY: vlastitel.y,
+          startAngle: vlastitel.angle || 0,
+          drawSize: vlastitel.drawSize || VLASTITEL_BOSS_CONFIG.drawSize,
+          bossCfg: vlastitel.bossCfg,
+          bossStageLvl: vlastitel.bossStageLvl || 2,
+          splashPlayed: false,
+          expTimer: 0.05,
+          smokeTimer: 0
+        };
+      }
+
+      function finishVlastitelDeathCinematic() {
+        const seq = state && state.vlastitelDeathSeq;
+        if (!seq) return;
+        const pose = computeVlastitelDeathPose({ ...seq, elapsed: seq.duration });
+        state.vlastitelDeathSeq = null;
+        state.mode = 'playing';
+        setCinematicHudVisible(true);
+
+        if (!state.worldLandmarks) state.worldLandmarks = [];
+        state.worldLandmarks.push({
+          id: 'vlastitel_wreck',
+          kind: 'vlastitel_wreck',
+          x: pose.wreckX,
+          y: pose.wreckY,
+          angle: pose.angle,
+          plane: 0,
+          drawSize: VLASTITEL_BOSS_CONFIG.wreckLandmark.drawSize,
+          proximityRadius: VLASTITEL_BOSS_CONFIG.wreckLandmark.proximityRadius,
+          eventHookReady: true,
+          nearPlayer: false
+        });
+
+        const stLvl = seq.bossStageLvl || 2;
+        state.bossDefeatedStages[stLvl] = true;
+        AudioFX.playTrack(getCurrentMap().theme, false, null);
+
+        const p = state.player;
+        p.cardRerollsFree = (p.cardRerollsFree || 0) + 1;
+        addFloatingText(p.x, p.y - 42, '+1 FREE CARD RE-ROLL!', '#fde047', 12);
+        const cfg = seq.bossCfg || getStageBossCfg(stLvl);
+        const dropX = p.x + Math.cos(p.heading) * 60;
+        const dropY = p.y + Math.sin(p.heading) * 60;
+        addCareerXP(65);
+        recordDirectorKill(state.spawnDirector, 4);
+        state.score += (cfg && cfg.score) || 5800;
+        state.kills += 1;
+        state.zoneKills[stLvl] = (state.zoneKills[stLvl] || 0) + 1;
+        if (cfg) {
+          state.pickups.push({ kind: 'credit', x: dropX - 24, y: dropY, plane: p.plane, val: cfg.crDrop || 340, r: 10, life: 45 });
+          for (let k = 0; k < (cfg.intelDrop || 2); k++) {
+            state.pickups.push({ kind: 'intel', x: dropX + (k - 0.5) * 28, y: dropY - 18, plane: p.plane, val: 1, r: 10, life: 45 });
+          }
+          for (let k = 0; k < (cfg.partDrop || 3); k++) {
+            state.pickups.push({ kind: 'part', x: dropX + (k - 1) * 24, y: dropY + 18, plane: p.plane, val: 1, r: 10, life: 45 });
+          }
+          const relicId = cfg.relicId;
+          if (relicId && BOSS_RELICS[relicId] && !(state.relics && state.relics[relicId])) {
+            state.pickups.push({ kind: 'boss_relic', relicId, x: dropX, y: dropY - 10, plane: p.plane, val: 1, r: 16, life: 65 });
+          }
+        }
+        showBanner('★ P-66 "VLASTITEL" DOWN! ATOMIC RULER DETHRONED! ★', 'border-sky-400 text-sky-100');
+        const clearedCount = [1, 2, 3, 4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
+        if (clearedCount >= 8 && !state.allBossesCleared) {
+          state.allBossesCleared = true;
+          state.buzzPhase = 'buggedOut';
+          state.buzzPhaseTimer = 2.8;
+          state.enemies.forEach((en) => { if (en.hp > 0) en.fleeing = true; });
+          state.enemyBullets.length = 0;
+          AudioFX.levelUp();
+          showBanner('★ ALL 8 BOSSES DOWN! FOLLOW THE GOLD TRACE & BUZZ THE TOWER FOR A NEW JET! ★', 'border-amber-400 text-amber-200');
+        }
+      }
+
       function spawnStageBoss(stageLvl) {
         const cfg = getStageBossCfg(stageLvl);
         if (!cfg) return;
@@ -4182,6 +4378,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               true
             );
           }
+        } else if (cfg.key === 'vlastitel') {
+          bossObj.angle = Math.atan2(y, x) + (Math.random() < 0.5 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          initVlastitelBossState(bossObj);
         }
 
         state.enemies.push(bossObj);
@@ -5003,8 +5202,44 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     endX = rx; endY = ry;
                     applyDamageToSokolAt(tgt, totalShotDmg, rx, ry, 10, 'gun', null);
                   }
+                } else if (tgt.isMultiPartVlastitel && tgt.vlastitelSys && !tgt.vlastitelSys.enraged) {
+                  let aimedSub = null;
+                  if (isManualFire) {
+                    if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                      aimedSub = findNearestAliveVlastitelSubsystem(tgt, p.x, p.y, Infinity);
+                    } else {
+                      aimedSub = findNearestAliveVlastitelSubsystem(tgt, _aimW.worldX, _aimW.worldY, 52);
+                    }
+                  } else {
+                    aimedSub = findNearestAliveVlastitelSubsystem(tgt, p.x, p.y, gunR + 90);
+                  }
+                  if (aimedSub) {
+                    endX = aimedSub.wx + jx * 0.45;
+                    endY = aimedSub.wy + jy * 0.45;
+                    applyDamageToVlastitelAt(tgt, totalShotDmg, endX, endY, 24, 'gun', aimedSub);
+                  } else {
+                    const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
+                    const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
+                    endX = rx; endY = ry;
+                    applyDamageToVlastitelAt(tgt, totalShotDmg, rx, ry, 12, 'gun', null);
+                  }
                 } else {
-                  damageEnemy(tgt, totalShotDmg);
+                  let hitMine = null;
+                  if (tgt.isMultiPartVlastitel && tgt.vlastitelSys && tgt.vlastitelSys.gasMines && tgt.vlastitelSys.gasMines.length > 0) {
+                    const aimX = (isManualFire && _aimW && _aimW.aimStyle === 'pipper') ? _aimW.worldX : endX;
+                    const aimY = (isManualFire && _aimW && _aimW.aimStyle === 'pipper') ? _aimW.worldY : endY;
+                    for (let mi = 0; mi < tgt.vlastitelSys.gasMines.length; mi++) {
+                      const gm = tgt.vlastitelSys.gasMines[mi];
+                      if (Math.hypot(gm.x - aimX, gm.y - aimY) <= gm.r + 36) { hitMine = gm; break; }
+                    }
+                  }
+                  if (hitMine) {
+                    endX = hitMine.x;
+                    endY = hitMine.y;
+                    triggerVlastitelGasMineHit(tgt, hitMine, totalShotDmg);
+                  } else {
+                    damageEnemy(tgt, totalShotDmg);
+                  }
                 }
                 if (glintPop) {
                   AudioFX.glintDetonate(0, glintPop.pan);
@@ -5391,6 +5626,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           AudioFX.ricochet();
           return;
         }
+        if (e.isMultiPartVlastitel && e.vlastitelSys && e.vlastitelSys.hullProtected && getAliveVlastitelSubsystems(e).length > 0) {
+          AudioFX.ricochet();
+          return;
+        }
         const ac = getSelectedAircraftCfg();
         const syn = getPilotAircraftSynergy();
         const pt = getPilotTalentBonuses();
@@ -5509,6 +5748,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           if (e.isMultiPartSokol) {
             startSokolDeathCinematic(e);
+            return;
+          }
+          if (e.isMultiPartVlastitel) {
+            startVlastitelDeathCinematic(e);
             return;
           }
           killEnemy(e);
@@ -6980,6 +7223,74 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           return;
         }
+        if (state.mode === 'boss_death_cinematic' && state.vlastitelDeathSeq) {
+          const seq = state.vlastitelDeathSeq;
+          state.time += dt;
+          seq.elapsed += dt;
+          state.screenShake = Math.max(0, state.screenShake - dt * 16);
+
+          const pose = computeVlastitelDeathPose(seq);
+          const focusX = (pose.phase === 'wreck_reveal' || pose.phase === 'splash') ? pose.wreckX : pose.x;
+          const focusY = (pose.phase === 'wreck_reveal' || pose.phase === 'splash') ? pose.wreckY : pose.y;
+          state.camX += (focusX - state.camX) * Math.min(1, dt * 4.2);
+          state.camY += (focusY - state.camY) * Math.min(1, dt * 4.2);
+
+          if (pose.phase === 'breakup' || pose.phase === 'plunge') {
+            seq.expTimer -= dt;
+            if (seq.expTimer <= 0) {
+              seq.expTimer = pose.phase === 'breakup' ? 0.28 : 0.56;
+              const spread = 120 * pose.scale;
+              const ex = pose.x + (Math.random() - 0.5) * spread;
+              const ey = pose.y + (Math.random() - 0.5) * spread;
+              const expCol = Math.random() < 0.45 ? '#38bdf8' : (Math.random() < 0.5 ? '#f97316' : '#fde047');
+              spawnExplosion(ex, ey, 1, expCol, 20, pose.phase === 'breakup');
+              if (pose.phase === 'breakup') {
+                AudioFX.explode(false);
+                state.screenShake = Math.max(state.screenShake, 12);
+              }
+            }
+            seq.smokeTimer -= dt;
+            if (seq.smokeTimer <= 0) {
+              seq.smokeTimer = 0.05;
+              pushParticle({
+                kind: 'smoke', variant: Math.floor(Math.random() * 3),
+                x: pose.x + (Math.random() - 0.5) * 52 * pose.scale,
+                y: pose.y + (Math.random() - 0.5) * 52 * pose.scale,
+                plane: 1,
+                vx: (Math.random() - 0.5) * 32,
+                vy: (Math.random() - 0.5) * 32,
+                life: 1.2, maxLife: 1.2,
+                size: (28 + Math.random() * 14) * Math.max(0.5, pose.scale),
+                grow: 1.55,
+                color: '#1e293b'
+              });
+            }
+          } else if (pose.phase === 'splash' && !seq.splashPlayed) {
+            seq.splashPlayed = true;
+            AudioFX.waterSplash();
+            state.screenShake = Math.max(state.screenShake, 15);
+            spawnRing(pose.wreckX, pose.wreckY, '#e0f2fe', 26, 235, 0);
+            spawnRing(pose.wreckX, pose.wreckY, '#38bdf8', 14, 165, 0);
+          }
+
+          for (let i = state.particles.length - 1; i >= 0; i--) {
+            const pt = state.particles[i];
+            pt.life -= dt;
+            pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+            pt.vx *= 0.96; pt.vy *= 0.96;
+            if (pt.life <= 0) swapRemove(state.particles, i);
+          }
+          for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+            const sw = state.shockwaves[i];
+            sw.life -= dt; sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 10);
+            if (sw.life <= 0) swapRemove(state.shockwaves, i);
+          }
+
+          if (seq.elapsed >= seq.duration) {
+            finishVlastitelDeathCinematic();
+          }
+          return;
+        }
         if (state.mode === 'boss_enrage_transform' && state.bossEnrageSeq) {
           const seq = state.bossEnrageSeq;
           const boss = seq.boss;
@@ -8384,6 +8695,111 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
               continue;
             }
+            if (e.isMultiPartVlastitel && e.vlastitelSys) {
+              let escortCount = 0;
+              for (let ei2 = 0; ei2 < state.enemies.length; ei2++) {
+                const other = state.enemies[ei2];
+                if (other && other.isVlastitelEscort && other.hp > 0) escortCount++;
+              }
+              const vStep = stepVlastitelBossBehavior(e, p, eDt, { activeEscortCount: escortCount });
+              const vSys = e.vlastitelSys;
+
+              // Enforce AWACS ROE outer airspace bounds cleanly
+              enforceBossAirspaceBoundary(e, getActiveRoeMaxPx(), eDt, SAFE_ZONE_PX + (e.r || 112) + 36);
+
+              // Emit Phase 1 subsystem bursts (flak/plasma & stern Cherenkov rings)
+              if (vStep.bullets.length > 0 && !((state.empJamTimer || 0) > 0)) {
+                for (let bi = 0; bi < vStep.bullets.length; bi++) {
+                  const s = vStep.bullets[bi];
+                  pushEnemyBullet(state.enemyBullets, {
+                    x: s.x, y: s.y, vx: s.vx, vy: s.vy,
+                    plane: 1, r: s.r || 5.5, color: s.color || '#fb7185', life: s.life || 4.0
+                  }, true);
+                }
+              }
+
+              // Scramble MiG-25 Foxbat escorts from Belly Hangar Bay!
+              if (vStep.launchEscorts.length > 0) {
+                AudioFX.afterburnerPulse();
+                for (let li = 0; li < vStep.launchEscorts.length; li++) {
+                  const le = vStep.launchEscorts[li];
+                  spawnRing(le.x, le.y, '#fb7185', 8, 48, 1);
+                  state.enemies.push({
+                    id: Math.random(),
+                    type: 'ace',
+                    isVlastitelEscort: true,
+                    sprite: 'foxbat',
+                    plane: 1,
+                    x: le.x,
+                    y: le.y,
+                    angle: le.angle,
+                    hp: 95,
+                    maxHp: 95,
+                    speed: 178,
+                    r: 18,
+                    score: 180,
+                    xp: 22,
+                    fireRate: 1.85,
+                    fireTimer: 1.1,
+                    hitFlash: 0,
+                    lootMult: 1.4
+                  });
+                }
+              }
+
+              // Subsystem smoking/burning damage trails
+              for (let si = 0; si < vSys.subsystems.length; si++) {
+                const s = vSys.subsystems[si];
+                const stage = getVlastitelSubsystemStage(s);
+                if (stage === 'destroyed' || stage === 'smoking' || stage === 'burning') {
+                  s.smokeTimer = (s.smokeTimer || 0) - eDt;
+                  if (s.smokeTimer <= 0) {
+                    s.smokeTimer = stage === 'destroyed' ? 0.14 : 0.28;
+                    pushParticle({
+                      kind: 'smoke', variant: si % 3,
+                      x: s.wx + (Math.random() - 0.5) * 10,
+                      y: s.wy + (Math.random() - 0.5) * 10,
+                      plane: 1,
+                      vx: -Math.cos(e.angle) * 28, vy: -Math.sin(e.angle) * 28,
+                      life: stage === 'destroyed' ? 0.90 : 0.55,
+                      maxLife: stage === 'destroyed' ? 0.90 : 0.55,
+                      size: stage === 'destroyed' ? 22 : 14,
+                      grow: 1.45,
+                      color: stage === 'destroyed' ? '#1e293b' : '#475569'
+                    });
+                  }
+                }
+              }
+
+              // Phase 2 Ionized Tail Slipstream burn damage (Angels 20)
+              if (vStep.wakeHit) {
+                damagePlayer(VLASTITEL_BOSS_CONFIG.wake.damage);
+                addFloatingText(p.x, p.y - 26, 'ION WAKE BURN!', '#38bdf8', 10);
+              }
+
+              // Phase 2 Cherenkov Shockwave Dome telegraph, detonation & Angels 20 knockback
+              if (vStep.shockwaveWarn) {
+                AudioFX.vlastitelGeigerWarn();
+                showBanner('☢ CHERENKOV BLAST CHARGING • DIVE TO HARD DECK! ☢', 'border-sky-400 text-sky-100');
+              }
+              if (vStep.shockwaveBlast) {
+                AudioFX.vlastitelShockwave();
+                state.screenShake = Math.max(state.screenShake || 0, 16);
+                spawnRing(e.x, e.y, '#38bdf8', 36, VLASTITEL_BOSS_CONFIG.shockwave.maxRadiusPx, 1);
+                if (p.plane === 0) {
+                  addFloatingText(p.x, p.y - 34, 'DODGED BELOW DOME!', '#4ade80', 11);
+                }
+              }
+              if (vStep.shockwaveHitPlayer) {
+                damagePlayer(VLASTITEL_BOSS_CONFIG.shockwave.damage);
+                const pushAng = Math.atan2(p.y - e.y, p.x - e.x);
+                p.x += Math.cos(pushAng) * 120;
+                p.y += Math.sin(pushAng) * 120;
+                state.screenShake = Math.max(state.screenShake || 0, 18);
+                addFloatingText(p.x, p.y - 34, '☢ RADIATION BLAST!', '#38bdf8', 13);
+              }
+              continue;
+            }
             const bk = e.bossKey || 'bear';
             if ((e.bossPhase || 1) >= 2 && Math.random() < ((e.bossPhase || 1) >= 3 ? 0.65 : 0.35) * eTimeScale) {
               pushParticle({
@@ -8889,6 +9305,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const e = state.enemies[ei];
             if (b.airOnly && e.plane !== 1) continue;
             if (!b.hitsAllPlanes && e.plane !== b.plane) continue;
+            // Check Vlastitel's shootable drifting Phase 2 Gas Mines before hull check
+            if (e.isMultiPartVlastitel && e.vlastitelSys && e.vlastitelSys.gasMines && e.vlastitelSys.gasMines.length > 0) {
+              let hitGasMine = null;
+              for (let mi = 0; mi < e.vlastitelSys.gasMines.length; mi++) {
+                const gm = e.vlastitelSys.gasMines[mi];
+                const mR = gm.r + b.r + 6;
+                const mdx = gm.x - b.x, mdy = gm.y - b.y;
+                if (mdx * mdx + mdy * mdy <= mR * mR) { hitGasMine = gm; break; }
+              }
+              if (hitGasMine) {
+                triggerVlastitelGasMineHit(e, hitGasMine, b.dmg);
+                hit = true;
+                break;
+              }
+            }
             const _hdx = e.x - b.x, _hdy = e.y - b.y, _hr = e.r + b.r;
             if (_hdx * _hdx + _hdy * _hdy < _hr * _hr) {
               const preHp = e.hp;
@@ -8901,6 +9332,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               } else if (e.isMultiPartSokol) {
                 const sokolHitR = b.r + (det ? det.blastR * 0.55 : 20);
                 applyDamageToSokolAt(e, b.dmg * mslGndMult, b.x, b.y, sokolHitR, _hitKind, null);
+              } else if (e.isMultiPartVlastitel) {
+                const vHitR = b.r + (det ? det.blastR * 0.55 : 22);
+                applyDamageToVlastitelAt(e, b.dmg * mslGndMult, b.x, b.y, vHitR, _hitKind, null);
               } else {
                 damageEnemy(e, b.dmg * mslGndMult, false, _hitKind);
               }
@@ -9513,6 +9947,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               setHudWidth(bossHpFill, '100.0%');
             } else {
               setHudText(bossNameLabel, `☠ RA-RA-RASPUTIN! • FOILS UP!`);
+              setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
+            }
+          } else if (activeBoss.isMultiPartVlastitel && activeBoss.vlastitelSys) {
+            const aliveS = getAliveVlastitelSubsystems(activeBoss).length;
+            if (!activeBoss.vlastitelSys.enraged) {
+              setHudText(bossNameLabel, `⚠ ${activeBoss.bossCfg.shortName} • SUBSYSTEMS: ${aliveS}/3 [ARMORED ENVELOPE]`);
+              setHudWidth(bossHpFill, '100.0%');
+            } else {
+              setHudText(bossNameLabel, `☢ P-66 VLASTITEL • CHERENKOV MELTDOWN!`);
               setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
             }
           } else {
@@ -11145,12 +11588,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
-          const pad = (e.isMultiPartBear || e.isMultiPartSokol) ? 240 : 120;
+          const pad = e.isMultiPartVlastitel ? 320 : ((e.isMultiPartBear || e.isMultiPartSokol) ? 240 : 120);
           if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + pad || Math.abs(e.y - camY) > cullY + pad) continue;
           if (e.isMultiPartBear && e.bearSys) {
             drawBearBossVisuals(ctx, e, state.time, SPRITES, alpha, state.bossBeatPulse || 0);
           } else if (e.isMultiPartSokol && e.sokolSys) {
             drawSokolBossVisuals(ctx, e, state.time, SPRITES, alpha, state.bossBeatPulse || 0);
+          } else if (e.isMultiPartVlastitel && e.vlastitelSys) {
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            drawVlastitelBossVisuals(ctx, e, SPRITES, state.time, {
+              isNightOps: !!(state && state.isNightOps),
+              fillOutlinedText
+            });
+            ctx.restore();
           } else {
             drawMiG28(e, alpha, scale);
           }
@@ -12003,6 +12454,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               drawDitchedBearLandmark(ctx, lm, state.time, SPRITES.bearDitched, lmAlpha);
             } else if (lm.kind === 'sunk_sokol') {
               drawSunkSokolLandmark(ctx, lm, state.time, SPRITES, lmAlpha);
+            } else if (lm.kind === 'vlastitel_wreck') {
+              ctx.save();
+              ctx.globalAlpha = lmAlpha;
+              drawVlastitelWreckLandmark(ctx, lm, SPRITES, state.time);
+              ctx.restore();
             }
           }
         }
@@ -12112,6 +12568,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (state.mode === 'boss_death_cinematic' && state.sokolDeathSeq) {
           drawSokolDeathCinematic(ctx, state.sokolDeathSeq, state.time, SPRITES);
+        }
+        if (state.mode === 'boss_death_cinematic' && state.vlastitelDeathSeq) {
+          drawVlastitelDeathCinematic(ctx, state.vlastitelDeathSeq, SPRITES, state.time);
         }
         if (state.storyMode && state.storyMode.active && state.storyMode.cougar && !state.storyMode.cougarLanded) {
           const cg = state.storyMode.cougar;
@@ -12939,6 +13398,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 const tur = findNearestAliveSokolTurret(tgt, tapWorldX, tapWorldY, Infinity);
                 if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToSokolAt(tgt, glintPop.originDmg, hitX, hitY, 24, 'gun', tur); }
                 else applyDamageToSokolAt(tgt, glintPop.originDmg, hitX, hitY, 16, 'gun', null);
+              } else if (tgt.isMultiPartVlastitel && tgt.vlastitelSys && !tgt.vlastitelSys.enraged) {
+                const sub = findNearestAliveVlastitelSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
+                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToVlastitelAt(tgt, glintPop.originDmg, hitX, hitY, 28, 'gun', sub); }
+                else applyDamageToVlastitelAt(tgt, glintPop.originDmg, hitX, hitY, 18, 'gun', null);
               } else {
                 damageEnemy(tgt, glintPop.originDmg);
               }
@@ -18053,9 +18516,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         rerollUpgrade: () => triggerUpgradeReroll(),
         spawnBearBoss: () => spawnStageBoss(1),
         spawnSokolBoss: () => spawnSurfaceBoss(1),
+        spawnVlastitelBoss: () => spawnStageBoss(2),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),
+        applyDamageToVlastitelAt: (v, dmg, hx, hy, hr, hk, sub) => applyDamageToVlastitelAt(v, dmg, hx, hy, hr, hk, sub),
         getCameraZoom: () => ({ camZoom, baseCamZoom, altCam: { ...altCam }, W, H, viewW, viewH }),
         getEngageCueState: () => engageCue,
         pushTracer: (tr) => pushTracer(tr),
