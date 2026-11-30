@@ -6,6 +6,7 @@
 
 import { getPitModeConfig } from './pitStormSystem.js';
 import { pickAiOpponentCard, computeAiPilotInput } from './pitCombatBalance.js';
+import { logPitEvent, setPitDiagMeta } from './pitDiagnostics.js';
 
 /**
  * Solo / AI Squadron transport: supports 1v1, 8 FFA, 16 Royale, and 4v4 TDM offline!
@@ -266,12 +267,15 @@ export function createWebSocketRoomTransport({
     if (closed) return;
     attempt += 1;
     let settled = false;
+    logPitEvent('net', 'ws_connect_attempt', { url: normalizedUrl, room: cleanCode, attempt });
+    setPitDiagMeta({ roomCode: cleanCode, modeId });
     try {
       ws = new WebSocket(normalizedUrl);
       ws.onopen = () => {
         if (closed) { try { ws.close(); } catch (_) {} return; }
         settled = true;
         hasOpenedOnce = true;
+        logPitEvent('net', 'ws_open', { room: cleanCode, attempt });
         startPingLoop();
         send({ type: 'join_room', roomCode: cleanCode, modeId, card: localCard });
       };
@@ -281,14 +285,20 @@ export function createWebSocketRoomTransport({
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'pong' && typeof msg.t === 'number') {
           pingMs = Math.max(1, Math.round(Date.now() - msg.t));
+          setPitDiagMeta({ pingMs });
+          if (pingMs >= 180) logPitEvent('net', 'ping_spike', { pingMs });
           if (pingCb) pingCb(pingMs);
           return;
         }
         if (msg.type === 'room_lobby') {
           localPlayerId = msg.yourPlayerId || localPlayerId;
+          setPitDiagMeta({ localId: localPlayerId, modeId: msg.modeId || modeId });
+          logPitEvent('lobby', 'room_lobby', { room: msg.roomCode, players: (msg.players || []).length, yourId: localPlayerId, isHost: Boolean(msg.isHost) });
           if (lobbyCb) lobbyCb(msg);
         } else if (msg.type === 'match_start') {
           localPlayerId = msg.yourPlayerId || localPlayerId;
+          setPitDiagMeta({ localId: localPlayerId, modeId: msg.modeId || modeId });
+          logPitEvent('match', 'match_start', { modeId: msg.modeId, yourId: localPlayerId, jets: (msg.entries || []).length });
           if (readyCb) {
             readyCb({
               modeId: msg.modeId,
@@ -300,19 +310,23 @@ export function createWebSocketRoomTransport({
         } else if (msg.type === 'snapshot') {
           if (snapCb) snapCb(msg.snapshot);
         } else if (msg.type === 'match_end') {
+          logPitEvent('match', 'match_end', { winnerId: msg.result && msg.result.winnerId, elapsed: msg.result && msg.result.elapsed });
           if (endCb) endCb(msg.result);
         } else if (msg.type === 'error') {
+          logPitEvent('error', 'server_error', { message: msg.message || 'Server error' });
           if (errCb) errCb(msg.message || 'Server error');
         }
       };
       ws.onerror = () => {
+        logPitEvent('warn', 'ws_error', { attempt, hasOpenedOnce });
         if (closed || settled) return;
         settled = true;
         try { ws.close(); } catch (_) {}
         scheduleRetry();
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         stopPingLoop();
+        logPitEvent('net', 'ws_close', { code: ev && ev.code, reason: ev && ev.reason, closedByClient: closed });
         if (closed) return;
         if (!hasOpenedOnce && !settled) {
           settled = true;
@@ -320,6 +334,7 @@ export function createWebSocketRoomTransport({
         }
       };
     } catch (err) {
+      logPitEvent('error', 'ws_ctor_error', { err: err && err.message ? err.message : 'ws_error' });
       if (!closed) {
         setTimeout(() => { if (errCb) errCb(err.message || 'WebSocket unavailable'); }, 10);
       }

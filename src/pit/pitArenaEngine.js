@@ -11,6 +11,13 @@ import { createPitMatchState, stepPitMatch } from './pitMatchSim.js';
 import { createPitNetSmoother } from './pitNetSmooth.js';
 import { renderPitTradingCardHtml } from './pitHubView.js';
 import {
+  installPitDiagnosticsHooks,
+  logPitEvent,
+  setPitDiagMeta,
+  copyPitDiagnosticsReport,
+  computePitTouchStickVector
+} from './pitDiagnostics.js';
+import {
   PIT_BINDER_CAP,
   resolvePinkSlipVictory,
   resolvePinkSlipDefeat
@@ -396,6 +403,8 @@ export function createPitArenaController({
   onReturnToHub,
   onRematchRoom
 }) {
+  installPitDiagnosticsHooks();
+
   let activeMatch = null;
   let activeTransport = null;
   let localId = 'p1';
@@ -411,7 +420,39 @@ export function createPitArenaController({
   const keys = {};
   const edgeFlags = { swap: false, flare: false };
 
+  const detectTouchDevice = () => {
+    if (typeof window === 'undefined') return false;
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const maxTp = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0;
+    return coarse || maxTp > 0;
+  };
+  let touchMode = detectTouchDevice();
+  const touchStick = { active: false, id: null, startX: 0, startY: 0, x: 0, y: 0 };
+  let touchAb = false;
+  let touchAbPointerId = null;
+  let boundCanvasEl = null;
+
   const getEl = (id) => document.getElementById(id);
+
+  function readTouchSensitivity() {
+    try {
+      const raw = localStorage.getItem('cc_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.touchSensitivity === 'number') {
+          return Math.max(0.5, Math.min(2.0, parsed.touchSensitivity));
+        }
+      }
+    } catch (_) {}
+    return 1.0;
+  }
+
+  function resetTouchControls() {
+    touchStick.active = false;
+    touchStick.id = null;
+    touchAb = false;
+    touchAbPointerId = null;
+  }
 
   function getAliveFighters(match) {
     if (!match) return [];
@@ -430,6 +471,7 @@ export function createPitArenaController({
   function onKeyDown(ev) {
     if (!activeMatch) return;
     keys[ev.code] = true;
+    setPitDiagMeta({ inputKind: 'keyboard' });
     if (!ev.repeat) {
       if (ev.code === 'KeyE') { ev.preventDefault(); edgeFlags.swap = true; }
       if (ev.code === 'KeyF' || ev.code === 'Space') { ev.preventDefault(); edgeFlags.flare = true; }
@@ -441,6 +483,76 @@ export function createPitArenaController({
     keys[ev.code] = false;
   }
 
+  function onCanvasPointerDown(ev) {
+    if (!activeMatch) return;
+    if (ev.pointerType !== 'touch') return;
+    ev.preventDefault();
+    if (!touchMode) {
+      touchMode = true;
+      logPitEvent('input', 'touch_mode_enabled');
+    }
+    setPitDiagMeta({ inputKind: 'touch' });
+    if (audio && typeof audio.unlock === 'function') {
+      try { audio.unlock(); } catch (_) {}
+    }
+
+    const me = activeMatch.fighters && activeMatch.fighters[localId];
+    if (!me || me.hp <= 0) return;
+
+    // Tap directly on your jet (screen center) for quick barrel-roll altitude swap
+    const cx = window.innerWidth * 0.5;
+    const cy = window.innerHeight * 0.5;
+    if (Math.hypot(ev.clientX - cx, ev.clientY - cy) < 64) {
+      edgeFlags.swap = true;
+      return;
+    }
+
+    if (touchStick.active) return;
+    touchStick.active = true;
+    touchStick.id = ev.pointerId;
+    touchStick.startX = ev.clientX;
+    touchStick.startY = ev.clientY;
+    touchStick.x = ev.clientX;
+    touchStick.y = ev.clientY;
+    try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (_) {}
+  }
+
+  function onCanvasPointerMove(ev) {
+    if (!touchStick.active || ev.pointerId !== touchStick.id) return;
+    ev.preventDefault();
+    touchStick.x = ev.clientX;
+    touchStick.y = ev.clientY;
+  }
+
+  function onCanvasPointerUp(ev) {
+    if (touchStick.active && ev.pointerId === touchStick.id) {
+      touchStick.active = false;
+      touchStick.id = null;
+    }
+  }
+
+  function bindCanvasTouchListeners() {
+    unbindCanvasTouchListeners();
+    const canvas = getEl('pitArenaCanvas');
+    if (!canvas) return;
+    boundCanvasEl = canvas;
+    canvas.addEventListener('pointerdown', onCanvasPointerDown, { passive: false });
+    canvas.addEventListener('pointermove', onCanvasPointerMove, { passive: false });
+    canvas.addEventListener('pointerup', onCanvasPointerUp);
+    canvas.addEventListener('pointercancel', onCanvasPointerUp);
+    canvas.addEventListener('lostpointercapture', onCanvasPointerUp);
+  }
+
+  function unbindCanvasTouchListeners() {
+    if (!boundCanvasEl) return;
+    boundCanvasEl.removeEventListener('pointerdown', onCanvasPointerDown);
+    boundCanvasEl.removeEventListener('pointermove', onCanvasPointerMove);
+    boundCanvasEl.removeEventListener('pointerup', onCanvasPointerUp);
+    boundCanvasEl.removeEventListener('pointercancel', onCanvasPointerUp);
+    boundCanvasEl.removeEventListener('lostpointercapture', onCanvasPointerUp);
+    boundCanvasEl = null;
+  }
+
   function sampleLocalInput() {
     let ix = 0;
     let iy = 0;
@@ -450,9 +562,22 @@ export function createPitArenaController({
     if (keys.KeyD || keys.ArrowRight) ix += 1;
     const m = Math.hypot(ix, iy);
     if (m > 1) { ix /= m; iy /= m; }
+
+    if (ix === 0 && iy === 0 && touchStick.active) {
+      const vec = computePitTouchStickVector(
+        touchStick.startX,
+        touchStick.startY,
+        touchStick.x,
+        touchStick.y,
+        { maxRadius: 46, deadzone: 6, sensitivity: readTouchSensitivity() }
+      );
+      ix = vec.ix;
+      iy = vec.iy;
+    }
+
     const out = {
       ix, iy,
-      ab: Boolean(keys.ShiftLeft || keys.ShiftRight),
+      ab: Boolean(keys.ShiftLeft || keys.ShiftRight || touchAb),
       swap: edgeFlags.swap,
       flare: edgeFlags.flare,
       fire: true
@@ -550,6 +675,32 @@ export function createPitArenaController({
         const potStr = potN > 0 ? ` • HOLDING ${potN} ${potN === 1 ? 'CARD' : 'CARDS'}` : '';
         specLbl.textContent = `☠ SHOT DOWN • SPECTATING ${target ? target.callsign : 'ARENA'}${potStr}`;
       }
+    }
+
+    const mobWrap = getEl('pitMobileControls');
+    if (mobWrap) {
+      const showMob = Boolean(touchMode && me && me.hp > 0 && match.status === 'active');
+      mobWrap.classList.toggle('hidden', !showMob);
+      mobWrap.classList.toggle('flex', showMob);
+      if (showMob) {
+        const swapLbl = getEl('pitMobileSwapLbl');
+        const swapBtn = getEl('pitMobileSwapBtn');
+        const flrLbl = getEl('pitMobileFlareLbl');
+        const abFill = getEl('pitMobileAbFill');
+        const abBtn = getEl('pitMobileAbBtn');
+        if (swapLbl) swapLbl.textContent = me.plane === 1 ? 'A20' : 'DECK';
+        if (swapBtn) swapBtn.style.borderColor = me.plane === 1 ? 'rgba(56,189,248,0.85)' : 'rgba(250,204,21,0.85)';
+        if (flrLbl) flrLbl.textContent = String(me.flares || 0);
+        if (abFill) abFill.style.width = `${Math.max(0, me.abFuel).toFixed(0)}%`;
+        if (abBtn) abBtn.style.boxShadow = me.abActive ? '0 0 22px rgba(250,204,21,0.75)' : '0 0 18px rgba(56,189,248,0.28)';
+      }
+    }
+
+    const hintEl = getEl('pitControlsHint');
+    if (hintEl) {
+      hintEl.textContent = touchMode
+        ? 'DRAG ANYWHERE TO STEER • TAP JET OR ALT TO SWAP • AUTO-LOCK FIRE'
+        : 'WASD / ARROWS FLY • SHIFT AFTERBURNER • E ALTITUDE SWAP • F / SPACE FLARES • AUTO-LOCK GUNS & MISSILES';
     }
   }
 
@@ -757,10 +908,11 @@ export function createPitArenaController({
       }
     }
 
-    // Top-Center Tactical Mini-Radar (auto-scaled to mode openRadiusNM!)
-    const radR = 56;
+    // Top-Center Tactical Mini-Radar (auto-scaled to mode openRadiusNM & responsive on phones!)
+    const isCompactViewport = W < 640 || H < 500;
+    const radR = isCompactViewport ? 38 : 56;
     const radCX = W * 0.5;
-    const radCY = 114;
+    const radCY = isCompactViewport ? 104 : 114;
     const mapMaxPx = ((st.openRadiusNM || 16) + 2.0) * PIT_NM_TO_PX;
     const radScale = (radR - 5) / mapMaxPx;
     ctx.save();
@@ -797,6 +949,28 @@ export function createPitArenaController({
       ctx.fill();
     }
     ctx.restore();
+
+    // Floating Virtual Flight Stick visual for mobile/touch play (matches main game)
+    if (touchStick.active && me && me.hp > 0) {
+      const maxR = 46;
+      const vec = computePitTouchStickVector(touchStick.startX, touchStick.startY, touchStick.x, touchStick.y, { maxRadius: maxR, deadzone: 6 });
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.48)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(touchStick.startX, touchStick.startY, maxR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(vec.clampedX, vec.clampedY, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.restore();
   }
@@ -971,6 +1145,10 @@ export function createPitArenaController({
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    unbindCanvasTouchListeners();
+    resetTouchControls();
+    const mobWrap = getEl('pitMobileControls');
+    if (mobWrap) { mobWrap.classList.add('hidden'); mobWrap.classList.remove('flex'); }
     netSmoother.reset();
     if (activeTransport) { activeTransport.close(); activeTransport = null; }
     if (audio && typeof audio.stopTrack === 'function') {
@@ -1148,6 +1326,10 @@ export function createPitArenaController({
       if (waitBanner) waitBanner.classList.add('hidden');
       activeMatch = createPitMatchState({ modeId, entries });
       netSmoother.reset();
+      resetTouchControls();
+      touchMode = detectTouchDevice() || touchMode;
+      setPitDiagMeta({ localId, modeId, inputKind: touchMode ? 'touch' : 'keyboard' });
+      logPitEvent('arena', 'match_ready', { modeId, localId, jets: entries.length, touchMode });
       lastTs = performance.now();
       snapAccum = 0;
 
@@ -1157,6 +1339,7 @@ export function createPitArenaController({
 
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
+      bindCanvasTouchListeners();
 
       const sfxHooks = {
         onHit: (kind) => { if (audio && audio.hit) audio.hit(kind === 'storm' ? 'gun' : kind); },
@@ -1254,6 +1437,51 @@ export function createPitArenaController({
       rafId = requestAnimationFrame(tick);
     });
   }
+
+  getEl('pitMobileSwapBtn')?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    touchMode = true;
+    edgeFlags.swap = true;
+  }, { passive: false });
+
+  getEl('pitMobileFlareBtn')?.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    touchMode = true;
+    edgeFlags.flare = true;
+  }, { passive: false });
+
+  const mobileAbBtn = getEl('pitMobileAbBtn');
+  if (mobileAbBtn) {
+    mobileAbBtn.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      touchMode = true;
+      touchAb = true;
+      touchAbPointerId = ev.pointerId;
+      try { mobileAbBtn.setPointerCapture(ev.pointerId); } catch (_) {}
+    }, { passive: false });
+    const releaseAb = (ev) => {
+      if (touchAbPointerId === null || ev.pointerId === touchAbPointerId) {
+        touchAb = false;
+        touchAbPointerId = null;
+      }
+    };
+    mobileAbBtn.addEventListener('pointerup', releaseAb);
+    mobileAbBtn.addEventListener('pointercancel', releaseAb);
+    mobileAbBtn.addEventListener('lostpointercapture', releaseAb);
+  }
+
+  getEl('pitArenaLogBtn')?.addEventListener('click', async () => {
+    if (audio && audio.click) audio.click();
+    const res = await copyPitDiagnosticsReport();
+    const btn = getEl('pitArenaLogBtn');
+    if (btn) {
+      btn.textContent = res.ok ? '✓ LOG' : 'LOG!';
+      setTimeout(() => { if (btn) btn.textContent = 'LOG'; }, 1600);
+    }
+  });
 
   getEl('pitArenaExitBtn')?.addEventListener('click', () => {
     if (audio && audio.click) audio.click();

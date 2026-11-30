@@ -88,10 +88,28 @@ function decodeWsFrames(buf) {
   return { messages, remaining: buf.subarray(offset) };
 }
 
-export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = null, storeOptions = {} } = {}) {
+export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = null, storeOptions = {}, quietLogs = false } = {}) {
   const serverSecret = secret || crypto.randomBytes(24).toString('hex');
   const store = createPitStore({ secret: serverSecret, ...storeOptions });
   const rooms = new Map();
+  const MAX_SERVER_LOGS = 150;
+  const serverLogs = [];
+
+  function logServerEvent(level, event, detail = null) {
+    const entry = {
+      ts: new Date().toISOString(),
+      level,
+      event,
+      detail: detail || null
+    };
+    serverLogs.push(entry);
+    if (serverLogs.length > MAX_SERVER_LOGS) serverLogs.splice(0, serverLogs.length - MAX_SERVER_LOGS);
+    if (!quietLogs) {
+      const line = `[THE PIT][${level.toUpperCase()}] ${event}${detail ? ` ${JSON.stringify(detail)}` : ''}`;
+      if (level === 'error' || level === 'warn') console.error(line);
+      else console.log(line);
+    }
+  }
 
   function signReceipt(payload) {
     const body = JSON.stringify(payload);
@@ -102,7 +120,9 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
     if (!client || client.closed || !client.socket || client.socket.destroyed) return;
     try {
       client.socket.write(encodeWsFrame(JSON.stringify(obj)));
-    } catch (_) {}
+    } catch (err) {
+      logServerEvent('warn', 'ws_write_failed', { playerId: client.playerId, err: err && err.message ? err.message : 'write_err' });
+    }
   }
 
   function broadcastRoomLobby(room) {
@@ -171,6 +191,13 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
 
     room.state = createPitMatchState({ modeId: room.modeId, entries });
     room.entries = entries;
+    logServerEvent('info', 'match_start', {
+      roomCode: room.code,
+      modeId: room.modeId,
+      humans: room.clients.length,
+      totalJets: entries.length,
+      fillWithBots: Boolean(fillWithBots)
+    });
 
     for (const c of room.clients) {
       sendJson(c, {
@@ -188,59 +215,83 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
         stopRoomLoop(room);
         return;
       }
-      const inputs = {};
-      for (const c of room.clients) {
-        inputs[c.playerId] = { ...c.input };
-        c.input.swap = false;
-        c.input.flare = false;
-      }
-      for (const pid of room.state.playerOrder) {
-        const f = room.state.fighters[pid];
-        if (f && f.isAi && f.hp > 0) {
-          inputs[pid] = computeAiPilotInput(f, null, room.state);
-        }
-      }
-
-      stepPitMatch(room.state, inputs, dt);
-
-      const snapshot = buildLeanPitSnapshot(room.state);
-      for (const c of room.clients) {
-        sendJson(c, { type: 'snapshot', snapshot });
-      }
-
-      if (room.state.status === 'finished') {
-        stopRoomLoop(room);
-        const receiptPayload = {
-          roomCode: room.code,
-          modeId: room.modeId,
-          winnerId: room.state.winnerId,
-          winnerTeam: room.state.winnerTeam,
-          elapsed: Number(room.state.elapsed.toFixed(2)),
-          endedAt: Date.now()
-        };
-        const result = {
-          ...receiptPayload,
-          receiptSig: signReceipt(receiptPayload),
-          defeatedCards: room.state.defeatedCards,
-          winnerSpoilsCards: room.state.winnerSpoilsCards || [],
-          killFeed: room.state.killFeed,
-          scoreboard: room.state.playerOrder.map((id) => {
-            const f = room.state.fighters[id];
-            return { id, callsign: f.callsign, title: f.title, team: f.team, kills: f.kills || 0, damageDealt: f.damageDealt || 0, alive: f.hp > 0 };
-          })
-        };
+      try {
+        const inputs = {};
         for (const c of room.clients) {
-          sendJson(c, { type: 'match_end', result });
+          inputs[c.playerId] = { ...c.input };
+          c.input.swap = false;
+          c.input.flare = false;
         }
+        for (const pid of room.state.playerOrder) {
+          const f = room.state.fighters[pid];
+          if (f && f.isAi && f.hp > 0) {
+            inputs[pid] = computeAiPilotInput(f, null, room.state);
+          }
+        }
+
+        stepPitMatch(room.state, inputs, dt);
+
+        const snapshot = buildLeanPitSnapshot(room.state);
+        for (const c of room.clients) {
+          sendJson(c, { type: 'snapshot', snapshot });
+        }
+
+        if (room.state.status === 'finished') {
+          stopRoomLoop(room);
+          const receiptPayload = {
+            roomCode: room.code,
+            modeId: room.modeId,
+            winnerId: room.state.winnerId,
+            winnerTeam: room.state.winnerTeam,
+            elapsed: Number(room.state.elapsed.toFixed(2)),
+            endedAt: Date.now()
+          };
+          const result = {
+            ...receiptPayload,
+            receiptSig: signReceipt(receiptPayload),
+            defeatedCards: room.state.defeatedCards,
+            winnerSpoilsCards: room.state.winnerSpoilsCards || [],
+            killFeed: room.state.killFeed,
+            scoreboard: room.state.playerOrder.map((id) => {
+              const f = room.state.fighters[id];
+              return { id, callsign: f.callsign, title: f.title, team: f.team, kills: f.kills || 0, damageDealt: f.damageDealt || 0, alive: f.hp > 0 };
+            })
+          };
+          logServerEvent('info', 'match_end', {
+            roomCode: room.code,
+            modeId: room.modeId,
+            winnerId: room.state.winnerId,
+            elapsed: receiptPayload.elapsed,
+            spoilsCount: result.winnerSpoilsCards.length
+          });
+          for (const c of room.clients) {
+            sendJson(c, { type: 'match_end', result });
+          }
+        }
+      } catch (err) {
+        logServerEvent('error', 'match_tick_exception', {
+          roomCode: room.code,
+          err: err && err.message ? err.message : String(err),
+          stack: err && err.stack ? String(err.stack).split('\n').slice(0, 3).join(' | ') : ''
+        });
+        stopRoomLoop(room);
       }
     }, Math.round(1000 / tickHz));
   }
 
-  function removeClient(client) {
+  function removeClient(client, reason = 'disconnect') {
+    if (client.closed) return;
     client.closed = true;
     const room = client.room;
     if (!room) return;
     room.clients = room.clients.filter((c) => c !== client);
+    logServerEvent('info', 'room_leave', {
+      roomCode: room.code,
+      playerId: client.playerId,
+      callsign: (client.card && client.card.callsign) || client.playerId,
+      reason,
+      remaining: room.clients.length
+    });
     if (room.clients.length === 0) {
       stopRoomLoop(room);
       rooms.delete(room.code);
@@ -313,6 +364,32 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
           rooms: rooms.size,
           storage: store.getBackendKind(),
           uptimeSec: Math.round(process.uptime())
+        });
+        return;
+      }
+
+      if (urlPath === '/api/diagnostics' && method === 'GET') {
+        const activeRooms = [];
+        for (const r of rooms.values()) {
+          activeRooms.push({
+            code: r.code,
+            modeId: r.modeId,
+            humans: r.clients.length,
+            status: r.state ? r.state.status : 'lobby',
+            elapsed: r.state ? Number((r.state.elapsed || 0).toFixed(1)) : 0
+          });
+        }
+        const mem = process.memoryUsage();
+        sendHttpJson(res, 200, {
+          ok: true,
+          uptimeSec: Math.round(process.uptime()),
+          storage: store.getBackendKind(),
+          memoryMB: {
+            rss: Math.round(mem.rss / 1048576),
+            heapUsed: Math.round(mem.heapUsed / 1048576)
+          },
+          activeRooms,
+          recentEvents: serverLogs.slice(-60)
         });
         return;
       }
@@ -391,6 +468,11 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
       res.writeHead(200, { 'Content-Type': 'text/plain', ...corsHeaders });
       res.end('Coronado Cowboys: The Pit Authoritative WebSocket & Pilot Vault Server');
     } catch (err) {
+      logServerEvent('error', 'http_500', {
+        method,
+        urlPath,
+        err: err && err.message ? err.message : 'Internal server error'
+      });
       sendHttpJson(res, 500, { ok: false, error: err && err.message ? err.message : 'Internal server error' });
     }
   });
@@ -470,6 +552,13 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
           client.playerId = `p${room.clients.length + 1}`;
           if (room.clients.length === 0) room.hostPlayerId = client.playerId;
           room.clients.push(client);
+          logServerEvent('info', 'room_join', {
+            roomCode: room.code,
+            modeId: room.modeId,
+            playerId: client.playerId,
+            callsign: (client.card && client.card.callsign) || client.playerId,
+            humans: room.clients.length
+          });
           broadcastRoomLobby(room);
         } else if (msg.type === 'start_match' && client.room) {
           if (client.playerId === client.room.hostPlayerId) {
@@ -486,17 +575,26 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
       }
     });
 
-    socket.on('close', () => removeClient(client));
-    socket.on('error', () => removeClient(client));
+    socket.on('close', () => removeClient(client, 'socket_close'));
+    socket.on('error', (err) => {
+      logServerEvent('warn', 'ws_socket_error', {
+        roomCode: client.room ? client.room.code : null,
+        playerId: client.playerId,
+        err: err && err.message ? err.message : 'socket_error'
+      });
+      removeClient(client, 'socket_error');
+    });
   });
 
   return {
     server,
     rooms,
+    getDiagnostics: () => serverLogs.slice(),
     listen() {
       return new Promise((resolve) => {
         server.listen(port, host, () => {
           const addr = server.address();
+          logServerEvent('info', 'server_listen', { host, port: addr.port, storage: store.getBackendKind() });
           resolve({ port: addr.port, host });
         });
       });
@@ -511,6 +609,12 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
+  process.on('uncaughtException', (err) => {
+    console.error('[THE PIT][CRASH] uncaughtException:', err && err.stack ? err.stack : err);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('[THE PIT][CRASH] unhandledRejection:', reason && reason.stack ? reason.stack : reason);
+  });
   const port = Number(process.env.PORT) || 8787;
   const host = process.env.HOST || '0.0.0.0';
   const secret = process.env.PIT_HMAC_SECRET || null;
