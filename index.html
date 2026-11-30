@@ -803,19 +803,21 @@
       </div>
 
       <form id="pitAuthForm" class="space-y-2.5">
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label for="pitAuthFirstInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">FIRST NAME / CALLSIGN *</label>
-            <input id="pitAuthFirstInput" type="text" maxlength="20" required placeholder="Maverick" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
-          </div>
-          <div>
-            <label for="pitAuthLastInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">LAST NAME (OPTIONAL)</label>
-            <input id="pitAuthLastInput" type="text" maxlength="20" placeholder="Mitchell" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+        <div>
+          <label for="pitAuthFirstInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT CALLSIGN / NAME *</label>
+          <input id="pitAuthFirstInput" type="text" maxlength="20" required autocomplete="username" placeholder="KESTREL" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+        </div>
+        <div id="pitAuthGenRow" class="flex items-center justify-between gap-1.5">
+          <span class="font-arcade text-[8px] font-bold text-slate-400 tracking-wider whitespace-nowrap">GENERATE:</span>
+          <div class="flex items-center gap-1.5 flex-1 justify-end">
+            <button type="button" data-callsign-style="serious" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-sky-500/45 font-arcade text-[8.5px] font-black text-sky-200 cursor-pointer">SERIOUS</button>
+            <button type="button" data-callsign-style="funny" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-amber-400/50 font-arcade text-[8.5px] font-black text-amber-200 cursor-pointer">FUNNY</button>
+            <button type="button" data-callsign-style="random" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-rose-400/55 font-arcade text-[8.5px] font-black text-rose-200 cursor-pointer">🎲 RANDOM</button>
           </div>
         </div>
         <div>
           <label for="pitAuthPassInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PASSWORD (MIN 4 CHARS) *</label>
-          <input id="pitAuthPassInput" type="password" maxlength="72" required placeholder="••••" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+          <input id="pitAuthPassInput" type="password" maxlength="72" required autocomplete="current-password" placeholder="••••" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
         </div>
         <div id="pitAuthErrorBox" class="hidden text-[11px] font-semibold text-rose-300 bg-rose-950/70 border border-rose-500/50 rounded-lg px-3 py-2"></div>
         <button id="pitAuthSubmitBtn" type="submit" class="btn-catapult w-full py-2.5 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">

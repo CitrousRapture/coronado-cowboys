@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from '../src/pit/chaseCards.js';
 import { mintCardFromSortieSnapshot, resolveCardArtAssets } from '../src/pit/cardSchema.js';
-import { sanitizePilotIdentity, validatePilotPassword } from '../src/pit/pilotSanitizer.js';
+import { sanitizePilotIdentity, validatePilotPassword, generateRandomCallsign, CALLSIGN_POOLS } from '../src/pit/pilotSanitizer.js';
 import { createPitRoomServer } from '../server/pitServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,7 +43,7 @@ test('All Pit card blueprints and minted cards resolve to existing sprite & port
   assert.ok(fs.existsSync(path.join(PUBLIC_DIR, mintedArt.portraitAsset)));
 });
 
-test('Pilot identity sanitizer strips unsafe characters and normalizes First + Last handles', () => {
+test('Pilot identity sanitizer strips unsafe characters and generates serious, funny, and random callsigns', () => {
   const ok = sanitizePilotIdentity('  <Pete>  ', ' Mitchell" ');
   assert.equal(ok.ok, true);
   assert.equal(ok.firstName, 'Pete');
@@ -54,6 +54,13 @@ test('Pilot identity sanitizer strips unsafe characters and normalizes First + L
   const single = sanitizePilotIdentity('Iceman', '');
   assert.equal(single.ok, true);
   assert.equal(single.displayName, 'Iceman');
+
+  const serious = generateRandomCallsign('serious', { rng: () => 0.1 });
+  const funny = generateRandomCallsign('funny', { rng: () => 0.2 });
+  const rand = generateRandomCallsign('random', { rng: () => 0.3 });
+  assert.ok(CALLSIGN_POOLS.serious.includes(serious));
+  assert.ok(CALLSIGN_POOLS.funny.includes(funny));
+  assert.equal(sanitizePilotIdentity(rand, '').ok, true);
 
   assert.equal(sanitizePilotIdentity('A', '').ok, false);
   assert.equal(validatePilotPassword('123').ok, false);

@@ -72,3 +72,41 @@ export function validatePilotPassword(rawPassword) {
   }
   return { ok: true, password: pw };
 }
+
+export const CALLSIGN_POOLS = Object.freeze({
+  serious: Object.freeze([
+    'KESTREL', 'SABER', 'TALON', 'VANDAL', 'FALCON',
+    'REAPER', 'BANSHEE', 'CORSAIR', 'STINGRAY', 'CYCLONE',
+    'TEMPEST', 'WARLOCK', 'RAPTOR', 'VULCAN', 'TRIDENT'
+  ]),
+  funny: Object.freeze([
+    'CHUCKLES', 'WAFFLE', 'NOODLE', 'SKIPPY', 'TOASTER',
+    'PICKLES', 'BUMPER', 'SPROUT', 'CRUNCH', 'BUBBLES',
+    'PRETZEL', 'WIGGLES', 'TACO', 'MUFFIN', 'DOODLE'
+  ])
+});
+
+/**
+ * Generates a punchy 1986 naval aviator callsign ('serious' | 'funny' | 'random').
+ * Avoids repeating previousCallsign when provided.
+ */
+export function generateRandomCallsign(style = 'random', { rng = Math.random, previous = '' } = {}) {
+  const prevUpper = String(previous || '').trim().toUpperCase();
+  const mode = (style === 'serious' || style === 'funny') ? style : 'random';
+  const pool = mode === 'serious'
+    ? CALLSIGN_POOLS.serious
+    : (mode === 'funny'
+        ? CALLSIGN_POOLS.funny
+        : [...CALLSIGN_POOLS.serious, ...CALLSIGN_POOLS.funny]);
+
+  let picked = pool[Math.floor(rng() * pool.length) % pool.length];
+  if (picked === prevUpper && pool.length > 1) {
+    const idx = (pool.indexOf(picked) + 1 + Math.floor(rng() * (pool.length - 1))) % pool.length;
+    picked = pool[idx];
+  }
+  if (mode === 'random' && rng() < 0.45) {
+    const tail = String(10 + Math.floor(rng() * 89));
+    return `${picked}-${tail}`;
+  }
+  return picked;
+}

@@ -30,7 +30,7 @@ import { getPitModeConfig } from './pitStormSystem.js';
 import { pickAiOpponentCard } from './pitCombatBalance.js';
 import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport, normalizePitServerUrl, DEFAULT_PIT_SERVER_URL } from './pitTransport.js';
 import { createPitArenaController } from './pitArenaEngine.js';
-import { sanitizePilotIdentity } from './pilotSanitizer.js';
+import { sanitizePilotIdentity, generateRandomCallsign } from './pilotSanitizer.js';
 import {
   loadStoredPilotSession,
   saveStoredPilotSession,
@@ -827,6 +827,8 @@ export function createPitHubController({
     }
 
     // ---- Custom Pilot Account Modal (Create Pilot / Sign In / Cloud Binder Sync) ----
+    const LAST_CALLSIGN_KEY = 'cc_pit_last_callsign';
+
     function setAuthError(msg) {
       const errBox = getEl('pitAuthErrorBox');
       if (!errBox) return;
@@ -843,10 +845,12 @@ export function createPitHubController({
       const regBtn = getEl('pitAuthTabRegister');
       const logBtn = getEl('pitAuthTabLogin');
       const subBtn = getEl('pitAuthSubmitBtn');
+      const genRow = getEl('pitAuthGenRow');
       const activeCls = 'py-2 rounded-lg font-arcade text-[10px] font-black bg-emerald-500/25 border border-emerald-400 text-emerald-100 cursor-pointer';
       const idleCls = 'py-2 rounded-lg font-arcade text-[10px] font-bold bg-slate-900/90 border border-slate-700 text-slate-400 cursor-pointer';
       if (regBtn) regBtn.className = authMode === 'register' ? activeCls : idleCls;
       if (logBtn) logBtn.className = authMode === 'login' ? activeCls : idleCls;
+      if (genRow) genRow.classList.toggle('hidden', authMode !== 'register');
       if (subBtn) {
         subBtn.textContent = authMode === 'register'
           ? '★ CREATE PILOT & SYNC BINDER'
@@ -856,24 +860,33 @@ export function createPitHubController({
 
     function updateAuthPreviewName() {
       const f = getEl('pitAuthFirstInput')?.value || '';
-      const l = getEl('pitAuthLastInput')?.value || '';
       const prev = getEl('pitAuthPreviewName');
       if (!prev) return;
-      const clean = `${f} ${l}`.trim();
+      const clean = f.trim();
       prev.textContent = clean ? clean.toUpperCase() : 'NEW PILOT';
     }
 
-    function openAuthModal(mode = 'register') {
-      authMode = mode;
+    function openAuthModal(mode = null) {
+      let remembered = '';
+      try { remembered = (localStorage.getItem(LAST_CALLSIGN_KEY) || '').trim(); } catch (_) {}
+      authMode = mode || (remembered ? 'login' : 'register');
       setAuthError('');
       syncAuthModalUi();
+      const nameInput = getEl('pitAuthFirstInput');
+      if (nameInput && remembered && !nameInput.value.trim()) {
+        nameInput.value = remembered;
+      }
       updateAuthPreviewName();
       const ov = getEl('pitAuthOverlay');
       if (ov) {
         ov.classList.remove('hidden');
         ov.classList.add('flex');
       }
-      getEl('pitAuthFirstInput')?.focus();
+      if (remembered && nameInput && nameInput.value.trim()) {
+        getEl('pitAuthPassInput')?.focus();
+      } else {
+        nameInput?.focus();
+      }
     }
 
     function closeAuthModal() {
@@ -886,7 +899,7 @@ export function createPitHubController({
 
     getEl('pitOpenAuthBtn')?.addEventListener('click', () => {
       if (audio && audio.click) audio.click();
-      openAuthModal('register');
+      openAuthModal();
     });
     getEl('pitAuthCloseBtn')?.addEventListener('click', () => {
       if (audio && audio.click) audio.click();
@@ -903,7 +916,15 @@ export function createPitHubController({
       syncAuthModalUi();
     });
     getEl('pitAuthFirstInput')?.addEventListener('input', updateAuthPreviewName);
-    getEl('pitAuthLastInput')?.addEventListener('input', updateAuthPreviewName);
+    getEl('pitAuthGenRow')?.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-callsign-style]');
+      if (!btn) return;
+      const inp = getEl('pitAuthFirstInput');
+      if (!inp) return;
+      if (audio && audio.click) audio.click();
+      inp.value = generateRandomCallsign(btn.dataset.callsignStyle, { previous: inp.value });
+      updateAuthPreviewName();
+    });
 
     getEl('pitSignOutBtn')?.addEventListener('click', () => {
       if (audio && audio.click) audio.click();
@@ -926,9 +947,8 @@ export function createPitHubController({
       ev.preventDefault();
       setAuthError('');
       const firstName = getEl('pitAuthFirstInput')?.value || '';
-      const lastName = getEl('pitAuthLastInput')?.value || '';
       const password = getEl('pitAuthPassInput')?.value || '';
-      const check = sanitizePilotIdentity(firstName, lastName);
+      const check = sanitizePilotIdentity(firstName, '');
       if (!check.ok) { setAuthError(check.error); return; }
 
       const subBtn = getEl('pitAuthSubmitBtn');
@@ -938,14 +958,15 @@ export function createPitHubController({
       try {
         const srvUrl = getConfiguredServerUrl();
         const res = authMode === 'register'
-          ? await registerPitPilot(srvUrl, { firstName, lastName, password, initialVault: vault })
-          : await loginPitPilot(srvUrl, { firstName, lastName, password });
+          ? await registerPitPilot(srvUrl, { firstName: check.firstName, lastName: '', password, initialVault: vault })
+          : await loginPitPilot(srvUrl, { firstName: check.firstName, lastName: '', password });
 
         if (!res || !res.ok) {
           setAuthError((res && res.error) || 'Could not reach Pit server. Wait a few seconds if Render is waking up and try again.');
         } else {
           pilotSession = { token: res.token, pilot: res.pilot, serverUrl: srvUrl };
           saveStoredPilotSession(pilotSession);
+          try { localStorage.setItem(LAST_CALLSIGN_KEY, res.pilot.displayName || check.firstName); } catch (_) {}
           if (res.vault) {
             vault = normalizePitVault(res.vault);
             persist({ skipCloud: true });
