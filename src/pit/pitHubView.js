@@ -6,11 +6,26 @@
 import {
   PIT_CARD_TIERS,
   getPitTierMeta,
+  computeTrophyMintBonus,
   computeArenaCombatStats,
   getCardCrushDust,
   mintCardFromSortieSnapshot,
   resolveCardArtAssets
 } from './cardSchema.js';
+import {
+  MINT_PORTRAIT_CHOICES,
+  MINT_FINISH_CHOICES,
+  MINT_MOTTO_CHOICES,
+  getMintGradeMeta,
+  rollSkipMintGrade,
+  randomizeMintCustomization,
+  createCoffeeBalanceState,
+  stepCoffeeBalance,
+  drawCoffeeBalanceCanvas,
+  createMintRevealFxState,
+  stepMintRevealFx,
+  drawMintRevealFxCanvas
+} from './mintCeremony.js';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from './chaseCards.js';
 import {
   PIT_BINDER_CAP,
@@ -67,20 +82,27 @@ export function renderPitTradingCardHtml(card, {
   isActive = false,
   compact = false,
   showActions = true,
-  confirmCrushId = null
+  confirmCrushId = null,
+  spotlightStamp = false
 } = {}) {
   const tier = getPitTierMeta(card.rarity);
   const stats = computeArenaCombatStats(card);
+  const trophy = computeTrophyMintBonus(card);
   const art = resolveCardArtAssets(card);
   const crushDust = getCardCrushDust(card);
   const capLabels = getCapstoneLabels(card.capstones);
   const perkLabels = (card.customPerks || []).map((p) => p.label);
   const allBadges = [...capLabels, ...perkLabels].slice(0, 3);
   const originTag = card.origin === 'sortie_mint'
-    ? 'MINTED BUILD'
+    ? (trophy.isTrophy ? `TROPHY MINT • G${trophy.grade} (+${trophy.bonusPct}%)` : 'MINTED BUILD')
     : (card.origin === 'rental' ? 'BASE LOANER' : (card.origin === 'starter' ? 'SQUADRON ISSUE' : 'DUST FORGED'));
   const pilotDisplay = card.pilotName || card.callsign || 'ROOKIE PILOT';
   const isPrestige = tier.id === 'mythic' || tier.id === 'topgun';
+  const finishCls = (card.mintFinish && card.mintFinish !== 'standard') ? `pit-finish-${card.mintFinish}` : '';
+  const minterStampText = card.origin === 'sortie_mint'
+    ? (card.mintedBy || 'ANONYMOUS MINTER')
+    : '';
+  const minterVerified = Boolean(card.mintedByVerified);
 
   const statRow = (label, val, col) => `
     <div class="flex items-center gap-1.5">
@@ -95,6 +117,13 @@ export function renderPitTradingCardHtml(card, {
   const badgeHtml = allBadges.length
     ? allBadges.map((b) => `<span class="pit-perk-chip font-arcade" style="border-color:${tier.border};color:${tier.color}">${escapeHtml(b)}</span>`).join('')
     : `<span class="pit-perk-chip font-arcade text-slate-300" style="border-color:rgba(148,163,184,0.35)">VULCAN L${(card.weapons && card.weapons.vulcan) || 1}</span>`;
+
+  const minterStampHtml = minterStampText ? `
+    <div class="pit-minter-stamp ${spotlightStamp ? 'is-stamp-spotlight' : ''} mt-1.5 flex items-center justify-between gap-1.5">
+      <span class="font-arcade text-[7px] font-bold tracking-widest text-amber-300/85 uppercase whitespace-nowrap">MINTED BY</span>
+      <span class="font-arcade text-[8.5px] font-black tracking-wider truncate ${minterVerified ? 'text-amber-200' : 'text-slate-300'}">${minterVerified ? '★ ' : ''}${escapeHtml(minterStampText)}</span>
+    </div>
+  ` : '';
 
   const isConfirming = confirmCrushId && confirmCrushId === card.id;
   const actionsHtml = showActions && !card.isRental ? `
@@ -122,7 +151,7 @@ export function renderPitTradingCardHtml(card, {
   ` : '';
 
   return `
-    <div class="pit-card pit-tier-${tier.id} ${isActive ? 'is-active-pit-card' : ''} ${compact ? 'p-3' : 'p-3.5'} rounded-xl flex flex-col justify-between gap-2 text-left relative select-none">
+    <div class="pit-card pit-tier-${tier.id} ${finishCls} ${isActive ? 'is-active-pit-card' : ''} ${compact ? 'p-3' : 'p-3.5'} rounded-xl flex flex-col justify-between gap-2 text-left relative select-none">
       <div>
         <div class="flex items-center justify-between gap-1.5 mb-2">
           <span class="font-arcade text-[8px] font-black px-2 py-0.5 rounded tracking-wider whitespace-nowrap" style="background:${tier.badgeBg};border:1px solid ${tier.border};color:${tier.color}">${tier.label}</span>
@@ -131,7 +160,7 @@ export function renderPitTradingCardHtml(card, {
 
         <div class="pit-card-art rounded-lg p-2 mb-2 flex items-center justify-between gap-2 relative overflow-hidden" style="border:1px solid ${tier.border}">
           <div class="min-w-0 flex-1 z-10">
-            <div class="font-arcade text-[7.5px] font-bold tracking-widest text-slate-400 uppercase truncate">${escapeHtml(originTag)}</div>
+            <div class="font-arcade text-[7.5px] font-bold tracking-widest ${trophy.isTrophy ? 'text-amber-300' : 'text-slate-400'} uppercase truncate">${escapeHtml(originTag)}</div>
             <div class="font-arcade text-[12px] font-black leading-tight mt-0.5 truncate" style="color:${isPrestige ? '#fef08a' : '#ffffff'}">${escapeHtml(card.title)}</div>
             <div class="text-[10px] text-slate-300/90 truncate mt-0.5">${escapeHtml(card.aircraftName || 'F-14A Tomcat')}</div>
             <div class="mt-1.5 flex items-center gap-1.5 min-w-0">
@@ -158,6 +187,7 @@ export function renderPitTradingCardHtml(card, {
 
         <div class="flex flex-wrap gap-1 mb-1.5">${badgeHtml}</div>
         ${!compact ? `<p class="text-[10.5px] text-slate-300/90 leading-snug line-clamp-2">${escapeHtml(card.flavor || '')}</p>` : ''}
+        ${minterStampHtml}
       </div>
 
       <div>
@@ -557,14 +587,263 @@ export function createPitHubController({
     if (onCloseToModes) onCloseToModes();
   }
 
+  // ---- 3-Phase Tower Buzz Card Minting Ceremony State ----
+  let mintPhase = 'coffee'; // 'coffee' | 'customize' | 'reveal'
+  let mintGradeLocked = 1;
+  let mintMethodLocked = 'coffee_balance';
+  let mintCustom = {
+    portraitAsset: MINT_PORTRAIT_CHOICES[0].asset,
+    mintFinish: 'standard',
+    mintMotto: MINT_MOTTO_CHOICES[0]
+  };
+  let coffeeState = null;
+  let coffeeRunning = false;
+  let coffeeRafId = 0;
+  let coffeeLastTs = 0;
+  let coffeeInputLeft = false;
+  let coffeeInputRight = false;
+  let coffeePointerSteer = 0;
+  let coffeePointerActive = false;
+  let skipRollTimer = null;
+  let revealFxState = null;
+  let revealRafId = 0;
+  let revealLastTs = 0;
+
+  function stopMintAnimations() {
+    if (coffeeRafId) { cancelAnimationFrame(coffeeRafId); coffeeRafId = 0; }
+    if (revealRafId) { cancelAnimationFrame(revealRafId); revealRafId = 0; }
+    if (skipRollTimer) { clearInterval(skipRollTimer); skipRollTimer = null; }
+    coffeeRunning = false;
+    coffeeInputLeft = false;
+    coffeeInputRight = false;
+    coffeePointerActive = false;
+    coffeePointerSteer = 0;
+  }
+
+  function onMintKeyDown(ev) {
+    if (mintPhase !== 'coffee') return;
+    if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') {
+      if (!coffeeRunning && !skipRollTimer) startCoffeeBalanceRun();
+      coffeeInputLeft = true;
+      ev.preventDefault();
+    }
+    if (ev.code === 'ArrowRight' || ev.code === 'KeyD') {
+      if (!coffeeRunning && !skipRollTimer) startCoffeeBalanceRun();
+      coffeeInputRight = true;
+      ev.preventDefault();
+    }
+  }
+
+  function onMintKeyUp(ev) {
+    if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') coffeeInputLeft = false;
+    if (ev.code === 'ArrowRight' || ev.code === 'KeyD') coffeeInputRight = false;
+  }
+
+  function setMintPhaseUi(phase) {
+    mintPhase = phase;
+    const stepCoffee = getEl('pitMintStepCoffee');
+    const stepCust = getEl('pitMintStepCustomize');
+    const stepRev = getEl('pitMintStepReveal');
+    const badge = getEl('pitMintPhaseBadge');
+    const headline = getEl('pitMintHeadline');
+    const sub = getEl('pitMintSubtitle');
+
+    if (stepCoffee) stepCoffee.classList.toggle('hidden', phase !== 'coffee');
+    if (stepCust) stepCust.classList.toggle('hidden', phase !== 'customize');
+    if (stepRev) stepRev.classList.toggle('hidden', phase !== 'reveal');
+
+    if (phase === 'coffee') {
+      if (badge) badge.textContent = '★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★';
+      if (headline) headline.textContent = 'KEEP THE AIR BOSS COFFEE UPRIGHT';
+      if (sub) sub.textContent = 'Hold A/D, Arrow Keys, or Left/Right buttons to ride out the sonic shockwaves for a higher Trophy Mint Grade.';
+    } else if (phase === 'customize') {
+      if (badge) badge.textContent = '★ PHASE 2/3: CUSTOMIZE YOUR TROPHY CARD ★';
+      if (headline) headline.textContent = 'DIAL IN YOUR CALLSIGN EDITION';
+      if (sub) sub.textContent = 'Pick your pilot portrait, foil finish, and motto, or hit Randomize before stamping.';
+    } else {
+      if (badge) badge.textContent = '✦ PHASE 3/3: TROPHY CARD SEALED & STAMPED ✦';
+      if (headline) headline.textContent = 'FRESHLY MINTED TROPHY!';
+      if (sub) sub.textContent = 'Permanently stamped with your provenance seal and loaded with Trophy Weight for The Pit.';
+    }
+  }
+
+  function updateCoffeeHud(perfectionPct, projectedGrade) {
+    const meta = getMintGradeMeta(projectedGrade);
+    const badge = getEl('pitMintLiveGradeBadge');
+    const pctEl = getEl('pitMintLivePct');
+    const spillEl = getEl('pitMintSpillCount');
+    if (badge) {
+      badge.textContent = `${meta.shortLabel} • ${meta.label}`;
+      badge.style.color = meta.color;
+      badge.style.borderColor = meta.color;
+    }
+    if (pctEl) pctEl.textContent = `${Math.round(perfectionPct)}%`;
+    if (spillEl && coffeeState) spillEl.textContent = `SPILLS: ${coffeeState.spills}`;
+  }
+
+  function renderCoffeeFrame() {
+    const canvas = getEl('pitMintCoffeeCanvas');
+    if (!canvas || !coffeeState) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawCoffeeBalanceCanvas(ctx, canvas.width, canvas.height, coffeeState);
+  }
+
+  function startCoffeeBalanceRun() {
+    if (coffeeRunning || mintPhase !== 'coffee') return;
+    if (skipRollTimer) { clearInterval(skipRollTimer); skipRollTimer = null; }
+    coffeeState = createCoffeeBalanceState();
+    coffeeRunning = true;
+    coffeeLastTs = performance.now();
+    const startBtn = getEl('pitCoffeeStartBtn');
+    const skipBtn = getEl('pitCoffeeSkipRollBtn');
+    if (startBtn) {
+      startBtn.disabled = true;
+      startBtn.textContent = '☕ BALANCING THROUGH TOWER SHOCKWAVE...';
+    }
+    if (skipBtn) skipBtn.disabled = false;
+    if (audio && audio.armed) audio.armed();
+
+    const tick = (now) => {
+      if (!coffeeRunning || mintPhase !== 'coffee') return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - coffeeLastTs) / 1000));
+      coffeeLastTs = now;
+      const steer = coffeePointerActive
+        ? coffeePointerSteer
+        : ((coffeeInputRight ? 1 : 0) - (coffeeInputLeft ? 1 : 0));
+      const res = stepCoffeeBalance(coffeeState, dt, steer);
+      renderCoffeeFrame();
+      updateCoffeeHud(res.perfectionPct, res.projectedGrade);
+      if (res.spilledNow && audio && audio.ricochet) audio.ricochet();
+      if (res.gustStarted && audio && audio.bossPhaseHorn) audio.bossPhaseHorn();
+
+      if (res.done) {
+        coffeeRunning = false;
+        coffeeRafId = 0;
+        mintGradeLocked = res.projectedGrade;
+        mintMethodLocked = 'coffee_balance';
+        if (audio && audio.streakFull) audio.streakFull();
+        enterCustomizePhase();
+        return;
+      }
+      coffeeRafId = requestAnimationFrame(tick);
+    };
+    coffeeRafId = requestAnimationFrame(tick);
+  }
+
+  function runSkipAndRollGrade() {
+    if (mintPhase !== 'coffee' || skipRollTimer) return;
+    stopMintAnimations();
+    const targetGrade = rollSkipMintGrade();
+    const startBtn = getEl('pitCoffeeStartBtn');
+    const skipBtn = getEl('pitCoffeeSkipRollBtn');
+    if (startBtn) startBtn.disabled = true;
+    if (skipBtn) {
+      skipBtn.disabled = true;
+      skipBtn.textContent = '🎲 ROLLING MINT GRADE...';
+    }
+    let ticks = 0;
+    const totalTicks = 10;
+    skipRollTimer = setInterval(() => {
+      ticks++;
+      const showG = ticks < totalTicks ? (ticks % 6) : targetGrade;
+      const meta = getMintGradeMeta(showG);
+      updateCoffeeHud(showG * 18 + 5, showG);
+      if (audio && audio.click) audio.click();
+      if (ticks >= totalTicks) {
+        clearInterval(skipRollTimer);
+        skipRollTimer = null;
+        mintGradeLocked = targetGrade;
+        mintMethodLocked = 'skip_roll';
+        if (skipBtn) skipBtn.textContent = `🎲 ROLLED ${meta.shortLabel}!`;
+        setTimeout(() => {
+          if (mintPhase === 'coffee') enterCustomizePhase();
+        }, 380);
+      }
+    }, 60);
+  }
+
+  function renderMintCustomizerControls() {
+    const pGrid = getEl('pitMintPortraitGrid');
+    if (pGrid) {
+      pGrid.innerHTML = MINT_PORTRAIT_CHOICES.map((p) => {
+        const active = mintCustom.portraitAsset === p.asset;
+        return `
+          <button type="button" data-mint-portrait="${escapeHtml(p.asset)}" class="p-1 rounded-lg border transition cursor-pointer flex flex-col items-center gap-0.5 ${
+            active
+              ? 'bg-amber-400/20 border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.28)]'
+              : 'bg-slate-900/90 border-slate-700 hover:border-sky-400/70'
+          }">
+            <img src="${escapeHtml(p.asset)}" alt="${escapeHtml(p.label)}" class="w-9 h-9 rounded object-cover" />
+            <span class="font-arcade text-[7px] font-black ${active ? 'text-amber-200' : 'text-slate-400'}">${escapeHtml(p.label)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    const fGrid = getEl('pitMintFinishGrid');
+    if (fGrid) {
+      fGrid.innerHTML = MINT_FINISH_CHOICES.map((f) => {
+        const active = mintCustom.mintFinish === f.id;
+        return `
+          <button type="button" data-mint-finish="${escapeHtml(f.id)}" class="px-2 py-1 rounded-md font-arcade text-[7.5px] font-black border transition cursor-pointer inline-flex items-center gap-1 ${
+            active
+              ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+              : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200'
+          }">
+            <span class="w-2 h-2 rounded-full" style="background:${f.swatch}"></span>
+            <span>${escapeHtml(f.label)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    const mGrid = getEl('pitMintMottoGrid');
+    if (mGrid) {
+      mGrid.innerHTML = MINT_MOTTO_CHOICES.map((m) => {
+        const active = mintCustom.mintMotto === m;
+        return `
+          <button type="button" data-mint-motto="${escapeHtml(m)}" class="px-1.5 py-0.5 rounded font-arcade text-[7px] font-bold border transition cursor-pointer ${
+            active
+              ? 'bg-sky-500/25 border-sky-300 text-sky-200'
+              : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:text-slate-200'
+          }">${escapeHtml(m)}</button>
+        `;
+      }).join('');
+    }
+  }
+
+  function buildCurrentMintCard() {
+    const input = getEl('pitMintNameInput');
+    const customPilot = pilotSession && pilotSession.pilot ? pilotSession.pilot : null;
+    return mintCardFromSortieSnapshot(pendingMintSnapshot, input ? input.value : '', customPilot, {
+      mintGrade: mintGradeLocked,
+      mintMethod: mintMethodLocked,
+      mintFinish: mintCustom.mintFinish,
+      mintMotto: mintCustom.mintMotto,
+      portraitAsset: mintCustom.portraitAsset
+    });
+  }
+
   function renderMintPreview() {
     if (!pendingMintSnapshot) return;
-    const input = getEl('pitMintNameInput');
     const wrap = getEl('pitMintCardPreview');
     const btn = getEl('pitConfirmMintBtn');
     const status = getEl('pitMintStatusText');
-    const customPilot = pilotSession && pilotSession.pilot ? pilotSession.pilot : null;
-    const previewCard = mintCardFromSortieSnapshot(pendingMintSnapshot, input ? input.value : '', customPilot);
+    const gradeLbl = getEl('pitMintLockedGradeLabel');
+    const stampPrev = getEl('pitMintStampPreview');
+    const previewCard = buildCurrentMintCard();
+    const trophy = computeTrophyMintBonus(previewCard);
+    const meta = getMintGradeMeta(trophy.grade);
+
+    if (gradeLbl) {
+      gradeLbl.textContent = `${meta.shortLabel} • ${meta.label} (+${trophy.bonusPct}% PIT WEIGHT${trophy.bonusFlares ? ' • +1 FLARE' : ''})`;
+      gradeLbl.style.color = meta.color;
+    }
+    if (stampPrev) {
+      stampPrev.textContent = `MINTED BY ${previewCard.mintedBy}`;
+      stampPrev.className = `font-arcade text-[10px] font-black ${previewCard.mintedByVerified ? 'text-amber-300' : 'text-slate-300'}`;
+    }
     if (wrap) {
       wrap.innerHTML = renderPitTradingCardHtml(previewCard, { isActive: false, compact: false, showActions: false });
     }
@@ -572,37 +851,144 @@ export function createPitHubController({
     if (btn) {
       btn.disabled = hasMintedCurrentSnapshot || isFull;
       btn.textContent = hasMintedCurrentSnapshot
-        ? '✓ MINTED INTO PIT BINDER'
-        : (isFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ MINT TRADING CARD INTO BINDER');
+        ? '✓ STAMPED & MINTED'
+        : (isFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ STAMP & MINT TROPHY CARD');
     }
     if (status) {
-      status.textContent = hasMintedCurrentSnapshot
-        ? 'Card sealed into your Pit Binder! Visit Mode 3: THE PIT to equip or duel with it.'
-        : (isFull
-            ? `Your ${PIT_BINDER_CAP}-card binder is full. Open THE PIT to crush a card first.`
-            : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used.`);
+      status.textContent = isFull
+        ? `Your ${PIT_BINDER_CAP}-card binder is full. Open THE PIT to crush a card first.`
+        : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used • Method: ${mintMethodLocked === 'skip_roll' ? 'SKIP & ROLL' : 'AIR BOSS COFFEE BALANCE'}`;
     }
+  }
+
+  function enterCustomizePhase() {
+    stopMintAnimations();
+    setMintPhaseUi('customize');
+    renderMintCustomizerControls();
+    renderMintPreview();
+  }
+
+  function finalizeAndLaunchEpicReveal() {
+    if (!pendingMintSnapshot || hasMintedCurrentSnapshot) return;
+    if (vault.cards.length >= PIT_BINDER_CAP) {
+      renderMintPreview();
+      return;
+    }
+    const card = buildCurrentMintCard();
+    const res = addCardToPitVault(vault, card, { source: 'mint' });
+    if (!res.ok) {
+      renderMintPreview();
+      return;
+    }
+    hasMintedCurrentSnapshot = true;
+    persist();
+    renderAll();
+
+    // Launch Phase 3: Epic Wild 3D Card Reveal + Confetti Vortex + Permanent Minter Stamp Spotlight!
+    stopMintAnimations();
+    setMintPhaseUi('reveal');
+    if (audio && audio.cardMint) audio.cardMint();
+    if (audio && audio.streakFull) audio.streakFull();
+
+    const trophy = computeTrophyMintBonus(card);
+    const meta = getMintGradeMeta(trophy.grade);
+    const slot = getEl('pitMintRevealCardSlot');
+    const callout = getEl('pitMintRevealStampCallout');
+    const summary = getEl('pitMintRevealBonusSummary');
+
+    if (slot) {
+      slot.innerHTML = `<div class="pit-mint-wild-enter">${renderPitTradingCardHtml(card, { isActive: false, compact: false, showActions: false, spotlightStamp: true })}</div>`;
+    }
+    if (callout) {
+      callout.classList.add('opacity-0');
+      callout.classList.remove('opacity-100');
+      callout.textContent = card.mintedByVerified
+        ? `★ PERMANENTLY STAMPED BY ${card.mintedBy} ★`
+        : '✦ PERMANENTLY STAMPED AS ANONYMOUS MINTER ✦';
+    }
+    if (summary) {
+      const extras = [
+        `+${trophy.bonusPct}% PIT COMBAT WEIGHT`,
+        trophy.bonusFlares ? '+1 BONUS FLARE' : null,
+        trophy.trophyPerk ? trophy.trophyPerk.label : null
+      ].filter(Boolean).join(' • ');
+      summary.textContent = `${meta.shortLabel} TROPHY BONUSES: ${extras}`;
+    }
+
+    const canvas = getEl('pitMintRevealFxCanvas');
+    revealFxState = createMintRevealFxState(meta.color);
+    revealLastTs = performance.now();
+    const tickReveal = (now) => {
+      if (mintPhase !== 'reveal' || !revealFxState) return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - revealLastTs) / 1000));
+      revealLastTs = now;
+      const step = stepMintRevealFx(revealFxState, dt);
+      if (step.stampImpactNow) {
+        if (audio && audio.glintDetonate) audio.glintDetonate(0, 0);
+        if (callout) {
+          callout.classList.remove('opacity-0');
+          callout.classList.add('opacity-100');
+        }
+      }
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) drawMintRevealFxCanvas(ctx, canvas.width, canvas.height, revealFxState);
+      }
+      revealRafId = requestAnimationFrame(tickReveal);
+    };
+    revealRafId = requestAnimationFrame(tickReveal);
   }
 
   function openMintModal(snapshot) {
     if (!snapshot) return;
+    stopMintAnimations();
     pendingMintSnapshot = snapshot;
     hasMintedCurrentSnapshot = false;
+    mintGradeLocked = 1;
+    mintMethodLocked = 'coffee_balance';
+    const loggedCallsign = (pilotSession && pilotSession.pilot && pilotSession.pilot.callsign) || '';
+    const customPilot = pilotSession && pilotSession.pilot ? pilotSession.pilot : null;
+    mintCustom = {
+      portraitAsset: (customPilot && customPilot.portraitAsset) || MINT_PORTRAIT_CHOICES[0].asset,
+      mintFinish: 'standard',
+      mintMotto: MINT_MOTTO_CHOICES[0]
+    };
+
     const input = getEl('pitMintNameInput');
     if (input) {
       const acShort = (snapshot.aircraftName || 'F-14A').split(' ')[0];
-      const tag = (pilotSession && pilotSession.pilot && pilotSession.pilot.callsign) || snapshot.pilotCallsign || 'MAVERICK';
+      const tag = loggedCallsign || snapshot.pilotCallsign || 'MAVERICK';
       input.value = `${tag} ${acShort}`;
     }
+
+    const startBtn = getEl('pitCoffeeStartBtn');
+    const skipBtn = getEl('pitCoffeeSkipRollBtn');
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = '☕ START BALANCE CHALLENGE (6.5s)';
+    }
+    if (skipBtn) {
+      skipBtn.disabled = false;
+      skipBtn.textContent = '🎲 SKIP & ROLL GRADE';
+    }
+
+    coffeeState = createCoffeeBalanceState();
+    setMintPhaseUi('coffee');
+    updateCoffeeHud(75, 2);
     const ov = getEl('pitMintOverlay');
     if (ov) {
       ov.classList.remove('hidden');
       ov.classList.add('flex');
     }
-    renderMintPreview();
+    renderCoffeeFrame();
+    window.addEventListener('keydown', onMintKeyDown);
+    window.addEventListener('keyup', onMintKeyUp);
   }
 
   function closeMintModal() {
+    stopMintAnimations();
+    window.removeEventListener('keydown', onMintKeyDown);
+    window.removeEventListener('keyup', onMintKeyUp);
     const ov = getEl('pitMintOverlay');
     if (ov) {
       ov.classList.add('hidden');
@@ -806,23 +1192,111 @@ export function createPitHubController({
     const mintInput = getEl('pitMintNameInput');
     if (mintInput) mintInput.addEventListener('input', () => renderMintPreview());
 
+    // Phase 1: Air Boss Coffee Cup Balance Controls (Buttons + Canvas Pointer Tilt + Skip & Roll)
+    getEl('pitCoffeeStartBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      startCoffeeBalanceRun();
+    });
+    getEl('pitCoffeeSkipRollBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      runSkipAndRollGrade();
+    });
+    const bindHoldBtn = (id, side) => {
+      const btn = getEl(id);
+      if (!btn) return;
+      const onDown = (e) => {
+        e.preventDefault();
+        if (!coffeeRunning && mintPhase === 'coffee') startCoffeeBalanceRun();
+        if (side < 0) coffeeInputLeft = true; else coffeeInputRight = true;
+      };
+      const onUp = () => {
+        if (side < 0) coffeeInputLeft = false; else coffeeInputRight = false;
+      };
+      btn.addEventListener('pointerdown', onDown);
+      btn.addEventListener('pointerup', onUp);
+      btn.addEventListener('pointerleave', onUp);
+      btn.addEventListener('pointercancel', onUp);
+    };
+    bindHoldBtn('pitCoffeeLeftBtn', -1);
+    bindHoldBtn('pitCoffeeRightBtn', 1);
+
+    const coffeeCanvas = getEl('pitMintCoffeeCanvas');
+    if (coffeeCanvas) {
+      const updateCanvasTilt = (e) => {
+        const rect = coffeeCanvas.getBoundingClientRect();
+        if (!rect.width) return;
+        const norm = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        coffeePointerSteer = Math.max(-1, Math.min(1, norm * 1.45));
+      };
+      coffeeCanvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!coffeeRunning && mintPhase === 'coffee') startCoffeeBalanceRun();
+        coffeePointerActive = true;
+        updateCanvasTilt(e);
+      });
+      coffeeCanvas.addEventListener('pointermove', (e) => {
+        if (!coffeePointerActive) return;
+        updateCanvasTilt(e);
+      });
+      const stopTilt = () => { coffeePointerActive = false; coffeePointerSteer = 0; };
+      coffeeCanvas.addEventListener('pointerup', stopTilt);
+      coffeeCanvas.addEventListener('pointerleave', stopTilt);
+      coffeeCanvas.addEventListener('pointercancel', stopTilt);
+    }
+
+    // Phase 2: Card Customizer (Portrait, Foil Finish, Motto, Randomize, Skip & Random Mint)
+    getEl('pitMintPortraitGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mint-portrait]');
+      if (!btn) return;
+      if (audio && audio.click) audio.click();
+      mintCustom.portraitAsset = btn.getAttribute('data-mint-portrait') || MINT_PORTRAIT_CHOICES[0].asset;
+      renderMintCustomizerControls();
+      renderMintPreview();
+    });
+    getEl('pitMintFinishGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mint-finish]');
+      if (!btn) return;
+      if (audio && audio.click) audio.click();
+      mintCustom.mintFinish = btn.getAttribute('data-mint-finish') || 'standard';
+      renderMintCustomizerControls();
+      renderMintPreview();
+    });
+    getEl('pitMintMottoGrid')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mint-motto]');
+      if (!btn) return;
+      if (audio && audio.click) audio.click();
+      mintCustom.mintMotto = btn.getAttribute('data-mint-motto') || '';
+      renderMintCustomizerControls();
+      renderMintPreview();
+    });
+
+    const applyRandomLook = () => {
+      const loggedCallsign = (pilotSession && pilotSession.pilot && pilotSession.pilot.callsign) || '';
+      const rnd = randomizeMintCustomization(pendingMintSnapshot || {}, loggedCallsign);
+      mintCustom.portraitAsset = rnd.portraitAsset;
+      mintCustom.mintFinish = rnd.mintFinish;
+      mintCustom.mintMotto = rnd.mintMotto;
+      if (mintInput) mintInput.value = rnd.title;
+      renderMintCustomizerControls();
+      renderMintPreview();
+    };
+    getEl('pitMintRandomizeBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      applyRandomLook();
+    });
+    getEl('pitMintSkipRandomBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      applyRandomLook();
+      finalizeAndLaunchEpicReveal();
+    });
+
     const mintCloseBtn = getEl('pitMintCloseBtn');
     if (mintCloseBtn) mintCloseBtn.addEventListener('click', () => { if (audio && audio.click) audio.click(); closeMintModal(); });
 
     const mintConfirmBtn = getEl('pitConfirmMintBtn');
     if (mintConfirmBtn) {
       mintConfirmBtn.addEventListener('click', () => {
-        if (!pendingMintSnapshot || hasMintedCurrentSnapshot) return;
-        const customPilot = pilotSession && pilotSession.pilot ? pilotSession.pilot : null;
-        const card = mintCardFromSortieSnapshot(pendingMintSnapshot, mintInput ? mintInput.value : '', customPilot);
-        const res = addCardToPitVault(vault, card, { source: 'mint' });
-        if (res.ok) {
-          hasMintedCurrentSnapshot = true;
-          persist();
-          if (audio && audio.cardMint) audio.cardMint();
-          renderMintPreview();
-          renderAll();
-        }
+        finalizeAndLaunchEpicReveal();
       });
     }
 
