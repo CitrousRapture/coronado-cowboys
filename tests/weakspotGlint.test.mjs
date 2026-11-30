@@ -122,3 +122,26 @@ test('triggerWeakspotGlintPop arms 45ms hitstop and cascades staggered domino ho
   assert.ok(computeScreenStereoPan(-450, 0, 1280) < -0.5);
   assert.ok(computeScreenStereoPan(450, 0, 1280) > 0.5);
 });
+
+test('swapping altitude right as a glint wind-up starts quietly aborts without burning the long cooldown', () => {
+  const st = createWeakspotGlintState();
+  st.cooldown = 12.0;
+  const target = { x: 240, y: 0, hp: 100, plane: 1 };
+  st.active = {
+    target,
+    plane: 1,
+    elapsed: 0.08, // inside 130ms wind-up
+    windupSec: 0.13,
+    peakSec: 0.75,
+    graceAfterSec: 0.18,
+    totalSec: 1.06,
+    pan: 0.3,
+    x: 240,
+    y: 0
+  };
+
+  // Player hits E to dive to Hard Deck (plane 0) right during the wind-up
+  stepWeakspotGlintState(st, 1 / 60, { enemies: [target], playerPlane: 0, allowSpawn: false });
+  assert.equal(st.active, null, 'glint quietly aborts when player leaves its plane');
+  assert.ok(st.cooldown <= 1.0, `cooldown is refunded instead of burning 10-15s (got ${st.cooldown})`);
+});

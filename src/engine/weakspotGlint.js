@@ -280,9 +280,11 @@ export function stepWeakspotGlintState(glintState, dt, {
   // 1. Update active glint lifecycle
   if (glintState.active) {
     const act = glintState.active;
+    const swappedPlaneEarly = !isSuper && act.target && act.target.hp > 0 && act.target.plane !== playerPlane && act.elapsed < (act.windupSec + 0.18);
     if (!act.target || act.target.hp <= 0 || (!isSuper && act.target.plane !== playerPlane)) {
       glintState.active = null;
-      glintState.cooldown = Math.min(glintState.cooldown, 4.5);
+      // Quietly refund cooldown if player swapped altitude right as the wind-up started!
+      glintState.cooldown = swappedPlaneEarly ? 0.85 : Math.min(glintState.cooldown, 4.5);
     } else {
       act.elapsed += safeDt;
       act.x = act.target.x;

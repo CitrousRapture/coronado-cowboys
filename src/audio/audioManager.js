@@ -598,11 +598,14 @@ export function createAudioManager(options = {}) {
         playPannedTone(2093, 1046.5, 0.19, 'triangle', 0.16, pan, 0, true);
         playPannedTone(3135.96, 2093, 0.16, 'sine', 0.10, pan, 0.015, true);
       } else {
-        // Staggered domino chain pop climbing smoothly across the stereo field
-        const pitch = 440 * Math.pow(1.11, Math.min(8, hopIdx));
-        playSubPunch(125, 42, 0.14, 0.24, 0, false);
-        playPannedTone(pitch, pitch * 1.35, 0.17, 'triangle', 0.12, pan, 0, true);
-        playPannedTone(pitch * 2, pitch * 1.5, 0.13, 'sine', 0.075, pan, 0.012, true);
+        // Staggered domino chain pop climbing by musical half-steps (+5.9% per enemy) across the stereo field
+        const hop = Math.min(10, Math.max(1, hopIdx));
+        const semiMult = Math.pow(2, hop / 12);
+        const pitch = 440 * semiMult;
+        playSubPunch(122 * semiMult, 42 * Math.sqrt(semiMult), 0.14, 0.25, 0, false);
+        playSweepNoise(0.065, 0.16, 2600 * semiMult, 820 * semiMult, 'bandpass', 1.4, 'sfx', 0, 'white', false, true);
+        playPannedTone(pitch, pitch * 1.28, 0.17, 'triangle', 0.125, pan, 0, true);
+        playPannedTone(pitch * 2, pitch * 1.5, 0.13, 'sine', 0.08, pan, 0.012, true);
       }
     },
     streakStep(step = 1, maxStep = 10) {
