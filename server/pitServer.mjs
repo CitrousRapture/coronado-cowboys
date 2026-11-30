@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { getPitModeConfig } from '../src/pit/pitStormSystem.js';
 import { pickAiOpponentCard, computeAiPilotInput } from '../src/pit/pitCombatBalance.js';
 import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
+import { createPitStore } from './pitStore.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -86,8 +87,9 @@ function decodeWsFrames(buf) {
   return { messages, remaining: buf.subarray(offset) };
 }
 
-export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = null } = {}) {
+export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = null, storeOptions = {} } = {}) {
   const serverSecret = secret || crypto.randomBytes(24).toString('hex');
+  const store = createPitStore({ secret: serverSecret, ...storeOptions });
   const rooms = new Map();
 
   function signReceipt(payload) {
@@ -254,14 +256,145 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
     }
   }
 
-  const server = http.createServer((req, res) => {
-    if (req.url === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-      res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptimeSec: Math.round(process.uptime()) }));
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+  };
+
+  function sendHttpJson(res, status, obj) {
+    res.writeHead(status, { 'Content-Type': 'application/json', ...corsHeaders });
+    res.end(JSON.stringify(obj));
+  }
+
+  function readJsonBody(req, maxBytes = 262144) {
+    return new Promise((resolve, reject) => {
+      let total = 0;
+      const chunks = [];
+      req.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > maxBytes) {
+          reject(new Error('Payload too large'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (chunks.length === 0) { resolve({}); return; }
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch (_) {
+          reject(new Error('Invalid JSON payload'));
+        }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  function getBearerToken(req) {
+    const h = String(req.headers.authorization || '');
+    if (/^Bearer\s+/i.test(h)) return h.replace(/^Bearer\s+/i, '').trim();
+    return '';
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const method = (req.method || 'GET').toUpperCase();
+    const urlPath = (req.url || '/').split('?')[0];
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204, corsHeaders);
+      res.end();
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('Coronado Cowboys — The Pit Authoritative WebSocket Server (ws://)');
+
+    try {
+      if (urlPath === '/health') {
+        sendHttpJson(res, 200, {
+          ok: true,
+          rooms: rooms.size,
+          storage: store.getBackendKind(),
+          uptimeSec: Math.round(process.uptime())
+        });
+        return;
+      }
+
+      if (urlPath === '/api/auth/register' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const result = await store.registerPilot({
+          firstName: body.firstName,
+          lastName: body.lastName || '',
+          password: body.password,
+          initialVault: body.initialVault || null
+        });
+        if (!result.ok) {
+          sendHttpJson(res, result.status || 400, { ok: false, error: result.error });
+          return;
+        }
+        sendHttpJson(res, 201, result);
+        return;
+      }
+
+      if (urlPath === '/api/auth/login' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const result = await store.loginPilot({
+          firstName: body.firstName,
+          lastName: body.lastName || '',
+          password: body.password
+        });
+        if (!result.ok) {
+          sendHttpJson(res, result.status || 401, { ok: false, error: result.error });
+          return;
+        }
+        sendHttpJson(res, 200, result);
+        return;
+      }
+
+      if (urlPath === '/api/auth/me' && method === 'GET') {
+        const token = getBearerToken(req);
+        const session = await store.getAuthenticatedPilot(token);
+        if (!session) {
+          sendHttpJson(res, 401, { ok: false, error: 'Not signed in.' });
+          return;
+        }
+        sendHttpJson(res, 200, { ok: true, ...session });
+        return;
+      }
+
+      if (urlPath === '/api/vault' && method === 'GET') {
+        const token = getBearerToken(req);
+        const session = await store.getAuthenticatedPilot(token);
+        if (!session) {
+          sendHttpJson(res, 401, { ok: false, error: 'Not signed in.' });
+          return;
+        }
+        sendHttpJson(res, 200, { ok: true, vault: session.vault, version: session.version });
+        return;
+      }
+
+      if (urlPath === '/api/vault' && method === 'PUT') {
+        const token = getBearerToken(req);
+        const body = await readJsonBody(req);
+        const saved = await store.saveAuthenticatedVault(token, body.vault || body);
+        if (!saved.ok) {
+          sendHttpJson(res, saved.status || 401, { ok: false, error: saved.error });
+          return;
+        }
+        sendHttpJson(res, 200, saved);
+        return;
+      }
+
+      if (urlPath === '/api/roster' && method === 'GET') {
+        const roster = await store.listPilotRoster(24);
+        sendHttpJson(res, 200, { ok: true, roster, storage: store.getBackendKind() });
+        return;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'text/plain', ...corsHeaders });
+      res.end('Coronado Cowboys: The Pit Authoritative WebSocket & Pilot Vault Server');
+    } catch (err) {
+      sendHttpJson(res, 500, { ok: false, error: err && err.message ? err.message : 'Internal server error' });
+    }
   });
 
   server.on('upgrade', (req, socket) => {

@@ -231,11 +231,12 @@ export function computeArenaCombatStats(card) {
 /**
  * Mints a permanent Trading Card from a pre-reset Tower Buzz sortie snapshot.
  */
-export function mintCardFromSortieSnapshot(snapshot, customTitle = '') {
+export function mintCardFromSortieSnapshot(snapshot, customTitle = '', customPilot = null) {
   const snap = snapshot || {};
   const cleanTitle = String(customTitle || '').trim().slice(0, 28);
   const aircraftName = snap.aircraftName || 'F-14A Tomcat';
-  const pilotCallsign = snap.pilotCallsign || 'MAVERICK';
+  const pilotDisplay = (customPilot && customPilot.displayName) || snap.pilotName || snap.pilotCallsign || 'ROOKIE PILOT';
+  const pilotCallsign = (customPilot && customPilot.callsign) || snap.pilotCallsign || pilotDisplay.split(/\s+/)[0].toUpperCase().slice(0, 12);
 
   const card = {
     id: generatePitCardId('mint'),
@@ -247,7 +248,9 @@ export function mintCardFromSortieSnapshot(snapshot, customTitle = '') {
     flavor: snap.flavor || `Minted live off the deck after buzzing the tower at Level ${snap.level || 1} (${snap.kills || 0} splashes).`,
     aircraftId: snap.aircraftId || 'f14',
     aircraftName,
-    pilotId: snap.pilotId || 'maverick',
+    pilotId: snap.pilotId || 'rookie',
+    pilotName: pilotDisplay,
+    portraitAsset: (customPilot && customPilot.portraitAsset) || 'assets/pit_portrait_rookie.png',
     callsign: pilotCallsign,
     maxHp: Math.round(snap.maxHp || 120),
     level: Math.max(1, Number(snap.level) || 1),
@@ -292,7 +295,9 @@ export function createRentalCadetCard() {
     flavor: 'Base flight-line spare issued when your binder runs dry. Cannot be claimed on loss.',
     aircraftId: 'f14',
     aircraftName: 'F-14A Tomcat',
-    pilotId: 'maverick',
+    pilotId: 'rookie',
+    pilotName: 'CADET PILOT',
+    portraitAsset: 'assets/pit_portrait_rookie.png',
     callsign: 'CADET',
     maxHp: 110,
     level: 1,
@@ -308,6 +313,55 @@ export function createRentalCadetCard() {
   };
   card.powerScore = computeCardPowerScore(card);
   return card;
+}
+
+/**
+ * Maps any Pit card to its reusable aircraft sprite and bespoke/reused pilot portrait path.
+ */
+export function resolveCardArtAssets(card) {
+  const c = card || {};
+  const useNight = c.rarity === 'classified' || c.rarity === 'mythic';
+  const airMap = {
+    f14: useNight ? 'assets/sprite_f14_swept_night.png' : 'assets/sprite_f14.png',
+    fa18: useNight ? 'assets/sprite_f18_night.png' : 'assets/sprite_f18.png',
+    f18: useNight ? 'assets/sprite_f18_night.png' : 'assets/sprite_f18.png',
+    a6: useNight ? 'assets/sprite_a6_night.png' : 'assets/sprite_a6.png',
+    f22: useNight ? 'assets/sprite_f22_night.png' : 'assets/sprite_f22.png',
+    f35: useNight ? 'assets/sprite_f35_night.png' : 'assets/sprite_f35.png',
+    sr71: useNight ? 'assets/sprite_sr71_night.png' : 'assets/sprite_sr71.png'
+  };
+  const aircraftSprite = airMap[c.aircraftId] || (useNight ? 'assets/sprite_f14_night.png' : 'assets/sprite_f14.png');
+
+  if (c.portraitAsset) {
+    return { aircraftSprite, portraitAsset: c.portraitAsset };
+  }
+  const tplPortraitMap = {
+    tg_devils_tomcat: 'assets/pit_portrait_tg_callahan.png',
+    tg_hornet_knifefighter: 'assets/pit_portrait_tg_reyes.png',
+    mythic_black_phantom_zero: 'assets/pit_portrait_mythic_phantom.png',
+    mythic_ghost_coronado: 'assets/pit_portrait_mythic_specter.png',
+    mythic_solar_valkyrie: 'assets/pit_portrait_mythic_valkyrie.png'
+  };
+  if (c.templateId && tplPortraitMap[c.templateId]) {
+    return { aircraftSprite, portraitAsset: tplPortraitMap[c.templateId] };
+  }
+  if (c.origin === 'sortie_mint' || c.origin === 'rental') {
+    return { aircraftSprite, portraitAsset: 'assets/pit_portrait_rookie.png' };
+  }
+  const pilotPortraitMap = {
+    maverick: 'assets/portrait_maverick.png',
+    iceman: 'assets/portrait_iceman.png',
+    viper: 'assets/portrait_viper.png',
+    hollywood: 'assets/portrait_hollywood.png',
+    ghost: 'assets/portrait_ghost.png',
+    jester: 'assets/portrait_spooky.png',
+    goose: 'assets/portrait_paddles.png',
+    slider: 'assets/portrait_sparks.png'
+  };
+  return {
+    aircraftSprite,
+    portraitAsset: pilotPortraitMap[c.pilotId] || 'assets/pit_portrait_rookie.png'
+  };
 }
 
 export function getCardCrushDust(card) {

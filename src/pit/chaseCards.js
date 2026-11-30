@@ -202,7 +202,7 @@ export const CHASE_CARD_BLUEPRINTS = Object.freeze([
     trashPenalty: 0
   }),
 
-  // ---------------- TOP GUN ----------------
+  // ---------------- TOP GUN (Unique Ace Pilots + Gold Trophy Foil) ----------------
   Object.freeze({
     templateId: 'tg_devils_tomcat',
     rarity: 'topgun',
@@ -211,8 +211,10 @@ export const CHASE_CARD_BLUEPRINTS = Object.freeze([
     flavor: 'Top Gun trophy frame loaded with incendiary drums and razor-sharp snap rolls.',
     aircraftId: 'f14',
     aircraftName: 'F-14A Tomcat',
-    pilotId: 'maverick',
-    callsign: 'TOPGUN-86',
+    pilotId: 'tg_callahan',
+    pilotName: 'LT. JACK "ANVIL" CALLAHAN',
+    portraitAsset: 'assets/pit_portrait_tg_callahan.png',
+    callsign: 'ANVIL',
     maxHp: 174,
     weapons: { vulcan: 5, sidewinder: 3, sparrow: 3, phoenix: 2, wingman: 1, flares: 3, afterburner: 2, sweep: 3 },
     cardMods: { gunDmgBonus: 0.42, gunRofBonus: 0.30, gunSplashR: 58, gunSplashRatio: 0.38, gunBurnDps: 42, speedBonus: 0.14 },
@@ -220,8 +222,27 @@ export const CHASE_CARD_BLUEPRINTS = Object.freeze([
     customPerks: [{ key: 'topgun_edge', label: 'TROPHY TRIM', desc: '+10% opening burst punch in the first 20s.' }],
     trashPenalty: 0
   }),
+  Object.freeze({
+    templateId: 'tg_hornet_knifefighter',
+    rarity: 'topgun',
+    title: 'HORNET KNIFE-FIGHTER',
+    subtitle: 'F/A-18C Hornet • High-Alpha Dogfight Trophy',
+    flavor: 'Built for ruthless closing-ring merge turns. Snaps onto a six faster than any Tomcat can track.',
+    aircraftId: 'fa18',
+    aircraftName: 'F/A-18C Hornet',
+    pilotId: 'tg_reyes',
+    pilotName: 'LT. MAYA "VIPER-6" REYES',
+    portraitAsset: 'assets/pit_portrait_tg_reyes.png',
+    callsign: 'VIPER-6',
+    maxHp: 168,
+    weapons: { vulcan: 5, sidewinder: 4, sparrow: 3, phoenix: 1, wingman: 1, flares: 4, afterburner: 2, sweep: 4 },
+    cardMods: { gunDmgBonus: 0.34, gunRofBonus: 0.34, gunCritChance: 0.22, speedBonus: 0.20, turnBonus: 0.28, rollCdReduction: 0.32 },
+    capstones: { guns: null, flight: 'mach_ghost', defense: null, munitions: null },
+    customPerks: [{ key: 'topgun_edge', label: 'APEX MERGE', desc: '+28% snap-turn rate inside the closing storm.' }],
+    trashPenalty: 0
+  }),
 
-  // ---------------- MYTHIC CHASE LEGENDS (Unbuildable Arena Monsters!) ----------------
+  // ---------------- MYTHIC CHASE LEGENDS (Unique Bespoke Aces + Prismatic Holo!) ----------------
   Object.freeze({
     templateId: 'mythic_black_phantom_zero',
     rarity: 'mythic',
@@ -230,7 +251,9 @@ export const CHASE_CARD_BLUEPRINTS = Object.freeze([
     flavor: 'Declassified skunkworks Tomcat. Twin-linked molten SAPHEI drums paired with permanent Mach Ghost sonic rolls.',
     aircraftId: 'f14',
     aircraftName: 'F-14A Tomcat',
-    pilotId: 'maverick',
+    pilotId: 'mythic_phantom',
+    pilotName: 'CDR. VANCE "PHANTOM" KOWALSKI',
+    portraitAsset: 'assets/pit_portrait_mythic_phantom.png',
     callsign: 'PHANTOM-0',
     maxHp: 215,
     weapons: { vulcan: 5, sidewinder: 4, sparrow: 4, phoenix: 3, wingman: 2, flares: 4, afterburner: 3, sweep: 4 },
@@ -261,7 +284,9 @@ export const CHASE_CARD_BLUEPRINTS = Object.freeze([
     flavor: 'Legend says it launched into fog off North Island in 1986 and never trapped back aboard. Counters every lock with golden flares.',
     aircraftId: 'f22',
     aircraftName: 'F-22A Raptor',
-    pilotId: 'iceman',
+    pilotId: 'mythic_specter',
+    pilotName: 'CAPT. ELENA "SPECTER" MARQUEZ',
+    portraitAsset: 'assets/pit_portrait_mythic_specter.png',
     callsign: 'SPECTER',
     maxHp: 235,
     weapons: { vulcan: 5, sidewinder: 4, sparrow: 4, phoenix: 4, wingman: 2, flares: 5, afterburner: 3, sweep: 4 },
@@ -290,7 +315,9 @@ export const CHASE_CARD_BLUEPRINTS = Object.freeze([
     flavor: 'Hand-built orbital interceptor that owns the wandering Sudden Death ring and laughs off storm burn.',
     aircraftId: 'sr71',
     aircraftName: 'SR-71A Blackbird',
-    pilotId: 'viper',
+    pilotId: 'mythic_valkyrie',
+    pilotName: 'MAJ. DARIUS "VALKYRIE" CHEN',
+    portraitAsset: 'assets/pit_portrait_mythic_valkyrie.png',
     callsign: 'VALKYRIE',
     maxHp: 225,
     weapons: { vulcan: 5, sidewinder: 3, sparrow: 4, phoenix: 4, wingman: 1, flares: 4, afterburner: 4, sweep: 5 },
@@ -326,6 +353,8 @@ export function instantiateBlueprintCard(blueprint, origin = 'dust_roll') {
     aircraftId: blueprint.aircraftId,
     aircraftName: blueprint.aircraftName,
     pilotId: blueprint.pilotId,
+    pilotName: blueprint.pilotName || blueprint.callsign,
+    portraitAsset: blueprint.portraitAsset || null,
     callsign: blueprint.callsign,
     maxHp: blueprint.maxHp,
     level: blueprint.rarity === 'mythic' ? 12 : (blueprint.rarity === 'topgun' ? 9 : (blueprint.rarity === 'classified' ? 7 : 4)),

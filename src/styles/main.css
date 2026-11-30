@@ -327,10 +327,54 @@ html, body {
 
 .pit-card-art {
   background:
-    radial-gradient(circle at 78% 50%, rgba(56, 189, 248, 0.14) 0%, transparent 62%),
-    repeating-linear-gradient(0deg, rgba(148, 163, 184, 0.05) 0px, rgba(148, 163, 184, 0.05) 1px, transparent 1px, transparent 10px),
-    repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.05) 0px, rgba(148, 163, 184, 0.05) 1px, transparent 1px, transparent 10px),
-    rgba(2, 6, 23, 0.86);
+    radial-gradient(circle at 76% 52%, rgba(56, 189, 248, 0.18) 0%, transparent 62%),
+    repeating-linear-gradient(0deg, rgba(148, 163, 184, 0.06) 0px, rgba(148, 163, 184, 0.06) 1px, transparent 1px, transparent 10px),
+    repeating-linear-gradient(90deg, rgba(148, 163, 184, 0.06) 0px, rgba(148, 163, 184, 0.06) 1px, transparent 1px, transparent 10px),
+    rgba(2, 6, 23, 0.88);
+}
+
+.pit-card-sprite {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  transform: rotate(-18deg);
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.72));
+  transition: transform 0.2s ease;
+}
+.pit-card:hover .pit-card-sprite {
+  transform: rotate(-12deg) scale(1.06);
+}
+.pit-tier-trash .pit-card-sprite {
+  filter: grayscale(0.72) contrast(0.88) brightness(0.84) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.75));
+}
+.pit-tier-classified .pit-card-sprite {
+  filter: drop-shadow(0 0 10px rgba(192, 132, 252, 0.55)) drop-shadow(0 5px 8px rgba(0, 0, 0, 0.8));
+}
+.pit-tier-topgun .pit-card-sprite {
+  filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.65)) drop-shadow(0 5px 8px rgba(0, 0, 0, 0.8));
+}
+.pit-tier-mythic .pit-card-sprite {
+  filter: drop-shadow(0 0 14px rgba(251, 113, 133, 0.78)) drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
+}
+
+.pit-card-portrait-frame {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, rgba(30, 41, 59, 0.95), rgba(2, 6, 23, 0.98));
+  flex-shrink: 0;
+}
+.pit-card-portrait-img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
 }
 
 .pit-perk-chip {
@@ -346,57 +390,74 @@ html, body {
 }
 
 .pit-tier-trash {
-  background: linear-gradient(180deg, rgba(36, 31, 29, 0.96) 0%, rgba(18, 15, 14, 0.98) 100%);
-  border: 1.5px dashed rgba(120, 113, 108, 0.75);
+  background:
+    repeating-linear-gradient(-45deg, rgba(120, 113, 108, 0.05) 0px, rgba(120, 113, 108, 0.05) 3px, transparent 3px, transparent 8px),
+    linear-gradient(180deg, rgba(36, 31, 29, 0.96) 0%, rgba(18, 15, 14, 0.98) 100%);
+  border: 1.5px dashed rgba(120, 113, 108, 0.78);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
 }
 .pit-tier-standard {
   background: linear-gradient(180deg, rgba(14, 26, 39, 0.96) 0%, rgba(7, 14, 23, 0.98) 100%);
-  border: 1.5px solid rgba(148, 163, 184, 0.58);
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.65), inset 0 0 16px rgba(56, 189, 248, 0.08);
+  border: 1.5px solid rgba(148, 163, 184, 0.62);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.65), inset 0 0 16px rgba(56, 189, 248, 0.09);
 }
 .pit-tier-milspec {
-  background: linear-gradient(180deg, rgba(8, 38, 33, 0.96) 0%, rgba(5, 17, 19, 0.98) 100%);
-  border: 1.5px solid rgba(52, 211, 153, 0.80);
-  box-shadow: 0 6px 22px rgba(16, 185, 129, 0.24), inset 0 0 18px rgba(16, 185, 129, 0.14);
+  background:
+    linear-gradient(135deg, rgba(52, 211, 153, 0.14) 0%, transparent 40%, rgba(16, 185, 129, 0.12) 100%),
+    linear-gradient(180deg, rgba(8, 38, 33, 0.96) 0%, rgba(5, 17, 19, 0.98) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.82);
+  box-shadow: 0 6px 22px rgba(16, 185, 129, 0.25), inset 0 0 18px rgba(16, 185, 129, 0.15);
 }
 .pit-tier-classified {
-  background: linear-gradient(180deg, rgba(36, 16, 58, 0.96) 0%, rgba(14, 8, 28, 0.98) 100%);
-  border: 1.5px solid rgba(192, 132, 252, 0.86);
-  box-shadow: 0 6px 24px rgba(168, 85, 247, 0.32), inset 0 0 20px rgba(168, 85, 247, 0.18);
+  background:
+    linear-gradient(125deg, rgba(192, 132, 252, 0.20) 0%, rgba(56, 189, 248, 0.10) 35%, transparent 60%, rgba(192, 132, 252, 0.18) 100%),
+    linear-gradient(180deg, rgba(36, 16, 58, 0.96) 0%, rgba(14, 8, 28, 0.98) 100%);
+  border: 1.5px solid rgba(192, 132, 252, 0.90);
+  box-shadow: 0 6px 24px rgba(168, 85, 247, 0.34), inset 0 0 22px rgba(168, 85, 247, 0.20);
+}
+.pit-tier-classified::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  background: linear-gradient(105deg, transparent, rgba(216, 180, 254, 0.14), rgba(125, 211, 252, 0.12), transparent);
+  pointer-events: none;
+  animation: topgunCardShimmer 4.2s ease-in-out infinite;
 }
 .pit-tier-topgun {
   background:
-    radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.22) 0%, transparent 56%),
+    radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.28) 0%, transparent 56%),
+    linear-gradient(135deg, rgba(251, 191, 36, 0.18) 0%, transparent 45%, rgba(245, 158, 11, 0.20) 100%),
     linear-gradient(180deg, rgba(64, 36, 8, 0.97) 0%, rgba(22, 12, 5, 0.99) 100%);
-  border: 2px solid rgba(250, 204, 21, 0.95);
-  box-shadow: 0 8px 28px rgba(251, 191, 36, 0.40), inset 0 0 24px rgba(251, 191, 36, 0.20);
+  border: 2px solid rgba(250, 204, 21, 0.96);
+  box-shadow: 0 8px 28px rgba(251, 191, 36, 0.42), inset 0 0 26px rgba(251, 191, 36, 0.24);
 }
 .pit-tier-topgun::after {
   content: '';
   position: absolute;
   inset: 0;
-  width: 52%;
-  background: linear-gradient(90deg, transparent, rgba(254, 240, 138, 0.20), transparent);
+  width: 56%;
+  background: linear-gradient(105deg, transparent, rgba(254, 240, 138, 0.26), rgba(255, 255, 255, 0.18), transparent);
   pointer-events: none;
-  animation: topgunCardShimmer 3.0s ease-in-out infinite;
+  animation: topgunCardShimmer 2.8s ease-in-out infinite;
 }
 .pit-tier-mythic {
   background:
-    radial-gradient(circle at 18% 0%, rgba(244, 63, 94, 0.34) 0%, transparent 52%),
-    radial-gradient(circle at 86% 100%, rgba(250, 204, 21, 0.26) 0%, transparent 55%),
-    linear-gradient(180deg, rgba(62, 12, 32, 0.98) 0%, rgba(20, 7, 18, 0.99) 100%);
+    radial-gradient(circle at 18% 0%, rgba(244, 63, 94, 0.38) 0%, transparent 50%),
+    radial-gradient(circle at 86% 100%, rgba(56, 189, 248, 0.30) 0%, transparent 55%),
+    linear-gradient(130deg, rgba(244, 63, 94, 0.18) 0%, rgba(250, 204, 21, 0.16) 28%, rgba(52, 211, 153, 0.14) 52%, rgba(56, 189, 248, 0.18) 76%, rgba(192, 132, 252, 0.20) 100%),
+    linear-gradient(180deg, rgba(54, 12, 32, 0.98) 0%, rgba(18, 7, 22, 0.99) 100%);
   border: 2px solid rgba(251, 113, 133, 0.98);
-  box-shadow: 0 0 24px rgba(244, 63, 94, 0.48), inset 0 0 24px rgba(244, 63, 94, 0.24);
+  animation: mythicFoilPulse 3.2s ease-in-out infinite;
 }
 .pit-tier-mythic::after {
   content: '';
   position: absolute;
   inset: 0;
-  width: 60%;
-  background: linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.24), rgba(254, 240, 138, 0.20), transparent);
+  width: 68%;
+  background: linear-gradient(105deg, transparent 0%, rgba(251, 113, 133, 0.24) 24%, rgba(254, 240, 138, 0.26) 44%, rgba(52, 211, 153, 0.22) 60%, rgba(125, 211, 252, 0.24) 76%, transparent 100%);
   pointer-events: none;
-  animation: topgunCardShimmer 2.4s ease-in-out infinite;
+  animation: topgunCardShimmer 2.2s ease-in-out infinite;
 }
 
 .pit-reel-viewport {
@@ -422,6 +483,7 @@ html, body {
 }
 
 #pitHubOverlay .deck-modal,
+#pitAuthOverlay .deck-modal,
 #pitMintOverlay .deck-modal,
 #pitPostMatchOverlay .deck-modal {
   backdrop-filter: none !important;

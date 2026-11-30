@@ -8,7 +8,8 @@ import {
   getPitTierMeta,
   computeArenaCombatStats,
   getCardCrushDust,
-  mintCardFromSortieSnapshot
+  mintCardFromSortieSnapshot,
+  resolveCardArtAssets
 } from './cardSchema.js';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from './chaseCards.js';
 import {
@@ -29,6 +30,16 @@ import { getPitModeConfig } from './pitStormSystem.js';
 import { pickAiOpponentCard } from './pitCombatBalance.js';
 import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport, normalizePitServerUrl, DEFAULT_PIT_SERVER_URL } from './pitTransport.js';
 import { createPitArenaController } from './pitArenaEngine.js';
+import { sanitizePilotIdentity } from './pilotSanitizer.js';
+import {
+  loadStoredPilotSession,
+  saveStoredPilotSession,
+  registerPitPilot,
+  loginPitPilot,
+  fetchPitPilotSession,
+  syncPitVaultToServer,
+  fetchPitPilotRoster
+} from './pitAccountClient.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -36,40 +47,6 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function getJetSilhouetteSvg(aircraftId = 'f14', accent = '#38bdf8') {
-  if (aircraftId === 'sr71') {
-    return `<svg viewBox="0 0 80 64" class="w-16 h-14 drop-shadow-[0_0_8px_rgba(244,63,94,0.45)]" fill="none">
-      <path d="M40 4 L45 24 L69 48 L67 54 L52 50 L50 58 L46 58 L45 50 L40 56 L35 50 L34 58 L30 58 L28 50 L13 54 L11 48 L35 24 Z" fill="rgba(15,23,42,0.92)" stroke="${accent}" stroke-width="1.8"/>
-      <ellipse cx="40" cy="24" rx="2.4" ry="5.5" fill="${accent}" opacity="0.9"/>
-    </svg>`;
-  }
-  if (aircraftId === 'f22') {
-    return `<svg viewBox="0 0 80 64" class="w-16 h-14 drop-shadow-[0_0_8px_rgba(192,132,252,0.45)]" fill="none">
-      <path d="M40 5 L46 21 L70 36 L66 44 L51 43 L57 54 L46 53 L43 58 L37 58 L34 53 L23 54 L29 43 L14 44 L10 36 L34 21 Z" fill="rgba(15,23,42,0.92)" stroke="${accent}" stroke-width="1.8"/>
-      <ellipse cx="40" cy="22" rx="2.8" ry="6" fill="${accent}" opacity="0.9"/>
-    </svg>`;
-  }
-  if (aircraftId === 'a6') {
-    return `<svg viewBox="0 0 80 64" class="w-16 h-14 drop-shadow-[0_0_8px_rgba(251,191,36,0.4)]" fill="none">
-      <path d="M40 7 L47 22 L72 34 L70 42 L48 41 L52 54 L43 54 L40 59 L37 54 L28 54 L32 41 L10 42 L8 34 L33 22 Z" fill="rgba(15,23,42,0.92)" stroke="${accent}" stroke-width="1.8"/>
-      <ellipse cx="40" cy="22" rx="4" ry="6.2" fill="${accent}" opacity="0.88"/>
-    </svg>`;
-  }
-  if (aircraftId === 'fa18') {
-    return `<svg viewBox="0 0 80 64" class="w-16 h-14 drop-shadow-[0_0_8px_rgba(56,189,248,0.4)]" fill="none">
-      <path d="M40 5 L44 21 L70 33 L68 41 L47 40 L55 54 L46 55 L43 59 L37 59 L34 55 L25 54 L33 40 L12 41 L10 33 L36 21 Z" fill="rgba(15,23,42,0.92)" stroke="${accent}" stroke-width="1.8"/>
-      <ellipse cx="40" cy="21" rx="2.5" ry="5.6" fill="${accent}" opacity="0.9"/>
-    </svg>`;
-  }
-  // Iconic F-14A Tomcat twin-tail variable-sweep silhouette
-  return `<svg viewBox="0 0 80 64" class="w-16 h-14 drop-shadow-[0_0_8px_rgba(250,204,21,0.45)]" fill="none">
-    <path d="M40 5 L45 19 L51 24 L72 37 L68 43 L50 38 L56 54 L48 56 L45 49 L43 58 L37 58 L35 49 L32 56 L24 54 L30 38 L12 43 L8 37 L29 24 L35 19 Z" fill="rgba(15,23,42,0.92)" stroke="${accent}" stroke-width="1.8"/>
-    <ellipse cx="40" cy="20" rx="2.6" ry="6.2" fill="${accent}" opacity="0.9"/>
-    <line x1="34" y1="45" x2="34" y2="55" stroke="${accent}" stroke-width="1.4" opacity="0.75"/>
-    <line x1="46" y1="45" x2="46" y2="55" stroke="${accent}" stroke-width="1.4" opacity="0.75"/>
-  </svg>`;
 }
 
 function getCapstoneLabels(capstones = {}) {
@@ -83,7 +60,8 @@ function getCapstoneLabels(capstones = {}) {
 }
 
 /**
- * Renders a collector-grade Pit Trading Card HTML snippet.
+ * Renders a collector-grade Pit Trading Card HTML snippet with bespoke aircraft sprites,
+ * pilot helmet portrait medallions, unique ace names, and tier-specific foil finishes.
  */
 export function renderPitTradingCardHtml(card, {
   isActive = false,
@@ -93,6 +71,7 @@ export function renderPitTradingCardHtml(card, {
 } = {}) {
   const tier = getPitTierMeta(card.rarity);
   const stats = computeArenaCombatStats(card);
+  const art = resolveCardArtAssets(card);
   const crushDust = getCardCrushDust(card);
   const capLabels = getCapstoneLabels(card.capstones);
   const perkLabels = (card.customPerks || []).map((p) => p.label);
@@ -100,6 +79,8 @@ export function renderPitTradingCardHtml(card, {
   const originTag = card.origin === 'sortie_mint'
     ? 'MINTED BUILD'
     : (card.origin === 'rental' ? 'BASE LOANER' : (card.origin === 'starter' ? 'SQUADRON ISSUE' : 'DUST FORGED'));
+  const pilotDisplay = card.pilotName || card.callsign || 'ROOKIE PILOT';
+  const isPrestige = tier.id === 'mythic' || tier.id === 'topgun';
 
   const statRow = (label, val, col) => `
     <div class="flex items-center gap-1.5">
@@ -150,11 +131,22 @@ export function renderPitTradingCardHtml(card, {
 
         <div class="pit-card-art rounded-lg p-2 mb-2 flex items-center justify-between gap-2 relative overflow-hidden" style="border:1px solid ${tier.border}">
           <div class="min-w-0 flex-1 z-10">
-            <div class="font-arcade text-[8px] font-bold tracking-widest text-slate-400 uppercase">${escapeHtml(originTag)} • ${escapeHtml(card.callsign || 'PILOT')}</div>
-            <div class="font-arcade text-[12px] font-black leading-tight mt-0.5 truncate" style="color:${tier.id === 'mythic' || tier.id === 'topgun' ? '#fef08a' : '#ffffff'}">${escapeHtml(card.title)}</div>
+            <div class="font-arcade text-[7.5px] font-bold tracking-widest text-slate-400 uppercase truncate">${escapeHtml(originTag)}</div>
+            <div class="font-arcade text-[12px] font-black leading-tight mt-0.5 truncate" style="color:${isPrestige ? '#fef08a' : '#ffffff'}">${escapeHtml(card.title)}</div>
             <div class="text-[10px] text-slate-300/90 truncate mt-0.5">${escapeHtml(card.aircraftName || 'F-14A Tomcat')}</div>
+            <div class="mt-1.5 flex items-center gap-1.5 min-w-0">
+              <div class="pit-card-portrait-frame" style="border:1.5px solid ${tier.border}">
+                <img src="${escapeHtml(art.portraitAsset)}" alt="${escapeHtml(pilotDisplay)}" class="pit-card-portrait-img" />
+              </div>
+              <div class="min-w-0">
+                <div class="font-arcade text-[7px] font-bold tracking-wider uppercase" style="color:${isPrestige ? tier.color : '#94a3b8'}">${isPrestige ? '★ ACE PILOT' : 'PILOT'}</div>
+                <div class="font-arcade text-[8.5px] font-black text-slate-100 leading-tight truncate">${escapeHtml(pilotDisplay)}</div>
+              </div>
+            </div>
           </div>
-          <div class="shrink-0 z-10">${getJetSilhouetteSvg(card.aircraftId, tier.color)}</div>
+          <div class="shrink-0 z-10 flex items-center justify-center">
+            <img src="${escapeHtml(art.aircraftSprite)}" alt="${escapeHtml(card.aircraftName || 'Fighter')}" class="pit-card-sprite" />
+          </div>
         </div>
 
         <div class="space-y-1 mb-2">
@@ -196,14 +188,85 @@ export function createPitHubController({
   let lastForgeResult = null;
   let pendingMintSnapshot = null;
   let hasMintedCurrentSnapshot = false;
-
-  const persist = () => {
-    if (saveService && saveService.savePitVault) saveService.savePitVault(vault);
-  };
-  // Persist initial starter vault on first launch so state survives reloads immediately
-  persist();
+  let pilotSession = loadStoredPilotSession();
+  let syncStatus = pilotSession ? 'synced' : 'local'; // 'local' | 'syncing' | 'synced' | 'offline'
+  let syncTimer = null;
+  let authMode = 'register'; // 'register' | 'login'
 
   const getEl = (id) => document.getElementById(id);
+
+  const getConfiguredServerUrl = () => {
+    const inp = getEl('pitWsServerInput');
+    return normalizePitServerUrl((inp && inp.value) || (pilotSession && pilotSession.serverUrl) || DEFAULT_PIT_SERVER_URL);
+  };
+
+  function renderPilotAccountBar() {
+    const nameEl = getEl('pitPilotNameLbl');
+    const badgeEl = getEl('pitSyncBadge');
+    const subEl = getEl('pitPilotSubLbl');
+    const authBtn = getEl('pitOpenAuthBtn');
+    const outBtn = getEl('pitSignOutBtn');
+    const p = pilotSession && pilotSession.pilot;
+
+    if (nameEl) nameEl.textContent = p ? p.displayName.toUpperCase() : 'GUEST AVIATOR';
+    if (badgeEl) {
+      if (!p) {
+        badgeEl.textContent = 'LOCAL BINDER';
+        badgeEl.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded bg-slate-900 border border-slate-600 text-slate-300 tracking-wider whitespace-nowrap';
+      } else if (syncStatus === 'syncing') {
+        badgeEl.textContent = '↻ SYNCING...';
+        badgeEl.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded bg-amber-950/90 border border-amber-400/70 text-amber-200 tracking-wider whitespace-nowrap';
+      } else if (syncStatus === 'offline') {
+        badgeEl.textContent = 'LOCAL CACHE';
+        badgeEl.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded bg-rose-950/85 border border-rose-500/60 text-rose-200 tracking-wider whitespace-nowrap';
+      } else {
+        badgeEl.textContent = '☁ CLOUD SYNCED';
+        badgeEl.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/75 text-emerald-200 tracking-wider whitespace-nowrap';
+      }
+    }
+    if (subEl) {
+      subEl.textContent = p
+        ? `Callsign ${p.callsign} • Binder synced to server & stamped on minted cards.`
+        : 'Create a custom Pilot to stamp minted cards & save your binder to the server.';
+    }
+    if (authBtn) authBtn.classList.toggle('hidden', Boolean(p));
+    if (outBtn) outBtn.classList.toggle('hidden', !p);
+  }
+
+  function scheduleCloudSync() {
+    if (!pilotSession || !pilotSession.token) return;
+    syncStatus = 'syncing';
+    renderPilotAccountBar();
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(async () => {
+      syncTimer = null;
+      if (!pilotSession || !pilotSession.token) return;
+      try {
+        const res = await syncPitVaultToServer(getConfiguredServerUrl(), pilotSession.token, vault);
+        if (res && res.ok) {
+          syncStatus = 'synced';
+        } else if (res && res.status === 401) {
+          pilotSession = null;
+          saveStoredPilotSession(null);
+          syncStatus = 'local';
+        } else {
+          syncStatus = 'offline';
+        }
+      } catch (_) {
+        syncStatus = 'offline';
+      }
+      renderPilotAccountBar();
+    }, 350);
+  }
+
+  const persist = ({ skipCloud = false } = {}) => {
+    if (saveService && saveService.savePitVault) saveService.savePitVault(vault);
+    if (!skipCloud && pilotSession && pilotSession.token) {
+      scheduleCloudSync();
+    }
+  };
+  // Persist initial starter vault on first launch so state survives reloads immediately
+  persist({ skipCloud: true });
 
   function renderHeaderStats() {
     const dustEl = getEl('pitDustBalance');
@@ -212,6 +275,7 @@ export function createPitHubController({
     if (dustEl) dustEl.textContent = `${vault.cardDust} DUST`;
     if (capEl) capEl.textContent = `${vault.cards.length} / ${PIT_BINDER_CAP} CARDS`;
     if (recEl) recEl.textContent = `PIT RECORD ${vault.stats.wins}W - ${vault.stats.losses}L`;
+    renderPilotAccountBar();
   }
 
   function renderTabButtons() {
@@ -416,6 +480,61 @@ export function createPitHubController({
     return res;
   }
 
+  async function hydratePilotSession() {
+    if (!pilotSession || !pilotSession.token) return;
+    syncStatus = 'syncing';
+    renderPilotAccountBar();
+    try {
+      const res = await fetchPitPilotSession(getConfiguredServerUrl(), pilotSession.token);
+      if (res && res.ok && res.pilot && res.vault) {
+        pilotSession = { ...pilotSession, pilot: res.pilot };
+        saveStoredPilotSession(pilotSession);
+        vault = normalizePitVault(res.vault);
+        syncStatus = 'synced';
+        persist({ skipCloud: true });
+        renderAll();
+      } else if (res && res.status === 401) {
+        pilotSession = null;
+        saveStoredPilotSession(null);
+        syncStatus = 'local';
+        renderPilotAccountBar();
+      } else {
+        syncStatus = 'offline';
+        renderPilotAccountBar();
+      }
+    } catch (_) {
+      syncStatus = 'offline';
+      renderPilotAccountBar();
+    }
+  }
+
+  async function refreshServerRoster() {
+    const wrap = getEl('pitRosterList');
+    if (!wrap) return;
+    wrap.innerHTML = '<span class="font-arcade text-[9px] text-amber-200 animate-pulse">LOADING ROSTER FROM SERVER...</span>';
+    try {
+      const res = await fetchPitPilotRoster(getConfiguredServerUrl());
+      if (!res || !res.ok || !Array.isArray(res.roster)) {
+        wrap.innerHTML = '<span class="text-[10px] text-slate-400">Server asleep or unreachable. Click Refresh once awake.</span>';
+        return;
+      }
+      if (res.roster.length === 0) {
+        wrap.innerHTML = '<span class="text-[10px] text-slate-400">No pilots registered yet. Create the first Pit aviator above!</span>';
+        return;
+      }
+      wrap.innerHTML = res.roster.slice(0, 12).map((pl) => `
+        <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900/95 border border-slate-700/80">
+          <img src="${escapeHtml(pl.portraitAsset || 'assets/pit_portrait_rookie.png')}" alt="" class="w-5 h-5 object-contain" style="image-rendering:pixelated" />
+          <span class="font-arcade text-[8.5px] font-black text-sky-200">${escapeHtml(pl.displayName)}</span>
+          <span class="font-arcade text-[8px] text-amber-300">${pl.cardCount}c</span>
+          <span class="font-arcade text-[8px] text-emerald-300">${pl.wins}W-${pl.losses}L</span>
+        </div>
+      `).join('');
+    } catch (_) {
+      wrap.innerHTML = '<span class="text-[10px] text-slate-400">Server asleep or unreachable. Click Refresh once awake.</span>';
+    }
+  }
+
   function openPitHub(initialTab = 'binder') {
     activeTab = initialTab;
     confirmCrushId = null;
@@ -425,6 +544,8 @@ export function createPitHubController({
       ov.classList.add('flex');
     }
     renderAll();
+    if (pilotSession && pilotSession.token) hydratePilotSession();
+    if (initialTab === 'arena') refreshServerRoster();
   }
 
   function closePitHub() {
@@ -442,7 +563,8 @@ export function createPitHubController({
     const wrap = getEl('pitMintCardPreview');
     const btn = getEl('pitConfirmMintBtn');
     const status = getEl('pitMintStatusText');
-    const previewCard = mintCardFromSortieSnapshot(pendingMintSnapshot, input ? input.value : '');
+    const customPilot = pilotSession && pilotSession.pilot ? pilotSession.pilot : null;
+    const previewCard = mintCardFromSortieSnapshot(pendingMintSnapshot, input ? input.value : '', customPilot);
     if (wrap) {
       wrap.innerHTML = renderPitTradingCardHtml(previewCard, { isActive: false, compact: false, showActions: false });
     }
@@ -469,7 +591,8 @@ export function createPitHubController({
     const input = getEl('pitMintNameInput');
     if (input) {
       const acShort = (snapshot.aircraftName || 'F-14A').split(' ')[0];
-      input.value = `${snapshot.pilotCallsign || 'MAVERICK'} ${acShort}`;
+      const tag = (pilotSession && pilotSession.pilot && pilotSession.pilot.callsign) || snapshot.pilotCallsign || 'MAVERICK';
+      input.value = `${tag} ${acShort}`;
     }
     const ov = getEl('pitMintOverlay');
     if (ov) {
@@ -681,7 +804,8 @@ export function createPitHubController({
     if (mintConfirmBtn) {
       mintConfirmBtn.addEventListener('click', () => {
         if (!pendingMintSnapshot || hasMintedCurrentSnapshot) return;
-        const card = mintCardFromSortieSnapshot(pendingMintSnapshot, mintInput ? mintInput.value : '');
+        const customPilot = pilotSession && pilotSession.pilot ? pilotSession.pilot : null;
+        const card = mintCardFromSortieSnapshot(pendingMintSnapshot, mintInput ? mintInput.value : '', customPilot);
         const res = addCardToPitVault(vault, card, { source: 'mint' });
         if (res.ok) {
           hasMintedCurrentSnapshot = true;
@@ -701,6 +825,143 @@ export function createPitHubController({
         openPitHub('binder');
       });
     }
+
+    // ---- Custom Pilot Account Modal (Create Pilot / Sign In / Cloud Binder Sync) ----
+    function setAuthError(msg) {
+      const errBox = getEl('pitAuthErrorBox');
+      if (!errBox) return;
+      if (!msg) {
+        errBox.classList.add('hidden');
+        errBox.textContent = '';
+      } else {
+        errBox.classList.remove('hidden');
+        errBox.textContent = msg;
+      }
+    }
+
+    function syncAuthModalUi() {
+      const regBtn = getEl('pitAuthTabRegister');
+      const logBtn = getEl('pitAuthTabLogin');
+      const subBtn = getEl('pitAuthSubmitBtn');
+      const activeCls = 'py-2 rounded-lg font-arcade text-[10px] font-black bg-emerald-500/25 border border-emerald-400 text-emerald-100 cursor-pointer';
+      const idleCls = 'py-2 rounded-lg font-arcade text-[10px] font-bold bg-slate-900/90 border border-slate-700 text-slate-400 cursor-pointer';
+      if (regBtn) regBtn.className = authMode === 'register' ? activeCls : idleCls;
+      if (logBtn) logBtn.className = authMode === 'login' ? activeCls : idleCls;
+      if (subBtn) {
+        subBtn.textContent = authMode === 'register'
+          ? '★ CREATE PILOT & SYNC BINDER'
+          : '★ SIGN IN & LOAD BINDER';
+      }
+    }
+
+    function updateAuthPreviewName() {
+      const f = getEl('pitAuthFirstInput')?.value || '';
+      const l = getEl('pitAuthLastInput')?.value || '';
+      const prev = getEl('pitAuthPreviewName');
+      if (!prev) return;
+      const clean = `${f} ${l}`.trim();
+      prev.textContent = clean ? clean.toUpperCase() : 'NEW PILOT';
+    }
+
+    function openAuthModal(mode = 'register') {
+      authMode = mode;
+      setAuthError('');
+      syncAuthModalUi();
+      updateAuthPreviewName();
+      const ov = getEl('pitAuthOverlay');
+      if (ov) {
+        ov.classList.remove('hidden');
+        ov.classList.add('flex');
+      }
+      getEl('pitAuthFirstInput')?.focus();
+    }
+
+    function closeAuthModal() {
+      const ov = getEl('pitAuthOverlay');
+      if (ov) {
+        ov.classList.add('hidden');
+        ov.classList.remove('flex');
+      }
+    }
+
+    getEl('pitOpenAuthBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      openAuthModal('register');
+    });
+    getEl('pitAuthCloseBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      closeAuthModal();
+    });
+    getEl('pitAuthTabRegister')?.addEventListener('click', () => {
+      authMode = 'register';
+      setAuthError('');
+      syncAuthModalUi();
+    });
+    getEl('pitAuthTabLogin')?.addEventListener('click', () => {
+      authMode = 'login';
+      setAuthError('');
+      syncAuthModalUi();
+    });
+    getEl('pitAuthFirstInput')?.addEventListener('input', updateAuthPreviewName);
+    getEl('pitAuthLastInput')?.addEventListener('input', updateAuthPreviewName);
+
+    getEl('pitSignOutBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      pilotSession = null;
+      saveStoredPilotSession(null);
+      syncStatus = 'local';
+      renderPilotAccountBar();
+    });
+
+    getEl('pitRefreshRosterBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      refreshServerRoster();
+    });
+
+    getEl('pitTabBtn_arena')?.addEventListener('click', () => {
+      refreshServerRoster();
+    });
+
+    getEl('pitAuthForm')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      setAuthError('');
+      const firstName = getEl('pitAuthFirstInput')?.value || '';
+      const lastName = getEl('pitAuthLastInput')?.value || '';
+      const password = getEl('pitAuthPassInput')?.value || '';
+      const check = sanitizePilotIdentity(firstName, lastName);
+      if (!check.ok) { setAuthError(check.error); return; }
+
+      const subBtn = getEl('pitAuthSubmitBtn');
+      const prevLabel = subBtn ? subBtn.textContent : '';
+      if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'CONNECTING TO PIT SERVER...'; }
+
+      try {
+        const srvUrl = getConfiguredServerUrl();
+        const res = authMode === 'register'
+          ? await registerPitPilot(srvUrl, { firstName, lastName, password, initialVault: vault })
+          : await loginPitPilot(srvUrl, { firstName, lastName, password });
+
+        if (!res || !res.ok) {
+          setAuthError((res && res.error) || 'Could not reach Pit server. Wait a few seconds if Render is waking up and try again.');
+        } else {
+          pilotSession = { token: res.token, pilot: res.pilot, serverUrl: srvUrl };
+          saveStoredPilotSession(pilotSession);
+          if (res.vault) {
+            vault = normalizePitVault(res.vault);
+            persist({ skipCloud: true });
+          }
+          syncStatus = 'synced';
+          if (getEl('pitAuthPassInput')) getEl('pitAuthPassInput').value = '';
+          closeAuthModal();
+          renderAll();
+          refreshServerRoster();
+        }
+      } catch (_) {
+        setAuthError('Server is waking up or unreachable. Try again in ~15 seconds.');
+      } finally {
+        if (subBtn) { subBtn.disabled = false; subBtn.textContent = prevLabel; }
+      }
+    });
 
     syncModeFormatBar();
     return { arenaCtrl, launchAiDuel, launchTwoTabRoom, launchOnlineWsRoom };
