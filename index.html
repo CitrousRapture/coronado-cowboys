@@ -9,14 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-DQgPBCdR.js"></script>
+  <script type="module" crossorigin src="./bundle/index-C3W8Yzkj.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-CEQhMapy.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-vfx-Dp1HkzAv.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-sZIuMFOv.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-DavDzn_D.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-DpM_QbK6.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-C5Wzg_L7.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-pmXeA2kS.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -607,12 +607,36 @@
         </div>
       </div>
 
+      <!-- PILOT DOSSIER & CLOUD BINDER BAR -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-3.5 rounded-xl bg-slate-950/85 border border-sky-500/35">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-slate-900 border border-amber-400/55 flex items-center justify-center shrink-0 overflow-hidden">
+            <img id="pitPilotPortraitImg" src="assets/pit_portrait_rookie.png" alt="Pilot" class="w-8 h-8 object-contain" style="image-rendering:pixelated" />
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="pitPilotNameLbl" class="font-arcade text-[11px] font-black text-white tracking-wider truncate">GUEST AVIATOR</span>
+              <span id="pitSyncBadge" class="font-arcade text-[8.5px] font-black px-2 py-0.5 rounded bg-slate-900 border border-slate-600 text-slate-300 tracking-wider whitespace-nowrap">LOCAL BINDER</span>
+            </div>
+            <div id="pitPilotSubLbl" class="text-[10px] text-slate-400 truncate">Create a custom Pilot to stamp minted cards &amp; save your binder to the server.</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="pitOpenAuthBtn" type="button" class="btn-emerald px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black text-emerald-100 border cursor-pointer whitespace-nowrap">
+            ★ CREATE / SIGN IN PILOT
+          </button>
+          <button id="pitSignOutBtn" type="button" class="hidden btn-navy px-2.5 py-1.5 rounded-lg font-arcade text-[9px] font-bold text-slate-300 border border-slate-600 cursor-pointer whitespace-nowrap">
+            SIGN OUT
+          </button>
+        </div>
+      </div>
+
       <!-- Navigation Tabs -->
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="flex flex-wrap items-center gap-2">
           <button id="pitTabBtn_binder" type="button">CARD BINDER</button>
           <button id="pitTabBtn_forge" type="button">⚡ DUST FORGE</button>
-          <button id="pitTabBtn_arena" type="button">✦ 1V1 ARENA DECK</button>
+          <button id="pitTabBtn_arena" type="button">✦ ARENA DECK</button>
         </div>
         <span class="font-arcade text-[9.5px] text-slate-400 tracking-wider">CLEAR ARCADE TOWER BUZZ TO MINT CUSTOM BUILDS</span>
       </div>
@@ -740,9 +764,74 @@
               <button id="pitHostRoomBtn" type="button" class="btn-navy px-3 py-1 rounded font-arcade text-[9px] font-black text-sky-200 border border-sky-400/50 cursor-pointer">HOST (P1)</button>
               <button id="pitJoinRoomBtn" type="button" class="btn-navy px-3 py-1 rounded font-arcade text-[9px] font-black text-emerald-200 border border-emerald-400/50 cursor-pointer">JOIN (P2)</button>
             </div>
+
+            <!-- REGISTERED SERVER PILOT ROSTER -->
+            <div class="rounded-xl p-3 bg-slate-950/80 border border-slate-700/70">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="font-arcade text-[9.5px] font-black text-amber-300 tracking-wider">★ SERVER PILOT ROSTER</span>
+                <button id="pitRefreshRosterBtn" type="button" class="font-arcade text-[8.5px] font-bold text-sky-300 hover:text-sky-200 cursor-pointer">↻ REFRESH</button>
+              </div>
+              <div id="pitRosterList" class="flex flex-wrap gap-1.5 text-[10px] text-slate-400">
+                Sign in or click Refresh to view active Pit pilots.
+              </div>
+            </div>
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MODE 3: CUSTOM PILOT CREATE / SIGN-IN MODAL -->
+  <div id="pitAuthOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/90">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-sky-400/65 my-auto">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div>
+          <div class="font-arcade text-[9px] font-black text-amber-300 tracking-widest">THE PIT • SQUADRON LOGBOOK</div>
+          <h3 class="font-stencil text-2xl text-white tracking-wider leading-tight">PILOT CREDENTIALS</h3>
+        </div>
+        <button id="pitAuthCloseBtn" type="button" class="btn-navy px-2.5 py-1 rounded-lg font-arcade text-[10px] font-black text-slate-300 cursor-pointer">✕</button>
+      </div>
+
+      <!-- Mode Toggle -->
+      <div class="grid grid-cols-2 gap-2 mb-3.5">
+        <button id="pitAuthTabRegister" type="button" class="py-2 rounded-lg font-arcade text-[10px] font-black bg-emerald-500/25 border border-emerald-400 text-emerald-100 cursor-pointer">CREATE PILOT</button>
+        <button id="pitAuthTabLogin" type="button" class="py-2 rounded-lg font-arcade text-[10px] font-bold bg-slate-900/90 border border-slate-700 text-slate-400 cursor-pointer">SIGN IN</button>
+      </div>
+
+      <!-- Pilot Badge Preview -->
+      <div class="flex items-center gap-3 p-2.5 mb-3.5 rounded-xl bg-slate-950/90 border border-amber-400/35">
+        <div class="w-12 h-12 rounded-lg bg-slate-900 border border-amber-400/60 flex items-center justify-center shrink-0">
+          <img src="assets/pit_portrait_rookie.png" alt="Pilot Portrait" class="w-11 h-11 object-contain" style="image-rendering:pixelated" />
+        </div>
+        <div class="min-w-0">
+          <div class="font-arcade text-[8.5px] text-amber-300 font-bold tracking-widest">CUSTOM AVIATOR BADGE</div>
+          <div id="pitAuthPreviewName" class="font-arcade text-xs font-black text-white truncate">NEW PILOT</div>
+          <div class="text-[10px] text-slate-400">Placeholder helmet portrait • Bound to your Pit binder</div>
+        </div>
+      </div>
+
+      <form id="pitAuthForm" class="space-y-2.5">
+        <div>
+          <label for="pitAuthFirstInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT CALLSIGN / NAME *</label>
+          <input id="pitAuthFirstInput" type="text" maxlength="20" required autocomplete="username" placeholder="KESTREL" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+        </div>
+        <div id="pitAuthGenRow" class="flex items-center justify-between gap-1.5">
+          <span class="font-arcade text-[8px] font-bold text-slate-400 tracking-wider whitespace-nowrap">GENERATE:</span>
+          <div class="flex items-center gap-1.5 flex-1 justify-end">
+            <button type="button" data-callsign-style="serious" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-sky-500/45 font-arcade text-[8.5px] font-black text-sky-200 cursor-pointer">SERIOUS</button>
+            <button type="button" data-callsign-style="funny" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-amber-400/50 font-arcade text-[8.5px] font-black text-amber-200 cursor-pointer">FUNNY</button>
+            <button type="button" data-callsign-style="random" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-rose-400/55 font-arcade text-[8.5px] font-black text-rose-200 cursor-pointer">🎲 RANDOM</button>
+          </div>
+        </div>
+        <div>
+          <label for="pitAuthPassInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PASSWORD (MIN 4 CHARS) *</label>
+          <input id="pitAuthPassInput" type="password" maxlength="72" required autocomplete="current-password" placeholder="••••" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+        </div>
+        <div id="pitAuthErrorBox" class="hidden text-[11px] font-semibold text-rose-300 bg-rose-950/70 border border-rose-500/50 rounded-lg px-3 py-2"></div>
+        <button id="pitAuthSubmitBtn" type="submit" class="btn-catapult w-full py-2.5 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+          ★ CREATE PILOT &amp; SYNC BINDER
+        </button>
+      </form>
     </div>
   </div>
 
