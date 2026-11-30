@@ -92,3 +92,14 @@ test('Flight Deck zoom engages tightly on Catapult 1 and Final Approach, but can
   assert.ok(deckIdleZoom >= ALTITUDE_CAMERA_CFG.flightDeckZoomDesktop);
   assert.ok(deckMaxRpmZoom > deckIdleZoom, 'RPM tension adds extra subtle zoom creep on Catapult 1');
 });
+
+test('computeAngelsLayerVisibility completely hides Angels 20 on Hard Deck and fades smoothly through cloud deck', async () => {
+  const { computeAngelsLayerVisibility } = await import('../src/engine/altitudeCamera.js');
+  assert.equal(computeAngelsLayerVisibility(0.0, false), 0, 'fully hidden on Hard Deck (camAlt 0)');
+  assert.equal(computeAngelsLayerVisibility(0.20, false), 0, 'fully hidden beneath cloud ceiling');
+  const mid = computeAngelsLayerVisibility(0.40, false);
+  assert.ok(mid > 0.2 && mid < 0.8, `smooth crossfade through cloud ceiling (got ${mid})`);
+  assert.equal(computeAngelsLayerVisibility(0.65, false), 1, 'fully visible above cloud ceiling');
+  assert.equal(computeAngelsLayerVisibility(1.0, false), 1, 'fully visible at Angels 20');
+  assert.equal(computeAngelsLayerVisibility(0.0, true), 1, 'Mach 2 Super State keeps Angels 20 visible');
+});

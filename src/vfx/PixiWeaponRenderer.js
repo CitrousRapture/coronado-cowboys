@@ -364,6 +364,12 @@ export class PixiWeaponRenderer {
     if (!player) return 1;
     if (player.superActive) return 0.92;
     if (itemPlane === 2) return 1.0;
+    if (itemPlane === 1) {
+      const av = Number.isFinite(this._angelsVis) ? this._angelsVis : (player.plane === 0 ? 0 : 1);
+      if (av <= 0.005) return 0;
+      if (player.plane === 0) return av * 0.26;
+      return av;
+    }
     if (itemPlane === player.plane) return 1.0;
     return itemPlane < player.plane ? 0.34 : 0.26;
   }
@@ -377,8 +383,9 @@ export class PixiWeaponRenderer {
     const {
       W, H, viewW, viewH, camZoom = 1, dt, time,
       camX, camY, shakeX, shakeY,
-      state, aircraftId, aim, active
+      state, aircraftId, aim, active, angelsVis
     } = frame;
+    this._angelsVis = angelsVis !== undefined ? Number(angelsVis) : 1.0;
 
     this.resize(viewW || W, viewH || H);
     const z = Number.isFinite(camZoom) && camZoom > 0 ? camZoom : 1;
@@ -614,7 +621,9 @@ export class PixiWeaponRenderer {
 
       if (Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
 
-      const alpha = Math.min(1, this._planeAlpha(b.plane, player) + 0.35);
+      const rawPlaneAlpha = this._planeAlpha(b.plane, player);
+      if (rawPlaneAlpha <= 0.005) continue;
+      const alpha = Math.min(1, rawPlaneAlpha + 0.35);
       const prof = resolveMissileProfile(b, aircraftId);
       const ang = Math.atan2(b.vy || 0, b.vx || 1);
       const tierBoost = 1 + Math.min(0.6, (b.vfxTier || 0) * 0.12);

@@ -170,6 +170,7 @@ import {
   computePlayerAltitudeScale,
   getAltitudeSpeedMultiplier,
   computeCloudLayerMetrics,
+  computeAngelsLayerVisibility,
   drawAltitudeAtmosphereGrade,
   drawCloudPunchVeil
 } from "../engine/altitudeCamera.js";
@@ -10924,16 +10925,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function renderCombatPlaneWorld(planeIdx) {
         const p = state.player;
         const scale = PLANE_CFG[planeIdx].scale;
+        const angelsVis = planeIdx === 1 ? computeAngelsLayerVisibility(altCam.camAlt, p.superActive) : 1.0;
+        if (planeIdx === 1 && !p.superActive && angelsVis <= 0.005) {
+          if (state.mode !== 'csar' && Math.round(p.visualPlane) === planeIdx) drawPlayerFormationWorld();
+          return;
+        }
         let alpha = 1.0;
         if (p.superActive) alpha = 0.78;
         else if (planeIdx < p.plane) alpha = 0.30;
-        else if (planeIdx > p.plane) alpha = 0.22;
+        else if (planeIdx > p.plane) alpha = 0.22 * angelsVis;
+        if (planeIdx === 1 && !p.superActive) alpha *= angelsVis;
 
         const cullX = W * 0.62 + 90;
         const cullY = H * 0.62 + 90;
         const camX = state.camX, camY = state.camY;
 
-        const _pAlpha = Math.min(1, alpha + 0.38);
+        const _pAlpha = (planeIdx === 1 && !p.superActive)
+          ? Math.min(1, alpha + 0.38 * angelsVis)
+          : Math.min(1, alpha + 0.38);
         const _intelBlink = Math.floor(state.time * 8) % 2 === 0 ? FXCache.pickupIntelA : FXCache.pickupIntelB;
         const _bobT = state.time * 5;
         ctx.save();
@@ -11073,7 +11082,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         ctx.save();
         const isDilatedPlane = isPlaneTimeDilated(planeIdx, p);
-        const ebAlpha = (!p.superActive && planeIdx === p.plane) ? 1.0 : 0.28;
+        const ebAlpha = ((!p.superActive && planeIdx === p.plane) ? 1.0 : 0.28) * (planeIdx === 1 && !p.superActive ? angelsVis : 1.0);
         ctx.globalAlpha = ebAlpha;
         const _bBeatScale = 1;
         for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
@@ -11532,6 +11541,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         const activeBoss = getPrimaryBoss();
         if (!activeBoss) return;
+        if (!p.superActive && activeBoss.plane === 1 && computeAngelsLayerVisibility(altCam.camAlt, p.superActive) <= 0.01) return;
         const sx = W * 0.5 + (activeBoss.x - state.camX);
         const sy = H * 0.5 + (activeBoss.y - state.camY);
         if (sx > 60 && sx < W - 60 && sy > 60 && sy < H - 60) return;
@@ -12127,7 +12137,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         // High-Contrast Weakspot Glint Star & Rippling Domino AoE Shockwaves / Lightning Arcs
         if (state.mode === 'playing') {
-          drawWeakspotGlintWorld(ctx, weakspotGlint, state.time);
+          drawWeakspotGlintWorld(ctx, weakspotGlint, state.time, computeAngelsLayerVisibility(altCam.camAlt, p.superActive));
         }
         // Pit-style Soft Restricted-Airspace Perimeter (world-space crimson exterior haze + marching dashed border)
         const _dfVis = getDevFlags();
@@ -12330,6 +12340,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state,
             aircraftId: getSelectedAircraftCfg().id,
             aim: manualAim.getState(),
+            angelsVis: computeAngelsLayerVisibility(altCam.camAlt, p.superActive),
             active: state.mode !== 'towerBuzz'
           });
         }

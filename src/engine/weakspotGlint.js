@@ -384,13 +384,15 @@ export function stepWeakspotGlintState(glintState, dt, {
  * Draws the high-contrast Weakspot Glint star + contracting diamond lock gate
  * and the rippling domino AoE shockwaves + lightning arcs in world space.
  */
-export function drawWeakspotGlintWorld(ctx, glintState, time = 0) {
+export function drawWeakspotGlintWorld(ctx, glintState, time = 0, angelsVis = 1.0) {
   if (!ctx || !glintState) return;
 
   // 1. Rippling AoE Shockwave Rings & Jagged Plasma Lightning Arcs
   for (let i = 0; i < glintState.rippleVfx.length; i++) {
     const v = glintState.rippleVfx[i];
-    const alpha = Math.max(0, v.life / Math.max(0.01, v.maxLife));
+    const planeVis = v.plane === 1 ? angelsVis : 1.0;
+    if (planeVis <= 0.005) continue;
+    const alpha = Math.max(0, v.life / Math.max(0.01, v.maxLife)) * planeVis;
     ctx.save();
     if (v.kind === 'ring') {
       ctx.globalAlpha = alpha * 0.85;
@@ -442,6 +444,7 @@ export function drawWeakspotGlintWorld(ctx, glintState, time = 0) {
   // 2. Active Weakspot Glint Star & Contracting Precision Gate
   const act = glintState.active;
   if (!act || !act.target || act.target.hp <= 0) return;
+  if (act.plane === 1 && angelsVis <= 0.005) return;
 
   const gx = act.target.x;
   const gy = act.target.y;

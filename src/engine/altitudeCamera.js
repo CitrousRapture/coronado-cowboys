@@ -256,6 +256,17 @@ export function computeCloudLayerMetrics(altBlend = 1, isSuper = false, isNightO
 }
 
 /**
+ * Computes Angels 20 (Plane 1) visual layer opacity [0..1] from smooth camera altitude:
+ * - 0.0 (completely hidden beneath the cloud deck!) while down at Hard Deck / Flight Deck
+ * - Smoothly crossfades 0 -> 1 as camera climbs through the cloud ceiling [0.24 .. 0.56]
+ * - Always 1.0 during Mach 2+ Super State
+ */
+export function computeAngelsLayerVisibility(camAlt = 1, superActive = false) {
+  if (superActive) return 1.0;
+  return smoothstep(0.24, 0.56, Math.max(0, Math.min(1, Number(camAlt) || 0)));
+}
+
+/**
  * Renders subtle altitude atmospheric grading around the viewport edges:
  * cool ocean-mist depth on Hard Deck vs bright open-sky crispness on Angels 20.
  */
