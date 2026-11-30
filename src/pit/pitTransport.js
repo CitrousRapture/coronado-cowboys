@@ -154,13 +154,15 @@ export function createBroadcastChannelTransport({ roomCode = 'PIT-1', role = 'ho
   };
 }
 
+export const DEFAULT_PIT_SERVER_URL = 'wss://coronado-cowboys-pit-server.onrender.com';
+
 /**
  * Normalizes a user-pasted Pit server URL (e.g. "https://my-app.onrender.com/" or "my-app.onrender.com")
  * into a clean ws:// or wss:// WebSocket endpoint.
  */
 export function normalizePitServerUrl(rawUrl) {
   let s = String(rawUrl || '').trim();
-  if (!s) return 'ws://127.0.0.1:8787';
+  if (!s) return DEFAULT_PIT_SERVER_URL;
   if (/^https:\/\//i.test(s)) s = 'wss://' + s.slice(8);
   else if (/^http:\/\//i.test(s)) s = 'ws://' + s.slice(7);
   else if (!/^wss?:\/\//i.test(s)) {
@@ -183,7 +185,7 @@ export function pitServerHealthUrl(wsUrl) {
  * physics, optional AI bot backfill, Render cold-start wake retries, and HMAC receipts.
  */
 export function createWebSocketRoomTransport({
-  serverUrl = 'ws://127.0.0.1:8787',
+  serverUrl = DEFAULT_PIT_SERVER_URL,
   roomCode = 'ONLINE-1',
   modeId = 'duel_1v1',
   localCard

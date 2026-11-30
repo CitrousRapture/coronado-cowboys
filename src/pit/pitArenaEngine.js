@@ -727,10 +727,26 @@ export function createPitArenaController({
         <div class="space-y-1 mb-3 text-left max-w-sm mx-auto">${rows}</div>
         <div class="flex flex-wrap items-center justify-center gap-2">
           ${lobby.isHost ? `<button type="button" id="pitWsLaunchBtn" class="btn-catapult px-5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-widest cursor-pointer">⚡ LAUNCH NOW (FILL EMPTY SLOTS WITH AI)</button>` : '<span class="font-arcade text-[9px] text-emerald-300">WAITING FOR HOST TO LAUNCH...</span>'}
+          <button type="button" id="pitWsCopyInviteBtn" class="btn-navy px-3 py-2 rounded-lg font-arcade text-[9.5px] font-black text-sky-200 border border-sky-400/50 cursor-pointer">📋 COPY INVITE</button>
           <button type="button" id="pitWaitExitBtn" class="btn-navy px-3 py-2 rounded-lg font-arcade text-[9.5px] font-bold text-slate-300 cursor-pointer">LEAVE</button>
         </div>
       `;
       getEl('pitWsLaunchBtn')?.addEventListener('click', () => transport.requestLaunchMatch(true));
+      getEl('pitWsCopyInviteBtn')?.addEventListener('click', () => {
+        try {
+          const base = `${window.location.origin}${window.location.pathname}`;
+          const qs = new URLSearchParams({ pitServer: transport.serverUrl || '', pitRoom: lobby.roomCode });
+          const link = `${base}?${qs.toString()}`;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(link);
+          }
+          const btn = getEl('pitWsCopyInviteBtn');
+          if (btn) {
+            btn.textContent = '✓ INVITE COPIED!';
+            setTimeout(() => { if (btn) btn.textContent = '📋 COPY INVITE'; }, 1800);
+          }
+        } catch (_) {}
+      });
       getEl('pitWaitExitBtn')?.addEventListener('click', () => closeArenaToHub());
     });
 

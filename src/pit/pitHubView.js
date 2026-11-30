@@ -27,7 +27,7 @@ import {
 } from './dustRoller.js';
 import { getPitModeConfig } from './pitStormSystem.js';
 import { pickAiOpponentCard } from './pitCombatBalance.js';
-import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport, normalizePitServerUrl } from './pitTransport.js';
+import { createLocalAiTransport, createBroadcastChannelTransport, createWebSocketRoomTransport, normalizePitServerUrl, DEFAULT_PIT_SERVER_URL } from './pitTransport.js';
 import { createPitArenaController } from './pitArenaEngine.js';
 
 function escapeHtml(str) {
@@ -621,9 +621,15 @@ export function createPitHubController({
         const qpServer = params.get('pitServer');
         const qpRoom = params.get('pitRoom');
         const savedUrl = localStorage.getItem('cc_pit_server_url');
+        const isHttpsPage = window.location && window.location.protocol === 'https:';
         if (urlInput) {
-          if (qpServer) urlInput.value = normalizePitServerUrl(qpServer);
-          else if (savedUrl) urlInput.value = normalizePitServerUrl(savedUrl);
+          if (qpServer) {
+            urlInput.value = normalizePitServerUrl(qpServer);
+          } else if (savedUrl && !(isHttpsPage && /^ws:\/\/(127\.0\.0\.1|localhost)/i.test(savedUrl))) {
+            urlInput.value = normalizePitServerUrl(savedUrl);
+          } else {
+            urlInput.value = DEFAULT_PIT_SERVER_URL;
+          }
         }
         if (codeInput && qpRoom) {
           codeInput.value = qpRoom.trim().toUpperCase();
@@ -635,7 +641,7 @@ export function createPitHubController({
     function launchOnlineWsRoom(serverUrlOverride = null, roomCodeOverride = null, modeOverride = null) {
       const urlInput = getEl('pitWsServerInput');
       const codeInput = getEl('pitWsRoomInput');
-      const rawUrl = (serverUrlOverride || (urlInput ? urlInput.value : 'ws://127.0.0.1:8787')).trim();
+      const rawUrl = (serverUrlOverride || (urlInput ? urlInput.value : DEFAULT_PIT_SERVER_URL)).trim();
       const serverUrl = normalizePitServerUrl(rawUrl);
       if (urlInput && !serverUrlOverride) urlInput.value = serverUrl;
       try { localStorage.setItem('cc_pit_server_url', serverUrl); } catch (_) {}
