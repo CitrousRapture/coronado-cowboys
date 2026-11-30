@@ -22,6 +22,8 @@ export function createSettingsView({
     screenShake: true,
     haptics: true,
     touchSensitivity: 1.0,
+    keyboardSteerMode: 'cardinal',
+    keyboardYawSens: 1.0,
     graphicsQuality: 'high',
     gamepadAimMode: 'directional'
   };
@@ -35,6 +37,11 @@ export function createSettingsView({
   const GAMEPAD_AIM_DESCRIPTIONS = {
     directional: 'DIRECTIONAL CONE • NO PIPPER',
     pipper: 'FULL LCOS PIPPER • STICK CURSOR'
+  };
+
+  const KB_STEER_DESCRIPTIONS = {
+    cardinal: '8-WAY WASD • DIRECT HEADING',
+    relative: 'A/D BANK YAW • W THRUST • S AIRBRAKE'
   };
 
   let returnFocusEl = null;
@@ -61,6 +68,7 @@ export function createSettingsView({
     setSlider('settingsMusicSlider', 'settingsMusicVal', Math.round(activeSettings.musicVolume * 100), (v) => `${v}%`);
     setSlider('settingsSfxSlider', 'settingsSfxVal', Math.round(activeSettings.sfxVolume * 100), (v) => `${v}%`);
     setSlider('settingsTouchSensSlider', 'settingsTouchSensVal', Math.round(activeSettings.touchSensitivity * 100), (v) => `${(v / 100).toFixed(2)}×`);
+    setSlider('settingsKbYawSensSlider', 'settingsKbYawSensVal', Math.round((activeSettings.keyboardYawSens || 1.0) * 100), (v) => `${(v / 100).toFixed(2)}×`);
 
     const setToggleBtn = (id, isOn, onText = 'ON', offText = 'OFF') => {
       const btn = document.getElementById(id);
@@ -108,6 +116,29 @@ export function createSettingsView({
           ? (modeKey === 'pipper'
               ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
               : 'bg-cyan-500/20 border-cyan-300 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.22)]')
+          : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
+      }`;
+    });
+
+    const curKbMode = activeSettings.keyboardSteerMode === 'relative' ? 'relative' : 'cardinal';
+    const kbDesc = document.getElementById('settingsKbSteerDesc');
+    if (kbDesc) {
+      kbDesc.textContent = KB_STEER_DESCRIPTIONS[curKbMode] || KB_STEER_DESCRIPTIONS.cardinal;
+      kbDesc.className = `text-[8.5px] font-bold text-right ${curKbMode === 'relative' ? 'text-amber-300' : 'text-sky-300'}`;
+    }
+    const kbYawWrap = document.getElementById('settingsKbYawSensWrap');
+    if (kbYawWrap) {
+      kbYawWrap.className = `mt-2 transition-opacity ${curKbMode === 'relative' ? 'opacity-100' : 'opacity-45'}`;
+    }
+    document.querySelectorAll('[data-kb-steer-mode]').forEach((btn) => {
+      const modeKey = btn.getAttribute('data-kb-steer-mode');
+      const isAct = modeKey === curKbMode;
+      btn.setAttribute('aria-pressed', String(isAct));
+      btn.className = `py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight ${
+        isAct
+          ? (modeKey === 'relative'
+              ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
+              : 'bg-sky-500/20 border-sky-300 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.22)]')
           : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
       }`;
     });
@@ -216,6 +247,11 @@ export function createSettingsView({
       persistPartial({ touchSensitivity: v });
     });
 
+    bindSlider('settingsKbYawSensSlider', (pct) => {
+      const v = Math.max(0.4, Math.min(1.8, pct / 100));
+      persistPartial({ keyboardYawSens: v });
+    });
+
     const muteBtn = document.getElementById('settingsMuteToggleBtn');
     if (muteBtn) {
       muteBtn.addEventListener('click', () => {
@@ -264,6 +300,14 @@ export function createSettingsView({
         if (audioFX) audioFX.click();
         const nextMode = btn.getAttribute('data-gamepad-aim-mode') === 'pipper' ? 'pipper' : 'directional';
         persistPartial({ gamepadAimMode: nextMode });
+      });
+    });
+
+    document.querySelectorAll('[data-kb-steer-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (audioFX) audioFX.click();
+        const nextMode = btn.getAttribute('data-kb-steer-mode') === 'relative' ? 'relative' : 'cardinal';
+        persistPartial({ keyboardSteerMode: nextMode });
       });
     });
 

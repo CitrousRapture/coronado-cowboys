@@ -14,9 +14,13 @@ export const ALTITUDE_CAMERA_CFG = Object.freeze({
   hardDeckZoomDesktop: 1.40,
   hardDeckZoomMobile: 1.25,
   angelsZoom: 0.93,
-  afterburnerZoomMultAngels: 0.91,
-  afterburnerZoomMultDeck: 0.95,
-  superZoomMult: 0.80,
+  // Continuous speed-up camera pull-up multipliers (applies to Afterburner, Overdrive, Overcharge, Phase Dash, Cat Boost!)
+  speedPullZoomMultDeckDesktop: 0.78,
+  speedPullZoomMultDeckMobile: 0.82,
+  speedPullZoomMultAngels: 0.87,
+  afterburnerZoomMultAngels: 0.87,
+  afterburnerZoomMultDeck: 0.78,
+  superZoomMult: 0.78,
   angelsSpeedMult: 1.14,
   hardDeckSpeedMult: 0.88,
   finalApproachStartPx: 390,
@@ -24,7 +28,7 @@ export const ALTITUDE_CAMERA_CFG = Object.freeze({
   catClimbDelaySec: 0.46,
   camAltLerpRate: 4.1,
   deckWeightLerpRate: 4.6,
-  zoomLerpRate: 4.0,
+  zoomLerpRate: 4.2,
   cloudPunchDecayRate: 2.6
 });
 
@@ -81,12 +85,15 @@ export function computeFlightDeckProximity({
 
 /**
  * Computes the desired dynamic zoom multiplier on top of baseCamZoom.
+ * Pulls camera UP/OUT on ANY speed-up action (Afterburner, Overdrive, Overcharge,
+ * Relic Phase Dash, Cat Boost), even at Hard Deck level, for smooth high-speed maneuvering.
  */
 export function computeTargetCameraZoomMult({
   camAlt = 1,
   deckWeight = 0,
   catRpm = 0,
   abActive = false,
+  speedBoostMult = 1.0,
   superActive = false,
   isMobile = false
 } = {}) {
@@ -100,21 +107,29 @@ export function computeTargetCameraZoomMult({
   const withDeckZoom = baseAltZoom + (flightDeckZoom - baseAltZoom) * clampedDeck;
   const rpmTension = clampedDeck > 0.9 ? Math.max(0, Math.min(1, Number(catRpm) || 0)) * ALTITUDE_CAMERA_CFG.catRpmTensionZoomBonus : 0;
 
-  if (!abActive || clampedDeck > 0.5) return withDeckZoom + rpmTension;
-  const abMult = ALTITUDE_CAMERA_CFG.afterburnerZoomMultDeck
-    + (ALTITUDE_CAMERA_CFG.afterburnerZoomMultAngels - ALTITUDE_CAMERA_CFG.afterburnerZoomMultDeck) * clampedAlt;
-  return (withDeckZoom + rpmTension) * abMult;
+  // Compute continuous speed-up pull-up factor [0..1] across Afterburner + all temporary speed buffs
+  const effectiveBoost = Math.max(abActive ? 1.85 : 1.0, Number(speedBoostMult) || 1.0);
+  const speedPullT = Math.max(0, Math.min(1, (effectiveBoost - 1.05) / 0.80));
+  if (speedPullT <= 0.001 || clampedDeck > 0.85) return withDeckZoom + rpmTension;
+
+  const maxPullDeck = isMobile ? ALTITUDE_CAMERA_CFG.speedPullZoomMultDeckMobile : ALTITUDE_CAMERA_CFG.speedPullZoomMultDeckDesktop;
+  const maxPullMult = maxPullDeck + (ALTITUDE_CAMERA_CFG.speedPullZoomMultAngels - maxPullDeck) * clampedAlt;
+  // Attenuate slightly if still coming off the carrier bow so deck launch stays smooth
+  const pullBlend = speedPullT * (1 - clampedDeck * 0.65);
+  const speedZoomMult = 1.0 + (maxPullMult - 1.0) * pullBlend;
+  return (withDeckZoom + rpmTension) * speedZoomMult;
 }
 
 /**
  * Advances smooth altitude camera follow, Flight Deck close-up zoom,
- * dynamic speed zoom, and volumetric cloud-punch veil.
+ * continuous speed-up pullback, and volumetric cloud-punch veil.
  */
 export function stepAltitudeCameraState(camState, dt, {
   targetPlane = 1,
   deckWeightTarget = 0,
   catRpm = 0,
   abActive = false,
+  speedBoostMult = 1.0,
   superActive = false,
   isMobile = false,
   isFlightActive = true
@@ -155,6 +170,7 @@ export function stepAltitudeCameraState(camState, dt, {
         deckWeight: camState.deckWeight,
         catRpm,
         abActive,
+        speedBoostMult,
         superActive,
         isMobile
       })

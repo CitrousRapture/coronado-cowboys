@@ -1683,6 +1683,24 @@
             </div>
           </div>
 
+          <div class="pt-2 border-t border-slate-700/60">
+            <div class="flex items-center justify-between gap-2 font-arcade text-[10px] text-slate-200 mb-1.5">
+              <span>KEYBOARD STEERING</span>
+              <span id="settingsKbSteerDesc" class="text-[8.5px] text-sky-300 font-bold text-right">8-WAY WASD • DIRECT HEADING</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Keyboard steering mode">
+              <button type="button" data-kb-steer-mode="cardinal" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">CARDINAL (8-WAY)</button>
+              <button type="button" data-kb-steer-mode="relative" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">RELATIVE (YAW)</button>
+            </div>
+            <div id="settingsKbYawSensWrap" class="mt-2">
+              <div class="flex items-center justify-between font-arcade text-[9.5px] text-slate-300 mb-1">
+                <span>RELATIVE YAW SENSITIVITY</span>
+                <span id="settingsKbYawSensVal" class="text-amber-300 tabular-nums font-bold">1.00×</span>
+              </div>
+              <input id="settingsKbYawSensSlider" type="range" min="40" max="180" step="5" value="100" class="cockpit-slider w-full" />
+            </div>
+          </div>
+
           <div class="pt-1 border-t border-slate-700/60">
             <div class="flex items-center justify-between font-arcade text-[10px] text-slate-200 mb-1">
               <span>TOUCH STICK SENSITIVITY</span>

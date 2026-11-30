@@ -48,6 +48,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   screenShake: true,
   haptics: true,
   touchSensitivity: 1.0,
+  keyboardSteerMode: 'cardinal',
+  keyboardYawSens: 1.0,
   graphicsQuality: 'high',
   gamepadAimMode: 'directional'
 });
@@ -61,6 +63,11 @@ function clampUnit(val, fallback) {
 export function normalizeSettings(raw) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const sens = Number(src.touchSensitivity);
+  const yawSens = Number(src.keyboardYawSens);
+  const rawKbMode = typeof src.keyboardSteerMode === 'string' ? src.keyboardSteerMode.toLowerCase() : '';
+  const keyboardSteerMode = (rawKbMode === 'relative' || rawKbMode === 'cardinal')
+    ? rawKbMode
+    : DEFAULT_SETTINGS.keyboardSteerMode;
   const rawQuality = typeof src.graphicsQuality === 'string' ? src.graphicsQuality.toLowerCase() : '';
   const graphicsQuality = Object.prototype.hasOwnProperty.call(GRAPHICS_QUALITY_PRESETS, rawQuality)
     ? rawQuality
@@ -79,6 +86,8 @@ export function normalizeSettings(raw) {
     screenShake: typeof src.screenShake === 'boolean' ? src.screenShake : DEFAULT_SETTINGS.screenShake,
     haptics: typeof src.haptics === 'boolean' ? src.haptics : DEFAULT_SETTINGS.haptics,
     touchSensitivity: Number.isFinite(sens) ? Math.max(0.5, Math.min(2.0, sens)) : DEFAULT_SETTINGS.touchSensitivity,
+    keyboardSteerMode,
+    keyboardYawSens: Number.isFinite(yawSens) ? Math.max(0.4, Math.min(1.8, yawSens)) : DEFAULT_SETTINGS.keyboardYawSens,
     graphicsQuality,
     gamepadAimMode
   };

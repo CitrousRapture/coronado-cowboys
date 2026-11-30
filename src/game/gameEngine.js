@@ -173,6 +173,7 @@ import {
   drawAltitudeAtmosphereGrade,
   drawCloudPunchVeil
 } from "../engine/altitudeCamera.js";
+import { stepRelativeKeyboardSteering } from "../engine/keyboardSteering.js";
 import {
   THEATER_PALETTES,
   MAPS,
@@ -7341,7 +7342,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.abFuel = Math.min(100, p.abFuel + rechargeRate * (_abSyn ? _abSyn.abCharge : 1) * _ptMov.abChargeMult * (hasRelicOpt('missile_barrage') ? 1.35 : 1.0) * dt);
           }
 
-          if (p.superActive && _ac.reversesControls) {
+          const _gpStickActive = gpFrame.connected && (Math.abs(gpFrame.moveX) > 0.001 || Math.abs(gpFrame.moveY) > 0.001);
+          const _kbLeft = Boolean(keys['ArrowLeft'] || keys['KeyA']);
+          const _kbRight = Boolean(keys['ArrowRight'] || keys['KeyD']);
+          const _kbUp = Boolean(keys['ArrowUp'] || keys['KeyW']);
+          const _kbDown = Boolean(keys['ArrowDown'] || keys['KeyS']);
+          const _kbAny = _kbLeft || _kbRight || _kbUp || _kbDown;
+          const _useRelativeKb = Boolean(
+            runtimeSettings &&
+            runtimeSettings.keyboardSteerMode === 'relative' &&
+            !pointer.active &&
+            !_gpStickActive &&
+            (mobileAutopilotMode === 0 || _kbAny)
+          );
+
+          if (p.superActive && _ac.reversesControls && !_useRelativeKb) {
             // F-14A Inverted Mode reverses flight controls!
             ix = -ix;
             iy = -iy;
@@ -7355,8 +7370,37 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.heading += dt * 7.8;
             p.bank = 0;
             p._moveMult = 0.0;
+          } else if (_useRelativeKb) {
+            // Relative Keyboard Flight: A/D smooth bank & yaw (with sensitivity slider), W military thrust, S approach airbrake!
+            const _cmMov = p.cardMods || null;
+            const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
+            const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
+            const rel = stepRelativeKeyboardSteering({
+              heading: p.heading,
+              bank: p.bank,
+              yawHoldTime: p._kbYawHold || 0,
+              left: _kbLeft,
+              right: _kbRight,
+              up: _kbUp,
+              down: _kbDown,
+              abActive: p.abActive,
+              inverted: Boolean(p.superActive && _ac.reversesControls),
+              yawSens: runtimeSettings.keyboardYawSens,
+              turnMult: (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0)),
+              baseSpeed: speed * altSpdMult,
+              abMult: abSpd,
+              abFuelMult: _ac.abFuelMult || 1.0,
+              dt
+            });
+            p.heading = rel.heading;
+            p.bank = rel.bank;
+            p._kbYawHold = rel.yawHoldTime;
+            p.x += rel.dx;
+            p.y += rel.dy;
+            p._moveMult = rel.moveMult;
           } else if (ix !== 0 || iy !== 0) {
             // Active steering: bank smoothly toward input & fly at full combat airspeed!
+            p._kbYawHold = 0;
             const targetAngle = Math.atan2(iy, ix);
             let diff = targetAngle - p.heading;
             while (diff > Math.PI) diff -= Math.PI * 2;
@@ -7374,6 +7418,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.78 * (_ac.abFuelMult || 1.0));
           } else {
             // Fighter Jet Physics: Always cruising forward smoothly along current heading!
+            p._kbYawHold = 0;
             const _cmMov = p.cardMods || null;
             const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
             const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
@@ -7540,6 +7585,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         const _distBasePx = Math.hypot(p.x, p.y);
+        const _activeSpeedBoostMult =
+          (p.abActive ? ((_ac.abMult || 1.85) * (1 + ((p.cardMods && p.cardMods.abSpeedBonus) || 0))) : 1.0) *
+          _ovSpd *
+          (state.catBoostMult || 1.0) *
+          (_rfxSpd && _rfxSpd.phaseDashTimer > 0 ? 1.55 : 1.0) *
+          (_rfxSpd && _rfxSpd.evadeSpeedTimer > 0 ? 1.30 : 1.0);
         const _deckWeightTarget = computeFlightDeckProximity({
           mode: state.mode,
           canLand: canLandAtBase(p),
@@ -7547,7 +7598,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           trapGrace: state.trapGrace,
           allBossesCleared: state.allBossesCleared,
           bossLockout: Boolean(state._hasActiveBoss),
-          abActive: p.abActive,
+          abActive: p.abActive || _activeSpeedBoostMult > 1.20,
           catClimbTimer: state.catClimbTimer || 0
         });
         // On Sortie 1 (before Altitude Swap is unlocked), ease plane onto Hard Deck during close final approach!
@@ -7561,6 +7612,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           deckWeightTarget: _deckWeightTarget,
           catRpm: 0,
           abActive: p.abActive,
+          speedBoostMult: _activeSpeedBoostMult,
           superActive: p.superActive,
           isMobile: isMobileTouchViewport(),
           isFlightActive: state.mode === 'playing'

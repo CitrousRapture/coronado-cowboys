@@ -22,6 +22,11 @@ import {
   resolvePinkSlipVictory,
   resolvePinkSlipDefeat
 } from './cardVault.js';
+import {
+  computeRelativePitInputVector,
+  clampKeyboardYawSens,
+  normalizeKeyboardSteerMode
+} from '../engine/keyboardSteering.js';
 
 export { createPitMatchState, stepPitMatch };
 
@@ -434,17 +439,31 @@ export function createPitArenaController({
 
   const getEl = (id) => document.getElementById(id);
 
-  function readTouchSensitivity() {
+  function readFlightControlSettings() {
+    const out = {
+      touchSensitivity: 1.0,
+      keyboardSteerMode: 'cardinal',
+      keyboardYawSens: 1.0
+    };
     try {
-      const raw = localStorage.getItem('cc_settings_v1');
+      const raw = localStorage.getItem('coronado_cowboys_settings_v3') || localStorage.getItem('cc_settings_v1');
       if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed.touchSensitivity === 'number') {
-          return Math.max(0.5, Math.min(2.0, parsed.touchSensitivity));
+        const envelope = JSON.parse(raw);
+        const parsed = (envelope && typeof envelope === 'object' && envelope.payload && typeof envelope.payload === 'object')
+          ? envelope.payload
+          : ((envelope && typeof envelope === 'object' && envelope.data && typeof envelope.data === 'object')
+              ? envelope.data
+              : envelope);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.touchSensitivity === 'number') {
+            out.touchSensitivity = Math.max(0.5, Math.min(2.0, parsed.touchSensitivity));
+          }
+          out.keyboardSteerMode = normalizeKeyboardSteerMode(parsed.keyboardSteerMode);
+          out.keyboardYawSens = clampKeyboardYawSens(parsed.keyboardYawSens);
         }
       }
     } catch (_) {}
-    return 1.0;
+    return out;
   }
 
   function resetTouchControls() {
@@ -554,14 +573,33 @@ export function createPitArenaController({
   }
 
   function sampleLocalInput() {
+    const { touchSensitivity, keyboardSteerMode, keyboardYawSens } = readFlightControlSettings();
+    const kbUp = Boolean(keys.KeyW || keys.ArrowUp);
+    const kbDown = Boolean(keys.KeyS || keys.ArrowDown);
+    const kbLeft = Boolean(keys.KeyA || keys.ArrowLeft);
+    const kbRight = Boolean(keys.KeyD || keys.ArrowRight);
+
     let ix = 0;
     let iy = 0;
-    if (keys.KeyW || keys.ArrowUp) iy -= 1;
-    if (keys.KeyS || keys.ArrowDown) iy += 1;
-    if (keys.KeyA || keys.ArrowLeft) ix -= 1;
-    if (keys.KeyD || keys.ArrowRight) ix += 1;
-    const m = Math.hypot(ix, iy);
-    if (m > 1) { ix /= m; iy /= m; }
+    const me = activeMatch && activeMatch.fighters && activeMatch.fighters[localId];
+    if (keyboardSteerMode === 'relative' && !touchStick.active && me && Number.isFinite(me.heading)) {
+      const vec = computeRelativePitInputVector(me.heading, {
+        left: kbLeft,
+        right: kbRight,
+        up: kbUp,
+        down: kbDown,
+        yawSens: keyboardYawSens
+      });
+      ix = vec.ix;
+      iy = vec.iy;
+    } else {
+      if (kbUp) iy -= 1;
+      if (kbDown) iy += 1;
+      if (kbLeft) ix -= 1;
+      if (kbRight) ix += 1;
+      const m = Math.hypot(ix, iy);
+      if (m > 1) { ix /= m; iy /= m; }
+    }
 
     if (ix === 0 && iy === 0 && touchStick.active) {
       const vec = computePitTouchStickVector(
@@ -569,7 +607,7 @@ export function createPitArenaController({
         touchStick.startY,
         touchStick.x,
         touchStick.y,
-        { maxRadius: 46, deadzone: 6, sensitivity: readTouchSensitivity() }
+        { maxRadius: 46, deadzone: 6, sensitivity: touchSensitivity }
       );
       ix = vec.ix;
       iy = vec.iy;
