@@ -25,6 +25,9 @@ import {
   PITY_THRESHOLD_ROLLS,
   executeDustForgeRoll
 } from './dustRoller.js';
+import { pickAiOpponentCard } from './pitCombatBalance.js';
+import { createLocalAiTransport, createBroadcastChannelTransport } from './pitTransport.js';
+import { createPitArenaController } from './pitArenaEngine.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -557,13 +560,46 @@ export function createPitHubController({
     const spinBtn = getEl('pitForgeSpinBtn');
     if (spinBtn) spinBtn.addEventListener('click', () => runDustForgeSpin());
 
-    const arenaPreviewBtn = getEl('pitLaunchArenaBtn');
-    if (arenaPreviewBtn) {
-      arenaPreviewBtn.addEventListener('click', () => {
-        if (audio && audio.click) audio.click();
-        if (onLaunchArenaPreview) onLaunchArenaPreview(getActiveDuelCard(vault));
-      });
+    const arenaCtrl = createPitArenaController({
+      getVault: () => vault,
+      saveVault: (v) => { vault = v; persist(); },
+      audio,
+      onReturnToHub: () => openPitHub('binder')
+    });
+
+    function launchAiDuel(tierOverride = null) {
+      const sel = getEl('pitAiTierSelect');
+      const tier = tierOverride || (sel ? sel.value : 'match');
+      const localCard = getActiveDuelCard(vault);
+      const oppCard = pickAiOpponentCard(tier, localCard);
+      const transport = createLocalAiTransport(oppCard);
+      getEl('pitHubOverlay')?.classList.add('hidden');
+      getEl('pitHubOverlay')?.classList.remove('flex');
+      arenaCtrl.startMatch({ localCard, transport });
     }
+
+    function launchTwoTabRoom(role = 'host', codeOverride = null) {
+      const codeInput = getEl('pitRoomCodeInput');
+      const roomCode = codeOverride || (codeInput ? codeInput.value : 'PIT-1');
+      const localCard = getActiveDuelCard(vault);
+      const transport = createBroadcastChannelTransport({ roomCode, role, localCard });
+      getEl('pitHubOverlay')?.classList.add('hidden');
+      getEl('pitHubOverlay')?.classList.remove('flex');
+      arenaCtrl.startMatch({ localCard, transport });
+    }
+
+    getEl('pitLaunchAiDuelBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      launchAiDuel();
+    });
+    getEl('pitHostRoomBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      launchTwoTabRoom('host');
+    });
+    getEl('pitJoinRoomBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      launchTwoTabRoom('guest');
+    });
 
     const mintInput = getEl('pitMintNameInput');
     if (mintInput) mintInput.addEventListener('input', () => renderMintPreview());
@@ -595,9 +631,11 @@ export function createPitHubController({
         openPitHub('binder');
       });
     }
+
+    return { arenaCtrl, launchAiDuel, launchTwoTabRoom };
   }
 
-  bindDomEvents();
+  const arenaBindings = bindDomEvents();
 
   return {
     getVault: () => vault,
@@ -606,6 +644,13 @@ export function createPitHubController({
     openMintModal,
     closeMintModal,
     runDustForgeSpin,
+    launchAiDuel: arenaBindings.launchAiDuel,
+    launchTwoTabRoom: arenaBindings.launchTwoTabRoom,
+    getArenaMatch: () => arenaBindings.arenaCtrl.getActiveMatch(),
+    debugTriggerVictory: (tier = 'mythic') => {
+      const oppCard = pickAiOpponentCard(tier, getActiveDuelCard(vault));
+      arenaBindings.arenaCtrl.debugTriggerVictory(oppCard);
+    },
     renderAll
   };
 }

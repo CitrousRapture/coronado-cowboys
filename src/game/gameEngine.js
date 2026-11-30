@@ -12777,7 +12777,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function hideAllMajorOverlays() {
-        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','pitHubOverlay','pitMintOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
+        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','pitHubOverlay','pitMintOverlay','pitArenaOverlay','pitPostMatchOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
           const el = document.getElementById(id);
           if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
         });
@@ -17421,6 +17421,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         openPitHub: (tab = 'binder') => openPitHub(tab),
         openPitMintPreview: (snap = null) => openPitMintModal(snap),
         getPitVault: () => (pitHub ? pitHub.getVault() : null),
+        launchPitDuel: (tier = 'match') => pitHub && pitHub.launchAiDuel(tier),
+        getPitArenaMatch: () => (pitHub ? pitHub.getArenaMatch() : null),
+        debugPitVictory: (tier = 'mythic') => pitHub && pitHub.debugTriggerVictory(tier),
         unlockSessionSystems: (includeBallistic = true) => {
           sessionUnlocks.altitude = true;
           sessionUnlocks.missiles = true;
