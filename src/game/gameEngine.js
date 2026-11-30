@@ -1439,6 +1439,43 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return !p.superActive && (p.plane === 0 || !sessionUnlocks.altitude);
       }
 
+      function checkZone1MunitionsUnlock({ announce = false } = {}) {
+        const stAir = !!(state && state.bossDefeatedStages && state.bossDefeatedStages[1]);
+        const stSurf = !!(state && state.surfaceBossDefeatedStages && state.surfaceBossDefeatedStages[1]);
+        const sv = profile && profile.missionSave;
+        const svAir = !!(sv && sv.bossDefeatedStages && sv.bossDefeatedStages[1]);
+        const svSurf = !!(sv && sv.surfaceBossDefeatedStages && sv.surfaceBossDefeatedStages[1]);
+        const z1BothCleared = (stAir && stSurf) || (svAir && svSurf);
+        if (!z1BothCleared) return false;
+
+        const firstMissileUnlock = !profile.missilesTreeUnlocked;
+        const wasSessionLocked = !sessionUnlocks.missiles;
+        profile.missilesTreeUnlocked = true;
+        sessionUnlocks.missiles = true;
+        if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
+          profile.freeMissilePick = true;
+        }
+        if (firstMissileUnlock || wasSessionLocked) {
+          saveProfile();
+          if (typeof syncUnlockHud === 'function') syncUnlockHud();
+        }
+        if (announce) {
+          if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
+            showBanner('★ MUNITIONS TREE UNLOCKED! RTB TO USS ENTERPRISE FOR YOUR FREE MUNITIONS FIT! ★', 'border-amber-300 text-amber-200');
+            queueInstructorNote(
+              'hollywood',
+              'UHF 255.4 • LCDR "JESTER" • WEAPONS',
+              `"Zone 1 threats neutralized! Command just authorized your wing pylons. The Munitions Tree is open, return to USS Enterprise to fit your first munitions system FREE OF CHARGE!"`,
+              '★ RTB TO BASE: CLAIM FREE MUNITIONS TREE UPGRADE ★',
+              true
+            );
+          } else {
+            queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" • TOPGUN CO', `"Zone 1 bosses cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
+          }
+        }
+        return true;
+      }
+
       const HUD_DOM = {
         bankSummary: document.getElementById('bankSummary'),
         holdRow: document.getElementById('holdRow'),
@@ -2478,6 +2515,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const tree = AIRCRAFT_TREES[ac.id] || AIRCRAFT_TREES.f14;
         const owned = getAircraftTreeOwned(ac.id);
         const recs = [];
+        checkZone1MunitionsUnlock({ announce: false });
         const freeMslAvail = !!(profile.freeMissilePick || (profile.freeMissilePickByAc && profile.freeMissilePickByAc[ac.id])) && !hasFittedMissileTree(ac.id);
         const missilesOpen = !!(profile.missilesTreeUnlocked || sessionUnlocks.missiles);
 
@@ -3043,6 +3081,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const ac = getSelectedAircraftCfg();
         const tree = AIRCRAFT_TREES[ac.id] || AIRCRAFT_TREES.f14;
         const owned = getAircraftTreeOwned(ac.id);
+        checkZone1MunitionsUnlock({ announce: false });
         const missilesOpen = !!(profile.missilesTreeUnlocked || sessionUnlocks.missiles);
         const acFreeFlag = ac.id === 'f18'
           ? !!(profile.freeMissilePickByAc && profile.freeMissilePickByAc.f18)
@@ -3870,6 +3909,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           '★ UNLOCKED: HARD DECK / ALTITUDE SWAP (E / ALT BTN) ★',
           true
         );
+        checkZone1MunitionsUnlock({ announce: true });
       }
 
       function applyDamageToSokolAt(sokol, dmg, hitX, hitY, hitRadius = 18, hitKind = 'gun', explicitTurret = null) {
@@ -4009,6 +4049,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
         showBanner('★ P-1141 SOKOL SUNK • RASPUTIN EXORCISED! ★', 'border-emerald-400 text-emerald-200');
+        checkZone1MunitionsUnlock({ announce: true });
         const clearedCount = [1, 2, 3, 4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
         if (clearedCount >= 8 && !state.allBossesCleared) {
           state.allBossesCleared = true;
@@ -5445,25 +5486,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (!state.enemies.some(en => en !== e && en.type === 'boss' && en.hp > 0)) {
             AudioFX.playTrack(getCurrentMap().theme, false, null);
           }
-          if (e.isSurface && e.bossStageLvl === 1) {
-            const firstMissileUnlock = !profile.missilesTreeUnlocked;
-            profile.missilesTreeUnlocked = true;
-            sessionUnlocks.missiles = true;
-            syncUnlockHud();
-            if (firstMissileUnlock && !hasFittedMissileTree('f14')) {
-              profile.freeMissilePick = true;
-              saveProfile();
-              showBanner('★ MUNITIONS TREE UNLOCKED! RTB TO USS ENTERPRISE FOR YOUR FREE MUNITIONS FIT! ★', 'border-amber-300 text-amber-200');
-              queueInstructorNote(
-                'hollywood',
-                'UHF 255.4 • LCDR "JESTER" • WEAPONS',
-                `"Surface threat neutralized! Command just authorized your wing pylons. The Munitions Tree is open, return to USS Enterprise to fit your first munitions system FREE OF CHARGE!"`,
-                '★ RTB TO BASE: CLAIM FREE MUNITIONS TREE UPGRADE ★',
-                true
-              );
-            } else {
-              queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" • TOPGUN CO', `"Zone 1 surface threat cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
-            }
+          if (e.bossStageLvl === 1) {
+            checkZone1MunitionsUnlock({ announce: true });
           } else if (!e.isSurface && e.bossStageLvl === 2) {
             queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" • WEAPONS', `"Foxbat's down! Good tone with those munitions. Push past 36 NM into the Danger Zone, stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
           } else if (!e.isSurface && e.bossStageLvl === 3) {
@@ -5643,9 +5667,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               if (tier.ring) spawnRing(p.x, p.y, tier.ring, 14, 115, p.plane);
               if (mk.count >= 3) AudioFX.coinLoot(mk.count >= 5);
               addFloatingText(e.x, e.y - 34, `${mk.count}× ${tier.label} +${tier.cr} CR`, tier.color, mk.count >= 5 ? 13 : 11);
-              if (mk.count >= 5) {
-                showBanner(`★ ${mk.count}× ${tier.label} (+${Math.round((tier.mult - 1) * 100)}% PTS/XP • +${tier.cr} CR${tier.ab ? ` • +${tier.ab}% AB` : ''}) ★`, 'border-amber-400 text-amber-200');
-              }
             }
           }
         }
