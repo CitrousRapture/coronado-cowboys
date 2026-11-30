@@ -171,3 +171,47 @@ test('4-Jet Scramble (ffa_4) lets 3 human testers launch a pure Humans-Only lobb
     await srv.close();
   }
 });
+
+test('Chained pink-slip elimination passes all held cards to each killer until final winner holds every card', () => {
+  const entries = [1, 2, 3, 4].map((n) => ({
+    id: `p${n}`,
+    card: { ...sampleCard(n + 2), id: `card_p${n}`, callsign: `ACE${n}` },
+    isAi: false
+  }));
+  const match = createPitMatchState({ modeId: 'ffa_4', entries, rng: () => 0.4 });
+  for (const id of match.playerOrder) {
+    match.fighters[id].invuln = 0;
+    match.fighters[id].x = 5000 + Number(id.slice(1)) * 1000;
+    match.fighters[id].y = 0;
+  }
+
+  // Step 1: p2 splashes p3 -> p2 holds p3's card
+  match.fighters.p2.x = 0; match.fighters.p2.y = 0; match.fighters.p2.gunCd = 0;
+  match.fighters.p3.x = 90; match.fighters.p3.y = 0; match.fighters.p3.hp = 1;
+  stepPitMatch(match, {}, 0.04, {}, () => 0.4);
+  assert.equal(match.fighters.p3.hp, 0);
+  assert.equal(match.fighters.p2.collectedCards.length, 1);
+  assert.equal(match.fighters.p2.collectedCards[0].id, 'card_p3');
+  assert.equal(match.status, 'active');
+
+  // Step 2: p1 splashes p4 -> p1 holds p4's card
+  match.fighters.p2.x = 3000; match.fighters.p2.y = 3000;
+  match.fighters.p1.x = 0; match.fighters.p1.y = 0; match.fighters.p1.gunCd = 0;
+  match.fighters.p4.x = 90; match.fighters.p4.y = 0; match.fighters.p4.hp = 1;
+  stepPitMatch(match, {}, 0.04, {}, () => 0.4);
+  assert.equal(match.fighters.p4.hp, 0);
+  assert.equal(match.fighters.p1.collectedCards.length, 1);
+  assert.equal(match.fighters.p1.collectedCards[0].id, 'card_p4');
+  assert.equal(match.status, 'active');
+
+  // Step 3: p1 splashes p2 -> p1 inherits p2's card AND p3's card, winning all 3!
+  match.fighters.p1.gunCd = 0;
+  match.fighters.p2.x = 90; match.fighters.p2.y = 0; match.fighters.p2.hp = 1;
+  stepPitMatch(match, {}, 0.04, {}, () => 0.4);
+  assert.equal(match.status, 'finished');
+  assert.equal(match.winnerId, 'p1');
+  assert.equal(match.fighters.p2.collectedCards.length, 0);
+  assert.equal(match.winnerSpoilsCards.length, 3);
+  const ids = match.winnerSpoilsCards.map((c) => c.id).sort();
+  assert.deepEqual(ids, ['card_p2', 'card_p3', 'card_p4']);
+});

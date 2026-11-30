@@ -88,7 +88,9 @@ export function createArenaFighter(id, card, carrier, { team = null, isAi = fals
     gunCritChance: Math.min(0.55, 0.08 + (m.gunCritChance || 0)),
     damageDealt: 0,
     hitsLanded: 0,
-    kills: 0
+    kills: 0,
+    collectedCards: [],
+    lastDamagedById: null
   };
 }
 

@@ -78,7 +78,9 @@ export function createPitMatchState({ modeId = 'duel_1v1', entries = null, p1Car
     carriers,
     fighters,
     playerOrder: playerIds,
-    defeatedCards: [], // Ordered list of splashed non-local cards for multi-jet Spoils!
+    defeatedCards: [], // Chronological log of eliminated cards
+    stormPot: [], // Unclaimed cards from pure storm deaths, swept by final winner
+    winnerSpoilsCards: [], // Final full pot held by the match winner
     killFeed: [],
     projectiles: [],
     tracers: [],
@@ -124,6 +126,38 @@ function pushSparks(state, x, y, color, count = 8, speed = 150) {
   }
 }
 
+function finalizeWinnerSpoilsPot(state) {
+  const collected = [];
+  const seen = new Set();
+  const addCard = (c) => {
+    if (!c) return;
+    const key = c.id || `${c.title}_${collected.length}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    collected.push(c);
+  };
+
+  if (state.teamBased && state.winnerTeam && state.winnerTeam !== 'draw') {
+    for (const pid of state.playerOrder) {
+      const f = state.fighters[pid];
+      if (f && f.team === state.winnerTeam) {
+        for (const c of f.collectedCards || []) addCard(c);
+      }
+    }
+  } else if (state.winnerId && state.fighters[state.winnerId]) {
+    const winF = state.fighters[state.winnerId];
+    for (const c of winF.collectedCards || []) addCard(c);
+  }
+  for (const c of state.stormPot || []) addCard(c);
+  // Guarantee every non-winner defeated card is accounted for in the final pot
+  const winF = state.winnerId ? state.fighters[state.winnerId] : null;
+  const winCardId = winF && winF.card ? winF.card.id : null;
+  for (const d of state.defeatedCards || []) {
+    if (d && d.card && d.card.id !== winCardId) addCard(d.card);
+  }
+  state.winnerSpoilsCards = collected;
+}
+
 function checkMatchVictory(state, lastKillerId, lastVictimId, hooks = {}) {
   const all = state.playerOrder.map((id) => state.fighters[id]).filter(Boolean);
   const alive = all.filter((f) => f.hp > 0);
@@ -139,6 +173,7 @@ function checkMatchVictory(state, lastKillerId, lastVictimId, hooks = {}) {
       state.winnerId = mvp ? mvp.id : lastKillerId;
       state.loserId = lastVictimId;
       state.endReason = 'team_wipe';
+      finalizeWinnerSpoilsPot(state);
       if (hooks.onSplash) hooks.onSplash(state.winnerId, state.loserId);
     }
     return;
@@ -149,6 +184,7 @@ function checkMatchVictory(state, lastKillerId, lastVictimId, hooks = {}) {
     state.winnerId = alive[0] ? alive[0].id : lastKillerId;
     state.loserId = lastVictimId;
     state.endReason = alive.length === 1 ? 'last_standing' : 'mutual';
+    finalizeWinnerSpoilsPot(state);
     if (hooks.onSplash) hooks.onSplash(state.winnerId, state.loserId);
   }
 }
@@ -161,6 +197,7 @@ function applyArenaDamage(state, attacker, victim, rawDmg, hitKind = 'gun', hook
   victim.hp = Math.max(0, victim.hp - mitigated);
   victim.hitFlash = 0.12;
   if (attacker) {
+    victim.lastDamagedById = attacker.id;
     attacker.damageDealt = (attacker.damageDealt || 0) + mitigated;
     attacker.hitsLanded = (attacker.hitsLanded || 0) + 1;
   }
@@ -173,22 +210,57 @@ function applyArenaDamage(state, attacker, victim, rawDmg, hitKind = 'gun', hook
     pushSparks(state, victim.x, victim.y, '#f97316', 24, 230);
     pushSparks(state, victim.x, victim.y, '#fde047', 14, 180);
 
+    // Pass victim's staked card + EVERY card they had collected so far to their killer!
+    const droppedPot = [];
+    if (victim.card) droppedPot.push(victim.card);
+    if (Array.isArray(victim.collectedCards) && victim.collectedCards.length > 0) {
+      droppedPot.push(...victim.collectedCards);
+    }
+    victim.collectedCards = [];
+
+    let collector = attacker && attacker.hp > 0 ? attacker : null;
+    if (!collector && victim.lastDamagedById) {
+      const lastHit = state.fighters[victim.lastDamagedById];
+      if (lastHit && lastHit.hp > 0 && lastHit.id !== victim.id) {
+        collector = lastHit;
+      }
+    }
+
+    if (collector) {
+      if (!Array.isArray(collector.collectedCards)) collector.collectedCards = [];
+      collector.collectedCards.push(...droppedPot);
+      if (droppedPot.length > 0) {
+        pushFloat(
+          state,
+          collector.x,
+          collector.y - 34,
+          droppedPot.length > 1 ? `★ +${droppedPot.length} CARDS!` : '★ +1 CARD!',
+          '#fde047',
+          12
+        );
+      }
+    } else if (droppedPot.length > 0) {
+      if (!Array.isArray(state.stormPot)) state.stormPot = [];
+      state.stormPot.push(...droppedPot);
+    }
+
     // Record trophy card + kill feed
     if (victim.card) {
       state.defeatedCards.push({
         ownerId: victim.id,
-        killerId: attacker ? attacker.id : null,
+        killerId: collector ? collector.id : null,
         card: victim.card
       });
     }
-    const feedLine = attacker
-      ? `${attacker.callsign} ✈ SPLASHED ${victim.callsign}`
-      : `☠ STORM CLAIMED ${victim.callsign}`;
-    state.killFeed.unshift({ text: feedLine, color: attacker && attacker.team === 'blue' ? '#7dd3fc' : '#fde047', t: state.elapsed });
+    const potTag = droppedPot.length > 1 ? ` (+${droppedPot.length} CARDS!)` : (droppedPot.length === 1 ? ' (+1 CARD)' : '');
+    const feedLine = collector
+      ? `${collector.callsign} ✈ SPLASHED ${victim.callsign}${potTag}`
+      : `☠ STORM CLAIMED ${victim.callsign}${potTag}`;
+    state.killFeed.unshift({ text: feedLine, color: collector && collector.team === 'blue' ? '#7dd3fc' : '#fde047', t: state.elapsed });
     if (state.killFeed.length > 5) state.killFeed.pop();
 
-    if (hooks.onKill) hooks.onKill(attacker, victim);
-    checkMatchVictory(state, attacker ? attacker.id : null, victim.id, hooks);
+    if (hooks.onKill) hooks.onKill(collector, victim);
+    checkMatchVictory(state, collector ? collector.id : null, victim.id, hooks);
   }
   return mitigated;
 }

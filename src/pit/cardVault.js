@@ -126,11 +126,13 @@ export function crushCardInPitVault(vault, cardId) {
  * Resolves a pink-slip match outcome on the winner's vault: either claims the
  * opponent's card into the binder or crushes it directly into Card Dust.
  */
-export function resolvePinkSlipVictory(vault, defeatedCard, action = 'crush') {
+export function resolvePinkSlipVictory(vault, defeatedCard, action = 'crush', { countWin = true } = {}) {
   if (!vault || !defeatedCard) return { ok: false, reason: 'invalid' };
-  vault.stats.wins += 1;
-  const active = vault.cards.find((c) => c.id === vault.activeCardId);
-  if (active) active.wins = (active.wins || 0) + 1;
+  if (countWin) {
+    vault.stats.wins += 1;
+    const active = vault.cards.find((c) => c.id === vault.activeCardId);
+    if (active) active.wins = (active.wins || 0) + 1;
+  }
 
   if (defeatedCard.isRental) {
     const rentalDust = 20;

@@ -168,6 +168,17 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
     ctx.fillText(tag, jet.x, jet.y - 38);
     ctx.restore();
   }
+
+  // Subtle golden bounty indicator when a jet is carrying collected pink-slip cards
+  const heldCount = Array.isArray(jet.collectedCards) ? jet.collectedCards.length : 0;
+  if (heldCount > 0) {
+    ctx.save();
+    ctx.font = '900 8px Orbitron, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`★ ${heldCount} ${heldCount === 1 ? 'CARD' : 'CARDS'}`, jet.x, jet.y - (isLocal ? 32 : 49));
+    ctx.restore();
+  }
 }
 
 export function createPitArenaController({
@@ -184,10 +195,26 @@ export function createPitArenaController({
   let lastTs = 0;
   let snapAccum = 0;
   let resolvedMatchResult = null;
+  let spectateIdx = 0;
+  let localDefeatApplied = false;
   const keys = {};
   const edgeFlags = { swap: false, flare: false };
 
   const getEl = (id) => document.getElementById(id);
+
+  function getAliveFighters(match) {
+    if (!match) return [];
+    return match.playerOrder.map((id) => match.fighters[id]).filter((f) => f && f.hp > 0);
+  }
+
+  function getCameraTarget(match) {
+    const me = match.fighters[localId] || match.fighters[match.playerOrder[0]];
+    if (me && me.hp > 0) return me;
+    const alive = getAliveFighters(match);
+    if (alive.length === 0) return me;
+    const idx = ((spectateIdx % alive.length) + alive.length) % alive.length;
+    return alive[idx];
+  }
 
   function onKeyDown(ev) {
     if (!activeMatch) return;
@@ -300,6 +327,19 @@ export function createPitArenaController({
         banner.classList.add('hidden');
       }
     }
+
+    const specBar = getEl('pitSpectatorBar');
+    const specLbl = getEl('pitSpectatorLbl');
+    if (specBar) {
+      const isEliminatedWatching = Boolean(me && me.hp <= 0 && match.status === 'active');
+      specBar.classList.toggle('hidden', !isEliminatedWatching);
+      if (isEliminatedWatching && specLbl) {
+        const target = getCameraTarget(match);
+        const potN = target && Array.isArray(target.collectedCards) ? target.collectedCards.length : 0;
+        const potStr = potN > 0 ? ` • HOLDING ${potN} ${potN === 1 ? 'CARD' : 'CARDS'}` : '';
+        specLbl.textContent = `☠ SHOT DOWN • SPECTATING ${target ? target.callsign : 'ARENA'}${potStr}`;
+      }
+    }
   }
 
   function renderArenaCanvas(match) {
@@ -317,9 +357,7 @@ export function createPitArenaController({
     ctx.scale(dpr, dpr);
 
     const me = match.fighters[localId] || match.fighters[match.playerOrder[0]];
-    const camTarget = (me && me.hp > 0)
-      ? me
-      : (match.playerOrder.map((id) => match.fighters[id]).find((f) => f && f.hp > 0) || me);
+    const camTarget = getCameraTarget(match);
 
     const shakeX = match.screenShake > 0 ? (Math.random() - 0.5) * match.screenShake : 0;
     const shakeY = match.screenShake > 0 ? (Math.random() - 0.5) * match.screenShake : 0;
@@ -542,6 +580,14 @@ export function createPitArenaController({
     ctx.restore();
   }
 
+  function applyLocalDefeatOnce() {
+    if (localDefeatApplied || !localStakedCard) return;
+    localDefeatApplied = true;
+    const vault = getVault();
+    resolvePinkSlipDefeat(vault, localStakedCard.id);
+    saveVault(vault);
+  }
+
   function showPostMatchOverlay({ didWin, myCard, spoilsCards = [], elapsed, damageDealt, kills = 0, modeLabel = '1V1 DUEL', receiptSig = null }) {
     const ov = getEl('pitPostMatchOverlay');
     const badge = getEl('pitPostBadge');
@@ -552,67 +598,120 @@ export function createPitArenaController({
     const statusEl = getEl('pitPostStatus');
     if (!ov) return;
 
+    getEl('pitSpectatorBar')?.classList.add('hidden');
     const vault = getVault();
     const mins = Math.floor((elapsed || 0) / 60);
     const secs = String(Math.floor((elapsed || 0) % 60)).padStart(2, '0');
-    const oppCard = spoilsCards[0] || myCard;
-    const crushDust = oppCard && !oppCard.isRental ? getCardCrushDust(oppCard) : 20;
-    resolvedMatchResult = { didWin, myCard, oppCard, resolved: false };
+    const queue = (spoilsCards && spoilsCards.length ? spoilsCards : [myCard]).filter(Boolean);
+    resolvedMatchResult = { didWin, myCard, queue, index: 0, claimed: 0, crushed: 0, dustTotal: 0, winCounted: false };
 
     if (didWin) {
-      if (badge) badge.textContent = `★ ${modeLabel} VICTORY • PINK-SLIP SPOILS${receiptSig ? ` • VERIFIED #${receiptSig.slice(0, 6).toUpperCase()}` : ''} ★`;
-      if (title) { title.textContent = 'SPLASHED! CLAIM YOUR SPOILS'; title.style.color = '#fde047'; }
-      if (sub) sub.textContent = `Time ${mins}:${secs} • ${kills} Kills • ${Math.round(damageDealt || 0)} Damage • Claim the top trophy card or crush it into Card Dust.`;
-      if (cardWrap) cardWrap.innerHTML = renderPitTradingCardHtml(oppCard, { compact: false, showActions: false });
-      const binderFull = vault.cards.length >= PIT_BINDER_CAP;
-      if (actionsWrap) {
-        actionsWrap.innerHTML = oppCard.isRental
-          ? `<button type="button" id="pitPostCrushBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">⚡ COLLECT LOANER BOUNTY (+20 DUST)</button>`
-          : `
-            <button type="button" id="pitPostClaimBtn" ${binderFull ? 'disabled' : ''} class="btn-emerald flex-1 py-3 px-4 rounded-xl font-arcade text-xs font-black tracking-wider text-white cursor-pointer ${binderFull ? 'opacity-45 cursor-not-allowed' : ''}">
-              ${binderFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ CLAIM TROPHY CARD'}
-            </button>
-            <button type="button" id="pitPostCrushBtn" class="btn-danger flex-1 py-3 px-4 rounded-xl font-arcade text-xs font-black tracking-wider text-rose-100 cursor-pointer">
-              💥 CRUSH FOR +${crushDust} DUST
-            </button>
-          `;
-      }
-      if (statusEl) statusEl.textContent = binderFull ? 'Your 24-card binder is full. Crush this trophy for Dust.' : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used.`;
-
-      getEl('pitPostClaimBtn')?.addEventListener('click', () => {
-        if (resolvedMatchResult.resolved) return;
-        const res = resolvePinkSlipVictory(vault, oppCard, 'claim');
-        if (res.ok) {
-          resolvedMatchResult.resolved = true;
-          saveVault(vault);
-          if (audio && audio.cardMint) audio.cardMint();
-          if (statusEl) statusEl.textContent = `✓ CLAIMED "${oppCard.title}" INTO YOUR PIT BINDER!`;
-          if (actionsWrap) actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
-          getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
+      const renderSpoilsStep = () => {
+        const idx = resolvedMatchResult.index;
+        const total = queue.length;
+        if (idx >= total) {
+          if (badge) badge.textContent = `★ ${modeLabel} COMPLETE • SPOILS RESOLVED ★`;
+          if (title) { title.textContent = 'ALL SPOILS COLLECTED!'; title.style.color = '#34d399'; }
+          if (sub) sub.textContent = `Claimed ${resolvedMatchResult.claimed} card${resolvedMatchResult.claimed === 1 ? '' : 's'} • Crushed ${resolvedMatchResult.crushed} for +${resolvedMatchResult.dustTotal} Card Dust.`;
+          if (statusEl) statusEl.textContent = `Binder: ${vault.cards.length} / ${PIT_BINDER_CAP} Cards • Total Dust: ${vault.cardDust}`;
+          if (actionsWrap) {
+            actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
+            getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
+          }
+          return;
         }
-      });
 
-      getEl('pitPostCrushBtn')?.addEventListener('click', () => {
-        if (resolvedMatchResult.resolved) return;
-        const res = resolvePinkSlipVictory(vault, oppCard, 'crush');
-        if (res.ok) {
-          resolvedMatchResult.resolved = true;
+        const currentCard = queue[idx];
+        const remaining = total - idx;
+        const crushDust = currentCard && !currentCard.isRental ? getCardCrushDust(currentCard) : 20;
+        const remainingCrushTotal = queue.slice(idx).reduce((sum, c) => sum + (c && !c.isRental ? getCardCrushDust(c) : 20), 0);
+        const binderFull = vault.cards.length >= PIT_BINDER_CAP;
+
+        if (badge) {
+          const potProgress = total > 1 ? ` • CARD ${idx + 1} OF ${total}` : '';
+          badge.textContent = `★ ${modeLabel} VICTORY • PINK-SLIP SPOILS${potProgress}${receiptSig ? ` • #${receiptSig.slice(0, 6).toUpperCase()}` : ''} ★`;
+        }
+        if (title) {
+          title.textContent = total > 1 ? `POT WINNER! ${remaining} CARD${remaining === 1 ? '' : 'S'} TO RESOLVE` : 'SPLASHED! CLAIM YOUR SPOILS';
+          title.style.color = '#fde047';
+        }
+        if (sub) {
+          sub.textContent = `Time ${mins}:${secs} • ${kills} Kills • ${Math.round(damageDealt || 0)} Damage • Claim or crush each collected match card.`;
+        }
+        if (cardWrap) cardWrap.innerHTML = renderPitTradingCardHtml(currentCard, { compact: false, showActions: false });
+        if (actionsWrap) {
+          const primaryBtns = currentCard.isRental
+            ? `<button type="button" id="pitPostCrushBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">⚡ COLLECT LOANER BOUNTY (+20 DUST)</button>`
+            : `
+              <button type="button" id="pitPostClaimBtn" ${binderFull ? 'disabled' : ''} class="btn-emerald flex-1 py-3 px-4 rounded-xl font-arcade text-xs font-black tracking-wider text-white cursor-pointer ${binderFull ? 'opacity-45 cursor-not-allowed' : ''}">
+                ${binderFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ CLAIM CARD'}
+              </button>
+              <button type="button" id="pitPostCrushBtn" class="btn-danger flex-1 py-3 px-4 rounded-xl font-arcade text-xs font-black tracking-wider text-rose-100 cursor-pointer">
+                💥 CRUSH (+${crushDust} DUST)
+              </button>
+            `;
+          const crushAllBtn = remaining > 1
+            ? `<button type="button" id="pitPostCrushAllBtn" class="w-full py-2 rounded-lg bg-slate-900/90 hover:bg-rose-950/80 border border-rose-500/50 font-arcade text-[9.5px] font-black text-rose-200 cursor-pointer">💥 CRUSH ALL ${remaining} REMAINING (+${remainingCrushTotal} DUST)</button>`
+            : '';
+          actionsWrap.innerHTML = `<div class="w-full flex flex-col gap-2"><div class="flex flex-wrap gap-2">${primaryBtns}</div>${crushAllBtn}</div>`;
+        }
+        if (statusEl) {
+          statusEl.textContent = binderFull
+            ? 'Your 24-card binder is full. Crush remaining spoils for Card Dust.'
+            : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used • Dust: ${vault.cardDust}`;
+        }
+
+        getEl('pitPostClaimBtn')?.addEventListener('click', () => {
+          const res = resolvePinkSlipVictory(vault, currentCard, 'claim', { countWin: !resolvedMatchResult.winCounted });
+          if (res.ok) {
+            resolvedMatchResult.winCounted = true;
+            resolvedMatchResult.claimed += 1;
+            resolvedMatchResult.index += 1;
+            saveVault(vault);
+            if (audio && audio.cardMint) audio.cardMint();
+            renderSpoilsStep();
+          }
+        });
+
+        getEl('pitPostCrushBtn')?.addEventListener('click', () => {
+          const res = resolvePinkSlipVictory(vault, currentCard, 'crush', { countWin: !resolvedMatchResult.winCounted });
+          if (res.ok) {
+            resolvedMatchResult.winCounted = true;
+            resolvedMatchResult.crushed += 1;
+            resolvedMatchResult.dustTotal += (res.dustGained || 0);
+            resolvedMatchResult.index += 1;
+            saveVault(vault);
+            if (audio && audio.cardCrush) audio.cardCrush();
+            renderSpoilsStep();
+          }
+        });
+
+        getEl('pitPostCrushAllBtn')?.addEventListener('click', () => {
+          while (resolvedMatchResult.index < queue.length) {
+            const c = queue[resolvedMatchResult.index];
+            const res = resolvePinkSlipVictory(vault, c, 'crush', { countWin: !resolvedMatchResult.winCounted });
+            resolvedMatchResult.winCounted = true;
+            if (res.ok) {
+              resolvedMatchResult.crushed += 1;
+              resolvedMatchResult.dustTotal += (res.dustGained || 0);
+            }
+            resolvedMatchResult.index += 1;
+          }
           saveVault(vault);
           if (audio && audio.cardCrush) audio.cardCrush();
-          if (statusEl) statusEl.textContent = `💥 CRUSHED FOR +${res.dustGained} CARD DUST (TOTAL: ${vault.cardDust} DUST)!`;
-          if (actionsWrap) actionsWrap.innerHTML = `<button type="button" id="pitPostDoneBtn" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">RETURN TO PIT VAULT ▶</button>`;
-          getEl('pitPostDoneBtn')?.addEventListener('click', () => closeArenaToHub());
-        }
-      });
+          renderSpoilsStep();
+        });
+      };
+
+      renderSpoilsStep();
     } else {
-      resolvePinkSlipDefeat(vault, myCard && myCard.id);
-      saveVault(vault);
+      applyLocalDefeatOnce();
       if (badge) badge.textContent = `☠ SHOT DOWN IN ${modeLabel} ☠`;
       if (title) { title.textContent = 'MAYDAY! PINK-SLIP LOST'; title.style.color = '#fb7185'; }
       if (sub) {
         sub.textContent = myCard && myCard.isRental
           ? `Time ${mins}:${secs} • ${kills} Kills • Stock Cadet Loaner protected from theft.`
-          : `Time ${mins}:${secs} • ${kills} Kills • "${myCard.title}" was forfeited in the Pit.`;
+          : `Time ${mins}:${secs} • ${kills} Kills • "${myCard.title}" was claimed by the match winner.`;
       }
       if (cardWrap) cardWrap.innerHTML = renderPitTradingCardHtml(myCard, { compact: false, showActions: false });
       if (actionsWrap) {
@@ -638,29 +737,36 @@ export function createPitArenaController({
     activeMatch = null;
     getEl('pitArenaOverlay')?.classList.add('hidden');
     getEl('pitArenaWaitBanner')?.classList.add('hidden');
+    getEl('pitSpectatorBar')?.classList.add('hidden');
     getEl('pitPostMatchOverlay')?.classList.add('hidden');
     getEl('pitPostMatchOverlay')?.classList.remove('flex');
     if (onReturnToHub) onReturnToHub();
   }
 
   function abortMatch() {
+    if (activeMatch && activeMatch.fighters && activeMatch.fighters[localId] && activeMatch.fighters[localId].hp <= 0) {
+      applyLocalDefeatOnce();
+    }
     closeArenaToHub();
   }
 
   function pickTopSpoilsCards(match, myId) {
     const mine = match.fighters[myId];
+    const myCardId = mine && mine.card ? mine.card.id : null;
+    if (Array.isArray(match.winnerSpoilsCards) && match.winnerSpoilsCards.length > 0) {
+      return match.winnerSpoilsCards.filter((c) => c && c.id !== myCardId);
+    }
     const defeated = (match.defeatedCards || [])
       .map((d) => d.card)
-      .filter((c) => c && (!mine || c.id !== mine.card.id));
+      .filter((c) => c && c.id !== myCardId);
     if (defeated.length > 0) {
-      return defeated.sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0)).slice(0, 3);
+      return defeated.sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0));
     }
-    const fallback = match.playerOrder
+    return match.playerOrder
       .map((id) => match.fighters[id])
       .filter((f) => f && f.id !== myId && f.card)
       .map((f) => f.card)
       .sort((a, b) => (b.powerScore || 0) - (a.powerScore || 0));
-    return fallback.slice(0, 3);
   }
 
   function startMatch({ localCard, transport }) {
@@ -668,6 +774,9 @@ export function createPitArenaController({
     activeTransport = transport;
     localStakedCard = localCard;
     localId = transport.localPlayerId || (transport.role === 'guest' ? 'p2' : 'p1');
+    spectateIdx = 0;
+    localDefeatApplied = false;
+    getEl('pitSpectatorBar')?.classList.add('hidden');
 
     const arenaOv = getEl('pitArenaOverlay');
     const waitBanner = getEl('pitArenaWaitBanner');
@@ -795,12 +904,14 @@ export function createPitArenaController({
           const didWin = finalMatch && finalMatch.teamBased
             ? (myF && myF.team && res.winnerTeam === myF.team)
             : (res.winnerId === localId);
-          const spoils = (res.defeatedCards || []).map((d) => d.card).filter((c) => c && c.id !== localStakedCard.id);
+          const serverPot = Array.isArray(res.winnerSpoilsCards) && res.winnerSpoilsCards.length
+            ? res.winnerSpoilsCards.filter((c) => c && c.id !== localStakedCard.id)
+            : (res.defeatedCards || []).map((d) => d.card).filter((c) => c && c.id !== localStakedCard.id);
           cleanupLoop();
           showPostMatchOverlay({
             didWin,
             myCard: localStakedCard,
-            spoilsCards: spoils.length ? spoils : (finalMatch ? pickTopSpoilsCards(finalMatch, localId) : []),
+            spoilsCards: serverPot.length ? serverPot : (finalMatch ? pickTopSpoilsCards(finalMatch, localId) : []),
             elapsed: res.elapsed,
             damageDealt: myF ? myF.damageDealt : 0,
             kills: myF ? myF.kills : 0,
@@ -837,7 +948,8 @@ export function createPitArenaController({
               winnerTeam: finalMatch.winnerTeam,
               loserId: finalMatch.loserId,
               elapsed: finalMatch.elapsed,
-              defeatedCards: finalMatch.defeatedCards
+              defeatedCards: finalMatch.defeatedCards,
+              winnerSpoilsCards: finalMatch.winnerSpoilsCards || spoilsCards
             });
             cleanupLoop();
             showPostMatchOverlay({
@@ -864,6 +976,18 @@ export function createPitArenaController({
   }
 
   getEl('pitArenaExitBtn')?.addEventListener('click', () => {
+    if (audio && audio.click) audio.click();
+    abortMatch();
+  });
+  getEl('pitSpecPrevBtn')?.addEventListener('click', () => {
+    if (audio && audio.click) audio.click();
+    spectateIdx -= 1;
+  });
+  getEl('pitSpecNextBtn')?.addEventListener('click', () => {
+    if (audio && audio.click) audio.click();
+    spectateIdx += 1;
+  });
+  getEl('pitSpecLeaveBtn')?.addEventListener('click', () => {
     if (audio && audio.click) audio.click();
     abortMatch();
   });

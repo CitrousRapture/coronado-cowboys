@@ -225,6 +225,7 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
           ...receiptPayload,
           receiptSig: signReceipt(receiptPayload),
           defeatedCards: room.state.defeatedCards,
+          winnerSpoilsCards: room.state.winnerSpoilsCards || [],
           killFeed: room.state.killFeed,
           scoreboard: room.state.playerOrder.map((id) => {
             const f = room.state.fighters[id];
