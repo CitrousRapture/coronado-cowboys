@@ -189,6 +189,11 @@ import {
   drawArcadeSoftBoundaryOverlay
 } from "../engine/arcadeSoftBoundary.js";
 import {
+  createArcadeEngageCueState,
+  stepArcadeEngageCue,
+  drawArcadeEngageCueOverlay
+} from "../engine/arcadeEngageCue.js";
+import {
   WEAKSPOT_GLINT_CFG,
   createWeakspotGlintState,
   evaluateWeakspotGlintShot,
@@ -275,6 +280,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       let baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
       let altCam = createAltitudeCameraState(1);
       let softBoundary = createArcadeBoundaryState();
+      let engageCue = createArcadeEngageCueState();
       let weakspotGlint = createWeakspotGlintState();
       let camZoom = baseCamZoom;
       let W = viewW / camZoom;
@@ -7516,6 +7522,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (_sbRes.triggered) {
             AudioFX.dodgeBonus();
           }
+          const _frontierInfo = getClearedAirspaceInfo();
+          const _engageActive = !(state.storyMode && state.storyMode.active) && !state.allBossesCleared;
+          const _ecRes = stepArcadeEngageCue(engageCue, {
+            x: p.x,
+            y: p.y,
+            heading: p.heading,
+            currentZoneLvl: threat.lvl,
+            frontierZone: _frontierInfo.maxZone,
+            nextZoneNM: ZONE_REQ_NM[_frontierInfo.maxZone] || 0,
+            active: _engageActive,
+            dt
+          });
+          if (_ecRes.alertPing) {
+            AudioFX.engageAlert(_ecRes.urgency);
+          }
 
           if (_sbRes.overrideControl) {
             // Soft Pit-style boundary: hidden high-G autopilot banks the jet cleanly back inbounds with short lockout!
@@ -11893,9 +11914,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.setLineDash([]);
           ctx.restore();
         }
-        const shadowOff = 10 + p.visualPlane * 44;
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.3)';
-        ctx.beginPath(); ctx.ellipse(p.x + shadowOff, p.y + shadowOff * 1.05, 22, 14, 0, 0, Math.PI * 2); ctx.fill();
+        // Player aircraft shadow is now rendered as an exact cached sprite silhouette inside drawF14Tomcat().
 
         // Tight Carrier CIWS Perimeter Ring (266px) + 4 Aegis Escort Cruiser CIWS Bubbles (132px)
         if (state._hasActiveBoss) {
@@ -12283,6 +12302,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (altCam.cloudPunchAlpha > 0.01) {
             drawCloudPunchVeil(ctx, W, H, altCam.cloudPunchAlpha, altCam.cloudPunchDir, state.time, state.isNightOps);
           }
+          drawArcadeEngageCueOverlay(ctx, W, H, engageCue, state.time, {
+            avoidTopBanner: (softBoundary.lolNopeTimer > 0.05) || (!p.superActive && p.fuel <= 10 && p.fuel > 0)
+          });
           drawArcadeSoftBoundaryOverlay(ctx, W, H, softBoundary, state.time);
         }
 
@@ -12423,6 +12445,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state.player.visualPlane = 0;
           altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
           softBoundary = createArcadeBoundaryState();
+          engageCue = createArcadeEngageCueState();
           weakspotGlint = createWeakspotGlintState();
           syncDynamicCameraTransform();
           AudioFX.armed();
@@ -12447,6 +12470,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state = createInitialState(showPreflight ? 'preflight' : 'catshot');
         altCam = createAltitudeCameraState(0, { onDeck: true, isMobile: isMobileTouchViewport() });
         softBoundary = createArcadeBoundaryState();
+        engageCue = createArcadeEngageCueState();
         weakspotGlint = createWeakspotGlintState();
         syncDynamicCameraTransform();
         if (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state.storyMode && state.storyMode.active)) { state.player.weapons.wingman = (state.player.weapons.wingman || 0) + 1; }
@@ -17969,6 +17993,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),
         getCameraZoom: () => ({ camZoom, baseCamZoom, altCam: { ...altCam }, W, H, viewW, viewH }),
+        getEngageCueState: () => engageCue,
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),

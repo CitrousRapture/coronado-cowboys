@@ -590,6 +590,14 @@ export function createAudioManager(options = {}) {
       playChime(987.77, 0.16, 0.11, 'triangle', 0.055);
       playTone(1318.51, 1480, 0.11, 'sine', 0.065, 'sfx', 0, 0.09, false);
     },
+    engageAlert(urgency = 0) {
+      if (!this._allowSfx('engageAlert', 420)) return;
+      const u = Math.max(0, Math.min(1, Number(urgency) || 0));
+      const baseHz = 740 + u * 240;
+      const vol = 0.055 + u * 0.045;
+      playTone(baseHz, baseHz * 1.12, 0.075, 'triangle', vol, 'sfx', 2400, 0, false);
+      playTone(baseHz * 1.24, baseHz * 1.18, 0.095, 'sine', vol * 0.85, 'sfx', 2800, 0.085, false);
+    },
     glintCue(pan = 0) {
       if (!this._allowSfx('glintCue', 260)) return;
       // Stage 1 (0..130ms): subtle rising metallic "shing" wind-up panned toward the target
