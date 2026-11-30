@@ -9,12 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-Ab2BA8GZ.js"></script>
+  <script type="module" crossorigin src="./bundle/index-C-N56_ej.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-CEQhMapy.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-Dp1HkzAv.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-sZIuMFOv.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-C4ufVnpv.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-BHxfo_lY.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-D9T2Ka52.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -506,9 +508,9 @@
     </div>
   </div>
 
-  <!-- TOP-LEVEL MODE SELECTOR (STORY MODE vs ARCADE MODE) -->
+  <!-- TOP-LEVEL MODE SELECTOR (STORY MODE vs ARCADE MODE vs THE PIT) -->
   <div id="modeSelectOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-4 bg-slate-950/78 backdrop-blur-[5px]">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-4xl w-full p-6 sm:p-8 text-center shadow-2xl border-amber-400/60 my-auto">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-5xl w-full p-5 sm:p-7 text-center shadow-2xl border-amber-400/60 my-auto">
       <div class="flex items-center justify-between gap-2 mb-3">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-amber-500/15 border border-amber-400/55 text-amber-300 text-[10px] font-arcade font-bold tracking-widest">
           ★ U.S. NAVY • 1986 PACIFIC FLEET ★
@@ -530,19 +532,19 @@
         SELECT YOUR DEPLOYMENT MODE
       </p>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left mb-2">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-left mb-2">
         <button id="selectStoryModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-amber-500/60 hover:border-amber-300">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span id="storyModeTopBadge" class="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">6 MISSIONS + 3 ARCADE</span>
-              <span id="storyModeSubTag" class="font-arcade text-[10px] text-amber-300 font-bold">LTJG MAVERICK</span>
+              <span id="storyModeTopBadge" class="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[9.5px] font-black tracking-wider">6 MISSIONS + 3 ARCADE</span>
+              <span id="storyModeSubTag" class="font-arcade text-[9.5px] text-amber-300 font-bold">LTJG MAVERICK</span>
             </div>
             <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-amber-200 transition">★ STORY MODE</div>
-            <p class="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
+            <p class="text-xs sm:text-[13px] text-slate-200 mt-2 leading-relaxed">
               Full 6-mission narrative campaign from <strong class="text-amber-200">USS Enterprise to Area 51</strong>: scripted loadouts, live UHF banter, campaign medals, and 3 retro arcade intermissions.
             </p>
           </div>
-          <div id="storyModeFooterRow" class="pt-3 border-t border-amber-400/30 font-arcade text-[11px] font-black text-amber-300 tracking-wider flex items-center justify-between">
+          <div id="storyModeFooterRow" class="pt-3 border-t border-amber-400/30 font-arcade text-[10.5px] font-black text-amber-300 tracking-wider flex items-center justify-between">
             <span id="storyModeCtaText">ENTER STORY BRIEFING</span>
             <span id="storyModeCtaArrow">▶</span>
           </div>
@@ -551,20 +553,304 @@
         <button id="selectArcadeModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-emerald-500/55 hover:border-emerald-300">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span id="arcadeModeTopBadge" class="px-2.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider">FULL RELEASE</span>
-              <span id="arcadeModeSubTag" class="font-arcade text-[10px] text-sky-300 font-bold">5 THEATERS + SECRET</span>
+              <span id="arcadeModeTopBadge" class="px-2.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-arcade text-[9.5px] font-black tracking-wider">FULL RELEASE</span>
+              <span id="arcadeModeSubTag" class="font-arcade text-[9.5px] text-sky-300 font-bold">5 THEATERS + SECRET</span>
             </div>
-            <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-sky-200 transition inline-flex items-center gap-2"><svg class="w-6 h-6 text-emerald-300 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.8L16.2 9H12.2L14.8 17.5L10 13.8L5.2 17.5L7.8 9H3.8L10 1.8Z"/></svg><span id="arcadeModeTitleText">ARCADE MODE</span></div>
-            <p id="arcadeModeDescText" class="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
-              The full open-skies extraction survivor: 8 pilots, 12 aircraft (including 4 secret unlocks), Ready Room ribbons &amp; medals, 48 bosses, and squadron leaderboards.
+            <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-sky-200 transition inline-flex items-center gap-2"><svg class="w-5 h-5 text-emerald-300 shrink-0" viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.8L16.2 9H12.2L14.8 17.5L10 13.8L5.2 17.5L7.8 9H3.8L10 1.8Z"/></svg><span id="arcadeModeTitleText">ARCADE MODE</span></div>
+            <p id="arcadeModeDescText" class="text-xs sm:text-[13px] text-slate-200 mt-2 leading-relaxed">
+              The full open-skies extraction survivor: 8 pilots, 12 aircraft, Ready Room ribbons, 48 bosses, and Tower Buzz clears to mint your builds into cards.
             </p>
           </div>
-          <div class="pt-3 border-t border-emerald-400/30 font-arcade text-[11px] font-black text-emerald-300 tracking-wider flex items-center justify-between">
+          <div class="pt-3 border-t border-emerald-400/30 font-arcade text-[10.5px] font-black text-emerald-300 tracking-wider flex items-center justify-between">
             <span id="arcadeModeCtaText">ENTER FLIGHT DECK</span>
             <span>▶</span>
           </div>
         </button>
+
+        <button id="selectPitModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-rose-500/70 hover:border-rose-300" style="box-shadow:0 8px 26px rgba(244,63,94,0.22), inset 0 0 18px rgba(244,63,94,0.10) !important">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="px-2.5 py-0.5 rounded bg-rose-500 text-white font-arcade text-[9.5px] font-black tracking-wider">PVP ARENA • BETA</span>
+              <span class="font-arcade text-[9.5px] text-amber-300 font-bold">PINK-SLIP CARDS</span>
+            </div>
+            <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-rose-200 transition">✦ THE PIT</div>
+            <p class="text-xs sm:text-[13px] text-slate-200 mt-2 leading-relaxed">
+              Collect minted Tower Buzz <strong class="text-rose-300">Aircraft Trading Cards</strong>, crush spare pulls into <strong class="text-amber-300">Card Dust</strong> in the Dust Forge, and stake your jets in brutal 1v1 closing-ring dogfights.
+            </p>
+          </div>
+          <div class="pt-3 border-t border-rose-400/35 font-arcade text-[10.5px] font-black text-rose-300 tracking-wider flex items-center justify-between">
+            <span>ENTER THE PIT</span>
+            <span>▶</span>
+          </div>
+        </button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODE 3: THE PIT HUB (CARD BINDER, DUST FORGE MINI-GAME, ARENA DECK) -->
+  <div id="pitHubOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-3 sm:p-5 bg-slate-950/92">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-6xl w-full p-5 sm:p-6 shadow-2xl border-rose-500/60 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-700/80">
+        <div>
+          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/60 text-rose-200 font-arcade text-[9.5px] font-black tracking-widest mb-1.5">
+            ✦ MODE 3 • PINK-SLIP TRADING CARD ARENA
+          </div>
+          <h2 class="font-stencil text-3xl sm:text-4xl topgun-chrome leading-none">THE PIT • READY VAULT</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="pitDustBalance" class="px-3 py-1.5 rounded-lg bg-amber-950/85 border border-amber-400/70 font-arcade text-[10.5px] font-black text-amber-300 tabular-nums">350 DUST</span>
+          <span id="pitBinderCount" class="px-3 py-1.5 rounded-lg bg-slate-900/90 border border-sky-400/50 font-arcade text-[10px] font-black text-sky-200 tabular-nums">2 / 24 CARDS</span>
+          <span id="pitRecordBadge" class="hidden sm:inline-block px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 font-arcade text-[10px] font-bold text-slate-300">PIT RECORD 0W - 0L</span>
+          <button id="pitBackToModesBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 border transition cursor-pointer">
+            ◀ MODES
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="pitTabBtn_binder" type="button">CARD BINDER</button>
+          <button id="pitTabBtn_forge" type="button">⚡ DUST FORGE</button>
+          <button id="pitTabBtn_arena" type="button">✦ 1V1 ARENA DECK</button>
+        </div>
+        <span class="font-arcade text-[9.5px] text-slate-400 tracking-wider">CLEAR ARCADE TOWER BUZZ TO MINT CUSTOM BUILDS</span>
+      </div>
+
+      <!-- TAB 1: CARD BINDER -->
+      <div id="pitTabPanel_binder">
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-4">
+          <div class="lg:col-span-1 rounded-xl p-3.5 bg-slate-950/80 border border-emerald-500/45 flex flex-col gap-2">
+            <div class="font-arcade text-[9.5px] font-black text-emerald-300 tracking-widest">★ ACTIVE STAKED CARD</div>
+            <div id="pitActiveCardPreview"></div>
+          </div>
+          <div class="lg:col-span-3 flex flex-col gap-3">
+            <div id="pitBinderFilters" class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" data-filter="all">ALL CARDS</button>
+                <button type="button" data-filter="fav">★ FAVORITES</button>
+                <button type="button" data-filter="minted">MINTED BUILDS</button>
+                <button type="button" data-filter="high">CLASSIFIED+</button>
+              </div>
+              <span class="text-[11px] text-slate-400">Click <strong class="text-rose-300">CRUSH</strong> twice to convert unwanted pulls into Card Dust.</span>
+            </div>
+            <div id="pitBinderGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[460px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: DUST FORGE ROLLING MINI-GAME -->
+      <div id="pitTabPanel_forge" class="hidden space-y-4">
+        <div class="rounded-xl p-4 bg-slate-950/85 border border-rose-500/45">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <div class="font-arcade text-xs font-black text-amber-300 tracking-wider">⚡ THE DUST FORGE • BONEYARD TO MYTHIC ROLLER</div>
+              <div class="font-arcade text-[8.5px] text-slate-400 tracking-wider mt-0.5">55% TRASH • 22% STANDARD • 13% MIL-SPEC • 6% CLASSIFIED • 3% TOP GUN • 1% MYTHIC CHASE</div>
+            </div>
+            <div class="text-right">
+              <div id="pitForgeDustLbl" class="font-arcade text-sm font-black text-amber-300 tabular-nums">350 DUST</div>
+              <div id="pitForgePityLbl" class="font-arcade text-[8.5px] text-slate-300">PITY CHARGE: 0 / 8</div>
+            </div>
+          </div>
+
+          <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800 mb-3">
+            <div id="pitForgePityBar" class="h-full bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-200 transition-all duration-300" style="width:0%"></div>
+          </div>
+
+          <!-- Horizontal Radar Slot Reel -->
+          <div class="pit-reel-viewport h-24 mb-3 flex items-center px-2">
+            <div id="pitForgeReelTrack" class="flex items-stretch gap-2 will-change-transform">
+              <div class="w-full text-center font-arcade text-[10px] text-slate-400 tracking-widest px-8">
+                LOAD 100 CARD DUST TO SCAN BONEYARD &amp; BLACK-OPS VAULT FOR NEW AIRCRAFT CARDS
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-center">
+            <button id="pitForgeSpinBtn" type="button" class="btn-catapult px-7 py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+              ⚡ SPIN DUST FORGE (100 DUST)
+            </button>
+          </div>
+        </div>
+
+        <div id="pitForgeRevealWrap"></div>
+
+        <div>
+          <div class="font-arcade text-[10px] font-black text-rose-300 tracking-widest mb-2">✦ UNBUILDABLE MYTHIC CHASE CODEX (1% FORGE PULLS)</div>
+          <div id="pitMythicCodex" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: 1V1 ARENA DECK & LAUNCHER -->
+      <div id="pitTabPanel_arena" class="hidden">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          <div class="md:col-span-5">
+            <div class="font-arcade text-[10px] font-black text-emerald-300 tracking-widest mb-2">★ YOUR STAKED ARENA JET</div>
+            <div id="pitArenaStakedCard"></div>
+          </div>
+          <div class="md:col-span-7 space-y-3 text-left">
+            <!-- SOLO AI SPARRING DUEL -->
+            <div class="rounded-xl p-4 bg-slate-950/90 border border-amber-400/50 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="font-arcade text-xs font-black text-amber-300 tracking-wider">⚡ 1V1 SOLO DUEL (AI SPARRING)</div>
+                  <p class="text-[11px] text-slate-300 mt-0.5">Test your staked card on Map 1 with opposite carriers, ocean pickups, closing storm, and full pink-slip stakes.</p>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label for="pitAiTierSelect" class="font-arcade text-[9px] font-bold text-slate-300 tracking-wider">OPPONENT TIER:</label>
+                <select id="pitAiTierSelect" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-600 font-arcade text-[10px] font-bold text-amber-200 outline-none cursor-pointer">
+                  <option value="match">MATCH POWER (BALANCED)</option>
+                  <option value="trash">BONEYARD TRASH (EASY)</option>
+                  <option value="milspec">MIL-SPEC (COMPETITIVE)</option>
+                  <option value="classified">CLASSIFIED (HARD)</option>
+                  <option value="topgun">★ TOP GUN (ACE)</option>
+                  <option value="mythic">✦ MYTHIC CHASE (BOSS DUEL)</option>
+                </select>
+              </div>
+              <button id="pitLaunchAiDuelBtn" type="button" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+                ⚡ LAUNCH 1V1 AI DUEL ▶
+              </button>
+            </div>
+
+            <!-- LOCAL 2-TAB HUMAN PVP -->
+            <div class="rounded-xl p-4 bg-slate-950/90 border border-rose-500/55 space-y-2.5">
+              <div class="font-arcade text-xs font-black text-rose-300 tracking-wider">✦ 2-TAB HUMAN PVP (LOCAL HEAD-TO-HEAD)</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Open this game in two browser tabs, enter the same Room Code, click <strong class="text-sky-300">HOST</strong> in Tab 1 and <strong class="text-emerald-300">JOIN</strong> in Tab 2 for real-time 1v1 PvP with pink-slip card transfers.
+              </p>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="pitRoomCodeInput" type="text" maxlength="12" value="PIT-1" class="w-28 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-600 font-arcade text-xs font-black text-white uppercase tracking-wider outline-none" />
+                <button id="pitHostRoomBtn" type="button" class="btn-navy flex-1 py-2 px-3 rounded-lg font-arcade text-[10px] font-black text-sky-200 border border-sky-400/55 cursor-pointer">
+                  HOST ROOM (P1)
+                </button>
+                <button id="pitJoinRoomBtn" type="button" class="btn-emerald flex-1 py-2 px-3 rounded-lg font-arcade text-[10px] font-black text-emerald-100 border cursor-pointer">
+                  JOIN ROOM (P2)
+                </button>
+              </div>
+            </div>
+
+            <div class="rounded-xl p-3 bg-slate-950/75 border border-slate-700/70 text-[11px] text-slate-300 leading-relaxed">
+              <strong class="text-amber-300 font-arcade text-[9.5px]">ZONE SCHEDULE:</strong> 0:00 Open (16 NM) • 0:25 Closing (10 NM, swallows carriers) • 0:55 Squeeze (5.5 NM) • 1:25 Sudden Death (2.4 NM) • 1:50+ Wandering Eye!
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOWER BUZZ: MINT TRADING CARD MODAL -->
+  <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/88">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-amber-400/75 my-auto">
+      <div class="text-center mb-3">
+        <div class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
+          ★ TOWER BUZZ VICTORY • CARD MINTING PRESS ★
+        </div>
+        <h3 class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight">MINT YOUR SORTIE BUILD</h3>
+      </div>
+
+      <div id="pitMintCardPreview" class="mb-3"></div>
+
+      <div class="mb-3 text-left">
+        <label for="pitMintNameInput" class="block font-arcade text-[9px] font-bold text-slate-300 tracking-wider mb-1">CUSTOM CARD TITLE (OPTIONAL)</label>
+        <input id="pitMintNameInput" type="text" maxlength="28" placeholder="MAVERICK F-14A" class="w-full px-3 py-2 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-xs text-white" />
+      </div>
+
+      <div id="pitMintStatusText" class="text-[11px] text-slate-300 text-center mb-3"></div>
+
+      <div class="flex flex-col gap-2">
+        <button id="pitConfirmMintBtn" type="button" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+          ★ MINT TRADING CARD INTO BINDER
+        </button>
+        <div class="flex items-center gap-2">
+          <button id="pitMintOpenBinderBtn" type="button" class="btn-navy flex-1 py-2 rounded-lg font-arcade text-[10px] font-black text-rose-200 border border-rose-400/50 cursor-pointer">
+            OPEN THE PIT BINDER
+          </button>
+          <button id="pitMintCloseBtn" type="button" class="btn-navy flex-1 py-2 rounded-lg font-arcade text-[10px] font-bold text-slate-300 cursor-pointer">
+            RETURN TO HANGAR
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODE 3: LIVE 1V1 PIT ARENA OVERLAY -->
+  <div id="pitArenaOverlay" class="fixed inset-0 z-50 hidden bg-slate-950 select-none overflow-hidden">
+    <canvas id="pitArenaCanvas" class="block w-full h-full"></canvas>
+
+    <!-- Waiting for 2nd Tab Banner -->
+    <div id="pitArenaWaitBanner" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 px-5 py-3 rounded-xl bg-slate-950/95 border-2 border-amber-400/80 font-arcade text-xs font-black text-amber-200 tracking-widest text-center shadow-2xl">
+      WAITING FOR OPPONENT...
+    </div>
+
+    <!-- Top Tactical Pit Arena HUD -->
+    <div class="fixed top-2.5 inset-x-3 z-10 pointer-events-none flex items-start justify-between gap-2">
+      <!-- Local Pilot Card HUD -->
+      <div class="cockpit-panel rounded-xl px-3 py-2 w-56 sm:w-64 border-sky-400/55">
+        <div class="flex items-center justify-between gap-1 mb-1">
+          <span id="pitHudMyName" class="font-arcade text-[10px] font-black text-sky-200 truncate">F-14A TOMCAT</span>
+          <span id="pitHudMyHpTxt" class="font-arcade text-[9px] font-black text-emerald-300 tabular-nums">320 / 320</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-700 mb-1.5">
+          <div id="pitHudMyHpBar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-75" style="width:100%"></div>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden border border-slate-800 mb-1.5">
+          <div id="pitHudMyAbBar" class="h-full bg-gradient-to-r from-sky-500 to-amber-300 transition-all duration-75" style="width:100%"></div>
+        </div>
+        <div class="flex items-center justify-between font-arcade text-[8px] font-black tracking-wider">
+          <span id="pitHudMyAlt" class="text-sky-300">ANGELS 20 [E]</span>
+          <span id="pitHudMyFlares" class="text-amber-300">FLARES [F]: 2</span>
+        </div>
+      </div>
+
+      <!-- Center Match Clock & Storm Phase Pill -->
+      <div class="cockpit-panel rounded-xl px-3.5 py-1.5 text-center border-rose-400/55">
+        <div class="flex items-center justify-center gap-2 font-arcade text-[10px] font-black">
+          <span id="pitHudClock" class="text-white tabular-nums">0:00</span>
+          <span class="text-slate-500">•</span>
+          <span id="pitHudStormRadius" class="text-rose-300 tabular-nums">RING 16.0 NM</span>
+        </div>
+        <div id="pitHudStormPhase" class="font-arcade text-[8px] font-black text-amber-300 tracking-widest mt-0.5">OPEN AIRSPACE</div>
+      </div>
+
+      <!-- Opponent Card HUD + Exit -->
+      <div class="flex items-start gap-2">
+        <div class="cockpit-panel rounded-xl px-3 py-2 w-52 sm:w-60 border-rose-500/60">
+          <div class="flex items-center justify-between gap-1 mb-1">
+            <span id="pitHudOppName" class="font-arcade text-[10px] font-black text-rose-200 truncate">OPPONENT</span>
+            <span id="pitHudOppHpTxt" class="font-arcade text-[9px] font-black text-rose-300 tabular-nums">320 / 320</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-700 mb-1">
+            <div id="pitHudOppHpBar" class="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-75" style="width:100%"></div>
+          </div>
+          <div id="pitHudOppAlt" class="font-arcade text-[8px] font-black text-rose-300 text-right tracking-wider">OPP: ANGELS 20</div>
+        </div>
+        <button id="pitArenaExitBtn" type="button" class="pointer-events-auto btn-navy px-2.5 py-2 rounded-lg font-arcade text-[9px] font-black text-slate-200 border border-slate-600 cursor-pointer">
+          EXIT
+        </button>
+      </div>
+    </div>
+
+    <!-- Storm / Event Toast Banner -->
+    <div id="pitArenaBanner" class="hidden fixed top-44 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-4 py-1.5 rounded-full bg-slate-950/90 border border-amber-400/70 font-arcade text-[10.5px] font-black tracking-widest shadow-xl"></div>
+
+    <!-- Bottom Controls Strip -->
+    <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-4 py-1.5 rounded-full bg-slate-950/82 border border-slate-700/80 font-arcade text-[9px] font-bold text-slate-300 tracking-wider whitespace-nowrap">
+      WASD / ARROWS FLY • SHIFT AFTERBURNER • E ALTITUDE SWAP • F / SPACE FLARES • AUTO-LOCK GUNS &amp; MISSILES
+    </div>
+  </div>
+
+  <!-- MODE 3: PINK-SLIP POST-MATCH RESOLUTION OVERLAY -->
+  <div id="pitPostMatchOverlay" class="menu-scroll-overlay fixed inset-0 z-[60] hidden items-start justify-center p-4 bg-slate-950/90">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-rose-400/75 my-auto text-center">
+      <div id="pitPostBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1.5">
+        ★ VICTORY IN THE PIT • PINK-SLIP STAKES ★
+      </div>
+      <h3 id="pitPostTitle" class="font-stencil text-3xl text-amber-300 tracking-wider leading-tight mb-1">SPLASH ONE!</h3>
+      <p id="pitPostSub" class="text-xs text-slate-300 leading-relaxed mb-4"></p>
+      <div id="pitPostCardPreview" class="mb-4"></div>
+      <div id="pitPostStatus" class="font-arcade text-[10px] font-bold text-amber-200 mb-3"></div>
+      <div id="pitPostActions" class="flex flex-col sm:flex-row gap-2.5"></div>
     </div>
   </div>
 
@@ -888,6 +1174,9 @@
           <span class="font-arcade font-black text-emerald-300">✓ 3-WIRE TRAP!</span> Banked into Carrier Vault:
           <span id="haulText" class="font-arcade text-amber-300 ml-1"></span>
         </div>
+        <button id="mintBuzzCardBtn" type="button" class="hidden px-3.5 py-1.5 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-rose-600/90 hover:bg-rose-500 border border-amber-300/85 text-amber-100 shadow-[0_0_16px_rgba(244,63,94,0.45)] transition cursor-pointer whitespace-nowrap">
+          ★ MINT BUILD AS TRADING CARD ▶
+        </button>
       </div>
 
       <!-- Intel Brief + Hangar Bay Section Tabs -->
