@@ -9,14 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-DIn9sEoV.js"></script>
+  <script type="module" crossorigin src="./bundle/index-DOS3_TvN.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-CEQhMapy.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-vfx-DK6X62Uf.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-sZIuMFOv.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-BW77eRgj.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-DmYsFG5y.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-BeB8COJY.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-DXRsWSMz.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -1688,6 +1688,24 @@
             <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Controller gun aim mode">
               <button type="button" data-gamepad-aim-mode="directional" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">CHUD POINTS WAY</button>
               <button type="button" data-gamepad-aim-mode="pipper" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">CRACKED DRONE OPERATOR</button>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-700/60">
+            <div class="flex items-center justify-between gap-2 font-arcade text-[10px] text-slate-200 mb-1.5">
+              <span>KEYBOARD STEERING</span>
+              <span id="settingsKbSteerDesc" class="text-[8.5px] text-sky-300 font-bold text-right">8-WAY WASD • DIRECT HEADING</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Keyboard steering mode">
+              <button type="button" data-kb-steer-mode="cardinal" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">CARDINAL (8-WAY)</button>
+              <button type="button" data-kb-steer-mode="relative" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">RELATIVE (YAW)</button>
+            </div>
+            <div id="settingsKbYawSensWrap" class="mt-2">
+              <div class="flex items-center justify-between font-arcade text-[9.5px] text-slate-300 mb-1">
+                <span>RELATIVE YAW SENSITIVITY</span>
+                <span id="settingsKbYawSensVal" class="text-amber-300 tabular-nums font-bold">1.00×</span>
+              </div>
+              <input id="settingsKbYawSensSlider" type="range" min="40" max="180" step="5" value="100" class="cockpit-slider w-full" />
             </div>
           </div>
 
