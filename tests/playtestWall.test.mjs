@@ -18,25 +18,30 @@ import {
   resetDemoLevelState
 } from '../src/engine/playtestWall.js';
 
-test('playtest wall defaults to enabled and Level 1 max', () => {
+test('playtest wall defaults to enabled and allows Level 1 + unlocked Level 2 (Hormuz)', () => {
   assert.equal(PLAYTEST_WALL_ENABLED, true);
-  assert.equal(PLAYTEST_MAX_LEVEL_IDX, 0);
+  assert.equal(PLAYTEST_MAX_LEVEL_IDX, 1);
 });
 
-test('normal player (Demo Mode): Story Mode and Levels 2-6 are walled off even if baseUnlocked is true', () => {
+test('normal player (Demo Mode): Level 2 Hormuz unlocks upon clearing Level 1 while Story Mode and Level 3+ stay walled off', () => {
   const normalStore = { devMode: false, level2Unlocked: true };
   assert.equal(isDevOverrideActive(normalStore), false);
   assert.equal(isDemoModeActive(normalStore), true);
   assert.equal(isStoryModeUnlockedForPlayer(normalStore), false);
-  assert.equal(shouldAllowUnlockPastLevel1(normalStore), false);
+  assert.equal(shouldAllowUnlockPastLevel1(normalStore), true);
 
+  // Level 1 always unlocked; Level 2 unlocked only when baseUnlocked is true; Level 3+ walled off
   assert.equal(isTheaterUnlockedForPlayer(0, normalStore, true), true);
-  for (let idx = 1; idx <= 5; idx++) {
+  assert.equal(isTheaterUnlockedForPlayer(1, normalStore, false), false);
+  assert.equal(isTheaterUnlockedForPlayer(1, normalStore, true), true);
+  for (let idx = 2; idx <= 5; idx++) {
     assert.equal(isTheaterUnlockedForPlayer(idx, normalStore, true), false);
   }
-  assert.equal(clampSelectedMapIdx(4, normalStore, 5), 0);
-  assert.equal(shouldLoopLevel1OnClear('indian_ocean', normalStore), true);
-  assert.equal(shouldLoopLevel1OnClear('coronado', normalStore), false);
+  assert.equal(clampSelectedMapIdx(6, normalStore, 6), 6);
+  assert.equal(clampSelectedMapIdx(6, normalStore, 0), 0);
+  assert.equal(clampSelectedMapIdx(4, normalStore, 6), 0);
+  assert.equal(shouldLoopLevel1OnClear('indian_ocean', normalStore), false);
+  assert.equal(shouldLoopLevel1OnClear('persian_gulf', normalStore), true);
 });
 
 test('Demo Mode aircraft unlocks: starts with F-14 only and grants one additional plane down AIRCRAFT list per Tower Buzz clear', () => {

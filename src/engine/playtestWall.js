@@ -1,11 +1,12 @@
 // Demo Mode / Playtest Content Wall
-// Gates untested modes & levels past Level 1 for normal players, grants one
-// additional aircraft down the AIRCRAFT list per Tower Buzz clear, and resets
-// level/boss/upgrade state on loop while preserving Pilot Career progression.
-// Dev Mode bypasses the wall with complete unrestricted access via its toggles.
+// Gates untested modes & levels past Level 2 (Indian Ocean + Strait of Hormuz)
+// for normal players, unlocks Level 2 upon clearing Level 1, grants one
+// additional aircraft down the AIRCRAFT list per Tower Buzz clear, and preserves
+// Pilot Career progression. Dev Mode bypasses the wall with unrestricted access.
 
 export const PLAYTEST_WALL_ENABLED = true;
-export const PLAYTEST_MAX_LEVEL_IDX = 0; // Level 1 (Indian Ocean)
+export const PLAYTEST_MAX_LEVEL_IDX = 1; // Arcade Level 1 (Indian Ocean) + Level 2 (Strait of Hormuz)
+export const PLAYTEST_ALLOWED_MAP_IDXS = Object.freeze([0, 6]); // MAPS[0] indian_ocean, MAPS[6] persian_gulf
 
 export function isDevOverrideActive(profileStore) {
   return Boolean(profileStore && profileStore.devMode);
@@ -26,26 +27,35 @@ export function isStoryModeUnlockedForPlayer(profileStore, wallEnabled = PLAYTES
 }
 
 export function shouldAllowUnlockPastLevel1(profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
-  return !wallEnabled || isDevOverrideActive(profileStore);
+  return !wallEnabled || isDevOverrideActive(profileStore) || PLAYTEST_MAX_LEVEL_IDX >= 1;
+}
+
+export function shouldAllowUnlockPastLevel2(profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
+  return !wallEnabled || isDevOverrideActive(profileStore) || PLAYTEST_MAX_LEVEL_IDX >= 2;
 }
 
 export function isTheaterUnlockedForPlayer(levelIdx, profileStore, baseUnlocked, wallEnabled = PLAYTEST_WALL_ENABLED) {
-  if (levelIdx <= PLAYTEST_MAX_LEVEL_IDX) return true;
-  if (!wallEnabled) return Boolean(baseUnlocked);
-  if (isDevOverrideActive(profileStore)) return Boolean(baseUnlocked);
+  if (levelIdx <= 0) return true;
+  if (!wallEnabled || isDevOverrideActive(profileStore)) return Boolean(baseUnlocked);
+  if (levelIdx <= PLAYTEST_MAX_LEVEL_IDX) return Boolean(baseUnlocked);
   return false;
 }
 
-export function clampSelectedMapIdx(requestedIdx, profileStore, maxUnlockedIdx = 5, wallEnabled = PLAYTEST_WALL_ENABLED) {
+export function clampSelectedMapIdx(requestedIdx, profileStore, maxUnlockedIdx = 6, wallEnabled = PLAYTEST_WALL_ENABLED) {
+  const req = Math.floor(requestedIdx || 0);
   if (!wallEnabled || isDevOverrideActive(profileStore)) {
     const hi = Math.max(0, Number.isFinite(maxUnlockedIdx) ? Math.floor(maxUnlockedIdx) : 0);
-    return Math.max(0, Math.min(hi, Math.floor(requestedIdx || 0)));
+    return Math.max(0, Math.min(hi, req));
   }
-  return PLAYTEST_MAX_LEVEL_IDX;
+  // In playtest/demo mode, allow Level 1 (0) and Level 2 Hormuz (6) once unlocked!
+  if (req === 6 && maxUnlockedIdx >= 6) return 6;
+  return 0;
 }
 
 export function shouldLoopLevel1OnClear(curMapId, profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
-  return Boolean(wallEnabled && !isDevOverrideActive(profileStore) && curMapId === 'indian_ocean');
+  // Beating Level 1 now advances directly into Level 2 (Strait of Hormuz);
+  // clearing Level 2 loops cleanly in Playtest/Demo mode while awarding the next jet.
+  return Boolean(wallEnabled && !isDevOverrideActive(profileStore) && curMapId === 'persian_gulf');
 }
 
 export function normalizeDemoOwnedAircraft(ownedAircraft) {

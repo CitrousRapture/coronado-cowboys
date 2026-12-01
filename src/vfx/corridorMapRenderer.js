@@ -6,8 +6,8 @@
 //  - Smooth per-zone water reef, surf foam, and sandstone/terracotta/basalt shifts
 //  - Deep directional cliff shadows cast onto living Persian Gulf water
 //  - 3-tier terraced canyon cliff faces with textured fBm rock & mesa plateau rims
-//  - Multiple mid-canyon rocky split-island pillars with pulsing surf halos
-//  - Procedural flare-lit offshore oil platforms & cliff-top radar domes
+//  - Multi-path snaking braided rock islands (2- and 3-lane forks!) with surf halos
+//  - Custom top-down sprites for offshore Oil Rigs & Cliff-Top Radar Bunkers
 //  - High-speed canyon wind slipstream streaks scaling with zone Mach speed tier
 //  - Zone 4 Breakout Basin 360-degree entry gate & altitude-aware wall cues
 
@@ -45,68 +45,86 @@ function traceEdge(ctx, spine, iStart, iEnd, side, extraOutPx = 0) {
   }
 }
 
-function drawOilRigProp(ctx, rig, time, isNight, pal) {
+function drawOilRigProp(ctx, rig, time, isNight, pal, oilRigImg = null) {
   ctx.save();
   ctx.translate(rig.x, rig.y);
 
+  // Soft layered coastal surf foam & reef shoal hugging the platform legs
   const pulse = 0.5 + 0.5 * Math.sin(time * 2.1 + rig.y * 0.01);
-  ctx.strokeStyle = pal ? pal.foam : (isNight
-    ? `rgba(56, 189, 248, ${(0.20 + 0.08 * pulse).toFixed(2)})`
-    : `rgba(240, 253, 250, ${(0.36 + 0.14 * pulse).toFixed(2)})`);
-  ctx.lineWidth = 3.2;
+  ctx.save();
+  ctx.fillStyle = isNight ? 'rgba(14, 116, 144, 0.14)' : 'rgba(20, 184, 166, 0.18)';
   ctx.beginPath();
-  ctx.arc(0, 0, rig.r + 10 + pulse * 5, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
-  ctx.fillRect(-40, -30, 88, 70);
-
-  ctx.fillStyle = isNight ? '#334155' : '#475569';
-  ctx.strokeStyle = '#0f172a';
+  ctx.roundRect(-78 - pulse * 4, -66 - pulse * 4, 156 + pulse * 8, 132 + pulse * 8, 28);
+  ctx.fill();
+  ctx.strokeStyle = isNight
+    ? `rgba(125, 211, 252, ${(0.12 + 0.06 * pulse).toFixed(2)})`
+    : `rgba(240, 253, 250, ${(0.20 + 0.10 * pulse).toFixed(2)})`;
   ctx.lineWidth = 2.4;
-  ctx.fillRect(-44, -34, 88, 68);
-  ctx.strokeRect(-44, -34, 88, 68);
-
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(-39, -29, 78, 58);
-
-  ctx.fillStyle = isNight ? '#64748b' : '#cbd5e1';
   ctx.beginPath();
-  ctx.arc(-20, -13, 10, 0, Math.PI * 2);
-  ctx.arc(-20, 13, 10, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Yellow 'H' helipad
-  ctx.fillStyle = isNight ? '#1e293b' : '#334155';
-  ctx.beginPath();
-  ctx.arc(36, 0, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 2;
+  ctx.roundRect(-70 - pulse * 3, -58 - pulse * 3, 140 + pulse * 6, 116 + pulse * 6, 22);
   ctx.stroke();
-  ctx.fillStyle = '#fde047';
-  ctx.fillRect(30, -7, 3, 14);
-  ctx.fillRect(39, -7, 3, 14);
-  ctx.fillRect(30, -1.5, 12, 3);
+  ctx.restore();
 
-  // Flickering gas-flare boom (larger blazing oil-fire flares in Zone 4!)
-  const fx = -70;
-  const fy = rig.flareSide * 34;
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(-38, rig.flareSide * 18);
-  ctx.lineTo(fx, fy);
-  ctx.stroke();
+  const flipX = rig.flareSide > 0 ? -1 : 1;
+  const spriteReady = oilRigImg && oilRigImg.complete && oilRigImg.naturalWidth > 0;
+  let fx = -74 * flipX;
+  let fy = -56;
 
+  if (spriteReady) {
+    const drawSize = 188;
+    // Deep water shadow cast beneath the rig deck
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.44)';
+    ctx.beginPath();
+    ctx.roundRect(-58 + 10, -48 + 14, 124, 98, 12);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.scale(flipX, 1);
+    if (isNight) ctx.filter = 'brightness(0.76) contrast(1.08)';
+    ctx.drawImage(oilRigImg, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+    ctx.restore();
+    // Exact flare-boom tip location in sprite coordinates (top-left boom)
+    fx = -82 * flipX;
+    fy = -60;
+  } else {
+    // Crisp procedural fallback while image loads
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+    ctx.fillRect(-40, -30, 88, 70);
+    ctx.fillStyle = isNight ? '#334155' : '#475569';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-44, -34, 88, 68);
+    ctx.strokeRect(-44, -34, 88, 68);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-39, -29, 78, 58);
+    ctx.fillStyle = isNight ? '#1e293b' : '#334155';
+    ctx.beginPath();
+    ctx.arc(36, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    fx = -70;
+    fy = rig.flareSide * 34;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-38, rig.flareSide * 18);
+    ctx.lineTo(fx, fy);
+    ctx.stroke();
+  }
+
+  // Live flickering additive gas-flare flame on the rig boom (blazing larger in Zone 4!)
   const flicker = 0.78 + 0.22 * Math.sin(time * 24 + rig.y);
-  const z4Boost = rig.sectorIdx >= 4 ? 1.45 : 1.0;
-  const flareR = (isNight ? 36 : 26) * flicker * z4Boost;
+  const z4Boost = rig.sectorIdx >= 4 ? 1.55 : 1.05;
+  const flareR = (isNight ? 42 : 30) * flicker * z4Boost;
   const fg = ctx.createRadialGradient(fx, fy, 2, fx, fy, flareR);
-  fg.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-  fg.addColorStop(0.32, 'rgba(253, 224, 71, 0.85)');
-  fg.addColorStop(0.68, 'rgba(249, 115, 22, 0.48)');
+  fg.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+  fg.addColorStop(0.28, 'rgba(253, 224, 71, 0.88)');
+  fg.addColorStop(0.64, 'rgba(249, 115, 22, 0.52)');
   fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -119,76 +137,116 @@ function drawOilRigProp(ctx, rig, time, isNight, pal) {
   ctx.restore();
 }
 
-function drawRimRadarProp(ctx, radar, time, isNight) {
+function drawRimRadarProp(ctx, radar, time, isNight, radarImg = null) {
   ctx.save();
   ctx.translate(radar.x, radar.y);
-  ctx.fillStyle = isNight ? '#1e293b' : '#475569';
-  ctx.beginPath();
-  ctx.arc(0, 0, 24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#f97316';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-  ctx.fillStyle = isNight ? '#94a3b8' : '#e2e8f0';
-  ctx.beginPath();
-  ctx.arc(0, 0, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.rotate(time * 1.55);
-  ctx.strokeStyle = 'rgba(248, 113, 113, 0.70)';
-  ctx.lineWidth = 2.4;
+
+  const spriteReady = radarImg && radarImg.complete && radarImg.naturalWidth > 0;
+  if (spriteReady) {
+    const drawSize = 104;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+    ctx.beginPath();
+    ctx.arc(6, 8, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    if (isNight) ctx.filter = 'brightness(0.72) contrast(1.1)';
+    ctx.drawImage(radarImg, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = isNight ? '#1e293b' : '#475569';
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#94a3b8' : '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Live sweeping early-warning radar cone over the bunker
+  ctx.save();
+  ctx.translate(-8, -4);
+  ctx.rotate(time * 1.65 + radar.y * 0.005);
+  const coneG = ctx.createRadialGradient(0, 0, 4, 0, 0, 72);
+  coneG.addColorStop(0, 'rgba(248, 113, 113, 0.42)');
+  coneG.addColorStop(1, 'rgba(248, 113, 113, 0)');
+  ctx.fillStyle = coneG;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(44, 0);
+  ctx.arc(0, 0, 72, -0.26, 0.26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(252, 165, 165, 0.78)';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(68, 0);
   ctx.stroke();
+  ctx.restore();
+
   ctx.restore();
 }
 
-function drawSplitIsland(ctx, islNodes, landPat, pal, surfPulse) {
-  if (islNodes.length < 2) return;
+function drawBraidedIsland(ctx, ptsList, landPat, pal, surfPulse, playerPlane, nearWall, time) {
+  if (ptsList.length < 2) return;
   const islPoly = [];
-  for (let i = 0; i < islNodes.length; i++) islPoly.push([islNodes[i].islandX - islNodes[i].islandHalfW, islNodes[i].y]);
-  for (let i = islNodes.length - 1; i >= 0; i--) islPoly.push([islNodes[i].islandX + islNodes[i].islandHalfW, islNodes[i].y]);
+  for (let i = 0; i < ptsList.length; i++) islPoly.push([ptsList[i].x - ptsList[i].halfW, ptsList[i].y]);
+  for (let i = ptsList.length - 1; i >= 0; i--) islPoly.push([ptsList[i].x + ptsList[i].halfW, ptsList[i].y]);
 
   ctx.save();
   tracePoints(ctx, islPoly);
   ctx.lineJoin = 'round';
   // Deep shadow halo on water
   ctx.strokeStyle = pal.shadow;
-  ctx.lineWidth = 58;
+  ctx.lineWidth = 56;
   ctx.stroke();
-  // Turquoise/zone reef shelf & pulsing white surf
+  // Zone-tinted reef shelf & pulsing white surf
   ctx.strokeStyle = pal.reef;
-  ctx.lineWidth = 42 + surfPulse * 4;
+  ctx.lineWidth = 40 + surfPulse * 4;
   ctx.stroke();
   ctx.strokeStyle = pal.foam;
-  ctx.lineWidth = 18 + surfPulse * 3;
+  ctx.lineWidth = 17 + surfPulse * 3;
   ctx.stroke();
   ctx.fillStyle = pal.cliffLower;
   ctx.fill();
+  ctx.strokeStyle = pal.cliffStroke;
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
 
-  // Mid terrace with fBm texture
+  // Mid terrace with fBm texture blend
   const midPoly = [];
-  for (let i = 0; i < islNodes.length; i++) {
-    const iw = Math.max(10, islNodes[i].islandHalfW - 14);
-    midPoly.push([islNodes[i].islandX - iw, islNodes[i].y]);
+  for (let i = 0; i < ptsList.length; i++) {
+    const iw = Math.max(6, ptsList[i].halfW - 14);
+    midPoly.push([ptsList[i].x - iw, ptsList[i].y]);
   }
-  for (let i = islNodes.length - 1; i >= 0; i--) {
-    const iw = Math.max(10, islNodes[i].islandHalfW - 14);
-    midPoly.push([islNodes[i].islandX + iw, islNodes[i].y]);
+  for (let i = ptsList.length - 1; i >= 0; i--) {
+    const iw = Math.max(6, ptsList[i].halfW - 14);
+    midPoly.push([ptsList[i].x + iw, ptsList[i].y]);
   }
   tracePoints(ctx, midPoly);
   ctx.fillStyle = pal.cliffMid;
   ctx.fill();
-
-  // Inner terraced mesa crown using pre-baked fBm land texture + zone tint
-  const innerPoly = [];
-  for (let i = 0; i < islNodes.length; i++) {
-    const iw = Math.max(8, islNodes[i].islandHalfW - 28);
-    innerPoly.push([islNodes[i].islandX - iw, islNodes[i].y]);
+  if (landPat) {
+    ctx.save();
+    ctx.globalAlpha = 0.34;
+    ctx.fillStyle = landPat;
+    ctx.fill();
+    ctx.restore();
   }
-  for (let i = islNodes.length - 1; i >= 0; i--) {
-    const iw = Math.max(8, islNodes[i].islandHalfW - 28);
-    innerPoly.push([islNodes[i].islandX + iw, islNodes[i].y]);
+
+  // Inner terraced mesa crown using pre-baked fBm land texture + smooth zone tint
+  const innerPoly = [];
+  for (let i = 0; i < ptsList.length; i++) {
+    const iw = Math.max(4, ptsList[i].halfW - 28);
+    innerPoly.push([ptsList[i].x - iw, ptsList[i].y]);
+  }
+  for (let i = ptsList.length - 1; i >= 0; i--) {
+    const iw = Math.max(4, ptsList[i].halfW - 28);
+    innerPoly.push([ptsList[i].x + iw, ptsList[i].y]);
   }
   tracePoints(ctx, innerPoly);
   ctx.fillStyle = landPat || pal.cliffMid;
@@ -198,6 +256,17 @@ function drawSplitIsland(ctx, islNodes, landPat, pal, surfPulse) {
   ctx.strokeStyle = pal.cliffRimHl;
   ctx.lineWidth = 2.2;
   ctx.stroke();
+
+  // Hard Deck tactical danger rim pulse along island rock edges
+  if (playerPlane === 0) {
+    const dangerPulse = nearWall ? (0.55 + 0.45 * Math.sin(time * 16)) : 0.22;
+    tracePoints(ctx, islPoly);
+    ctx.strokeStyle = nearWall
+      ? `rgba(251, 113, 133, ${dangerPulse.toFixed(2)})`
+      : 'rgba(251, 191, 36, 0.24)';
+    ctx.lineWidth = nearWall ? 3.4 : 1.8;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -206,7 +275,9 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
   playerPlane = 1,
   nearWall = false,
   speedMult = 1.0,
-  inBreakoutBasin = false
+  inBreakoutBasin = false,
+  oilRigImg = null,
+  radarImg = null
 } = {}) {
   if (!ctx || !corridor || !corridor.spine || corridor.spine.length < 2) return;
   const spine = corridor.spine;
@@ -214,7 +285,6 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
   const minY = camY - viewHalfH;
   const maxY = camY + viewHalfH;
 
-  // Spine is ordered from startY (positive/south) down to endY (negative/north)
   const iStart = Math.max(0, Math.floor((corridor.startY - maxY) / corridor.stepY) - 2);
   const iEnd = Math.min(spine.length - 1, Math.ceil((corridor.startY - minY) / corridor.stepY) + 2);
   if (iEnd <= iStart) return;
@@ -222,7 +292,7 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
   const pal = sampleCorridorVisualPalette(corridor, camY, isNight);
   const surfPulse = 0.5 + 0.5 * Math.sin(time * 2.4);
 
-  // 1. Subtle Dashed South-to-North Channel Centerline Shipping Guide & Zone Transition Chevrons
+  // 1. Subtle Dashed South-to-North Channel Centerline Guide & Zone Chevrons
   ctx.save();
   ctx.strokeStyle = isNight ? 'rgba(56, 189, 248, 0.16)' : 'rgba(224, 242, 254, 0.22)';
   ctx.lineWidth = 2.2;
@@ -260,7 +330,7 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.stroke();
   }
 
-  // Sector transition water markers (Oil Rig Approach -> Canyon Narrows -> Zagros Gorge -> Breakout Basin)
+  // Sector transition water markers
   const sectorLabels = {
     1: 'ZONE 1 • OIL RIG APPROACH • 1.00× MACH',
     2: 'ZONE 2 • CANYON NARROWS • 1.16× MACH',
@@ -282,7 +352,6 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw forward directional chevrons at each zone gate
       if (isBreakoutGate) {
         ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
         ctx.lineWidth = 2.6;
@@ -312,13 +381,11 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    // 2a. Deep directional canyon cliff shadow cast onto Level 1's rolling water
     traceEdge(ctx, spine, iStart, iEnd, side, side < 0 ? -38 : -16);
     ctx.strokeStyle = pal.shadow;
     ctx.lineWidth = side < 0 ? 78 : 48;
     ctx.stroke();
 
-    // 2b. Shallow reef shoal & animated breaking coastal surf hugging rock base
     traceEdge(ctx, spine, iStart, iEnd, side, 0);
     ctx.strokeStyle = pal.reef;
     ctx.lineWidth = 54 + surfPulse * 5;
@@ -328,7 +395,6 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.lineWidth = 20 + surfPulse * 3.5;
     ctx.stroke();
 
-    // 2c. Steep lower cliff face (smoothly zone-colored!)
     const lowerPoly = buildSideWallPoly(spine, iStart, iEnd, side, 0);
     tracePoints(ctx, lowerPoly);
     ctx.fillStyle = pal.cliffLower;
@@ -337,7 +403,6 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.lineWidth = 5;
     ctx.stroke();
 
-    // 2d. Mid rock terrace strata (+28px outward) blending fBm texture + zone rock shade
     const midPoly = buildSideWallPoly(spine, iStart, iEnd, side, 28);
     tracePoints(ctx, midPoly);
     ctx.fillStyle = pal.cliffMid;
@@ -353,7 +418,6 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.lineWidth = 2.8;
     ctx.stroke();
 
-    // 2e. Upper Mesa Plateau Top (+64px outward) with pre-baked fBm topographic texture + smooth zone tint!
     const topPoly = buildSideWallPoly(spine, iStart, iEnd, side, 64);
     tracePoints(ctx, topPoly);
     ctx.fillStyle = landPat || pal.cliffMid;
@@ -364,9 +428,6 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.lineWidth = 2.6;
     ctx.stroke();
 
-    // 2f. Altitude-Aware Tactical Edge Readability:
-    //  - Hard Deck: glowing amber-red danger glint along cliff edge when flying close!
-    //  - Angels 20: soft dashed outer sky-corridor line showing the +290px rim-overhang zone!
     if (playerPlane === 0) {
       const pulse = nearWall ? (0.55 + 0.45 * Math.sin(time * 16)) : 0.24;
       traceEdge(ctx, spine, iStart, iEnd, side, 2);
@@ -386,30 +447,32 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.restore();
   }
 
-  // 3. Mid-Canyon Split-Island Rock Pillars (split into contiguous island segments so Z2 & Z3 islands render cleanly!)
-  let curIsland = [];
+  // 3. Multi-Path Braided Snaking Rock Islands (grouped cleanly by island id so overlapping 3-lane braids render independently!)
+  const islandsById = new Map();
   for (let i = iStart; i <= iEnd; i++) {
-    if (spine[i].islandHalfW > 10) {
-      curIsland.push(spine[i]);
-    } else if (curIsland.length > 0) {
-      drawSplitIsland(ctx, curIsland, landPat, pal, surfPulse);
-      curIsland = [];
+    const n = spine[i];
+    const rowIslands = n.islands || [];
+    for (let k = 0; k < rowIslands.length; k++) {
+      const isl = rowIslands[k];
+      if (isl.halfW <= 10) continue;
+      if (!islandsById.has(isl.id)) islandsById.set(isl.id, []);
+      islandsById.get(isl.id).push({ x: isl.x, y: n.y, halfW: isl.halfW });
     }
   }
-  if (curIsland.length > 0) {
-    drawSplitIsland(ctx, curIsland, landPat, pal, surfPulse);
+  for (const ptsList of islandsById.values()) {
+    drawBraidedIsland(ctx, ptsList, landPat, pal, surfPulse, playerPlane, nearWall, time);
   }
 
-  // 4. Procedural Offshore Oil Platforms & Cliff-Top Rim Radars
-  const viewDiag = Math.hypot(viewW, viewH) * 0.72 + 300;
+  // 4. Custom Sprite-Rendered Offshore Oil Platforms & Cliff-Top Rim Radars
+  const viewDiag = Math.hypot(viewW, viewH) * 0.72 + 320;
   for (let i = 0; i < corridor.oilRigs.length; i++) {
     const rig = corridor.oilRigs[i];
     if (Math.hypot(rig.x - camX, rig.y - camY) > viewDiag) continue;
-    drawOilRigProp(ctx, rig, time, isNight, pal);
+    drawOilRigProp(ctx, rig, time, isNight, pal, oilRigImg);
   }
   for (let i = 0; i < corridor.rimRadars.length; i++) {
     const rad = corridor.rimRadars[i];
     if (Math.hypot(rad.x - camX, rad.y - camY) > viewDiag) continue;
-    drawRimRadarProp(ctx, rad, time, isNight);
+    drawRimRadarProp(ctx, rad, time, isNight, radarImg);
   }
 }

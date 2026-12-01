@@ -31,18 +31,27 @@ test('generateLinearCorridor is 100% deterministic for a fixed seed and spans 4 
   assert.equal(stage.sectorIdx, 0);
   assert.equal(isCorridorWaterAt(c1, 0, 0), true);
 
-  // Zone 2 Narrows (u ~ 0.39 -> y ~ -17160) includes mid-canyon split rock island pillar
-  const yZ2 = -0.39 * (-c1.endY);
-  const narrows = sampleCorridorAt(c1, 0, yZ2);
+  // Zone 2 Narrows (u ~ 0.40 -> y ~ -17600) features overlapping braided twin islands (3 parallel chutes!)
+  const yZ2Braid = -0.40 * (-c1.endY);
+  const narrows = sampleCorridorAt(c1, 0, yZ2Braid);
   assert.equal(narrows.sectorIdx, 2);
-  assert.ok(narrows.islandHalfW > 50, 'Zone 2 includes mid-canyon split island pillar');
-  assert.equal(isCorridorWaterAt(c1, narrows.islandX, yZ2), false, 'Zone 2 split island center is solid rock');
+  assert.equal(narrows.islands.length, 2, 'Zone 2 braid opens two side-by-side snaking islands (3 water chutes)');
+  assert.ok(narrows.islandHalfW > 40, 'backward-compatible islandHalfW populated');
+  assert.equal(isCorridorWaterAt(c1, narrows.islands[0].x, yZ2Braid), false, 'west braided island center is solid rock');
+  assert.equal(isCorridorWaterAt(c1, narrows.islands[1].x, yZ2Braid), false, 'east braided island center is solid rock');
+  const midChuteX = (narrows.islands[0].x + narrows.islands[1].x) * 0.5;
+  assert.equal(isCorridorWaterAt(c1, midChuteX, yZ2Braid), true, 'center chute between braided islands is navigable water');
 
-  // Zone 3 Zagros Gorge (u ~ 0.665 -> y ~ -29260) includes second basalt spire island
-  const yZ3 = -0.665 * (-c1.endY);
-  const gorge = sampleCorridorAt(c1, 0, yZ3);
+  // Zone 3 Zagros Gorge (u ~ 0.645 -> y ~ -28380) also braids twin volcanic rock fins
+  const yZ3Braid = -0.645 * (-c1.endY);
+  const gorge = sampleCorridorAt(c1, 0, yZ3Braid);
   assert.equal(gorge.sectorIdx, 3);
-  assert.ok(gorge.islandHalfW > 50, 'Zone 3 includes mid-gorge basalt spire island');
+  assert.equal(gorge.islands.length, 2, 'Zone 3 Zagros Gorge features twin braided basalt fins');
+
+  // Every procedural oil rig sits cleanly in open navigable water (never overlapping rock islands!)
+  for (const rig of c1.oilRigs) {
+    assert.equal(isCorridorWaterAt(c1, rig.x, rig.y), true, `${rig.id} sits in open water`);
+  }
 
   // Zone 4 Northern Breakout Basin flares wide for 360-degree finale dogfighting
   const yZ4 = -0.88 * (-c1.endY);
@@ -107,7 +116,7 @@ test('stepCorridorForwardFlight never moves backward, scales with zone speed, an
   assert.ok(invRight.bank < 0, 'Inverted Mode reverses lateral carving cleanly');
 });
 
-test('resolveHardDeckCanyonWall takes ~3-4 wall strikes instead of instant death and locks Breakout Basin south rim', () => {
+test('resolveHardDeckCanyonWall takes ~3-4 wall strikes in normal mode, softens pushback in God Mode, and locks Breakout Basin south rim', () => {
   const cor = generateLinearCorridor(DEFAULT_HORMUZ_SEED);
   const yMid = -16000;
   const mid = sampleCorridorAt(cor, 0, yMid);
@@ -133,6 +142,21 @@ test('resolveHardDeckCanyonWall takes ~3-4 wall strikes instead of instant death
   const hit2 = resolveHardDeckCanyonWall(cor, player, 0.016);
   assert.equal(hit2.wallHit, false);
   assert.equal(hit2.damage, 0);
+
+  // God Mode: zero wall damage + gentle soft pushback only once past the +36px edge grace!
+  const pGodEdge = { x: mid.rightX + 20, y: yMid, heading: -Math.PI * 0.5, plane: 0, r: 20, hp: 100, maxHp: 100, canyonScrapeCd: 0 };
+  const godGrace = resolveHardDeckCanyonWall(cor, pGodEdge, 0.05, { godMode: true });
+  assert.equal(godGrace.wallHit, false);
+  assert.equal(godGrace.damage, 0);
+  assert.equal(godGrace.softPush, false, 'allows drifting slightly past lip before soft pushback engages');
+
+  const pGodDeep = { x: mid.rightX + 95, y: yMid, heading: -Math.PI * 0.5, plane: 0, r: 20, hp: 100, maxHp: 100, canyonScrapeCd: 0 };
+  const startGodX = pGodDeep.x;
+  const godSoft = resolveHardDeckCanyonWall(cor, pGodDeep, 0.1, { godMode: true });
+  assert.equal(godSoft.wallHit, false);
+  assert.equal(godSoft.damage, 0);
+  assert.equal(godSoft.softPush, true, 'engages gentle soft pushback once past edge grace in God Mode');
+  assert.ok(pGodDeep.x < startGodX && pGodDeep.x > mid.rightX, 'pushes gradually back toward water without hard snapping');
 
   // Once Breakout Basin is locked, Hard Deck prevents slipping south back into the trench
   const pBasin = { x: cor.breakoutCenterX, y: cor.breakoutEntryY + 200, heading: Math.PI * 0.5, plane: 0, r: 20, hp: 100, maxHp: 100, canyonScrapeCd: 0 };

@@ -111,6 +111,7 @@ import {
   isDemoModeActive,
   isStoryModeUnlockedForPlayer,
   shouldAllowUnlockPastLevel1,
+  shouldAllowUnlockPastLevel2,
   isTheaterUnlockedForPlayer,
   clampSelectedMapIdx,
   shouldLoopLevel1OnClear,
@@ -697,6 +698,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         a57Tsarbomba: "assets/sprite_a57_tsarbomba.png",
         a57Wreck: "assets/sprite_a57_wreck.png",
         tsybinRsr: "assets/sprite_tsybin_rsr.png",
+        hormuzOilRig: "assets/sprite_hormuz_oilrig.png",
+        hormuzRadar: "assets/sprite_hormuz_radar.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -1082,7 +1085,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel3Unlocked() {
-        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
+        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level3Unlocked) return true;
@@ -1090,7 +1093,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel4Unlocked() {
-        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
+        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level4Unlocked) return true;
@@ -1098,7 +1101,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel5Unlocked() {
-        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
+        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level5Unlocked) return true;
@@ -1106,7 +1109,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function isLevel6Unlocked() {
-        if (!shouldAllowUnlockPastLevel1(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
+        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level6Unlocked) return true;
@@ -2063,6 +2066,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function getEscortPos(es, idx, tOpt) {
         const t = (tOpt !== undefined) ? tOpt : ((state && state.time) ? state.time : 0);
         const ph = idx * 1.87 + 0.6;
+        if (getCurrentMap().theme === 'hormuz') {
+          // Keep 2 Aegis/DDG escorts cleanly flanking USS Nimitz inside the wide southern Staging Basin
+          const hormuzBasinSlots = [
+            { x: -420, y: -150 },
+            { x:  435, y: -120 }
+          ];
+          const slot = hormuzBasinSlots[idx];
+          if (!slot) {
+            _esPosTmp.x = 999999;
+            _esPosTmp.y = 999999;
+            _esPosTmp.yaw = 0;
+            return _esPosTmp;
+          }
+          _esPosTmp.x = slot.x + Math.sin(t * 0.22 + ph) * 28;
+          _esPosTmp.y = slot.y + Math.cos(t * 0.17 + ph) * 42;
+          _esPosTmp.yaw = 0;
+          return _esPosTmp;
+        }
         const swayAmp = es.role === 'aegis' ? 145 : 225;
         const surgeAmp = es.role === 'aegis' ? 175 : 265;
         const wx = 0.19, wy = 0.14;
@@ -9221,8 +9242,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // Seeded Procedural Linear Canyon / Strait Dual-Altitude Physics (Level 2 Hormuz)
         const _activeCor = getActiveCorridor();
-        if (_activeCor && state.mode === 'playing' && !state.catShot && (state.launchTimer || 0) <= 0) {
-          const _corOpts = { breakoutLocked: !!state._hormuzBreakoutUnlocked };
+        const _inLaunchSeq = Boolean(state.catShot || (state.launchTimer || 0) > 0);
+        if (_activeCor && state.mode === 'playing' && !_inLaunchSeq) {
+          const _dfCor = getDevFlags();
+          const _corOpts = {
+            breakoutLocked: !!state._hormuzBreakoutUnlocked,
+            godMode: Boolean(_dfCor && _dfCor.godMode)
+          };
           if (p.plane === 0) {
             const cw = resolveHardDeckCanyonWall(_activeCor, p, dt, _corOpts);
             state._corridorNearWall = !!cw.nearWall;
@@ -9243,6 +9269,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 });
               }
               addFloatingText(p.x, p.y - 34, '⚠ CANYON WALL STRIKE!', '#fda4af', 13);
+            } else if (cw.softPush && _corOpts.godMode && Math.random() < 0.45) {
+              // Subtle desert dust/vapor trail during gentle God Mode soft edge pushback
+              pushParticle({
+                x: p.x, y: p.y, plane: 0,
+                vx: -Math.cos(p.heading) * 55,
+                vy: -Math.sin(p.heading) * 55,
+                life: 0.24, maxLife: 0.24, size: 3.0,
+                color: '#fde68a'
+              });
             }
           } else {
             state._corridorNearWall = false;
@@ -9259,7 +9294,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 pushParticle({
                   x: p.x + Math.cos(_perp) * 18 * _side,
                   y: p.y + Math.sin(_perp) * 18 * _side,
-                  plane: 1,
+                  plane: p.plane,
                   vx: -Math.cos(p.heading) * 60,
                   vy: -Math.sin(p.heading) * 60,
                   life: 0.25, maxLife: 0.25, size: 3.0,
@@ -9285,8 +9320,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state._corridorNearWall = false;
         }
 
-        // Smooth camera tracking F-14 (forward-biased slightly North in Hormuz trench run for sightline!)
-        const _camLeadY = (_activeCor && !state._hormuzBreakoutUnlocked) ? -125 : 0;
+        // Smooth camera tracking F-14 (centered on USS Nimitz during launch, then forward-biased North in Hormuz trench!)
+        const _camLeadY = (_activeCor && !state._hormuzBreakoutUnlocked && !_inLaunchSeq) ? -125 : 0;
         state.camX += (p.x - state.camX) * Math.min(1, dt * 8);
         state.camY += ((p.y + _camLeadY) - state.camY) * Math.min(1, dt * 8);
 
@@ -12477,9 +12512,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.setLineDash([]);
         }
 
-        if (curMap.theme === 'coronado') {
-          RealWorldGeo.drawSanDiegoWorld(state.camX, state.camY, p, state.time);
-        } else if (curMap.theme === 'hormuz') {
+        if (curMap.theme === 'hormuz') {
           const isNightH = !!(state && state.isNightOps && !p.superActive);
           const cor = getActiveCorridor();
           const landThemeH = (threat && threat.landTheme) ? threat.landTheme : 'hormuz';
@@ -12490,11 +12523,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               playerPlane: p.plane,
               nearWall: !!state._corridorNearWall,
               speedMult: (threat && threat.speedMult) || 1.0,
-              inBreakoutBasin: !!(state && state._hormuzBreakoutUnlocked)
+              inBreakoutBasin: !!(state && state._hormuzBreakoutUnlocked),
+              oilRigImg: SPRITES.hormuzOilRig,
+              radarImg: SPRITES.hormuzRadar
             });
           } else {
             drawHormuzWorld(ctx, state.camX, state.camY, W, H, hormuzLandPat, state.time, isNightH);
           }
+        }
+
+        if (curMap.theme === 'coronado') {
+          RealWorldGeo.drawSanDiegoWorld(state.camX, state.camY, p, state.time);
         } else if (curMap.baseType === 'airbase') {
           const th = curMap.theme;
           const isNight = !!(state && state.isNightOps && !p.superActive);
@@ -15787,12 +15826,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const arcDesc = document.getElementById('arcadeModeDescText');
         const arcCta = document.getElementById('arcadeModeCtaText');
         if (arcBadge) arcBadge.textContent = demoOn ? 'DEMO MODE' : 'FULL RELEASE';
-        if (arcSub) arcSub.textContent = demoOn ? 'LEVEL 1 • INDIAN OCEAN' : '5 THEATERS + SECRET';
+        if (arcSub) arcSub.textContent = demoOn ? 'LEVELS 1-2 • INDIAN OCEAN & HORMUZ' : '3 ARCADE THEATERS';
         if (arcTitle) arcTitle.textContent = demoOn ? 'DEMO MODE' : 'ARCADE MODE';
         if (arcDesc) {
           arcDesc.textContent = demoOn
-            ? 'Play Level 1 (Indian Ocean) as LTJG Maverick in the F-14A Tomcat. Buzz the tower to unlock the next aircraft down the line. Story Mode and Levels 2-6 coming soon.'
-            : 'The full open-skies extraction survivor: 8 pilots, 12 aircraft (including 4 secret unlocks), Ready Room ribbons & medals, 48 bosses, and squadron leaderboards.';
+            ? 'Play Level 1 (Indian Ocean) as LTJG Maverick in the F-14A Tomcat. Clear Level 1 to unlock Level 2 (Strait of Hormuz) and the F/A-18A Hornet. Level 3 (Area 51) and Story Mode coming soon.'
+            : 'The full open-skies extraction survivor: 8 pilots, 12 aircraft (including 4 secret unlocks), Ready Room ribbons & medals, Strait of Hormuz canyon run, and squadron leaderboards.';
         }
         if (arcCta) arcCta.textContent = demoOn ? 'ENTER DEMO FLIGHT DECK' : 'ENTER FLIGHT DECK';
 

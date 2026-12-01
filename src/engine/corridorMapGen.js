@@ -2,19 +2,23 @@
 // SEEDED PROCEDURAL LINEAR CORRIDOR / CANYON MAP GENERATOR
 // ============================================================
 // Generates a deterministic South-to-North winding maritime canyon / strait
-// corridor from a staging basin (y = 0) through 3 escalating trench zones
+// corridor from a staging basin (y = 0, USS Nimitz CVN-68) through 3
+// escalating trench zones with braided multi-path snaking island splits
 // into a wide Zone 4 Breakout Basin (full 360-degree dogfight arena).
 // Supports dual-altitude gameplay + high-speed forward canyon flight:
 //  - Zones 1-3: High-speed forward-scrolling canyon run (no backtracking)
-//    with progressive speed multipliers (1.00x -> 1.16x -> 1.34x) and
-//    smooth per-zone water + sandstone cliff color shifts.
-//  - Hard Deck (500 FT): Steep canyon walls & mid-channel rock islands require
+//    with progressive speed multipliers (1.00x -> 1.16x -> 1.34x),
+//    snaking 2- and 3-lane braided island channels, and smooth per-zone
+//    water + sandstone/ochre/terracotta/basalt color shifts.
+//  - Hard Deck (500 FT): Steep canyon walls & braided rock islands require
 //    tight low-altitude carving; wall strikes deal heavy hull damage (~3-4
-//    strikes = wraps) and deflect the jet cleanly back into the channel.
-//  - Angels 20 (20,000 FT): Fly cleanly OVER the canyon lips (+290px overhang)
-//    to cut corners, with gentle forced bank-back beyond the outer sky rim.
-//  - Zone 4 (Gulf of Oman Breakout Basin): Canyon opens into a massive northern
-//    arena that unlocks full 360-degree dogfight flight.
+//    strikes = wraps) with smooth elastic deflection back into water.
+//    In God Mode, damage is bypassed with a softer gradual pushback once
+//    you drift slightly past the rock edge.
+//  - Angels 20 (20,000 FT): Fly cleanly OVER canyon lips & islands (+290px
+//    overhang) to cut corners, with gentle forced bank-back beyond sky rim.
+//  - Zone 4 (Gulf of Oman Breakout Basin): Canyon opens into a massive
+//    northern arena that unlocks full 360-degree dogfight flight.
 
 export const DEFAULT_HORMUZ_SEED = 19860516;
 
@@ -146,7 +150,6 @@ export const HORMUZ_ZONE_SPECS = Object.freeze([
 ]);
 
 const ZONE_VISUAL_STOPS_DAY = [
-  // Zone 1: Sunlit Turquoise Gulf & Golden Persian Sandstone
   {
     seaTop: '#0b546b',
     seaBot: '#05293c',
@@ -161,7 +164,6 @@ const ZONE_VISUAL_STOPS_DAY = [
     shadow: [4, 24, 38, 0.42],
     windStreak: [224, 242, 254, 0.22]
   },
-  // Zone 2: Deep Emerald-Teal Narrows & Warm Desert Ochre
   {
     seaTop: '#0d4454',
     seaBot: '#051f2d',
@@ -176,7 +178,6 @@ const ZONE_VISUAL_STOPS_DAY = [
     shadow: [3, 18, 30, 0.48],
     windStreak: [253, 224, 71, 0.24]
   },
-  // Zone 3: Dusk Indigo-Violet Gorge & Burnt Terracotta Crimson
   {
     seaTop: '#2b1e4a',
     seaBot: '#0d1028',
@@ -191,7 +192,6 @@ const ZONE_VISUAL_STOPS_DAY = [
     shadow: [12, 8, 28, 0.54],
     windStreak: [251, 146, 60, 0.30]
   },
-  // Zone 4: Oil-Fire Midnight Crimson Navy & Smoldering Basalt Cliffs
   {
     seaTop: '#4a1228',
     seaBot: '#120718',
@@ -267,6 +267,76 @@ const ZONE_VISUAL_STOPS_NIGHT = [
   }
 ];
 
+// Braided snaking island descriptors across Zones 1, 2, and 3.
+// Overlapping islands in Z2 (u 0.36..0.44) and Z3 (u 0.62..0.675) open up
+// thrilling 3-lane parallel snaking water chutes that wind & unwind together!
+function buildBraidBlueprints(rng) {
+  const sA = rng() < 0.5 ? 1 : -1;
+  const sB = -sA;
+  return [
+    {
+      // Zone 1 Approach Fork: long sandstone shoal ridge splitting the oil-rig lane
+      id: 'z1_shoal_fork',
+      uStart: 0.105,
+      uEnd: 0.215,
+      maxHalfW: 118 + rng() * 24,
+      baseBias: sA * 0.22,
+      snakeAmp: 120 + rng() * 35,
+      snakeFreq: 1.85,
+      phase: rng() * Math.PI * 2,
+      cragAmp: 14
+    },
+    {
+      // Zone 2 Braid West: long snaking rock ridge weaving across left-center
+      id: 'z2_braid_west',
+      uStart: 0.295,
+      uEnd: 0.445,
+      maxHalfW: 122 + rng() * 22,
+      baseBias: -0.44,
+      snakeAmp: 92 + rng() * 26,
+      snakeFreq: 2.3,
+      phase: rng() * Math.PI * 2,
+      cragAmp: 16
+    },
+    {
+      // Zone 2 Braid East: overlaps z2_braid_west (u 0.355..0.445) -> 3-lane braided gorge!
+      id: 'z2_braid_east',
+      uStart: 0.355,
+      uEnd: 0.495,
+      maxHalfW: 118 + rng() * 22,
+      baseBias: 0.44,
+      snakeAmp: 88 + rng() * 26,
+      snakeFreq: 2.1,
+      phase: rng() * Math.PI * 2,
+      cragAmp: 15
+    },
+    {
+      // Zone 3 Zagros Fin A: high-speed terracotta ridge weaving diagonally across the S-turn
+      id: 'z3_zagros_a',
+      uStart: 0.56,
+      uEnd: 0.675,
+      maxHalfW: 115 + rng() * 24,
+      baseBias: sB * 0.42,
+      snakeAmp: 105 + rng() * 28,
+      snakeFreq: 2.5,
+      phase: rng() * Math.PI * 2,
+      cragAmp: 16
+    },
+    {
+      // Zone 3 Zagros Fin B: overlaps z3_zagros_a (u 0.615..0.675) -> high-Mach 3-lane gauntlet!
+      id: 'z3_zagros_b',
+      uStart: 0.615,
+      uEnd: 0.735,
+      maxHalfW: 114 + rng() * 22,
+      baseBias: -sB * 0.42,
+      snakeAmp: 98 + rng() * 28,
+      snakeFreq: 2.25,
+      phase: rng() * Math.PI * 2,
+      cragAmp: 15
+    }
+  ];
+}
+
 export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {}) {
   const rng = mulberry32(seed);
   const stepY = options.stepY || 80;
@@ -293,6 +363,8 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
   const amp3 = 170 + rng() * 120;
   const sign1 = rng() < 0.5 ? 1 : -1;
 
+  const braidBlueprints = buildBraidBlueprints(rng);
+
   // Compute breakout basin center X cleanly aligned with the mouth of Zone 3
   const baseZero = sign1 * (Math.sin(p1) * amp1 + Math.sin(p2) * amp2 + Math.cos(p3) * amp3);
   const evalRawCx = (uVal) => sign1 * (
@@ -316,62 +388,95 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
     const breakoutBlend = smoothstep(zoneBreaks.z4StartU - 0.03, zoneBreaks.z4StartU + 0.05, u);
     const cx = lerp(rawCx, breakoutMouthCx, breakoutBlend);
 
-    // Sector-shaped channel half-width:
-    //  - Staging Basin (y > -640): wide 1020px open water around USS Nimitz
-    //  - Zone 1 Oil Rig Approach (u 0.015..0.26): 840 -> 470px
-    //  - Zone 2 Canyon Narrows (u 0.26..0.53): tight 360..460px canyon trench + split island!
-    //  - Zone 3 Zagros Gorge S-Turn (u 0.53..0.78): dramatic 385..520px high-speed S-gorge + basalt pillar
-    //  - Zone 4 Gulf of Oman Breakout Basin (u >= 0.78): flares out to 1360px 360-degree boss arena!
+    // Evaluate all active braided islands at this spine step so the canyon widens
+    // organically around single and twin-island forks, keeping every chute flyable!
+    const rawIslands = [];
+    let totalIslandRockW = 0;
+    for (let b = 0; b < braidBlueprints.length; b++) {
+      const bp = braidBlueprints[b];
+      if (u > bp.uStart && u < bp.uEnd) {
+        const iu = (u - bp.uStart) / Math.max(1e-5, bp.uEnd - bp.uStart);
+        // Smooth organic taper at southern prow & northern tail + slight mid-island waist pinching
+        const env = Math.pow(Math.sin(iu * Math.PI), 0.78);
+        const waist = 0.86 + 0.14 * Math.cos(iu * Math.PI * 3.0 + bp.phase);
+        const crag = (Math.sin(i * 0.78 + bp.phase) * bp.cragAmp + Math.cos(i * 1.62 + b * 2.1) * (bp.cragAmp * 0.55)) * env;
+        const halfW = Math.max(0, bp.maxHalfW * env * waist + crag);
+        if (halfW > 10) {
+          rawIslands.push({ bp, iu, env, halfW });
+          totalIslandRockW += halfW;
+        }
+      }
+    }
+
+    // Sector-shaped channel half-width (automatically swells smoothly around braided islands!)
     let halfWidth = 440;
     let sectorIdx = 0;
     if (y > -640) {
       sectorIdx = 0;
-      halfWidth = 1020;
+      halfWidth = 1040;
     } else if (u < zoneBreaks.z2StartU) {
       sectorIdx = 1;
       const t = (u - zoneBreaks.z1StartU) / (zoneBreaks.z2StartU - zoneBreaks.z1StartU);
-      halfWidth = lerp(850, 470, clamp(t, 0, 1)) + Math.sin(u * 42 + p2) * 46;
+      const braidBoost = totalIslandRockW * 1.15;
+      halfWidth = lerp(860, 480, clamp(t, 0, 1)) + Math.sin(u * 42 + p2) * 46 + braidBoost;
     } else if (u < zoneBreaks.z3StartU) {
       sectorIdx = 2;
-      const t = (u - zoneBreaks.z2StartU) / (zoneBreaks.z3StartU - zoneBreaks.z2StartU);
-      // Widen around mid-canyon split rock island (t ~ 0.46) so both sub-channels stay flyable
-      const islandWiden = Math.exp(-Math.pow((t - 0.46) / 0.14, 2)) * 225;
-      halfWidth = 375 + Math.sin(u * 48 + p1) * 44 + islandWiden;
+      const braidBoost = totalIslandRockW * 1.48;
+      halfWidth = 375 + Math.sin(u * 48 + p1) * 44 + braidBoost;
     } else if (u < zoneBreaks.z4StartU) {
       sectorIdx = 3;
-      const t = (u - zoneBreaks.z3StartU) / (zoneBreaks.z4StartU - zoneBreaks.z3StartU);
-      // Widen around Zone 3 basalt spire island (t ~ 0.52)
-      const spireWiden = Math.exp(-Math.pow((t - 0.52) / 0.13, 2)) * 215;
-      halfWidth = 405 + Math.cos(u * 46 + p3) * 50 + spireWiden;
+      const braidBoost = totalIslandRockW * 1.45;
+      halfWidth = 400 + Math.cos(u * 46 + p3) * 50 + braidBoost;
     } else {
       sectorIdx = 4;
       const t = (u - zoneBreaks.z4StartU) / Math.max(0.01, 1 - zoneBreaks.z4StartU);
-      // Flare dramatically into a wide rounded Breakout Basin!
       const flareIn = smoothstep(0, 0.18, t);
       const northTaper = 1 - smoothstep(0.84, 1.0, t) * 0.25;
       halfWidth = lerp(520, breakoutRadius, flareIn) * northTaper;
     }
 
-    // Subtle organic sandstone rock-face cragging along canyon walls
+    // Subtle organic sandstone rock-face cragging along outer canyon walls
     const cragEnv = bendEnv * (1 - breakoutBlend * 0.45);
     const cragL = (Math.sin(i * 0.72 + p1) * 16 + Math.cos(i * 1.55 + p2) * 9) * cragEnv;
     const cragR = (Math.cos(i * 0.68 + p3) * 16 + Math.sin(i * 1.48 + p1) * 9) * cragEnv;
+    const leftX = cx - halfWidth - cragL;
+    const rightX = cx + halfWidth + cragR;
 
-    // Two mid-canyon split rock islands with organic rocky cliff cragging:
-    //  - Island 1 in Zone 2 Narrows (u in 0.35..0.425)
-    //  - Island 2 in Zone 3 Zagros Gorge (u in 0.635..0.70)
-    let islandHalfW = 0;
-    let islandOffsetX = 0;
-    if (u > 0.35 && u < 0.425) {
-      const iu = (u - 0.35) / 0.075;
-      const islCrag = Math.sin(i * 0.85 + p2) * 16 + Math.cos(i * 1.7 + p3) * 9;
-      islandHalfW = Math.max(0, Math.sin(iu * Math.PI) * 144 + islCrag * Math.sin(iu * Math.PI));
-      islandOffsetX = Math.sin(iu * Math.PI * 1.4) * 38 + Math.cos(i * 0.45 + p1) * 10;
-    } else if (u > 0.635 && u < 0.70) {
-      const iu = (u - 0.635) / 0.065;
-      const islCrag = Math.cos(i * 0.92 + p1) * 15 + Math.sin(i * 1.85 + p2) * 8;
-      islandHalfW = Math.max(0, Math.sin(iu * Math.PI) * 134 + islCrag * Math.sin(iu * Math.PI));
-      islandOffsetX = -Math.sin(iu * Math.PI * 1.3) * 40 + Math.sin(i * 0.48 + p3) * 10;
+    // Position braided islands cleanly inside [leftX, rightX] with guaranteed navigable chutes!
+    const islands = [];
+    const minChute = 155;
+    for (let k = 0; k < rawIslands.length; k++) {
+      const { bp, iu, env, halfW } = rawIslands[k];
+      const snakeOff = Math.sin(iu * Math.PI * bp.snakeFreq + bp.phase) * bp.snakeAmp * env;
+      const rawX = cx + bp.baseBias * (halfWidth * 0.62) + snakeOff;
+      const minX = leftX + minChute + halfW;
+      const maxX = rightX - minChute - halfW;
+      if (maxX >= minX) {
+        islands.push({
+          id: bp.id,
+          x: clamp(rawX, minX, maxX),
+          halfW
+        });
+      }
+    }
+
+    // If 2 islands overlap at this spine row (3-lane braid!), enforce minimum central chute gap!
+    if (islands.length === 2) {
+      islands.sort((a, b) => a.x - b.x);
+      const minCenterGap = 150;
+      const needDist = islands[0].halfW + islands[1].halfW + minCenterGap;
+      const curDist = islands[1].x - islands[0].x;
+      if (curDist < needDist) {
+        const push = (needDist - curDist) * 0.5;
+        islands[0].x = Math.max(leftX + minChute + islands[0].halfW, islands[0].x - push);
+        islands[1].x = Math.min(rightX - minChute - islands[1].halfW, islands[1].x + push);
+      }
+    }
+
+    // Backward-compatible primary island fields (widest active island at this row)
+    let primaryIsl = null;
+    for (let k = 0; k < islands.length; k++) {
+      if (!primaryIsl || islands[k].halfW > primaryIsl.halfW) primaryIsl = islands[k];
     }
 
     spine.push({
@@ -379,37 +484,48 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
       u,
       cx,
       halfWidth,
-      leftX: cx - halfWidth - cragL,
-      rightX: cx + halfWidth + cragR,
+      leftX,
+      rightX,
       sectorIdx,
-      islandHalfW,
-      islandX: cx + islandOffsetX
+      islands,
+      islandHalfW: primaryIsl ? primaryIsl.halfW : 0,
+      islandX: primaryIsl ? primaryIsl.x : cx
     });
   }
 
-  // Place procedural offshore oil rigs across the approach & ringing the Zone 4 Breakout Basin!
+  // Place procedural offshore oil rigs in open water pockets (guaranteed clear of all islands!)
   const oilRigs = [];
   const rimRadars = [];
-  const rigUs = [0.06, 0.13, 0.21, 0.49, 0.74, 0.83, 0.89, 0.94];
+  const rigUs = [0.055, 0.135, 0.225, 0.34, 0.505, 0.745, 0.825, 0.885, 0.94];
   for (let r = 0; r < rigUs.length; r++) {
     const targetY = -rigUs[r] * (-endY);
     const idx = clamp(Math.round((startY - targetY) / stepY), 0, spine.length - 1);
     const nd = spine[idx];
     const side = (r % 2 === 0 ? 1 : -1);
-    const offFrac = nd.sectorIdx === 4 ? 0.62 : 0.46;
-    const maxOff = nd.sectorIdx === 4 ? 760 : 250;
-    const offX = side * Math.min(nd.halfWidth * offFrac, maxOff);
+    const offFrac = nd.sectorIdx === 4 ? 0.58 : 0.44;
+    const maxOff = nd.sectorIdx === 4 ? 760 : 260;
+    let rigX = nd.cx + side * Math.min(nd.halfWidth * offFrac, maxOff);
+
+    // Ensure rig sits cleanly in open water clear of any nearby island rock
+    for (let k = 0; k < nd.islands.length; k++) {
+      const isl = nd.islands[k];
+      if (Math.abs(rigX - isl.x) < isl.halfW + 105) {
+        const altSide = rigX >= isl.x ? 1 : -1;
+        rigX = clamp(isl.x + altSide * (isl.halfW + 112), nd.leftX + 110, nd.rightX - 110);
+      }
+    }
+
     oilRigs.push({
       id: `hormuz_rig_${r + 1}`,
-      x: nd.cx + offX,
+      x: rigX,
       y: nd.y,
-      r: 70,
+      r: 74,
       flareSide: side,
       sectorIdx: nd.sectorIdx
     });
   }
 
-  const radarUs = [0.10, 0.19, 0.30, 0.43, 0.57, 0.66, 0.75, 0.85, 0.93];
+  const radarUs = [0.09, 0.18, 0.28, 0.39, 0.48, 0.58, 0.68, 0.76, 0.85, 0.93];
   for (let r = 0; r < radarUs.length; r++) {
     const targetY = -radarUs[r] * (-endY);
     const idx = clamp(Math.round((startY - targetY) / stepY), 0, spine.length - 1);
@@ -417,7 +533,7 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
     const side = (r % 2 === 0 ? -1 : 1);
     rimRadars.push({
       id: `hormuz_radar_${r + 1}`,
-      x: nd.cx + side * (nd.halfWidth + 135),
+      x: nd.cx + side * (nd.halfWidth + 138),
       y: nd.y,
       side,
       sectorIdx: nd.sectorIdx
@@ -451,8 +567,8 @@ export function sampleCorridorAt(corridor, x, y) {
       cx: 0, halfWidth: 1200, leftX: -1200, rightX: 1200,
       signedOffset: x, absOffset: Math.abs(x),
       wallClearance: 1200 - Math.abs(x), pushDirX: x >= 0 ? -1 : 1,
-      rimOverhang: 0, inIsland: false, sectorIdx: 0, progress: 0,
-      inBreakoutBasin: false, spineSlopeX: 0
+      rimOverhang: 0, inIsland: false, islands: [], islandHalfW: 0, islandX: 0,
+      sectorIdx: 0, progress: 0, inBreakoutBasin: false, spineSlopeX: 0
     };
   }
   const { spine, startY, stepY } = corridor;
@@ -467,11 +583,29 @@ export function sampleCorridorAt(corridor, x, y) {
   const rightX = lerp(a.rightX, b.rightX, frac);
   const halfWidth = (rightX - leftX) * 0.5;
   const midX = (leftX + rightX) * 0.5;
-  const islandHalfW = lerp(a.islandHalfW, b.islandHalfW, frac);
-  const islandX = lerp(a.islandX, b.islandX, frac);
   const progress = lerp(a.u, b.u, frac);
   const sectorIdx = frac < 0.5 ? a.sectorIdx : b.sectorIdx;
-  const spineSlopeX = (b.cx - a.cx) / Math.max(1, stepY); // dCx / d(-Y) heading north
+  const spineSlopeX = (b.cx - a.cx) / Math.max(1, stepY);
+
+  // Interpolate matching islands by id across nodes a and b
+  const islands = [];
+  const aList = a.islands || [];
+  const bList = b.islands || [];
+  const seenIds = new Set();
+  for (let k = 0; k < aList.length; k++) {
+    const ia = aList[k];
+    seenIds.add(ia.id);
+    const ib = bList.find(item => item.id === ia.id);
+    const hw = ib ? lerp(ia.halfW, ib.halfW, frac) : ia.halfW * (1 - frac);
+    const ix = ib ? lerp(ia.x, ib.x, frac) : ia.x;
+    if (hw > 8) islands.push({ id: ia.id, x: ix, halfW: hw });
+  }
+  for (let k = 0; k < bList.length; k++) {
+    const ib = bList[k];
+    if (seenIds.has(ib.id)) continue;
+    const hw = ib.halfW * frac;
+    if (hw > 8) islands.push({ id: ib.id, x: ib.x, halfW: hw });
+  }
 
   const signedOffset = x - midX;
   const absOffset = Math.abs(signedOffset);
@@ -481,15 +615,27 @@ export function sampleCorridorAt(corridor, x, y) {
   let pushDirX = distLeft <= distRight ? 1 : -1;
   let inIsland = false;
 
-  if (islandHalfW > 12) {
-    const islDx = x - islandX;
-    const islClear = Math.abs(islDx) - islandHalfW;
+  let nearestIsland = null;
+  let bestIslClear = Infinity;
+  for (let k = 0; k < islands.length; k++) {
+    const isl = islands[k];
+    const islDx = x - isl.x;
+    const islClear = Math.abs(islDx) - isl.halfW;
+    if (islClear < bestIslClear) {
+      bestIslClear = islClear;
+      nearestIsland = isl;
+    }
     if (islClear < wallClearance) {
       wallClearance = islClear;
       pushDirX = islDx >= 0 ? 1 : -1;
       inIsland = islClear <= 0;
     }
   }
+
+  // Fallback primary island for convenience (nearest or widest)
+  if (!nearestIsland && islands.length > 0) nearestIsland = islands[0];
+  const islandHalfW = nearestIsland ? nearestIsland.halfW : 0;
+  const islandX = nearestIsland ? nearestIsland.x : cx;
 
   const inBreakoutBasin = corridor.breakoutEntryY !== undefined
     ? y <= corridor.breakoutEntryY
@@ -506,6 +652,7 @@ export function sampleCorridorAt(corridor, x, y) {
     pushDirX,
     rimOverhang: Math.max(0, -Math.min(distLeft, distRight)),
     inIsland,
+    islands,
     islandHalfW,
     islandX,
     sectorIdx,
@@ -517,8 +664,6 @@ export function sampleCorridorAt(corridor, x, y) {
 
 /**
  * Linear South-to-North Threat Info for Level 2 (Strait of Hormuz).
- * Maps corridor sector progress (0..4) directly onto the 4-zone difficulty,
- * loot, speed multiplier, and smoothly blended water gradient palette!
  */
 export function getCorridorThreatInfo(corridor, x, y) {
   const s = sampleCorridorAt(corridor, x, y);
@@ -545,7 +690,6 @@ export function getCorridorThreatInfo(corridor, x, y) {
 
 /**
  * Smoothly interpolated water & sandstone cliff palette across Zones 1..4.
- * Prevents hard visual seams when flying across zone borders.
  */
 export function sampleCorridorVisualPalette(corridor, y, isNight = false) {
   const stops = isNight ? ZONE_VISUAL_STOPS_NIGHT : ZONE_VISUAL_STOPS_DAY;
@@ -571,7 +715,6 @@ export function sampleCorridorVisualPalette(corridor, y, isNight = false) {
   const u = clamp(-y / Math.max(1, -corridor.endY), 0, 1);
   const zb = corridor.zoneBreaks || { z2StartU: 0.26, z3StartU: 0.53, z4StartU: 0.78 };
   const blendHalf = 0.045;
-  // Continuous zone coordinate in [0..3] corresponding to Zones 1..4
   const z12 = smoothstep(zb.z2StartU - blendHalf, zb.z2StartU + blendHalf, u);
   const z23 = smoothstep(zb.z3StartU - blendHalf, zb.z3StartU + blendHalf, u);
   const z34 = smoothstep(zb.z4StartU - blendHalf, zb.z4StartU + blendHalf, u);
@@ -602,15 +745,8 @@ export function sampleCorridorVisualPalette(corridor, y, isNight = false) {
 
 /**
  * High-Speed South-to-North Forward Canyon Flight Step (Zones 0..3):
- * - Always flies northward (dy < 0) so the player never backtracks, like a
- *   high-speed jet-powered 1943 / After Burner trench run!
+ * - Always flies northward (dy < 0) so the player never backtracks.
  * - Forward speed ramps up across Zones 1 -> 2 -> 3 via zoneSpeedMult.
- * - steerX (-1..1) carves sharply left/right across the canyon and banks/tilts
- *   the jet nose smoothly into the turn (~±32 deg from North).
- * - steerY (-1..1, negative = Up/Surge, positive = Down/Airbrake) modulates
- *   forward speed between 0.58x (airbrake) and 1.38x (military surge), or full
- *   afterburner speed when abActive is engaged.
- * - Gentle spine-curve tracking assists lateral follow around winding S-bends.
  */
 export function stepCorridorForwardFlight({
   corridor,
@@ -635,36 +771,31 @@ export function stepCorridorForwardFlight({
   const sy = clamp((Number.isFinite(steerY) ? steerY : 0) * inv, -1, 1);
   const zMult = Math.max(0.85, Number.isFinite(zoneSpeedMult) ? zoneSpeedMult : 1.0);
 
-  // Forward airspeed throttle: always moving steadily North (-Y)!
   let fwdThrottle = 1.0;
   let moveMult = 0.72 * abFuelMult;
   if (abActive) {
     fwdThrottle = Math.max(1.45, abMult * 0.92);
     moveMult = 2.05 * abFuelMult;
   } else if (sy < -0.06) {
-    fwdThrottle = 1.0 + (-sy) * 0.36; // up to 1.36x surge forward
+    fwdThrottle = 1.0 + (-sy) * 0.36;
     moveMult = (0.72 + (-sy) * 0.30) * abFuelMult;
   } else if (sy > 0.06) {
-    fwdThrottle = 1.0 - sy * 0.42; // airbrake down to 0.58x (still flying north!)
+    fwdThrottle = 1.0 - sy * 0.42;
     moveMult = (0.72 - sy * 0.24) * abFuelMult;
   }
 
-  // Canyon forward cruise is tuned slightly faster than open-ocean cruise for adrenaline!
   const forwardSpeed = Math.max(110, baseSpeed * 1.12 * zMult * fwdThrottle);
   const dy = -forwardSpeed * safeDt;
 
-  // Responsive high-G lateral canyon carving + subtle curve-following assist along winding S-bends
   const sample = corridor ? sampleCorridorAt(corridor, x, y) : null;
   const lateralMaxSpeed = baseSpeed * (1.08 + (zMult - 1) * 0.55) * Math.max(0.85, Math.min(1.35, turnMult));
   const curveAssistVx = sample ? clamp(sample.spineSlopeX * forwardSpeed * 0.38, -240, 240) : 0;
   const dx = (sx * lateralMaxSpeed + curveAssistVx) * safeDt;
 
-  // Tilt jet nose smoothly around North (-PI/2) based on lateral carving so guns & silhouette feel jet-carved
   const targetHeading = -Math.PI * 0.5 + sx * 0.54;
   const diff = normalizeAngle(targetHeading - heading);
   const nextHeading = heading + diff * Math.min(1, safeDt * 12.5);
 
-  // Crisp wing roll banking into canyon turns
   const targetBank = clamp(sx * 1.05, -1, 1);
   const bankRate = Math.abs(targetBank) > Math.abs(bank) ? 15.0 : 5.5;
   const nextBank = bank + (targetBank - bank) * Math.min(1, safeDt * bankRate);
@@ -687,18 +818,18 @@ export function isCorridorWaterAt(corridor, x, y) {
 }
 
 /**
- * Hard Deck (500 FT) Canyon Wall Collision & Multi-Strike Deflection:
- * - Grazing within 55px triggers proximity warning.
- * - Hitting a canyon cliff face or island rock bounces the jet cleanly back
- *   into the open water trench, bends heading smoothly along the wall tangent,
- *   and applies heavy wall-strike damage (~30% maxHp, 0.82s scrape cooldown).
- * - When breakoutLocked is true (player is inside Zone 4 360-deg Breakout Basin),
- *   softly prevents slipping back south into the one-way trench!
+ * Hard Deck (500 FT) Canyon Wall & Braided Island Collision + Soft Pushback:
+ * - Normal mode: grazing within 55px triggers proximity warning; solid strikes
+ *   apply ~30% HP damage (0.82s scrape CD) and deflect cleanly back into water.
+ *   Drifting slightly past the edge also receives a smooth elastic restoring drift.
+ * - God Mode: bypasses damage and uses a much softer gradual pushback once you
+ *   drift a little past the rock edge (+38px grace) so dev testing feels silky!
  */
-export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breakoutLocked = false } = {}) {
+export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breakoutLocked = false, godMode = false } = {}) {
   const out = {
     nearWall: false,
     wallHit: false,
+    softPush: false,
     damage: 0,
     impactX: player ? player.x : 0,
     impactY: player ? player.y : 0,
@@ -730,15 +861,34 @@ export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breako
     if (Math.sin(player.heading) < 0) player.heading = Math.PI * 0.5;
   }
 
+  if (godMode) {
+    // God Mode: zero hull damage + much softer gradual pushback once a little ways past the rock edge!
+    const softEdgeGracePx = 36;
+    const pastEdge = -s.wallClearance - softEdgeGracePx;
+    if (pastEdge > 0) {
+      out.softPush = true;
+      const pushSpeed = Math.min(260, 75 + pastEdge * 1.65);
+      player.x += s.pushDirX * pushSpeed * dt;
+      // Gently bias heading back toward open water
+      const inwardAng = Math.atan2(-0.85, s.pushDirX * 0.52);
+      const diff = normalizeAngle(inwardAng - (player.heading || -Math.PI * 0.5));
+      player.heading = (player.heading || -Math.PI * 0.5) + clamp(diff, -2.4 * dt, 2.4 * dt);
+    }
+    return out;
+  }
+
   if (s.wallClearance < jetR) {
     const pen = jetR - s.wallClearance;
     out.impactX = player.x - s.pushDirX * (jetR * 0.6);
     out.impactY = player.y;
 
-    // Push jet cleanly back into navigable channel + brief safety cushion
-    player.x += s.pushDirX * (pen + 10);
+    // Smooth elastic deflection + soft restoring pushback so the jet never hard-snaps or pins in rock
+    const immediateNudge = Math.min(pen + 8, 22);
+    const softRestoring = Math.min(320, 120 + pen * 3.2) * dt;
+    player.x += s.pushDirX * Math.max(immediateNudge, softRestoring);
+    out.softPush = true;
 
-    // Smoothly deflect heading inward along the canyon wall tangent so pilot never gets pinned
+    // Deflect heading inward along the canyon wall tangent
     const vx = Math.cos(player.heading || 0);
     const vy = Math.sin(player.heading || 0);
     const outwardDot = vx * (-s.pushDirX);
@@ -759,15 +909,13 @@ export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breako
 }
 
 /**
- * Angels 20 (20,000 FT) High-Altitude Rim Skimming & Gentle Forced Pushback:
- * - Allows flying up to +290px OVER the canyon lips to cut corners cleanly.
- * - Beyond halfWidth + 290px (or past north/south corridor caps), gently banks
- *   the Tomcat back toward the canyon centerline just like Level 1's soft zone edge!
- * - When breakoutLocked is true, keeps the jet cleanly inside the wide northern Breakout Basin.
+ * Angels 20 (20,000 FT) & Inverted Mode High-Altitude Rim Skimming & Gentle Forced Pushback:
+ * - Allows flying up to +290px OVER the canyon lips & freely over all islands.
+ * - Beyond halfWidth + 290px (or past north/south caps), gently banks the jet back inbound.
  */
 export function stepAngels20CorridorPushback(corridor, player, dt = 0.016, { breakoutLocked = false } = {}) {
   const out = { active: false, overRim: false, sample: null };
-  if (!corridor || !player || player.plane !== 1) return out;
+  if (!corridor || !player || player.plane === 0) return out;
 
   const s = sampleCorridorAt(corridor, player.x, player.y);
   out.sample = s;
@@ -790,7 +938,6 @@ export function stepAngels20CorridorPushback(corridor, player, dt = 0.016, { bre
     const bankRate = 3.2 * dt;
     player.heading = (player.heading || 0) + clamp(diff, -bankRate, bankRate);
 
-    // Gentle inward restoring drift so sustained afterburner cannot escape off-map
     if (lateralExcess > 24) {
       player.x += (s.signedOffset >= 0 ? -1 : 1) * Math.min(260, lateralExcess * 1.45) * dt;
     }
