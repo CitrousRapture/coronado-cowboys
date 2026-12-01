@@ -254,6 +254,7 @@ export function createSpawnedEnemy({
   altitudeUnlocked = false,
   getThreatInfo,
   isOceanAt,
+  corridor = null,
   safeZonePx = 420,
   typeOverride = null,
   planeOverride = null,
@@ -271,16 +272,45 @@ export function createSpawnedEnemy({
     ? planeOverride
     : (altitudeUnlocked ? (rng() < surfaceProb ? 0 : 1) : 1);
 
-  const forwardIntercept = rng() < 0.68;
-  const ang = forwardIntercept
-    ? p.heading + (rng() - 0.5) * 0.96
-    : p.heading + (rng() - 0.5) * Math.PI * 1.5;
-  const spawnRBase = forwardIntercept
-    ? Math.max(worldW, worldH) * 0.48 + 45
-    : Math.max(worldW, worldH) * 0.56 + 60;
-  const spawnR = spawnRBase + (isLevel1 ? (rng() - 0.5) * 90 : 0);
-  let x = p.x + Math.cos(ang) * spawnR;
-  let y = p.y + Math.sin(ang) * spawnR;
+  let x = p.x;
+  let y = p.y;
+  if (corridor && currentMap.theme === 'hormuz' && typeof corridor.sampleAt === 'function') {
+    const pSample = corridor.sampleAt(p.x, p.y);
+    if (!pSample.inBreakoutBasin) {
+      // High-speed canyon trench run: spawn oncoming threats ahead to the NORTH inside the corridor!
+      const leadDist = Math.max(worldH * 0.56, 460) + rng() * Math.max(220, worldH * 0.34);
+      y = Math.max(corridor.endY + 340, p.y - leadDist);
+      const sp = corridor.sampleAt(p.x, y);
+      const margin = plane === 0 ? 78 : 40;
+      const usableHalfW = Math.max(60, sp.halfWidth - margin);
+      let candX = sp.cx + (rng() * 2 - 1) * usableHalfW;
+      // Keep surface units clear of mid-canyon rock split islands
+      if (plane === 0 && sp.islandHalfW > 14 && Math.abs(candX - sp.islandX) < sp.islandHalfW + 46) {
+        const pushSide = candX >= sp.islandX ? 1 : -1;
+        candX = Math.max(sp.leftX + margin, Math.min(sp.rightX - margin, sp.islandX + pushSide * (sp.islandHalfW + 58)));
+      }
+      x = candX;
+    } else {
+      // Zone 4 Breakout Basin: 360-degree dogfight spawning clamped inside the giant northern arena!
+      const ang = rng() * Math.PI * 2;
+      const spawnR = Math.max(worldW, worldH) * 0.46 + 60 + rng() * 140;
+      y = Math.max(corridor.endY + 260, Math.min(corridor.breakoutEntryY - 220, p.y + Math.sin(ang) * spawnR));
+      const sp = corridor.sampleAt(p.x, y);
+      const margin = plane === 0 ? 90 : 40;
+      x = Math.max(sp.leftX + margin, Math.min(sp.rightX - margin, p.x + Math.cos(ang) * spawnR));
+    }
+  } else {
+    const forwardIntercept = rng() < 0.68;
+    const ang = forwardIntercept
+      ? p.heading + (rng() - 0.5) * 0.96
+      : p.heading + (rng() - 0.5) * Math.PI * 1.5;
+    const spawnRBase = forwardIntercept
+      ? Math.max(worldW, worldH) * 0.48 + 45
+      : Math.max(worldW, worldH) * 0.56 + 60;
+    const spawnR = spawnRBase + (isLevel1 ? (rng() - 0.5) * 90 : 0);
+    x = p.x + Math.cos(ang) * spawnR;
+    y = p.y + Math.sin(ang) * spawnR;
+  }
 
   if (Math.hypot(x, y) < safeZonePx + 40) return null;
 

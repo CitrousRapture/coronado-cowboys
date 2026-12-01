@@ -88,12 +88,14 @@ export function selectZoneBossToSpawn({
   surfaceBossDefeatedStages = {},
   z1AirKillsNeeded = null,
   airKillsNeeded = null,
-  surfaceKillsNeeded = null
+  surfaceKillsNeeded = null,
+  soloBossPerZone = false
 } = {}) {
   if (hasActiveBoss || zLvl < 1) return null;
 
   // Guarantee Zone 1 Bear never gets skipped
   if (
+    !soloBossPerZone &&
     z1AirKillsNeeded !== null &&
     !bossSpawnedStages[1] &&
     !bossDefeatedStages[1] &&
@@ -104,7 +106,7 @@ export function selectZoneBossToSpawn({
 
   const zk = (zoneKills && zoneKills[zLvl]) || 0;
 
-  // Always spawn the zone's Angels 20 Air Boss FIRST (e.g. P-66 Vlastitel in Zone 2)
+  // Always spawn the zone's Angels 20 Air Boss FIRST (or sole zone boss in soloBossPerZone mode)
   if (
     airKillsNeeded !== null &&
     !bossSpawnedStages[zLvl] &&
@@ -114,8 +116,9 @@ export function selectZoneBossToSpawn({
     return { kind: 'air', stageLvl: zLvl };
   }
 
-  // Only spawn the zone's Hard Deck Surface Boss once altitude is unlocked AND this zone's Air Boss is defeated
+  // Only spawn the zone's Hard Deck Surface Boss in dual-boss theaters (Level 1 etc.)
   if (
+    !soloBossPerZone &&
     altitudeUnlocked &&
     surfaceKillsNeeded !== null &&
     !!bossDefeatedStages[zLvl] &&
