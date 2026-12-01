@@ -285,6 +285,14 @@ import {
 import { isHormuzOceanAt } from "../data/hormuzGeo.js";
 import { drawHormuzWorld } from "../vfx/hormuzMapRenderer.js";
 import {
+  DEFAULT_HORMUZ_SEED,
+  generateLinearCorridor,
+  isCorridorWaterAt,
+  resolveHardDeckCanyonWall,
+  stepAngels20CorridorPushback
+} from "../engine/corridorMapGen.js";
+import { drawCorridorWorld } from "../vfx/corridorMapRenderer.js";
+import {
   FORMATIONS_ENABLED,
   rollFormationPlan,
   attachFormationGroup,
@@ -909,10 +917,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
       // Level 1 boss tables & PAX_LAND_POLY imported from ../data/bosses.js & ../data/theaters.js
 
+      let _activeCorridorSeed = DEFAULT_HORMUZ_SEED;
+      let _activeCorridorCache = null;
+      function getActiveCorridor() {
+        const cm = getCurrentMap();
+        if (cm.theme !== 'hormuz') return null;
+        if (!_activeCorridorCache || _activeCorridorCache.seed !== _activeCorridorSeed) {
+          _activeCorridorCache = generateLinearCorridor(_activeCorridorSeed);
+        }
+        return _activeCorridorCache;
+      }
+
       function isOceanAt(x, y) {
         const cm = getCurrentMap();
         if (cm.theme === 'ocean') return true;
-        if (cm.theme === 'hormuz') return isHormuzOceanAt(x, y);
+        if (cm.theme === 'hormuz') {
+          const cor = getActiveCorridor();
+          return cor ? isCorridorWaterAt(cor, x, y) : isHormuzOceanAt(x, y);
+        }
         if (cm.theme === 'coronado') return RealWorldGeo.isWaterAt(x, y);
         if (cm.theme === 'pax') return !RealWorldGeo.pointInPoly(x, y, PAX_LAND_POLY);
         return false;
@@ -9061,6 +9083,61 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
+        // Seeded Procedural Linear Canyon / Strait Dual-Altitude Physics (Level 2 Hormuz)
+        const _activeCor = getActiveCorridor();
+        if (_activeCor && state.mode === 'playing' && !state.catShot && (state.launchTimer || 0) <= 0) {
+          if (p.plane === 0) {
+            const cw = resolveHardDeckCanyonWall(_activeCor, p, dt);
+            state._corridorNearWall = !!cw.nearWall;
+            if (cw.wallHit) {
+              damagePlayer(cw.damage);
+              AudioFX.explode(false);
+              state.screenShake = Math.max(state.screenShake || 0, 16);
+              spawnRing(cw.impactX, cw.impactY, '#fb923c', 10, 95, 0);
+              for (let sp = 0; sp < 14; sp++) {
+                const sa = Math.random() * Math.PI * 2;
+                const ss = 95 + Math.random() * 170;
+                pushParticle({
+                  kind: 'spark',
+                  x: cw.impactX, y: cw.impactY, plane: 0,
+                  vx: Math.cos(sa) * ss, vy: Math.sin(sa) * ss,
+                  life: 0.34, maxLife: 0.34, size: 2.8,
+                  color: sp % 2 === 0 ? '#fde047' : '#fb923c'
+                });
+              }
+              addFloatingText(p.x, p.y - 34, '⚠ CANYON WALL STRIKE!', '#fda4af', 13);
+            }
+          } else {
+            state._corridorNearWall = false;
+            const ap = stepAngels20CorridorPushback(_activeCor, p, dt);
+            if (ap.active) {
+              if ((state._corridorPushBannerCd || 0) <= 0) {
+                state._corridorPushBannerCd = 2.4;
+                AudioFX.dodgeBonus();
+                addFloatingText(p.x, p.y - 36, 'CORRIDOR RIM • BANKING INBOUND', '#7dd3fc', 11);
+              }
+              if (Math.random() < 0.6) {
+                const _perp = p.heading + Math.PI * 0.5;
+                const _side = Math.random() < 0.5 ? 1 : -1;
+                pushParticle({
+                  x: p.x + Math.cos(_perp) * 18 * _side,
+                  y: p.y + Math.sin(_perp) * 18 * _side,
+                  plane: 1,
+                  vx: -Math.cos(p.heading) * 60,
+                  vy: -Math.sin(p.heading) * 60,
+                  life: 0.25, maxLife: 0.25, size: 3.0,
+                  color: '#e0f2fe'
+                });
+              }
+            }
+            if ((state._corridorPushBannerCd || 0) > 0) {
+              state._corridorPushBannerCd = Math.max(0, state._corridorPushBannerCd - dt);
+            }
+          }
+        } else {
+          state._corridorNearWall = false;
+        }
+
         // Smooth camera tracking F-14 across infinite open Pacific
         state.camX += (p.x - state.camX) * Math.min(1, dt * 8);
         state.camY += (p.y - state.camY) * Math.min(1, dt * 8);
@@ -12229,7 +12306,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         } else if (curMap.theme === 'hormuz') {
           const isNightH = !!(state && state.isNightOps && !p.superActive);
           const hormuzLandPat = FXCache.getLandPattern(ctx, 'hormuz', isNightH);
-          drawHormuzWorld(ctx, state.camX, state.camY, W, H, hormuzLandPat, state.time, isNightH);
+          const cor = getActiveCorridor();
+          if (cor) {
+            drawCorridorWorld(ctx, cor, state.camX, state.camY, W, H, hormuzLandPat, state.time, {
+              isNight: isNightH,
+              playerPlane: p.plane,
+              nearWall: !!state._corridorNearWall
+            });
+          } else {
+            drawHormuzWorld(ctx, state.camX, state.camY, W, H, hormuzLandPat, state.time, isNightH);
+          }
         } else if (curMap.baseType === 'airbase') {
           const th = curMap.theme;
           const isNight = !!(state && state.isNightOps && !p.superActive);
@@ -20081,6 +20167,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             profile.currentCampaignIdx = foundIdx;
           }
           return getCurrentMap();
+        },
+        getCorridor: () => getActiveCorridor(),
+        setCorridorSeed: (seed) => {
+          _activeCorridorSeed = Number(seed) || DEFAULT_HORMUZ_SEED;
+          _activeCorridorCache = null;
+          return getActiveCorridor();
         },
         spawnTestFormation: (patternObj = null, planeOverride = null) => spawnEnemyGroup(24, 3, patternObj, planeOverride),
         spawnBearBoss: () => spawnStageBoss(1),
