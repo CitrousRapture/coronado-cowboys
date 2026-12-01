@@ -103,6 +103,8 @@ test('Beriev Be-2500 opens at Angels 20, plunges to Hard Deck WIG, drops Cryo-Ic
   be.visualPlane = 0;
   be.ekSys.visualPlane = 0;
   be.ekSys.cryoMineTimer = 0.01;
+  hardDeckPlayer.x = be.x + 500;
+  hardDeckPlayer.y = be.y + 400;
   stepEkranoplanBossBehavior(be, hardDeckPlayer, 0.05);
   assert.ok(be.ekSys.cryoMines.length >= 1, 'drops Cryo-Ice Mines while surfing Hard Deck WIG');
 

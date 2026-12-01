@@ -770,6 +770,31 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.55, 0.32, 6200, 900, 'bandpass', 1.6, 'sfx', 0, 'white', true, true);
       playTone(1760, 420, 0.48, 'sine', 0.12, 'sfx', 4200, 0.02, true);
     },
+    vvp6SaberSweep() {
+      playSubPunch(140, 38, 0.36, 0.42, 0, true);
+      playSweepNoise(0.45, 0.28, 3200, 480, 'bandpass', 1.8, 'sfx', 0, 'white', true, true);
+      playTone(880, 220, 0.46, 'sawtooth', 0.14, 'sfx', 2400, 0, true);
+    },
+    vvp6RotorVortex() {
+      playSubPunch(96, 24, 0.52, 0.48, 0, true);
+      playSweepNoise(0.62, 0.34, 920, 220, 'bandpass', 1.0, 'sfx', 0, 'brown', true, true);
+      playTone(190, 72, 0.54, 'triangle', 0.15, 'sfx', 880, 0, true);
+    },
+    a57SonicCone() {
+      playSubPunch(165, 32, 0.34, 0.50, 0, true);
+      playSweepNoise(0.32, 0.36, 5400, 620, 'bandpass', 1.4, 'sfx', 0, 'white', true, true);
+      playTone(1320, 310, 0.36, 'sawtooth', 0.14, 'sfx', 3200, 0, true);
+    },
+    a57VtolShockRing() {
+      playSubPunch(112, 26, 0.48, 0.48, 0, true);
+      playSweepNoise(0.58, 0.34, 2800, 380, 'bandpass', 1.1, 'sfx', 0, 'pink', true, true);
+      playTone(320, 95, 0.46, 'sine', 0.14, 'sfx', 1400, 0, true);
+    },
+    a57ParasiteLaunch() {
+      playSubPunch(148, 48, 0.22, 0.34, 0, true);
+      playSweepNoise(0.38, 0.28, 900, 4800, 'bandpass', 1.5, 'sfx', 0, 'white', false, true);
+      playTone(440, 1480, 0.32, 'sawtooth', 0.12, 'sfx', 3600, 0, true);
+    },
     glintCue(pan = 0) {
       if (!this._allowSfx('glintCue', 260)) return;
       // Stage 1 (0..130ms): subtle rising metallic "shing" wind-up panned toward the target

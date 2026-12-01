@@ -214,8 +214,8 @@ export const BOSS_RELICS = {
 };
 
 export const LEVEL1_EPIC_BOSS_KEYS = new Set([
-  'bear', 'vlastitel', 'lunEkranoplan', 'foxbat', 'buran', 'kosmos',
-  'sokolHydrofoil', 'zubrHovercraft', 'be2500Neptun', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
+  'bear', 'vlastitel', 'lunEkranoplan', 'vvp6Helicarrier', 'foxbat', 'buran', 'kosmos',
+  'sokolHydrofoil', 'zubrHovercraft', 'be2500Neptun', 'bartiniA57', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
 ]);
 
 export const STAGE_BOSSES = {
@@ -247,11 +247,11 @@ export const STAGE_BOSSES = {
     relicId: 'buran_heatshield'
   },
   4: {
-    key: 'kosmos', bossMusic: 'boss_air4',
-    title: 'ZONE 4 AIR BOSS • "KOSMOS-86" ORBITAL STATION',
-    shortName: 'KOSMOS-86 STATION',
-    sprite: 'kosmos',
-    hp: 34000, speed: 52, r: 72, drawSize: 196, fireRate: 0.76,
+    key: 'vvp6Helicarrier', bossMusic: 'boss_air4',
+    title: 'ZONE 4 FINALE AIR BOSS • YAKOVLEV VVP-6 SAM HELICARRIER',
+    shortName: 'YAK VVP-6',
+    sprite: 'vvp6Boss',
+    hp: 10800, speed: 42, r: 186, drawSize: 740, fireRate: 1.10,
     killsNeeded: 100, score: 15000, xp: 480, crDrop: 620, intelDrop: 4, partDrop: 5,
     relicId: 'kosmos_reactor'
   }
@@ -289,13 +289,13 @@ export const SURFACE_BOSSES_OCEAN = {
     relicId: 'kirov_aegis'
   },
   4: {
-    key: 'redOctober', bossMusic: 'boss_naval4',
-    title: 'FLAGSHIP BOSS • "RED OCTOBER" MISSILE CRUISER',
-    shortName: 'RED OCTOBER CRUISER',
-    sprite: 'moskva',
+    key: 'bartiniA57', bossMusic: 'boss_naval4',
+    title: 'ZONE 4 FINAL BOSS • BARTINI A-57 SUPERSONIC FLYING-BOAT BOMBER',
+    shortName: 'BARTINI A-57',
+    sprite: 'a57Boss',
     isSurface: true, isNaval: true,
-    hp: 36000, speed: 35, r: 68, drawSize: 274, fireRate: 0.78,
-    killsNeeded: 110, score: 16000, xp: 520, crDrop: 680, intelDrop: 4, partDrop: 5,
+    hp: 12400, speed: 54, r: 210, drawSize: 820, fireRate: 1.05,
+    killsNeeded: 110, score: 16500, xp: 520, crDrop: 680, intelDrop: 4, partDrop: 5,
     relicId: 'red_october_drive'
   }
 };
