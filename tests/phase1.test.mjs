@@ -234,8 +234,8 @@ test('Offline San Diego map data projects cleanly and makes zero Overpass fetch 
 });
 
 test('Extracted Phase 1 data catalogs preserve full alpha roster, theaters, bosses, and icons', () => {
-  assert.equal(MAPS.length, 6);
-  assert.equal(Object.keys(THEATER_PALETTES).length, 6);
+  assert.equal(MAPS.length, 7);
+  assert.equal(Object.keys(THEATER_PALETTES).length, 7);
   assert.equal(PLANE_CFG.length, 3);
   assert.equal(UPGRADE_POOL.length, 9);
   assert.equal(getThreatInfo(0.5).lvl, 0);

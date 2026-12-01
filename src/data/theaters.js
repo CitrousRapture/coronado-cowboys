@@ -48,47 +48,68 @@ export const THEATER_PALETTES = {
     stripe: 'rgba(16, 20, 32, 0.54)',
     swell: 'rgba(128, 158, 176, 0.15)', foam: 'rgba(176, 212, 194, 0.22)', glint: 'rgba(166, 206, 178, 0.17)',
     wash: 'rgba(64, 118, 96, 0.045)', baseHue: 18
+  },
+  hormuz: {
+    seaTop: '#0b4a5e', seaBot: '#052536',
+    sunInner: 'rgba(253, 224, 130, 0.36)', sunMid: 'rgba(245, 158, 11, 0.18)',
+    disc0: 'rgba(254, 243, 199, 0.34)', disc1: 'rgba(251, 146, 60, 0.24)', disc2: 'rgba(20, 184, 166, 0.20)',
+    stripe: 'rgba(10, 68, 86, 0.44)',
+    swell: 'rgba(45, 212, 191, 0.18)', foam: 'rgba(240, 253, 250, 0.28)', glint: 'rgba(254, 240, 138, 0.22)',
+    wash: 'rgba(217, 119, 6, 0.035)', baseHue: -8
   }
 };
 
 export const MAPS = [
   {
     id: 'indian_ocean', num: 1, short: 'IND OCEAN',
-    name: 'Level 1: Indian Ocean — USS Enterprise (CVN-65)',
+    name: 'Level 1: Indian Ocean • USS Enterprise (CVN-65)',
     baseType: 'carrier', baseShort: 'CVN-65', baseCall: 'USS ENTERPRISE',
     theme: 'ocean'
   },
   {
     id: 'coronado', num: 2, short: 'CORONADO',
-    name: 'Level 2: Coronado Island — NAS North Island (NASNI)',
+    name: 'Coronado Island • NAS North Island (NASNI)',
     baseType: 'airbase', baseShort: 'NASNI', baseCall: 'NAS NORTH ISLAND',
     theme: 'coronado'
   },
   {
     id: 'miramar', num: 3, short: 'MIRAMAR',
-    name: 'Level 3: NAS Miramar — Fightertown USA, CA',
+    name: 'NAS Miramar • Fightertown USA, CA',
     baseType: 'airbase', baseShort: 'NKX', baseCall: 'NAS MIRAMAR',
     theme: 'miramar'
   },
   {
     id: 'pax_river', num: 4, short: 'PAX RIVER',
-    name: 'Level 4: NAS Patuxent River — Chesapeake Bay, MD',
+    name: 'NAS Patuxent River • Chesapeake Bay, MD',
     baseType: 'airbase', baseShort: 'NHK', baseCall: 'NAS PAX RIVER',
     theme: 'pax'
   },
   {
     id: 'china_lake', num: 5, short: 'CHINA LAKE',
-    name: 'Level 5: NAWS China Lake — Mojave Desert, CA',
+    name: 'NAWS China Lake • Mojave Desert, CA',
     baseType: 'airbase', baseShort: 'NID', baseCall: 'NAWS CHINA LAKE',
     theme: 'chinalake'
   },
   {
-    id: 'area51', num: 6, short: '★ AREA 51',
-    name: 'SECRET LEVEL 6: Groom Lake — Area 51, Nevada',
+    id: 'area51', num: 3, short: '★ AREA 51',
+    name: 'Level 3 (Final): Groom Lake • Area 51, Nevada',
     baseType: 'airbase', baseShort: 'KXTA', baseCall: 'GROOM LAKE • AREA 51',
     theme: 'area51', secret: true
+  },
+  {
+    id: 'persian_gulf', num: 2, short: 'HORMUZ',
+    name: 'Level 2: Persian Gulf • Strait of Hormuz (CVN-68)',
+    baseType: 'carrier', baseShort: 'CVN-68', baseCall: 'USS NIMITZ',
+    theme: 'hormuz', usesRingZones: false
   }
 ];
+
+// Focused 3-Level Arcade Mode Campaign Roster (Story Mode retains full MAPS indices)
+export const ARCADE_MAPS = Object.freeze([
+  Object.freeze({ mapIdx: 0, arcadeNum: 1, id: 'indian_ocean', short: 'IND OCEAN',  name: MAPS[0].name }),
+  Object.freeze({ mapIdx: 6, arcadeNum: 2, id: 'persian_gulf', short: 'HORMUZ',     name: MAPS[6].name }),
+  Object.freeze({ mapIdx: 5, arcadeNum: 3, id: 'area51',       short: '★ AREA 51',  name: MAPS[5].name })
+]);
 
 export const PAX_LAND_POLY = [
   [-3200, -2400], [180, -1450], [310, -220],

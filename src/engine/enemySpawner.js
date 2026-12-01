@@ -121,6 +121,7 @@ export function selectEnemyType({
   const isPax = theme === 'pax';
   const isChinaLake = theme === 'chinalake';
   const isArea51 = theme === 'area51';
+  const isHormuz = theme === 'hormuz';
 
   // Level 1 (Indian Ocean): clean cumulative 1 Air + 1 Hard Deck per zone progression
   if (theme === 'ocean') {
@@ -130,6 +131,13 @@ export function selectEnemyType({
   if (plane === 0) {
     if (isArea51) {
       return (threatLvl >= 2 && rng() < 0.55) ? 'ufo_heavy' : 'ufo_scout';
+    }
+    if (isHormuz) {
+      if (onOcean) {
+        if (threatLvl >= 3) return rng() < 0.54 ? 'tarantul' : (rng() < 0.78 ? 'frigate' : 'ka50');
+        return rng() < 0.62 ? 'tarantul' : (rng() < 0.86 ? 'frigate' : 'hind');
+      }
+      return threatLvl >= 2 ? (rng() < 0.52 ? 'tank' : (rng() < 0.80 ? 'hind' : 'bmp')) : (rng() < 0.56 ? 'bmp' : 'tank');
     }
     if (isCoronado) {
       if (onOcean) {
@@ -164,6 +172,11 @@ export function selectEnemyType({
   const r = rng();
   if (isArea51) {
     return (threatLvl >= 2 && r < (0.35 + threatLvl * 0.12)) ? 'ufo_heavy' : 'ufo_scout';
+  }
+  if (isHormuz) {
+    if (threatLvl >= 3) return r < 0.34 ? 'flanker' : (r < 0.64 ? 'foxhound' : (r < 0.86 ? 'su34' : 'flogger'));
+    if (threatLvl === 2) return r < 0.36 ? 'flogger' : (r < 0.68 ? 'flanker' : (r < 0.88 ? 'fishbed' : 'mig28'));
+    return r < 0.42 ? 'flogger' : (r < 0.76 ? 'fishbed' : 'mig28');
   }
   if (isCoronado) {
     if (threatLvl >= 4) return r < 0.32 ? 'mig144' : (r < 0.58 ? 'su34' : (r < 0.80 ? 'blackjack' : 'berkut'));
