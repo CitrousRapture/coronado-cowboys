@@ -749,6 +749,27 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.32, 0.30, 1400, 180, 'lowpass', 0.9, 'sfx', 0, 'brown', true, true);
       playTone(280, 72, 0.28, 'triangle', 0.13, 'sfx', 900, 0, true);
     },
+    ekranoplanPlaneShift(climbing = true) {
+      if (!this._allowSfx('ekranoplanPlaneShift', 600)) return;
+      if (climbing) {
+        playTone(130, 560, 0.52, 'sawtooth', 0.12, 'sfx', 1900, 0, true);
+        playSweepNoise(0.45, 0.22, 600, 3200, 'bandpass', 1.1, 'sfx', 0.04, 'white', false, true);
+      } else {
+        playTone(460, 95, 0.52, 'sawtooth', 0.13, 'sfx', 1500, 0, true);
+        playSubPunch(135, 34, 0.36, 0.42, 0.12, true);
+        playSweepNoise(0.42, 0.26, 2600, 420, 'bandpass', 0.95, 'sfx', 0.06, 'white', true, true);
+      }
+    },
+    ekranoplanDragonSweep() {
+      if (!this._allowSfx('ekranoplanDragonSweep', 550)) return;
+      playSweepNoise(0.48, 0.28, 1800, 340, 'bandpass', 1.1, 'sfx', 0, 'brown', true, true);
+      playTone(340, 115, 0.42, 'sawtooth', 0.12, 'sfx', 1400, 0, true);
+    },
+    ekranoplanBlizzardBlast() {
+      playSubPunch(110, 26, 0.52, 0.48, 0, true);
+      playSweepNoise(0.55, 0.32, 6200, 900, 'bandpass', 1.6, 'sfx', 0, 'white', true, true);
+      playTone(1760, 420, 0.48, 'sine', 0.12, 'sfx', 4200, 0.02, true);
+    },
     glintCue(pan = 0) {
       if (!this._allowSfx('glintCue', 260)) return;
       // Stage 1 (0..130ms): subtle rising metallic "shing" wind-up panned toward the target

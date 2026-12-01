@@ -214,8 +214,8 @@ export const BOSS_RELICS = {
 };
 
 export const LEVEL1_EPIC_BOSS_KEYS = new Set([
-  'bear', 'vlastitel', 'foxbat', 'buran', 'kosmos',
-  'sokolHydrofoil', 'zubrHovercraft', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
+  'bear', 'vlastitel', 'lunEkranoplan', 'foxbat', 'buran', 'kosmos',
+  'sokolHydrofoil', 'zubrHovercraft', 'be2500Neptun', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
 ]);
 
 export const STAGE_BOSSES = {
@@ -238,12 +238,12 @@ export const STAGE_BOSSES = {
     relicId: 'foxbat_scramjet'
   },
   3: {
-    key: 'buran', bossMusic: 'boss_air3',
-    title: 'ZONE 3 AIR BOSS • "BURAN-X" SOVIET SPACE PLANE',
-    shortName: 'BURAN-X SPACE PLANE',
-    sprite: 'buran',
-    hp: 21500, speed: 138, r: 55, drawSize: 152, fireRate: 0.84,
-    killsNeeded: 82, score: 8800, xp: 320, crDrop: 420, intelDrop: 3, partDrop: 4,
+    key: 'lunEkranoplan', bossMusic: 'boss_air3',
+    title: 'ZONE 3 DUAL-PLANE BOSS • PROJECT 903 "LUN" CASPIAN SEA MONSTER',
+    shortName: 'P-903 "LUN"',
+    sprite: 'lunBoss',
+    hp: 7600, speed: 74, r: 148, drawSize: 580, fireRate: 1.20,
+    killsNeeded: 82, score: 9200, xp: 340, crDrop: 440, intelDrop: 3, partDrop: 4,
     relicId: 'buran_heatshield'
   },
   4: {
@@ -279,13 +279,13 @@ export const SURFACE_BOSSES_OCEAN = {
     relicId: 'moskva_bazalt'
   },
   3: {
-    key: 'kirov', bossMusic: 'boss_naval3',
-    title: 'HARD DECK BOSS • KIROV BATTLECRUISER "FRUNZE"',
-    shortName: 'KIROV BATTLECRUISER',
-    sprite: 'moskva',
+    key: 'be2500Neptun', bossMusic: 'boss_naval3',
+    title: 'ZONE 3 DUAL-PLANE TITAN • BERIEV Be-2500 "NEPTUN" EKRANOPLAN',
+    shortName: 'BERIEV Be-2500',
+    sprite: 'be2500Boss',
     isSurface: true, isNaval: true,
-    hp: 23500, speed: 37, r: 62, drawSize: 252, fireRate: 0.86,
-    killsNeeded: 92, score: 9400, xp: 340, crDrop: 460, intelDrop: 3, partDrop: 4,
+    hp: 8800, speed: 64, r: 168, drawSize: 660, fireRate: 1.15,
+    killsNeeded: 92, score: 10400, xp: 380, crDrop: 490, intelDrop: 3, partDrop: 4,
     relicId: 'kirov_aegis'
   },
   4: {
