@@ -4,7 +4,9 @@ import {
   KEYBOARD_STEER_DEFAULTS,
   clampKeyboardYawSens,
   normalizeKeyboardSteerMode,
+  normalizeGamepadSteerMode,
   stepRelativeKeyboardSteering,
+  stepRelativeGamepadSteering,
   computeRelativePitInputVector
 } from '../src/engine/keyboardSteering.js';
 import {
@@ -101,18 +103,37 @@ test('computeRelativePitInputVector generates heading-relative lead vectors and 
   assert.equal(normalizeKeyboardSteerMode('unknown'), 'cardinal');
 });
 
-test('normalizeSettings persists keyboardSteerMode and clamps keyboardYawSens', () => {
+test('normalizeSettings persists keyboardSteerMode, gamepadSteerMode, and clamps keyboardYawSens', () => {
   const def = normalizeSettings({});
   assert.equal(def.keyboardSteerMode, DEFAULT_SETTINGS.keyboardSteerMode);
+  assert.equal(def.gamepadSteerMode, DEFAULT_SETTINGS.gamepadSteerMode);
   assert.equal(def.keyboardYawSens, DEFAULT_SETTINGS.keyboardYawSens);
 
-  const rel = normalizeSettings({ keyboardSteerMode: 'relative', keyboardYawSens: 1.45 });
+  const rel = normalizeSettings({ keyboardSteerMode: 'relative', gamepadSteerMode: 'relative', keyboardYawSens: 1.45 });
   assert.equal(rel.keyboardSteerMode, 'relative');
+  assert.equal(rel.gamepadSteerMode, 'relative');
   assert.equal(rel.keyboardYawSens, 1.45);
 
-  const clamped = normalizeSettings({ keyboardSteerMode: 'invalid', keyboardYawSens: 9.9 });
+  const clamped = normalizeSettings({ keyboardSteerMode: 'invalid', gamepadSteerMode: 'bogus', keyboardYawSens: 9.9 });
   assert.equal(clamped.keyboardSteerMode, 'cardinal');
+  assert.equal(clamped.gamepadSteerMode, 'cardinal');
   assert.equal(clamped.keyboardYawSens, 1.8);
+});
+
+test('stepRelativeGamepadSteering (Full HOTAS Sweat) applies smooth analog yaw curve, thrust/airbrake modulation, and inversion', () => {
+  const slight = stepRelativeGamepadSteering({ heading: 0, stickX: 0.3, baseSpeed: 260, dt: 1 / 60 });
+  const full = stepRelativeGamepadSteering({ heading: 0, stickX: 1.0, baseSpeed: 260, dt: 1 / 60 });
+  assert.ok(slight.heading > 0 && full.heading > slight.heading * 3.5, 'non-linear stick curve stays surgical on light tilt and snappy at full tilt');
+
+  const thrust = stepRelativeGamepadSteering({ heading: 0, stickY: -1.0, baseSpeed: 260, dt: 1 / 60 });
+  const cruise = stepRelativeGamepadSteering({ heading: 0, stickY: 0, baseSpeed: 260, dt: 1 / 60 });
+  const brake = stepRelativeGamepadSteering({ heading: 0, stickY: 1.0, baseSpeed: 260, dt: 1 / 60 });
+  assert.ok(thrust.curSpeed > cruise.curSpeed && cruise.curSpeed > brake.curSpeed);
+
+  const inv = stepRelativeGamepadSteering({ heading: 0, stickX: 0.8, inverted: true, baseSpeed: 260, dt: 1 / 60 });
+  assert.ok(inv.heading < 0, 'inverted mode reverses analog yaw cleanly');
+  assert.equal(normalizeGamepadSteerMode('RELATIVE'), 'relative');
+  assert.equal(normalizeGamepadSteerMode('nope'), 'cardinal');
 });
 
 test('ANY speed-up action pulls camera up/wider on Hard Deck and Angels 20, while keeping deck preflight tight', () => {

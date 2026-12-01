@@ -248,7 +248,7 @@ import {
   drawAltitudeAtmosphereGrade,
   drawCloudPunchVeil
 } from "../engine/altitudeCamera.js";
-import { stepRelativeKeyboardSteering } from "../engine/keyboardSteering.js";
+import { stepRelativeKeyboardSteering, stepRelativeGamepadSteering } from "../engine/keyboardSteering.js";
 import {
   createArcadeBoundaryState,
   clampDistNMToClearedAirspace,
@@ -8886,8 +8886,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             !_gpStickActive &&
             (mobileAutopilotMode === 0 || _kbAny)
           );
+          const _useRelativeGp = Boolean(
+            runtimeSettings &&
+            runtimeSettings.gamepadSteerMode === 'relative' &&
+            gpFrame.connected &&
+            !pointer.active &&
+            !_kbAny &&
+            (mobileAutopilotMode === 0 || _gpStickActive)
+          );
 
-          if (p.superActive && _ac.reversesControls && !_useRelativeKb) {
+          if (p.superActive && _ac.reversesControls && !_useRelativeKb && !_useRelativeGp) {
             // F-14A Inverted Mode reverses flight controls!
             ix = -ix;
             iy = -iy;
@@ -8971,6 +8979,31 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.heading += dt * 7.8;
             p.bank = 0;
             p._moveMult = 0.0;
+          } else if (_useRelativeGp) {
+            // Relative Gamepad Flight ("Full HOTAS Sweat"): Analog Stick X banks/yaws, Stick Y modulates thrust/airbrake!
+            p._kbYawHold = 0;
+            const _cmMov = p.cardMods || null;
+            const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
+            const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
+            const relGp = stepRelativeGamepadSteering({
+              heading: p.heading,
+              bank: p.bank,
+              stickX: gpFrame.moveX,
+              stickY: gpFrame.moveY,
+              abActive: p.abActive,
+              inverted: Boolean(p.superActive && _ac.reversesControls),
+              yawSens: runtimeSettings.keyboardYawSens,
+              turnMult: (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0)),
+              baseSpeed: speed * altSpdMult,
+              abMult: abSpd,
+              abFuelMult: _ac.abFuelMult || 1.0,
+              dt
+            });
+            p.heading = relGp.heading;
+            p.bank = relGp.bank;
+            p.x += relGp.dx;
+            p.y += relGp.dy;
+            p._moveMult = relGp.moveMult;
           } else if (_useRelativeKb) {
             // Relative Keyboard Flight: A/D smooth bank & yaw (with sensitivity slider), W military thrust, S approach airbrake!
             const _cmMov = p.cardMods || null;

@@ -108,3 +108,90 @@ export function computeRelativePitInputVector(currentHeading, {
     iy: Math.sin(targetHeading)
   };
 }
+
+export function normalizeGamepadSteerMode(raw) {
+  const s = typeof raw === 'string' ? raw.toLowerCase() : '';
+  return s === 'relative' ? 'relative' : 'cardinal';
+}
+
+/**
+ * Steps smooth analog relative gamepad flight ("Full HOTAS Sweat"):
+ * - Left Stick X (-1..+1): smooth non-linear bank & yaw rate scaled by yawSens
+ * - Left Stick Y (-1 up .. +1 down): continuous thrust (up) / cruise (center) / airbrake (down)
+ */
+export function stepRelativeGamepadSteering({
+  heading = -Math.PI / 2,
+  bank = 0,
+  stickX = 0,
+  stickY = 0,
+  abActive = false,
+  inverted = false,
+  yawSens = 1.0,
+  turnMult = 1.0,
+  baseSpeed = 255,
+  abMult = 1.85,
+  abFuelMult = 1.0,
+  dt = 1 / 60
+} = {}) {
+  const safeDt = Math.max(0, Math.min(0.05, Number(dt) || 0));
+  const sens = clampKeyboardYawSens(yawSens);
+  let sx = Math.max(-1, Math.min(1, Number(stickX) || 0));
+  const sy = Math.max(-1, Math.min(1, Number(stickY) || 0));
+  if (inverted) sx = -sx;
+
+  // Mild non-linear response curve for fine 3-wire / canyon alignment at low tilt, full high-G bank at max tilt
+  const curvedYaw = Math.sign(sx) * Math.pow(Math.abs(sx), 1.35);
+  const yawRate = KEYBOARD_STEER_DEFAULTS.baseYawRadPerSec * 1.12 * sens * Math.max(0.5, turnMult || 1.0);
+  const nextHeading = heading + curvedYaw * yawRate * safeDt;
+
+  const targetBank = Math.max(-1, Math.min(1, sx * 1.05));
+  const bankRate = Math.abs(targetBank) > Math.abs(bank) ? 15.0 : 5.2;
+  const nextBank = bank + (targetBank - bank) * Math.min(1, safeDt * bankRate);
+
+  let throttleFactor = KEYBOARD_STEER_DEFAULTS.cruiseFactor;
+  let moveMult = 0.62 * abFuelMult;
+  if (abActive) {
+    throttleFactor = abMult;
+    moveMult = 2.15 * abFuelMult;
+  } else if (sy < 0) {
+    // Push stick UP (-1) -> smooth climb from cruiseFactor (0.72) to full military thrust (1.0)
+    const upAmt = Math.min(1, -sy);
+    throttleFactor = KEYBOARD_STEER_DEFAULTS.cruiseFactor + (1.0 - KEYBOARD_STEER_DEFAULTS.cruiseFactor) * upAmt;
+    moveMult = (0.62 + 0.16 * upAmt) * abFuelMult;
+  } else if (sy > 0) {
+    // Pull stick DOWN (+1) -> smooth bleed from cruiseFactor (0.72) down to approach airbrake (0.42)
+    const dnAmt = Math.min(1, sy);
+    throttleFactor = KEYBOARD_STEER_DEFAULTS.cruiseFactor - (KEYBOARD_STEER_DEFAULTS.cruiseFactor - KEYBOARD_STEER_DEFAULTS.brakeFactor) * dnAmt;
+    moveMult = (0.62 - 0.26 * dnAmt) * abFuelMult;
+  }
+
+  const curSpeed = baseSpeed * throttleFactor;
+  return {
+    heading: nextHeading,
+    bank: nextBank,
+    dx: Math.cos(nextHeading) * curSpeed * safeDt,
+    dy: Math.sin(nextHeading) * curSpeed * safeDt,
+    curSpeed,
+    moveMult
+  };
+}
+
+export function computeRelativeGamepadPitVector(currentHeading, {
+  stickX = 0,
+  stickY = 0,
+  yawSens = 1.0
+} = {}) {
+  const sens = clampKeyboardYawSens(yawSens);
+  const sx = Math.max(-1, Math.min(1, Number(stickX) || 0));
+  const sy = Math.max(-1, Math.min(1, Number(stickY) || 0));
+  if (Math.abs(sx) < 0.05 && sy > -0.15) {
+    return { ix: 0, iy: 0 };
+  }
+  const curved = Math.sign(sx) * Math.pow(Math.abs(sx), 1.35);
+  const leadAngle = curved * (0.48 + sens * 0.56);
+  const targetHeading = currentHeading + leadAngle;
+  return {
+    ix: Math.cos(targetHeading),
+    iy: Math.sin(targetHeading)
+  };
+}

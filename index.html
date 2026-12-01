@@ -1774,6 +1774,17 @@
 
           <div class="pt-2 border-t border-slate-700/60">
             <div class="flex items-center justify-between gap-2 font-arcade text-[10px] text-slate-200 mb-1.5">
+              <span>CONTROLLER FLIGHT STICK</span>
+              <span id="settingsGamepadSteerDesc" class="text-[8.5px] text-cyan-300 font-bold text-right">STICK POINTS HEADING</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Controller flight stick mode">
+              <button type="button" data-gamepad-steer-mode="cardinal" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">COMPASS CHUD</button>
+              <button type="button" data-gamepad-steer-mode="relative" class="py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight">FULL HOTAS SWEAT</button>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-700/60">
+            <div class="flex items-center justify-between gap-2 font-arcade text-[10px] text-slate-200 mb-1.5">
               <span>KEYBOARD STEERING</span>
               <span id="settingsKbSteerDesc" class="text-[8.5px] text-sky-300 font-bold text-right">8-WAY WASD • DIRECT HEADING</span>
             </div>

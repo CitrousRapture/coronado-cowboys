@@ -51,7 +51,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keyboardSteerMode: 'cardinal',
   keyboardYawSens: 1.0,
   graphicsQuality: 'high',
-  gamepadAimMode: 'directional'
+  gamepadAimMode: 'directional',
+  gamepadSteerMode: 'cardinal'
 });
 
 function clampUnit(val, fallback) {
@@ -76,6 +77,10 @@ export function normalizeSettings(raw) {
   const gamepadAimMode = (rawAimMode === 'pipper' || rawAimMode === 'directional')
     ? rawAimMode
     : DEFAULT_SETTINGS.gamepadAimMode;
+  const rawGpSteer = typeof src.gamepadSteerMode === 'string' ? src.gamepadSteerMode.toLowerCase() : '';
+  const gamepadSteerMode = (rawGpSteer === 'relative' || rawGpSteer === 'cardinal')
+    ? rawGpSteer
+    : DEFAULT_SETTINGS.gamepadSteerMode;
   return {
     masterVolume: clampUnit(src.masterVolume, DEFAULT_SETTINGS.masterVolume),
     musicVolume: clampUnit(src.musicVolume, DEFAULT_SETTINGS.musicVolume),
@@ -89,7 +94,8 @@ export function normalizeSettings(raw) {
     keyboardSteerMode,
     keyboardYawSens: Number.isFinite(yawSens) ? Math.max(0.4, Math.min(1.8, yawSens)) : DEFAULT_SETTINGS.keyboardYawSens,
     graphicsQuality,
-    gamepadAimMode
+    gamepadAimMode,
+    gamepadSteerMode
   };
 }
 

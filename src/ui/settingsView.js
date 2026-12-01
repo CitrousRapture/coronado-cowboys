@@ -25,7 +25,8 @@ export function createSettingsView({
     keyboardSteerMode: 'cardinal',
     keyboardYawSens: 1.0,
     graphicsQuality: 'high',
-    gamepadAimMode: 'directional'
+    gamepadAimMode: 'directional',
+    gamepadSteerMode: 'cardinal'
   };
 
   const QUALITY_DESCRIPTIONS = {
@@ -37,6 +38,11 @@ export function createSettingsView({
   const GAMEPAD_AIM_DESCRIPTIONS = {
     directional: 'DIRECTIONAL CONE • NO PIPPER',
     pipper: 'FULL LCOS PIPPER • STICK CURSOR'
+  };
+
+  const GAMEPAD_STEER_DESCRIPTIONS = {
+    cardinal: 'STICK POINTS HEADING',
+    relative: 'ANALOG BANK • UP/DN THROTTLE'
   };
 
   const KB_STEER_DESCRIPTIONS = {
@@ -120,6 +126,25 @@ export function createSettingsView({
       }`;
     });
 
+    const curGpSteer = activeSettings.gamepadSteerMode === 'relative' ? 'relative' : 'cardinal';
+    const gpSteerDesc = document.getElementById('settingsGamepadSteerDesc');
+    if (gpSteerDesc) {
+      gpSteerDesc.textContent = GAMEPAD_STEER_DESCRIPTIONS[curGpSteer] || GAMEPAD_STEER_DESCRIPTIONS.cardinal;
+      gpSteerDesc.className = `text-[8.5px] font-bold text-right ${curGpSteer === 'relative' ? 'text-amber-300' : 'text-cyan-300'}`;
+    }
+    document.querySelectorAll('[data-gamepad-steer-mode]').forEach((btn) => {
+      const modeKey = btn.getAttribute('data-gamepad-steer-mode');
+      const isAct = modeKey === curGpSteer;
+      btn.setAttribute('aria-pressed', String(isAct));
+      btn.className = `py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer leading-tight ${
+        isAct
+          ? (modeKey === 'relative'
+              ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]'
+              : 'bg-cyan-500/20 border-cyan-300 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.22)]')
+          : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
+      }`;
+    });
+
     const curKbMode = activeSettings.keyboardSteerMode === 'relative' ? 'relative' : 'cardinal';
     const kbDesc = document.getElementById('settingsKbSteerDesc');
     if (kbDesc) {
@@ -128,7 +153,8 @@ export function createSettingsView({
     }
     const kbYawWrap = document.getElementById('settingsKbYawSensWrap');
     if (kbYawWrap) {
-      kbYawWrap.className = `mt-2 transition-opacity ${curKbMode === 'relative' ? 'opacity-100' : 'opacity-45'}`;
+      const anyRelative = curKbMode === 'relative' || curGpSteer === 'relative';
+      kbYawWrap.className = `mt-2 transition-opacity ${anyRelative ? 'opacity-100' : 'opacity-45'}`;
     }
     document.querySelectorAll('[data-kb-steer-mode]').forEach((btn) => {
       const modeKey = btn.getAttribute('data-kb-steer-mode');
@@ -300,6 +326,14 @@ export function createSettingsView({
         if (audioFX) audioFX.click();
         const nextMode = btn.getAttribute('data-gamepad-aim-mode') === 'pipper' ? 'pipper' : 'directional';
         persistPartial({ gamepadAimMode: nextMode });
+      });
+    });
+
+    document.querySelectorAll('[data-gamepad-steer-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (audioFX) audioFX.click();
+        const nextMode = btn.getAttribute('data-gamepad-steer-mode') === 'relative' ? 'relative' : 'cardinal';
+        persistPartial({ gamepadSteerMode: nextMode });
       });
     });
 
