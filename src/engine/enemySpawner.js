@@ -2,8 +2,8 @@
 // Extracted from gameEngine.js so theater wave compositions and enemy stats are clean and easy to tune.
 
 export const NM_TO_PX = 140;
-export const SURFACE_ENEMY_TYPES = Object.freeze(new Set(['bmp', 'tank', 'frigate', 'hind', 'ekranoplan', 'ka50']));
-export const NAVAL_ENEMY_TYPES = Object.freeze(new Set(['frigate', 'ekranoplan']));
+export const SURFACE_ENEMY_TYPES = Object.freeze(new Set(['bmp', 'tank', 'frigate', 'tarantul', 'matryoshkaSkiff', 'hind', 'ekranoplan', 'ka50']));
+export const NAVAL_ENEMY_TYPES = Object.freeze(new Set(['frigate', 'tarantul', 'matryoshkaSkiff', 'ekranoplan']));
 export const AMPHIBIOUS_SURFACE_TYPES = Object.freeze(new Set(['hind', 'ka50']));
 export const ENEMY_MANEUVERS = Object.freeze(['bankingPass', 'strafeArc', 'boomZoom']);
 
@@ -14,10 +14,10 @@ export const ENEMY_MANEUVERS = Object.freeze(['bankingPass', 'strafeArc', 'boomZ
  * while lower-zone enemies may freely pursue the player outward into outer zones.
  */
 export const LEVEL1_ZONE_ROSTER = Object.freeze({
-  1: Object.freeze({ minNM: 5.5,  air: 'mig28',    surface: 'frigate'    }),
-  2: Object.freeze({ minNM: 16.0, air: 'flanker',  surface: 'hind'       }),
-  3: Object.freeze({ minNM: 36.0, air: 'foxhound', surface: 'ekranoplan' }),
-  4: Object.freeze({ minNM: 76.0, air: 'berkut',   surface: 'ka50'       })
+  1: Object.freeze({ minNM: 5.5,  air: 'mig28',    surface: 'frigate'  }),
+  2: Object.freeze({ minNM: 16.0, air: 'flanker',  surface: 'hind'     }),
+  3: Object.freeze({ minNM: 36.0, air: 'foxhound', surface: 'tarantul' }),
+  4: Object.freeze({ minNM: 76.0, air: 'berkut',   surface: 'ka50'     })
 });
 
 // Pyramid swarm weighting: Zone 1 units form the dense bulk of the swarm even in outer zones,
@@ -223,6 +223,8 @@ export function buildEnemyStats(type, threat, stateTime = 0) {
     bmp:        { hp: 38 * hpScale,  speed: 62 + lvl * 6 + deepSpd * 0.4,   r: 18, score: 90,   xp: 8,  fireRate: 2.95 - lvl * 0.14 - deepRoF,     emblemDrop: 0.05 },
     tank:       { hp: 74 * hpScale,  speed: 44 + lvl * 4 + deepSpd * 0.3,   r: 22, score: 165,  xp: 13, fireRate: 2.65 - lvl * 0.12 - deepRoF,     emblemDrop: 0.13 },
     frigate:    { hp: 68 * hpScale,  speed: 48 + lvl * 5 + deepSpd * 0.3,   r: 23, score: 155,  xp: 13, fireRate: 2.75 - lvl * 0.12 - deepRoF,     emblemDrop: 0.11 },
+    tarantul:   { hp: 118 * hpScale, speed: 108 + lvl * 8 + deepSpd * 0.5,  r: 22, score: 295,  xp: 22, fireRate: 2.05 - lvl * 0.10 - deepRoF,     emblemDrop: 0.24 },
+    matryoshkaSkiff: { hp: 82 * hpScale, speed: 122 + lvl * 7,              r: 19, score: 165,  xp: 12, fireRate: 2.15 - lvl * 0.08,               emblemDrop: 0.08 },
     boss:       { hp: 750 * hpScale, speed: 95 + lvl * 10,                  r: 42, score: 1800, xp: 95, fireRate: 0.92,                            emblemDrop: 1.0 }
   };
 

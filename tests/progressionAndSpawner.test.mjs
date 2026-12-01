@@ -168,7 +168,7 @@ test('Level 1 zone roster assigns 1 unique air and 1 unique surface enemy per zo
   // Zone 3 & Zone 4: Zone 1 still dominates at 0.5, while top-tier elites sprinkle at the top slice (0.95)
   assert.equal(pickLevel1ZoneEnemy(1, 3, () => 0.5).type, 'mig28');
   assert.equal(pickLevel1ZoneEnemy(1, 3, () => 0.95).type, 'foxhound');
-  assert.equal(pickLevel1ZoneEnemy(0, 3, () => 0.95).type, 'ekranoplan');
+  assert.equal(pickLevel1ZoneEnemy(0, 3, () => 0.95).type, 'tarantul');
   assert.equal(pickLevel1ZoneEnemy(1, 4, () => 0.5).type, 'mig28');
   assert.equal(pickLevel1ZoneEnemy(1, 4, () => 0.96).type, 'berkut');
   assert.equal(pickLevel1ZoneEnemy(0, 4, () => 0.96).type, 'ka50');

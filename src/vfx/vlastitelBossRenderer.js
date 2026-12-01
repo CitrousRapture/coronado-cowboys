@@ -29,7 +29,18 @@ export function drawVlastitelBossVisuals(ctx, bossEnemy, sprites, time = 0, {
   const sys = bossEnemy && bossEnemy.vlastitelSys;
   if (!ctx || !sys) return;
 
-  const hullImg = sprites && sprites.vlastitelBoss ? sprites.vlastitelBoss : null;
+  const isImgReady = (img) => Boolean(img && img.complete && img.naturalWidth > 0);
+  const useBabaYaga = Boolean(
+    bossEnemy._enrageTransform
+      ? bossEnemy._enrageTransform.showEnraged
+      : sys.enraged
+  );
+  const rawImg = (useBabaYaga && sprites && sprites.vlastitelBabaYaga)
+    ? sprites.vlastitelBabaYaga
+    : (sprites && sprites.vlastitelBoss ? sprites.vlastitelBoss : null);
+  const hullImg = isImgReady(rawImg)
+    ? rawImg
+    : (sprites && isImgReady(sprites.vlastitelBoss) ? sprites.vlastitelBoss : null);
   const drawH = bossEnemy.drawSize || VLASTITEL_BOSS_CONFIG.drawSize;
   const aspect = hullImg && hullImg.naturalHeight > 0
     ? (hullImg.naturalWidth / hullImg.naturalHeight)
@@ -396,7 +407,7 @@ export function drawVlastitelBossVisuals(ctx, bossEnemy, sprites, time = 0, {
 export function drawVlastitelDeathCinematic(ctx, seq, sprites, time = 0) {
   if (!ctx || !seq) return;
   const pose = computeVlastitelDeathPose(seq);
-  const hullImg = sprites && sprites.vlastitelBoss ? sprites.vlastitelBoss : null;
+  const hullImg = (sprites && sprites.vlastitelBabaYaga) || (sprites && sprites.vlastitelBoss) || null;
   const wreckImg = sprites && sprites.vlastitelWreck ? sprites.vlastitelWreck : null;
 
   // Emerging floating wreck on ocean below

@@ -215,7 +215,7 @@ export const BOSS_RELICS = {
 
 export const LEVEL1_EPIC_BOSS_KEYS = new Set([
   'bear', 'vlastitel', 'foxbat', 'buran', 'kosmos',
-  'sokolHydrofoil', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
+  'sokolHydrofoil', 'zubrHovercraft', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
 ]);
 
 export const STAGE_BOSSES = {
@@ -233,7 +233,7 @@ export const STAGE_BOSSES = {
     title: 'ZONE 2 AIR BOSS • PROJECT 66 "VLASTITEL" ATOMIC DIRIGIBLE',
     shortName: 'P-66 "VLASTITEL"',
     sprite: 'vlastitelBoss',
-    hp: 5600, speed: 38, r: 112, drawSize: 420, fireRate: 1.35,
+    hp: 5600, speed: 38, r: 138, drawSize: 520, fireRate: 1.35,
     killsNeeded: 68, score: 5800, xp: 260, crDrop: 340, intelDrop: 2, partDrop: 3,
     relicId: 'foxbat_scramjet'
   },
@@ -269,13 +269,13 @@ export const SURFACE_BOSSES_OCEAN = {
     relicId: 'krivak_sonar'
   },
   2: {
-    key: 'moskva', bossMusic: 'boss_naval2',
-    title: 'HARD DECK BOSS • SLAVA-CLASS CRUISER "MOSKVA"',
-    shortName: 'CRUISER "MOSKVA"',
-    sprite: 'moskva',
+    key: 'zubrHovercraft', bossMusic: 'boss_naval2',
+    title: 'ZONE 2 DECK BOSS • PROJECT 12322 "ZUBR" ASSAULT HOVERCRAFT',
+    shortName: 'P-12322 "ZUBR"',
+    sprite: 'zubrBoss',
     isSurface: true, isNaval: true,
-    hp: 14500, speed: 40, r: 58, drawSize: 230, fireRate: 0.96,
-    killsNeeded: 78, score: 6000, xp: 255, crDrop: 340, intelDrop: 2, partDrop: 3,
+    hp: 5800, speed: 54, r: 128, drawSize: 480, fireRate: 1.25,
+    killsNeeded: 78, score: 6200, xp: 265, crDrop: 350, intelDrop: 2, partDrop: 3,
     relicId: 'moskva_bazalt'
   },
   3: {

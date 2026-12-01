@@ -17,17 +17,17 @@
 //   clouds, leaving a floating charred tail-fin wreck + life raft on the sea.
 
 export const VLASTITEL_BOSS_CONFIG = Object.freeze({
-  drawSize: 420,
-  hullRadius: 112,
+  drawSize: 520,
+  hullRadius: 138,
   cruiseSpeed: 38,
   enragedSpeed: 76,
   cruiseTurnRate: 0.34,
   enragedTurnRate: 0.56,
-  patrolMinDistPx: 290,
-  patrolMaxDistPx: 660,
+  patrolMinDistPx: 320,
+  patrolMaxDistPx: 700,
   enragedHullHp: 5600,
   enrageTransformDurationSec: 1.25,
-  enrageBannerText: '☢ CHERENKOV MELTDOWN! REACTOR CRITICAL! ☢',
+  enrageBannerText: '☢ BABA YAGA AWAKENS! CHERENKOV MELTDOWN! ☢',
   maxActiveEscorts: 4,
   hangarLaunchIntervalSec: 7.4,
   hangarDoorOpenLeadSec: 1.35,

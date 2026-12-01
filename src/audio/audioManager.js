@@ -732,6 +732,23 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.24, 0.28, 2200, 240, 'lowpass', 1.0, 'sfx', 0, 'brown', true, true);
       playTone(540, 110, 0.22, 'sawtooth', 0.12, 'sfx', 1200, 0, true);
     },
+    zubrHoverDrift() {
+      if (!this._allowSfx('zubrHoverDrift', 650)) return;
+      playTone(88, 175, 0.42, 'sawtooth', 0.11, 'sfx', 720, 0, true);
+      playSweepNoise(0.46, 0.24, 1650, 420, 'bandpass', 0.9, 'sfx', 0.02, 'white', false, true);
+    },
+    zubrOgonSalvo() {
+      if (!this._allowSfx('zubrOgonSalvo', 480)) return;
+      for (let i = 0; i < 4; i++) {
+        playSweepNoise(0.14, 0.16, 2800, 620, 'bandpass', 1.2, 'sfx', i * 0.055, 'white', true, false);
+        playTone(420 - i * 35, 130, 0.14, 'sawtooth', 0.085, 'sfx', 1400, i * 0.055, false);
+      }
+    },
+    zubrMineDetonate() {
+      playSubPunch(118, 28, 0.42, 0.50, 0, true);
+      playSweepNoise(0.32, 0.30, 1400, 180, 'lowpass', 0.9, 'sfx', 0, 'brown', true, true);
+      playTone(280, 72, 0.28, 'triangle', 0.13, 'sfx', 900, 0, true);
+    },
     glintCue(pan = 0) {
       if (!this._allowSfx('glintCue', 260)) return;
       // Stage 1 (0..130ms): subtle rising metallic "shing" wind-up panned toward the target
