@@ -104,5 +104,7 @@ export function resetDemoLevelState(profile, sessionUnlocks, keepSystems = false
     sessionUnlocks.afterburner = keep;
     sessionUnlocks.superState = keep;
     sessionUnlocks.ballisticManeuver = keep;
+    sessionUnlocks.vertrep = keep;
+    sessionUnlocks.skyhook = keep;
   }
 }

@@ -214,14 +214,14 @@ export const BOSS_RELICS = {
 };
 
 export const LEVEL1_EPIC_BOSS_KEYS = new Set([
-  'bear', 'foxbat', 'buran', 'kosmos',
-  'krivakLeader', 'moskva', 'kirov', 'redOctober'
+  'bear', 'vlastitel', 'foxbat', 'buran', 'kosmos',
+  'sokolHydrofoil', 'krivakLeader', 'moskva', 'kirov', 'redOctober'
 ]);
 
 export const STAGE_BOSSES = {
   1: {
     key: 'bear', bossMusic: 'boss_air1',
-    title: 'STAGE 1 BOSS • Tu-95MS "BEAR-H" COMMAND BOMBER',
+    title: 'ZONE 1 AIR BOSS • Tu-95MS "BEAR-H" COMMAND BOMBER',
     shortName: 'Tu-95 "BEAR-H"',
     sprite: 'bearBoss',
     hp: 2600, speed: 42, r: 102, drawSize: 356, fireRate: 1.25,
@@ -230,7 +230,7 @@ export const STAGE_BOSSES = {
   },
   2: {
     key: 'vlastitel', bossMusic: 'boss_air2',
-    title: 'STAGE 2 BOSS • PROJECT 66 "VLASTITEL" ATOMIC DIRIGIBLE',
+    title: 'ZONE 2 AIR BOSS • PROJECT 66 "VLASTITEL" ATOMIC DIRIGIBLE',
     shortName: 'P-66 "VLASTITEL"',
     sprite: 'vlastitelBoss',
     hp: 5600, speed: 38, r: 112, drawSize: 420, fireRate: 1.35,
@@ -239,7 +239,7 @@ export const STAGE_BOSSES = {
   },
   3: {
     key: 'buran', bossMusic: 'boss_air3',
-    title: 'STAGE 3 SECRET • "BURAN-X" SOVIET SPACE PLANE',
+    title: 'ZONE 3 AIR BOSS • "BURAN-X" SOVIET SPACE PLANE',
     shortName: 'BURAN-X SPACE PLANE',
     sprite: 'buran',
     hp: 21500, speed: 138, r: 55, drawSize: 152, fireRate: 0.84,
@@ -248,7 +248,7 @@ export const STAGE_BOSSES = {
   },
   4: {
     key: 'kosmos', bossMusic: 'boss_air4',
-    title: 'FINAL SECRET • "KOSMOS-86" ORBITAL STATION',
+    title: 'ZONE 4 AIR BOSS • "KOSMOS-86" ORBITAL STATION',
     shortName: 'KOSMOS-86 STATION',
     sprite: 'kosmos',
     hp: 34000, speed: 52, r: 72, drawSize: 196, fireRate: 0.76,

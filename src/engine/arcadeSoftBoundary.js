@@ -41,6 +41,19 @@ export function createArcadeBoundaryState() {
 }
 
 /**
+ * Clamps a player's nautical-mile distance to the currently cleared AWACS ROE airspace
+ * when evaluating threat zones, unlocks, and spawns, preventing natural soft-boundary
+ * overshoot arcs (or boss throws) from prematurely triggering locked outer zones.
+ */
+export function clampDistNMToClearedAirspace(distNM, roeMaxPx, nmToPx = 140) {
+  const safeDist = Math.max(0, Number(distNM) || 0);
+  if (!Number.isFinite(roeMaxPx) || roeMaxPx <= 0) return safeDist;
+  const safeScale = Math.max(1, Number(nmToPx) || 140);
+  const capNM = Math.max(0, (roeMaxPx / safeScale) - 0.05);
+  return Math.min(safeDist, capNM);
+}
+
+/**
  * Steps the Arcade soft boundary & hidden autopilot turnback.
  * Returns { overrideControl, triggered, x, y, heading, bank, moveMult, outsideDepth }.
  */

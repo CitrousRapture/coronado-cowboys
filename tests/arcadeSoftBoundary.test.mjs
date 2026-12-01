@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   ARCADE_BOUNDARY_CFG,
   createArcadeBoundaryState,
+  clampDistNMToClearedAirspace,
   stepArcadeSoftBoundary
 } from '../src/engine/arcadeSoftBoundary.js';
+import { getThreatInfo } from '../src/data/theaters.js';
 
 test('Arcade soft boundary allows smooth overshoot, flashes LOL NOPE, and banks back inbounds with short lockout', () => {
   const bState = createArcadeBoundaryState();
@@ -87,4 +89,43 @@ test('bypassBoundary flag and infinite maxPx disable boundary override cleanly f
   const openZone = stepArcadeSoftBoundary(bState, { x: 25000, y: 0, maxPx: Infinity, dt: 1 / 60 });
   assert.equal(openZone.overrideControl, false);
   assert.equal(openZone.triggered, false);
+});
+
+test('Zone 2 and Zone 3 ROE boundaries enforce turnback and clamp soft overshoots to cleared airspace', () => {
+  // Zone 1 ROE (15.6 NM = 2184 px): overshooting past 16.0 NM stays logically in Zone 1
+  assert.equal(getThreatInfo(clampDistNMToClearedAirspace(16.4, 15.6 * 140)).lvl, 1);
+  // Zone 2 ROE (35.6 NM = 4984 px): overshooting past 36.0 NM stays logically in Zone 2
+  assert.equal(getThreatInfo(clampDistNMToClearedAirspace(36.6, 35.6 * 140)).lvl, 2);
+  // Zone 3 ROE (75.6 NM = 10584 px): overshooting past 76.0 NM stays logically in Zone 3
+  assert.equal(getThreatInfo(clampDistNMToClearedAirspace(76.8, 75.6 * 140)).lvl, 3);
+  // Zone 4 open (Infinity): enters Zone 4 cleanly
+  assert.equal(getThreatInfo(clampDistNMToClearedAirspace(80.0, Infinity)).lvl, 4);
+
+  // Soft boundary turnback works cleanly at Zone 2 (35.6 NM) and Zone 3 (75.6 NM) walls
+  for (const [maxZone, maxNM] of [[2, 35.6], [3, 75.6]]) {
+    const bState = createArcadeBoundaryState();
+    const maxPx = maxNM * 140;
+    let x = maxPx + 22;
+    let y = 0;
+    let heading = 0;
+    let bank = 0;
+    let released = false;
+    for (let f = 0; f < 140; f++) {
+      const res = stepArcadeSoftBoundary(bState, { x, y, heading, bank, maxPx, maxZone, baseSpeed: 310, dt: 1 / 60 });
+      x = res.x;
+      y = res.y;
+      heading = res.heading;
+      bank = res.bank;
+      if (f === 0) {
+        assert.equal(res.triggered, true, `Zone ${maxZone} ROE triggers LOL NOPE`);
+        assert.equal(bState.lockedZone, maxZone);
+      }
+      if (!res.overrideControl) {
+        released = true;
+        break;
+      }
+    }
+    assert.equal(released, true, `Zone ${maxZone} ROE releases autopilot cleanly`);
+    assert.ok(Math.hypot(x, y) < maxPx - 20, `Zone ${maxZone} ROE returns jet safely inside ${maxNM} NM`);
+  }
 });

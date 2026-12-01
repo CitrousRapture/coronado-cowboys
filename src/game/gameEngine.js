@@ -27,7 +27,8 @@ import { createRealWorldGeo } from "../engine/realWorldGeo.js";
 import {
   getBossMaxRadius,
   clampBossSpawnPos,
-  enforceBossAirspaceBoundary
+  enforceBossAirspaceBoundary,
+  selectZoneBossToSpawn
 } from "../engine/bossBounds.js";
 import {
   createSpawnDirectorState,
@@ -200,6 +201,7 @@ import {
 import { stepRelativeKeyboardSteering } from "../engine/keyboardSteering.js";
 import {
   createArcadeBoundaryState,
+  clampDistNMToClearedAirspace,
   stepArcadeSoftBoundary,
   drawArcadeSoftBoundaryWorld,
   drawArcadeSoftBoundaryOverlay
@@ -850,6 +852,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const df = getDevFlags();
         if ((df && df.noRoeWall) || (state && state.storyMode && state.storyMode.active)) return Infinity;
         return getClearedAirspaceInfo().maxPx;
+      }
+
+      function getEffectiveThreatInfo(distNM) {
+        return getThreatInfo(clampDistNMToClearedAirspace(distNM, getActiveRoeMaxPx(), 140));
       }
 
       // Levels 2-6 boss tables & epic scaling imported from ../data/bosses.js
@@ -2129,15 +2135,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           _initState.player.xp = _ms.xp || 0;
           _initState.player.xpNext = _ms.xpNext || Math.round(58 * Math.pow(1.45, _initState.player.level - 1));
           if (_ms.weapons) {
+            const _baseW = _initState.player.weapons;
             _initState.player.weapons = {
-              vulcan: Math.max(1, _ms.weapons.vulcan || 1),
-              sidewinder: Math.max(sessionUnlocks.missiles ? (1 + (up.startSidewinder || 0)) : 0, _ms.weapons.sidewinder || 0),
-              sparrow: _ms.weapons.sparrow || 0,
-              phoenix: _ms.weapons.phoenix || 0,
-              wingman: _ms.weapons.wingman || 0,
-              flares: Math.max(up.startFlares || 0, _ms.weapons.flares || 0),
-              afterburner: _ms.weapons.afterburner || 0,
-              sweep: _ms.weapons.sweep || 0
+              vulcan: Math.max(_baseW.vulcan || 1, _ms.weapons.vulcan || 1),
+              sidewinder: Math.max(_baseW.sidewinder || 0, _ms.weapons.sidewinder || 0),
+              sparrow: Math.max(_baseW.sparrow || 0, _ms.weapons.sparrow || 0),
+              phoenix: Math.max(_baseW.phoenix || 0, _ms.weapons.phoenix || 0),
+              wingman: Math.max(_baseW.wingman || 0, _ms.weapons.wingman || 0),
+              flares: Math.max(_baseW.flares || 0, _ms.weapons.flares || 0),
+              afterburner: Math.max(_baseW.afterburner || 0, _ms.weapons.afterburner || 0),
+              sweep: Math.max(_baseW.sweep || 0, _ms.weapons.sweep || 0)
             };
           }
         }
@@ -3759,7 +3766,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           selectedMapIdx,
           currentMap: getCurrentMap(),
           altitudeUnlocked: !!sessionUnlocks.altitude,
-          getThreatInfo,
+          getThreatInfo: getEffectiveThreatInfo,
           isOceanAt,
           safeZonePx: SAFE_ZONE_PX,
           typeOverride,
@@ -4307,6 +4314,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
         showBanner('★ P-66 "VLASTITEL" DOWN! ATOMIC RULER DETHRONED! ★', 'border-sky-400 text-sky-100');
+        if (stLvl === 2) {
+          if (state.surfaceBossDefeatedStages[2]) {
+            queueInstructorNote(
+              'hollywood',
+              'UHF 255.4 • LCDR "JESTER" • WEAPONS',
+              `"Vlastitel is in the drink and Zone 2 is clear! Push past 36 NM into the Danger Zone, stay sharp."`,
+              'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)'
+            );
+          } else {
+            queueInstructorNote(
+              'hollywood',
+              'UHF 255.4 • LCDR "JESTER" • WEAPONS',
+              `"Vlastitel is splashing down! That clears the skies over Zone 2. Drop to Hard Deck and finish off the cruiser Moskva to open Zone 3."`,
+              'ZONE 2 OBJECTIVE: SINK CRUISER "MOSKVA" ON HARD DECK'
+            );
+          }
+        }
         const clearedCount = [1, 2, 3, 4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
         if (clearedCount >= 8 && !state.allBossesCleared) {
           state.allBossesCleared = true;
@@ -5796,29 +5820,35 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state.storyMode && state.storyMode.active) {
           handleStoryKill(e);
         } else if (e.type !== 'boss') {
-          const zLvl = getThreatInfo(Math.hypot(p.x, p.y) / 140).lvl;
+          const zLvl = getEffectiveThreatInfo(Math.hypot(p.x, p.y) / 140).lvl;
           if (zLvl >= 1) {
             state.zoneKills[zLvl] = (state.zoneKills[zLvl] || 0) + 1;
             checkSessionUnlocks(zLvl, null);
-            const sCfg = getSurfaceBossCfg(zLvl, p.x, p.y);
-            if (sessionUnlocks.altitude && sCfg && !state.surfaceBossSpawnedStages[zLvl] && state.zoneKills[zLvl] >= sCfg.killsNeeded && !state.enemies.some(en => en.type === 'boss' && en.isSurface)) {
-              state.surfaceBossSpawnedStages[zLvl] = true;
-              spawnSurfaceBoss(zLvl);
-            }
-            // Guarantee Zone 1 Bear never gets skipped and bosses progress cleanly in order!
             const z1BearCfg = getStageBossCfg(1);
-            const noAirBossActive = !state.enemies.some(en => en.type === 'boss' && !en.isSurface);
-            if (z1BearCfg && !state.bossSpawnedStages[1] && !state.bossDefeatedStages[1] && state.kills >= z1BearCfg.killsNeeded && noAirBossActive) {
-              state.bossSpawnedStages[1] = true;
-              spawnStageBoss(1);
-            } else {
-              const bCfg = getStageBossCfg(zLvl);
-              if (bCfg && !state.bossSpawnedStages[zLvl] && state.zoneKills[zLvl] >= bCfg.killsNeeded && noAirBossActive) {
-                const zoneKey = [null, null, 'missiles', null, 'superState'][zLvl];
-                if (zoneKey) checkSessionUnlocks(zLvl, zoneKey);
-                state.bossSpawnedStages[zLvl] = true;
-                spawnStageBoss(zLvl);
-              }
+            const bCfg = getStageBossCfg(zLvl);
+            const sCfg = getSurfaceBossCfg(zLvl, p.x, p.y);
+            const nextBoss = selectZoneBossToSpawn({
+              zLvl,
+              kills: state.kills,
+              zoneKills: state.zoneKills,
+              altitudeUnlocked: !!sessionUnlocks.altitude,
+              hasActiveBoss: state.enemies.some(en => en.type === 'boss' && en.hp > 0),
+              bossSpawnedStages: state.bossSpawnedStages,
+              bossDefeatedStages: state.bossDefeatedStages,
+              surfaceBossSpawnedStages: state.surfaceBossSpawnedStages,
+              surfaceBossDefeatedStages: state.surfaceBossDefeatedStages,
+              z1AirKillsNeeded: z1BearCfg ? z1BearCfg.killsNeeded : null,
+              airKillsNeeded: bCfg ? bCfg.killsNeeded : null,
+              surfaceKillsNeeded: sCfg ? sCfg.killsNeeded : null
+            });
+            if (nextBoss && nextBoss.kind === 'air') {
+              const zoneKey = [null, null, 'missiles', null, 'superState'][nextBoss.stageLvl];
+              if (zoneKey) checkSessionUnlocks(nextBoss.stageLvl, zoneKey);
+              state.bossSpawnedStages[nextBoss.stageLvl] = true;
+              spawnStageBoss(nextBoss.stageLvl);
+            } else if (nextBoss && nextBoss.kind === 'surface') {
+              state.surfaceBossSpawnedStages[nextBoss.stageLvl] = true;
+              spawnSurfaceBoss(nextBoss.stageLvl);
             }
           }
         } else if (e.bossStageLvl) {
@@ -5829,10 +5859,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           if (e.bossStageLvl === 1) {
             checkZone1MunitionsUnlock({ announce: true });
-          } else if (!e.isSurface && e.bossStageLvl === 2) {
-            queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" • WEAPONS', `"Foxbat's down! Good tone with those munitions. Push past 36 NM into the Danger Zone, stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
+          } else if (e.bossStageLvl === 2 && state.bossDefeatedStages[2] && state.surfaceBossDefeatedStages[2]) {
+            queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" • WEAPONS', `"Zone 2 air and surface threats are down! Airspace cleared past 36 NM into the Danger Zone, stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
+          } else if (e.bossStageLvl === 3 && state.bossDefeatedStages[3] && state.surfaceBossDefeatedStages[3]) {
+            queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Zone 3 cleared! One last sector, push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
           } else if (!e.isSurface && e.bossStageLvl === 3) {
-            queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Buran-X neutralized. One last sector, push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
+            queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Buran-X neutralized. Drop to Hard Deck and sink Zone 3's battlecruiser to open Black-Ops airspace."`, 'ZONE 3 OBJECTIVE: SINK HARD DECK BOSS');
           }
           // Check if ALL 8 theater bosses (Zones 1-4 Surface + Air) are now cleared!
           const clearedCount = [1,2,3,4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
@@ -6243,7 +6275,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return u.id === 'hull' || (p.weapons[u.id] || 0) < u.maxLvl;
         });
 
-        const threatLvl = getThreatInfo(Math.hypot(p.x, p.y) / 140).lvl;
+        const threatLvl = getEffectiveThreatInfo(Math.hypot(p.x, p.y) / 140).lvl;
         const hand = dealInflightCardHand({
           coreCandidates,
           player: p,
@@ -6511,6 +6543,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         sessionUnlocks.missiles = _keepSys;
         sessionUnlocks.afterburner = _keepSys;
         sessionUnlocks.superState = _keepSys;
+        sessionUnlocks.ballisticManeuver = _keepSys;
+        sessionUnlocks.vertrep = _keepSys;
+        sessionUnlocks.skyhook = _keepSys;
         sessionSplashes = 0;
         sessionCombatSec = 0;
         if (typeof applySessionUnlockHUD === 'function') applySessionUnlockHUD();
@@ -7438,7 +7473,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         const distNM = Math.hypot(p.x, p.y) / 140;
         state.maxDistNM = Math.max(state.maxDistNM, distNM);
-        const threat = getThreatInfo(distNM);
+        const threat = getEffectiveThreatInfo(distNM);
 
         // Announce Threat Zone transitions as you fly further out!
         if (threat.lvl !== state.lastThreatLvl) {
@@ -10729,7 +10764,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         // Nautical Threat Rings (only show unlocked corridors!) + Glowing AWACS ROE Boundary Ring
-        const _roeVis = (state && state.storyMode && state.storyMode.active) ? { maxPx: Infinity, maxZone: -1 } : getClearedAirspaceInfo();
+        const _dfOcean = getDevFlags();
+        const _roeVis = (state && state.storyMode && state.storyMode.active)
+          ? { maxPx: Infinity, maxZone: -1 }
+          : ((_dfOcean && _dfOcean.noRoeWall) ? { maxPx: Infinity, maxZone: 4 } : getClearedAirspaceInfo());
         const _camDist = Math.hypot(state.camX, state.camY);
         const _viewDiag = Math.hypot(W, H) * 0.6 + 60;
         const _ringRads = [SAFE_ZONE_PX, 2240, 5040, 10640];
@@ -12315,7 +12353,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         const p = state.player;
         const distNM = Math.hypot(p.x, p.y) / 140;
-        const threat = getThreatInfo(distNM);
+        const threat = getEffectiveThreatInfo(distNM);
 
         let _shakeX = 0, _shakeY = 0;
         if (!runtimeSettings || runtimeSettings.screenShake !== false) {
@@ -14661,7 +14699,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!sc) return;
         const mid = sc.missionId || 'm1';
         const distNM = Math.hypot(state.camX, state.camY) / 140;
-        drawWorldOceanAndCarrier(distNM, getThreatInfo(distNM));
+        drawWorldOceanAndCarrier(distNM, getEffectiveThreatInfo(distNM));
 
         ctx.save();
         ctx.translate(W * 0.5 - state.camX, H * 0.5 - state.camY);

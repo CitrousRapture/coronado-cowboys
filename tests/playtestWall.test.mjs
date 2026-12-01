@@ -109,7 +109,13 @@ test('Demo Mode level clear reset: clears boss/upgrade/weapon state while preser
   assert.equal(profile.intel, 0);
   assert.equal(profile.parts, 0);
   assert.deepEqual(sessionUnlocks, {
-    altitude: false, missiles: false, afterburner: false, superState: false, ballisticManeuver: false
+    altitude: false,
+    missiles: false,
+    afterburner: false,
+    superState: false,
+    ballisticManeuver: false,
+    vertrep: false,
+    skyhook: false
   });
 
   // Pilot Career progression strictly preserved

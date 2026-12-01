@@ -9,6 +9,13 @@ import {
   stepVlastitelBossBehavior,
   computeVlastitelDeathPose
 } from '../src/engine/vlastitelBossSystem.js';
+import { selectZoneBossToSpawn } from '../src/engine/bossBounds.js';
+import {
+  LEVEL1_EPIC_BOSS_KEYS,
+  STAGE_BOSSES,
+  STAGE_BOSSES_L2,
+  SURFACE_BOSSES_OCEAN
+} from '../src/data/bosses.js';
 
 function makeVlastitel(x = 320, y = 0) {
   const e = { x, y, angle: 0, plane: 1, hp: 5600, maxHp: 5600 };
@@ -118,4 +125,83 @@ test('computeVlastitelDeathPose transitions cleanly through breakup, plunge, spl
   const end = computeVlastitelDeathPose({ ...seq, elapsed: 10.4 });
   assert.equal(end.phase, 'wreck_reveal');
   assert.equal(end.wreckAlpha, 1.0);
+});
+
+test('Vlastitel is placed in Level 1 Zone 2 (Angels 20) and spawns strictly before Moskva', () => {
+  assert.equal(STAGE_BOSSES[2].key, 'vlastitel');
+  assert.ok(STAGE_BOSSES[2].title.startsWith('ZONE 2 AIR BOSS'), 'title identifies Level 1 Zone 2 Air Boss');
+  assert.notEqual(STAGE_BOSSES_L2[2].key, 'vlastitel', 'Level 2 Coronado uses its own separate boss table');
+  assert.equal(LEVEL1_EPIC_BOSS_KEYS.has('vlastitel'), true);
+  assert.equal(LEVEL1_EPIC_BOSS_KEYS.has('sokolHydrofoil'), true);
+
+  const z2AirKills = STAGE_BOSSES[2].killsNeeded;
+  const z2SurfKills = SURFACE_BOSSES_OCEAN[2].killsNeeded;
+
+  // At Zone 2 air boss threshold (after Zone 1 cleared): Vlastitel spawns first
+  const firstSpawn = selectZoneBossToSpawn({
+    zLvl: 2,
+    kills: 200,
+    zoneKills: { 1: 100, 2: z2AirKills },
+    altitudeUnlocked: true,
+    hasActiveBoss: false,
+    bossSpawnedStages: { 1: true },
+    bossDefeatedStages: { 1: true },
+    surfaceBossSpawnedStages: { 1: true },
+    surfaceBossDefeatedStages: { 1: true },
+    z1AirKillsNeeded: STAGE_BOSSES[1].killsNeeded,
+    airKillsNeeded: z2AirKills,
+    surfaceKillsNeeded: z2SurfKills
+  });
+  assert.deepEqual(firstSpawn, { kind: 'air', stageLvl: 2 });
+
+  // While Vlastitel is still active (even past Moskva kill count), Moskva MUST NOT spawn on top of it
+  const blockedWhileActive = selectZoneBossToSpawn({
+    zLvl: 2,
+    kills: 240,
+    zoneKills: { 1: 100, 2: z2SurfKills + 20 },
+    altitudeUnlocked: true,
+    hasActiveBoss: true,
+    bossSpawnedStages: { 1: true, 2: true },
+    bossDefeatedStages: { 1: true },
+    surfaceBossSpawnedStages: { 1: true },
+    surfaceBossDefeatedStages: { 1: true },
+    z1AirKillsNeeded: STAGE_BOSSES[1].killsNeeded,
+    airKillsNeeded: z2AirKills,
+    surfaceKillsNeeded: z2SurfKills
+  });
+  assert.equal(blockedWhileActive, null);
+
+  // Even if no boss is currently active, Moskva stays gated until Vlastitel is actually defeated
+  const blockedBeforeDefeat = selectZoneBossToSpawn({
+    zLvl: 2,
+    kills: 240,
+    zoneKills: { 1: 100, 2: z2SurfKills + 20 },
+    altitudeUnlocked: true,
+    hasActiveBoss: false,
+    bossSpawnedStages: { 1: true, 2: true },
+    bossDefeatedStages: { 1: true },
+    surfaceBossSpawnedStages: { 1: true },
+    surfaceBossDefeatedStages: { 1: true },
+    z1AirKillsNeeded: STAGE_BOSSES[1].killsNeeded,
+    airKillsNeeded: z2AirKills,
+    surfaceKillsNeeded: z2SurfKills
+  });
+  assert.equal(blockedBeforeDefeat, null);
+
+  // Once Vlastitel is defeated, Moskva spawns cleanly on Hard Deck
+  const secondSpawn = selectZoneBossToSpawn({
+    zLvl: 2,
+    kills: 240,
+    zoneKills: { 1: 100, 2: z2SurfKills },
+    altitudeUnlocked: true,
+    hasActiveBoss: false,
+    bossSpawnedStages: { 1: true, 2: true },
+    bossDefeatedStages: { 1: true, 2: true },
+    surfaceBossSpawnedStages: { 1: true },
+    surfaceBossDefeatedStages: { 1: true },
+    z1AirKillsNeeded: STAGE_BOSSES[1].killsNeeded,
+    airKillsNeeded: z2AirKills,
+    surfaceKillsNeeded: z2SurfKills
+  });
+  assert.deepEqual(secondSpawn, { kind: 'surface', stageLvl: 2 });
 });

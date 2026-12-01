@@ -67,3 +67,64 @@ export function enforceBossAirspaceBoundary(boss, roeMaxPx, dt = 0.016, minSafeP
   }
   return false;
 }
+
+/**
+ * Determines which boss (if any) should spawn next in the active combat zone.
+ * Enforces strict progression order in every zone:
+ * 1) Never spawns a second boss while any boss is already active.
+ * 2) Guarantees Zone 1 Air Boss (Bear) never gets skipped.
+ * 3) Always spawns the zone's Angels 20 Air Boss first (e.g. Vlastitel in Zone 2).
+ * 4) Only spawns the zone's Hard Deck Surface Boss after altitude is unlocked AND that zone's Air Boss is defeated.
+ */
+export function selectZoneBossToSpawn({
+  zLvl = 1,
+  kills = 0,
+  zoneKills = {},
+  altitudeUnlocked = false,
+  hasActiveBoss = false,
+  bossSpawnedStages = {},
+  bossDefeatedStages = {},
+  surfaceBossSpawnedStages = {},
+  surfaceBossDefeatedStages = {},
+  z1AirKillsNeeded = null,
+  airKillsNeeded = null,
+  surfaceKillsNeeded = null
+} = {}) {
+  if (hasActiveBoss || zLvl < 1) return null;
+
+  // Guarantee Zone 1 Bear never gets skipped
+  if (
+    z1AirKillsNeeded !== null &&
+    !bossSpawnedStages[1] &&
+    !bossDefeatedStages[1] &&
+    kills >= z1AirKillsNeeded
+  ) {
+    return { kind: 'air', stageLvl: 1 };
+  }
+
+  const zk = (zoneKills && zoneKills[zLvl]) || 0;
+
+  // Always spawn the zone's Angels 20 Air Boss FIRST (e.g. P-66 Vlastitel in Zone 2)
+  if (
+    airKillsNeeded !== null &&
+    !bossSpawnedStages[zLvl] &&
+    !bossDefeatedStages[zLvl] &&
+    zk >= airKillsNeeded
+  ) {
+    return { kind: 'air', stageLvl: zLvl };
+  }
+
+  // Only spawn the zone's Hard Deck Surface Boss once altitude is unlocked AND this zone's Air Boss is defeated
+  if (
+    altitudeUnlocked &&
+    surfaceKillsNeeded !== null &&
+    !!bossDefeatedStages[zLvl] &&
+    !surfaceBossSpawnedStages[zLvl] &&
+    !surfaceBossDefeatedStages[zLvl] &&
+    zk >= surfaceKillsNeeded
+  ) {
+    return { kind: 'surface', stageLvl: zLvl };
+  }
+
+  return null;
+}
