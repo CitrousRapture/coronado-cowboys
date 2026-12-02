@@ -298,6 +298,12 @@ import {
 } from "../engine/corridorMapGen.js";
 import { drawCorridorWorld } from "../vfx/corridorMapRenderer.js";
 import {
+  initHormuzBossState,
+  resolveHormuzBossHit,
+  stepHormuzBossBehavior
+} from "../engine/hormuzBossSystem.js";
+import { drawHormuzBossVisuals } from "../vfx/hormuzBossRenderer.js";
+import {
   FORMATIONS_ENABLED,
   rollFormationPlan,
   attachFormationGroup,
@@ -312,6 +318,7 @@ import {
   SURFACE_BOSSES_LAND,
   STAGE_BOSSES_L2,
   SURFACE_BOSSES_L2,
+  STAGE_BOSSES_HORMUZ,
   STAGE_BOSSES_L3,
   SURFACE_BOSSES_L3,
   STAGE_BOSSES_L4,
@@ -700,6 +707,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         tsybinRsr: "assets/sprite_tsybin_rsr.png",
         hormuzOilRig: "assets/sprite_hormuz_oilrig.png",
         hormuzRadar: "assets/sprite_hormuz_radar.png",
+        hormuzBehemoth: "assets/sprite_hormuz_behemoth.png",
+        hormuzSahand: "assets/sprite_hormuz_sahand.png",
+        hormuzSilkworm: "assets/sprite_hormuz_silkworm.png",
+        hormuzLeviathan: "assets/sprite_hormuz_leviathan.png",
         foxbat: "assets/sprite_foxbat.png",
         buran: "assets/sprite_buran.png",
         kosmos: "assets/sprite_kosmos.png",
@@ -1009,7 +1020,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (th === 'chinalake') return STAGE_BOSSES_L5[stageLvl];
         if (th === 'pax') return STAGE_BOSSES_L4[stageLvl];
         if (th === 'miramar') return STAGE_BOSSES_L3[stageLvl];
-        if (th === 'coronado' || th === 'hormuz') return STAGE_BOSSES_L2[stageLvl];
+        if (th === 'hormuz') return STAGE_BOSSES_HORMUZ[stageLvl];
+        if (th === 'coronado') return STAGE_BOSSES_L2[stageLvl];
         return STAGE_BOSSES[stageLvl];
       }
 
@@ -5169,12 +5181,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         } else if (cfg.key === 'vvp6Helicarrier') {
           bossObj.angle = Math.atan2(y, x) + (Math.random() < 0.5 ? Math.PI * 0.5 : -Math.PI * 0.5);
           initZone4BossState(bossObj, 'vvp6');
+        } else if (typeof cfg.key === 'string' && cfg.key.startsWith('hormuz_')) {
+          const cor = getActiveCorridor();
+          bossObj.plane = 0; // Drawn cleanly on the canyon water / cliff span layer (engageable from BOTH planes!)
+          if (cfg.key === 'hormuz_leviathan' && cor) {
+            bossObj.x = cor.breakoutCenterX;
+            bossObj.y = cor.breakoutCenterY;
+          } else if (cor) {
+            const leadY = Math.max(cor.breakoutEntryY + 460, p.y - 380);
+            const sp = sampleCorridorAt(cor, p.x, leadY);
+            bossObj.x = sp.cx;
+            bossObj.y = leadY;
+          }
+          initHormuzBossState(bossObj, cfg.key, cor);
         }
 
         state.enemies.push(bossObj);
 
         AudioFX.armed();
-        showBanner(`⚠ BOSS ENCOUNTER • ${cfg.title} ⚠`, 'border-rose-500 text-rose-300');
+        showBanner(cfg.banner || `⚠ BOSS ENCOUNTER • ${cfg.title || cfg.name} ⚠`, 'border-rose-500 text-rose-300');
       }
 
       function spawnSurfaceBoss(stageLvl) {
@@ -10333,6 +10358,41 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
               continue;
             }
+            if (e.isHormuzBoss && e.hzSys) {
+              const hzBullets = [];
+              stepHormuzBossBehavior(e, {
+                dt: eDt,
+                player: p,
+                corridor: getActiveCorridor(),
+                enemies: state.enemies,
+                enemyBullets: hzBullets,
+                onSpawnEscort: ({ x, y, plane: ePl, type: eTp }) => {
+                  const esc = spawnEnemy(eTp || 'mig', ePl);
+                  if (esc) {
+                    esc.x = x;
+                    esc.y = y;
+                    spawnRing(x, y, '#fb923c', 10, 75, ePl);
+                  }
+                },
+                onEnrage: (_b, hCfg) => {
+                  AudioFX.explode(true);
+                  state.screenShake = Math.max(state.screenShake || 0, 18);
+                  spawnRing(e.x, e.y, '#f97316', 24, 240, 0);
+                  showBanner(hCfg.enrageBanner, 'border-rose-400 text-amber-200');
+                },
+                onHazardDamage: (hz) => {
+                  damagePlayer(hz.hazardDmg);
+                  AudioFX.explode(false);
+                  state.screenShake = Math.max(state.screenShake || 0, 12);
+                  spawnRing(p.x, p.y, '#fb923c', 8, 78, 0);
+                  addFloatingText(p.x, p.y - 32, hz.hazardLabel, '#fda4af', 12);
+                }
+              });
+              for (let bi = 0; bi < hzBullets.length; bi++) {
+                state.enemyBullets.push(hzBullets[bi]);
+              }
+              continue;
+            }
             if (e.isMultiPartZone4 && e.z4Sys) {
               const z4Sys = e.z4Sys;
               const z4Bullets = [];
@@ -10963,8 +11023,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           let hit = false;
           for (let ei = 0, enLen = state.enemies.length; ei < enLen; ei++) {
             const e = state.enemies[ei];
-            if (b.airOnly && e.plane !== 1) continue;
-            if (!b.hitsAllPlanes && e.plane !== b.plane) continue;
+            if (b.airOnly && !e.dualPlaneTarget && e.plane !== 1) continue;
+            if (!b.hitsAllPlanes && !e.dualPlaneTarget && e.plane !== b.plane) continue;
             // Check Vlastitel's shootable drifting Phase 2 Gas Mines before hull check
             if (e.isMultiPartVlastitel && e.vlastitelSys && e.vlastitelSys.gasMines && e.vlastitelSys.gasMines.length > 0) {
               let hitGasMine = null;
@@ -11011,12 +11071,46 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               }
             }
             const _hdx = e.x - b.x, _hdy = e.y - b.y, _hr = e.r + b.r;
-            if (_hdx * _hdx + _hdy * _hdy < _hr * _hr) {
+            let _hormuzSubHit = false;
+            if (e.isHormuzBoss && e.hzSys && e.hzSys.subsystems) {
+              for (let si = 0; si < e.hzSys.subsystems.length; si++) {
+                const sub = e.hzSys.subsystems[si];
+                if (!sub.alive) continue;
+                const sr = sub.r + b.r + 12;
+                const sdx = sub.wx - b.x, sdy = sub.wy - b.y;
+                if (sdx * sdx + sdy * sdy <= sr * sr) { _hormuzSubHit = true; break; }
+              }
+            }
+            if (_hormuzSubHit || _hdx * _hdx + _hdy * _hdy < _hr * _hr) {
               const preHp = e.hp;
               const mslGndMult = (b.isMissile && (e.plane === 0 || e.isSurface)) ? ((b.groundBonusMult || 1) * (_tbMslFrame.missileGroundBonusMult || 1)) : 1;
               const _hitKind = (b.kind === 'phoenix' || b.kind === 'superPhoenix') ? 'heavyMissile' : (b.isMissile || b.kind === 'sidewinder' || b.kind === 'sparrow' ? 'missile' : 'gun');
               const det = getSecondaryDetonationProfile(b);
-              if (e.isMultiPartBear) {
+              if (e.isHormuzBoss && e.hzSys) {
+                const hzRes = resolveHormuzBossHit(e, {
+                  hitX: b.x,
+                  hitY: b.y,
+                  hitRadius: b.r + (det ? det.blastR * 0.5 : 20),
+                  dmg: b.dmg * mslGndMult,
+                  playerPlane: p.plane
+                });
+                if (hzRes.destroyedSubsystem) {
+                  spawnExplosion(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy, 0, '#f97316', 24, true);
+                  spawnRing(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy, '#fde047', 14, 150, 0);
+                  AudioFX.explode(true);
+                  state.screenShake = Math.max(state.screenShake || 0, 14);
+                  addFloatingText(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy - 26, `★ ${hzRes.destroyedSubsystem.label} DESTROYED!`, '#fde047', 12);
+                }
+                if (hzRes.triggeredEnrage) {
+                  AudioFX.explode(true);
+                  state.screenShake = Math.max(state.screenShake || 0, 18);
+                  spawnRing(e.x, e.y, '#f97316', 24, 240, 0);
+                  showBanner(e.hzSys.cfg.enrageBanner, 'border-rose-400 text-amber-200');
+                }
+                if (e.hp <= 0) {
+                  damageEnemy(e, 1, false, _hitKind);
+                }
+              } else if (e.isMultiPartBear) {
                 const bearHitR = b.r + (det ? det.blastR * 0.55 : 18);
                 applyDamageToBearAt(e, b.dmg * mslGndMult, b.x, b.y, bearHitR, _hitKind, null);
               } else if (e.isMultiPartSokol) {
@@ -11715,15 +11809,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               setHudText(bossNameLabel, z4Cfg.hudEnragedLabel);
               setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
             }
+          } else if (activeBoss.isHormuzBoss && activeBoss.hzSys) {
+            const hzSys = activeBoss.hzSys;
+            const totalS = hzSys.subsystems.length;
+            const aliveS = hzSys.subsystems.filter((s) => s.alive).length;
+            const hzLabel = hzSys.enraged
+              ? `☢ ${hzSys.cfg.shortName} • ${hzSys.cfg.enrageTitle}!`
+              : `⚠ ${hzSys.cfg.shortName} • SYSTEMS: ${aliveS}/${totalS}`;
+            setHudText(bossNameLabel, hzLabel);
+            setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
           } else {
             const _bp = activeBoss.bossPhase || 1;
             const _bpTag = _bp >= 3 ? ' • PHASE 3/3 [CRITICAL]' : (_bp === 2 ? ' • PHASE 2/3 [BREACHED]' : ' • PHASE 1/3');
-            setHudText(bossNameLabel, '⚠ ' + activeBoss.bossCfg.title + _bpTag);
+            setHudText(bossNameLabel, '⚠ ' + (activeBoss.bossCfg.title || activeBoss.bossCfg.name) + _bpTag);
             setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
           }
           setHudShadow(bossHudBar, 'none');
-          setHudText(bossPlaneLabel, PLANE_CFG[activeBoss.plane].name);
-          setHudColor(bossPlaneLabel, PLANE_CFG[activeBoss.plane].color);
+          setHudText(bossPlaneLabel, activeBoss.dualPlaneTarget ? 'DUAL-ALT' : PLANE_CFG[activeBoss.plane].name);
+          setHudColor(bossPlaneLabel, activeBoss.dualPlaneTarget ? '#fde047' : PLANE_CFG[activeBoss.plane].color);
         } else {
           setHudHidden(bossHudBar, true);
         }
@@ -13374,9 +13477,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         for (let i = 0, n = state.enemies.length; i < n; i++) {
           const e = state.enemies[i];
-          const pad = e.isMultiPartZone4 ? 580 : (e.isMultiPartEkranoplan ? 480 : ((e.isMultiPartVlastitel || e.isMultiPartZubr) ? 380 : ((e.isMultiPartBear || e.isMultiPartSokol) ? 240 : 120)));
+          const pad = (e.isMultiPartZone4 || e.isHormuzBoss) ? 720 : (e.isMultiPartEkranoplan ? 480 : ((e.isMultiPartVlastitel || e.isMultiPartZubr) ? 380 : ((e.isMultiPartBear || e.isMultiPartSokol) ? 240 : 120)));
           if (e.plane !== planeIdx || Math.abs(e.x - camX) > cullX + pad || Math.abs(e.y - camY) > cullY + pad) continue;
-          if (e.isMultiPartBear && e.bearSys) {
+          if (e.isHormuzBoss && e.hzSys) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0.86, alpha);
+            drawHormuzBossVisuals(ctx, e, SPRITES, state.time, {
+              playerPlane: state.player ? state.player.plane : 0,
+              isNight: !!(state && state.isNightOps && !(state.player && state.player.superActive))
+            });
+            ctx.restore();
+          } else if (e.isMultiPartBear && e.bearSys) {
             drawBearBossVisuals(ctx, e, state.time, SPRITES, alpha, state.bossBeatPulse || 0);
           } else if (e.isMultiPartSokol && e.sokolSys) {
             drawSokolBossVisuals(ctx, e, state.time, SPRITES, alpha, state.bossBeatPulse || 0);
@@ -20420,6 +20531,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         spawnBe2500Boss: () => spawnSurfaceBoss(3),
         spawnVvp6Boss: () => spawnStageBoss(4),
         spawnA57Boss: () => spawnSurfaceBoss(4),
+        spawnHormuzBoss: (zoneNum = 1) => spawnStageBoss(zoneNum),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),

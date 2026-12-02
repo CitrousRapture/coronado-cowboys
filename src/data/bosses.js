@@ -751,3 +751,82 @@ export const SURFACE_BOSSES_L6 = {
   upgradeTable(STAGE_BOSSES_L6, L6_AIR_REL, 1.90);
   upgradeTable(SURFACE_BOSSES_L6, L6_SRF_REL, 1.90);
 })();
+
+// ============================================================
+// LEVEL 2: STRAIT OF HORMUZ — 4 SOLO CANYON-NATIVE BOSSES
+// ============================================================
+export const STAGE_BOSSES_HORMUZ = {
+  1: {
+    key: 'hormuz_behemoth',
+    name: 'GULF BEHEMOTH • ARMED ULCC SUPER-TANKER',
+    shortName: 'GULF BEHEMOTH',
+    sprite: 'hormuzBehemoth',
+    killsNeeded: 14,
+    hp: 1650,
+    speed: 185,
+    r: 120,
+    score: 2600,
+    xp: 220,
+    crDrop: 320,
+    fireRate: 1.55,
+    color: '#fb923c',
+    relicId: 'backfire_burner',
+    bossMusic: 'boss_air1',
+    banner: '🔥 ZONE 1 BOSS: GULF BEHEMOTH SUPER-TANKER AHEAD! WEAVE THE BURNING CRUDE SLICKS! 🔥'
+  },
+  2: {
+    key: 'hormuz_sahand',
+    name: 'SAHAND BARRICADE • TWIN-HULL LASER CATAMARAN',
+    shortName: 'SAHAND BARRICADE',
+    sprite: 'hormuzSahand',
+    killsNeeded: 18,
+    hp: 2850,
+    speed: 205,
+    r: 138,
+    score: 4200,
+    xp: 340,
+    crDrop: 480,
+    fireRate: 1.38,
+    color: '#facc15',
+    relicId: 'moskva_bazalt',
+    bossMusic: 'boss_air2',
+    banner: '⚡ ZONE 2 BOSS: SAHAND BARRICADE IN THE NARROWS! KNOCK OUT ITS CLIFF-TETHER PYLONS! ⚡'
+  },
+  3: {
+    key: 'hormuz_silkworm',
+    name: 'SILKWORM SPAN • CLIFF-RAIL ROLLING GANTRY',
+    shortName: 'SILKWORM SPAN',
+    sprite: 'hormuzSilkworm',
+    killsNeeded: 22,
+    hp: 4400,
+    speed: 225,
+    r: 155,
+    score: 6400,
+    xp: 480,
+    crDrop: 680,
+    fireRate: 1.24,
+    color: '#f97316',
+    relicId: 'ekranoplan_fin',
+    bossMusic: 'boss_air3',
+    banner: '🚀 ZONE 3 BOSS: SILKWORM SPAN ON THE CLIFF RAILS! BANK OVER THE RIM AT ANGELS 20! 🚀'
+  },
+  4: {
+    key: 'hormuz_leviathan',
+    name: 'ISLAND ZERO • NUCLEAR SEA-BASE LEVIATHAN',
+    shortName: 'ISLAND ZERO',
+    sprite: 'hormuzLeviathan',
+    killsNeeded: 26,
+    hp: 6800,
+    speed: 140,
+    r: 230,
+    score: 11000,
+    xp: 820,
+    crDrop: 1200,
+    fireRate: 1.10,
+    color: '#f43f5e',
+    relicId: 'kosmos_reactor',
+    bossMusic: 'boss_air4',
+    banner: '☢ FINAL BOSS: ISLAND ZERO SEA-FORTRESS IN THE BREAKOUT BASIN! 360° ALL-OUT ASSAULT! ☢'
+  }
+};
+
