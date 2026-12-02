@@ -3,7 +3,7 @@ services:
     name: coronado-cowboys-pit-server
     runtime: node
     plan: free
-    branch: test/phase1-pixi-controls
+    branch: main
     buildCommand: echo "Zero-dependency Pit WebSocket server ready"
     startCommand: node server/pitServer.mjs
     healthCheckPath: /health

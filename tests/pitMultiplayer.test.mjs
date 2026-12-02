@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import net from 'node:net';
+import crypto from 'node:crypto';
 import {
   PIT_MATCH_MODES,
   generateArenaCarriers
@@ -8,7 +10,8 @@ import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from '../src/pit/chas
 import { areFightersHostile } from '../src/pit/pitCombatBalance.js';
 import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
 import { normalizePitServerUrl, pitServerHealthUrl } from '../src/pit/pitTransport.js';
-import { createPitRoomServer } from '../server/pitServer.mjs';
+import { createPitRoomServer, sanitizeIncomingCard } from '../server/pitServer.mjs';
+import { createWsFrameDecoder } from '../server/wsCodec.mjs';
 
 function sampleCard(idx = 0) {
   return instantiateBlueprintCard(CHASE_CARD_BLUEPRINTS[idx % CHASE_CARD_BLUEPRINTS.length], 'dust_roll');
@@ -214,4 +217,303 @@ test('Chained pink-slip elimination passes all held cards to each killer until f
   assert.equal(match.winnerSpoilsCards.length, 3);
   const ids = match.winnerSpoilsCards.map((c) => c.id).sort();
   assert.deepEqual(ids, ['card_p2', 'card_p3', 'card_p4']);
+});
+
+function buildMaskedClientFrame({ opcode = 0x1, payload = Buffer.alloc(0), forceLen = null }) {
+  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
+  const len = forceLen !== null ? forceLen : data.length;
+  const b0 = 0x80 | (opcode & 0x0f);
+  let header;
+  if (len < 126) {
+    header = Buffer.from([b0, 0x80 | len]);
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = b0;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = b0;
+    header[1] = 0x80 | 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  const maskKey = crypto.randomBytes(4);
+  const masked = Buffer.alloc(data.length);
+  for (let i = 0; i < data.length; i++) masked[i] = data[i] ^ maskKey[i & 3];
+  return Buffer.concat([header, maskKey, masked]);
+}
+
+function connectRawWs(port) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    const decoder = createWsFrameDecoder();
+    const frames = [];
+    let upgraded = false;
+    let handshakeBuf = Buffer.alloc(0);
+
+    socket.on('connect', () => {
+      const key = crypto.randomBytes(16).toString('base64');
+      socket.write(
+        'GET / HTTP/1.1\r\n' +
+        `Host: 127.0.0.1:${port}\r\n` +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        `Sec-WebSocket-Key: ${key}\r\n` +
+        'Sec-WebSocket-Version: 13\r\n\r\n'
+      );
+    });
+
+    socket.on('data', (chunk) => {
+      if (!upgraded) {
+        handshakeBuf = Buffer.concat([handshakeBuf, chunk]);
+        const idx = handshakeBuf.indexOf('\r\n\r\n');
+        if (idx === -1) return;
+        const headText = handshakeBuf.subarray(0, idx).toString('utf8');
+        if (!headText.includes('101 Switching Protocols')) {
+          reject(new Error(`Unexpected handshake: ${headText}`));
+          return;
+        }
+        upgraded = true;
+        const leftover = handshakeBuf.subarray(idx + 4);
+        if (leftover.length > 0) {
+          const { messages } = decoder.push(leftover);
+          frames.push(...messages);
+        }
+        resolve({ socket, frames });
+        return;
+      }
+      const { messages } = decoder.push(chunk);
+      frames.push(...messages);
+    });
+
+    socket.on('error', (err) => {
+      if (!upgraded) reject(err);
+    });
+  });
+}
+
+test('Pit server heartbeat evicts silent zombie WebSocket clients while keeping ponging clients alive', async () => {
+  const srv = createPitRoomServer({
+    port: 0,
+    host: '127.0.0.1',
+    quietLogs: true,
+    heartbeatIntervalMs: 40,
+    heartbeatTimeoutMs: 90
+  });
+  const { port } = await srv.listen();
+
+  let zombie = null;
+  let healthy = null;
+  try {
+    zombie = await connectRawWs(port);
+    healthy = await connectRawWs(port);
+
+    // Join both into the same room
+    zombie.socket.write(buildMaskedClientFrame({
+      opcode: 0x1,
+      payload: JSON.stringify({ type: 'join_room', roomCode: 'HB-TEST', modeId: 'ffa_4', card: { ...sampleCard(1), callsign: 'ZOMBIE' } })
+    }));
+    healthy.socket.write(buildMaskedClientFrame({
+      opcode: 0x1,
+      payload: JSON.stringify({ type: 'join_room', roomCode: 'HB-TEST', modeId: 'ffa_4', card: { ...sampleCard(2), callsign: 'ALIVE' } })
+    }));
+
+    let zombieClosed = false;
+    zombie.socket.on('close', () => { zombieClosed = true; });
+    let healthyClosed = false;
+    healthy.socket.on('close', () => { healthyClosed = true; });
+
+    // Healthy client responds to server pings with Pong frames
+    const pongTimer = setInterval(() => {
+      if (!healthy.socket.destroyed) {
+        healthy.socket.write(buildMaskedClientFrame({ opcode: 0xa, payload: Buffer.from('pit') }));
+      }
+    }, 30);
+
+    try {
+      await new Promise((r) => setTimeout(r, 220));
+    } finally {
+      clearInterval(pongTimer);
+    }
+
+    assert.equal(zombieClosed, true, 'Silent zombie client must be evicted and disconnected');
+    assert.equal(healthyClosed, false, 'Ponging client must remain connected');
+    assert.ok(zombie.frames.some((f) => f.ping && f.ping.toString('utf8') === 'pit'), 'Server must send RFC 6455 Ping frames');
+    assert.ok(srv.getDiagnostics().some((e) => e.event === 'ws_heartbeat_timeout'), 'Server must log ws_heartbeat_timeout');
+
+    const room = srv.rooms.get('HB-TEST');
+    assert.ok(room, 'Room should remain open for the surviving client');
+    assert.equal(room.clients.length, 1);
+    assert.equal(room.clients[0].card.callsign, 'ALIVE');
+  } finally {
+    if (zombie && !zombie.socket.destroyed) zombie.socket.destroy();
+    if (healthy && !healthy.socket.destroyed) healthy.socket.destroy();
+    await srv.close();
+  }
+});
+
+test('Pit server cleanly removes player from Room A when switching to Room B via join_room', async () => {
+  const srv = createPitRoomServer({ port: 0, host: '127.0.0.1', quietLogs: true, heartbeatIntervalMs: 0 });
+  const { port } = await srv.listen();
+  const url = `ws://127.0.0.1:${port}`;
+  const ws1 = new WebSocket(url);
+  const ws2 = new WebSocket(url);
+  const msgs1 = [];
+  const msgs2 = [];
+
+  try {
+    await Promise.all([
+      new Promise((res, rej) => { ws1.onopen = res; ws1.onerror = rej; }),
+      new Promise((res, rej) => { ws2.onopen = res; ws2.onerror = rej; })
+    ]);
+    ws1.onmessage = (e) => msgs1.push(JSON.parse(e.data));
+    ws2.onmessage = (e) => msgs2.push(JSON.parse(e.data));
+
+    ws1.send(JSON.stringify({ type: 'join_room', roomCode: 'ROOM-A', modeId: 'ffa_4', card: { ...sampleCard(1), callsign: 'ALPHA' } }));
+    await new Promise((r) => setTimeout(r, 40));
+    ws2.send(JSON.stringify({ type: 'join_room', roomCode: 'ROOM-A', modeId: 'ffa_4', card: { ...sampleCard(2), callsign: 'BRAVO' } }));
+    await new Promise((r) => setTimeout(r, 60));
+
+    assert.equal(srv.rooms.get('ROOM-A').clients.length, 2);
+
+    // ALPHA switches to ROOM-B without disconnecting
+    ws1.send(JSON.stringify({ type: 'join_room', roomCode: 'ROOM-B', modeId: 'duel_1v1', card: { ...sampleCard(3), callsign: 'ALPHA' } }));
+    await new Promise((r) => setTimeout(r, 80));
+
+    const roomA = srv.rooms.get('ROOM-A');
+    const roomB = srv.rooms.get('ROOM-B');
+    assert.ok(roomA && roomA.clients.length === 1, 'ALPHA must be removed from ROOM-A');
+    assert.equal(roomA.clients[0].card.callsign, 'BRAVO');
+    assert.equal(roomA.hostPlayerId, roomA.clients[0].playerId, 'BRAVO must be promoted to host of ROOM-A');
+    assert.ok(roomB && roomB.clients.length === 1, 'ALPHA must now occupy ROOM-B');
+    assert.equal(roomB.clients[0].card.callsign, 'ALPHA');
+
+    const latestLobby2 = msgs2.filter((m) => m.type === 'room_lobby').at(-1);
+    assert.equal(latestLobby2.roomCode, 'ROOM-A');
+    assert.equal(latestLobby2.players.length, 1);
+    assert.equal(latestLobby2.isHost, true);
+
+    // BRAVO also switches to ROOM-B -> ROOM-A should be deleted entirely
+    ws2.send(JSON.stringify({ type: 'join_room', roomCode: 'ROOM-B', modeId: 'duel_1v1', card: { ...sampleCard(2), callsign: 'BRAVO' } }));
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(srv.rooms.has('ROOM-A'), false, 'Empty ROOM-A must be cleaned up');
+    assert.equal(srv.rooms.get('ROOM-B').clients.length, 2);
+  } finally {
+    ws1.close();
+    ws2.close();
+    await srv.close();
+  }
+});
+
+test('Pit server disconnects clients sending oversized frames (1009) and cleans up state', async () => {
+  const srv = createPitRoomServer({ port: 0, host: '127.0.0.1', quietLogs: true, heartbeatIntervalMs: 0 });
+  const { port } = await srv.listen();
+
+  let raw = null;
+  try {
+    raw = await connectRawWs(port);
+    raw.socket.write(buildMaskedClientFrame({
+      opcode: 0x1,
+      payload: JSON.stringify({ type: 'join_room', roomCode: 'BIG-FRAME', modeId: 'ffa_4', card: sampleCard(0) })
+    }));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.rooms.get('BIG-FRAME').clients.length, 1);
+
+    const closedPromise = new Promise((resolve) => {
+      raw.socket.once('close', () => resolve(true));
+    });
+
+    // Send a frame header claiming 80,000 bytes (> 65536 MAX_FRAME_BYTES)
+    raw.socket.write(buildMaskedClientFrame({
+      opcode: 0x1,
+      payload: Buffer.alloc(64, 0x41),
+      forceLen: 80000
+    }));
+
+    const wasClosed = await Promise.race([
+      closedPromise,
+      new Promise((r) => setTimeout(() => r(false), 500))
+    ]);
+
+    assert.equal(wasClosed, true, 'Server must close socket on oversized WebSocket frame');
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(srv.rooms.has('BIG-FRAME'), false, 'Oversized frame disconnect must clean up empty room');
+    assert.equal(srv.activeClients.size, 0);
+    const protoErr = srv.getDiagnostics().find((e) => e.event === 'ws_protocol_error');
+    assert.ok(protoErr && protoErr.detail && protoErr.detail.code === 1009);
+  } finally {
+    if (raw && !raw.socket.destroyed) raw.socket.destroy();
+    await srv.close();
+  }
+});
+
+test('sanitizeIncomingCard preserves normal card fields, clamps strings, and rejects huge payloads', () => {
+  const legit = {
+    ...sampleCard(4),
+    stats: { speed: 92, turn: 85 },
+    traits: ['ace', 'carrier_born'],
+    palette: { primary: '#38bdf8', accent: '#fde047' },
+    edition: 'FIRST_RUN',
+    serial: 'CC-0042'
+  };
+  const clean = sanitizeIncomingCard(legit);
+  assert.ok(clean);
+  assert.equal(clean.id, legit.id);
+  assert.equal(clean.title, legit.title);
+  assert.equal(clean.callsign, legit.callsign);
+  assert.equal(clean.aircraftId, legit.aircraftId);
+  assert.equal(clean.pilotId, legit.pilotId);
+  assert.equal(clean.rarity, legit.rarity);
+  assert.equal(clean.powerScore, legit.powerScore);
+  assert.deepEqual(clean.stats, legit.stats);
+  assert.deepEqual(clean.traits, legit.traits);
+  assert.deepEqual(clean.palette, legit.palette);
+  assert.equal(clean.edition, 'FIRST_RUN');
+  assert.equal(clean.serial, 'CC-0042');
+
+  const noisy = sanitizeIncomingCard({
+    id: 'c1',
+    callsign: 'X'.repeat(100),
+    title: 'T'.repeat(200),
+    flavor: 'F'.repeat(500)
+  });
+  assert.equal(noisy.callsign.length, 24);
+  assert.equal(noisy.title.length, 64);
+  assert.equal(noisy.flavor.length, 280);
+
+  const huge = { id: 'giant', callsign: 'BIG', junk: 'Z'.repeat(20000) };
+  assert.equal(sanitizeIncomingCard(huge), null, 'Payloads > 16384 bytes must be rejected');
+});
+
+test('Pit server close() cleanly tears down active sockets and match loops without hanging', async () => {
+  const srv = createPitRoomServer({ port: 0, host: '127.0.0.1', quietLogs: true, heartbeatIntervalMs: 50, heartbeatTimeoutMs: 500 });
+  const { port } = await srv.listen();
+  const url = `ws://127.0.0.1:${port}`;
+
+  const ws1 = new WebSocket(url);
+  const ws2 = new WebSocket(url);
+  await Promise.all([
+    new Promise((res, rej) => { ws1.onopen = res; ws1.onerror = rej; }),
+    new Promise((res, rej) => { ws2.onopen = res; ws2.onerror = rej; })
+  ]);
+
+  ws1.send(JSON.stringify({ type: 'join_room', roomCode: 'SHUTDOWN-1', modeId: 'duel_1v1', card: sampleCard(0) }));
+  ws2.send(JSON.stringify({ type: 'join_room', roomCode: 'SHUTDOWN-1', modeId: 'duel_1v1', card: sampleCard(1) }));
+  await new Promise((r) => setTimeout(r, 60));
+  ws1.send(JSON.stringify({ type: 'start_match', fillWithBots: false }));
+  await new Promise((r) => setTimeout(r, 60));
+
+  assert.equal(srv.activeClients.size, 2);
+  assert.equal(srv.rooms.size, 1);
+
+  // Close server while clients are still connected and match loop is running!
+  const closedInTime = await Promise.race([
+    srv.close().then(() => true),
+    new Promise((r) => setTimeout(() => r(false), 1000))
+  ]);
+
+  assert.equal(closedInTime, true, 'srv.close() must resolve promptly with active sockets');
+  assert.equal(srv.activeClients.size, 0);
+  assert.equal(srv.rooms.size, 0);
 });

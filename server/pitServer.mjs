@@ -16,82 +16,107 @@ import { pickAiOpponentCard, computeAiPilotInput } from '../src/pit/pitCombatBal
 import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
 import { buildLeanPitSnapshot } from '../src/pit/pitNetSmooth.js';
 import { createPitStore } from './pitStore.mjs';
+import {
+  createWsFrameDecoder,
+  encodeWsFrame,
+  encodeWsPing,
+  encodeWsPong,
+  encodeWsClose
+} from './wsCodec.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const MAX_CARD_JSON_BYTES = 16384;
+const CARD_STRING_LIMITS = {
+  callsign: 24,
+  title: 64,
+  id: 64,
+  templateId: 64,
+  aircraftId: 64,
+  pilotId: 64,
+  rarity: 32,
+  edition: 48,
+  serial: 48,
+  origin: 48,
+  mintMethod: 48,
+  mintFinish: 48,
+  mintedBy: 48,
+  subtitle: 128,
+  aircraftName: 96,
+  pilotName: 96,
+  mintMotto: 96,
+  portraitAsset: 160,
+  flavor: 280
+};
 
-function encodeWsFrame(text) {
-  const payload = Buffer.from(text, 'utf8');
-  const len = payload.length;
-  let header;
-  if (len < 126) {
-    header = Buffer.alloc(2);
-    header[0] = 0x81;
-    header[1] = len;
-  } else if (len < 65536) {
-    header = Buffer.alloc(4);
-    header[0] = 0x81;
-    header[1] = 126;
-    header.writeUInt16BE(len, 2);
-  } else {
-    header = Buffer.alloc(10);
-    header[0] = 0x81;
-    header[1] = 127;
-    header.writeBigUInt64BE(BigInt(len), 2);
+function sanitizeCardValue(value, key = '', depth = 0) {
+  if (value === null || value === undefined) return value === undefined ? undefined : null;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'string') {
+    const maxLen = CARD_STRING_LIMITS[key] || 160;
+    const trimmed = key === 'callsign' ? value.trim() : value;
+    return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
   }
-  return Buffer.concat([header, payload]);
+  if (depth >= 4) return undefined;
+  if (Array.isArray(value)) {
+    const out = [];
+    const cap = Math.min(value.length, 24);
+    for (let i = 0; i < cap; i++) {
+      const cleaned = sanitizeCardValue(value[i], '', depth + 1);
+      if (cleaned !== undefined) out.push(cleaned);
+    }
+    return out;
+  }
+  if (typeof value === 'object') {
+    const out = {};
+    let count = 0;
+    for (const k of Object.keys(value)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (count >= 40) break;
+      const cleanKey = k.length > 48 ? k.slice(0, 48) : k;
+      const cleaned = sanitizeCardValue(value[k], cleanKey, depth + 1);
+      if (cleaned !== undefined) {
+        out[cleanKey] = cleaned;
+        count++;
+      }
+    }
+    return out;
+  }
+  return undefined;
 }
 
-function decodeWsFrames(buf) {
-  const messages = [];
-  let offset = 0;
-  while (offset + 2 <= buf.length) {
-    const b0 = buf[offset];
-    const b1 = buf[offset + 1];
-    const opcode = b0 & 0x0f;
-    const masked = (b1 & 0x80) !== 0;
-    let payloadLen = b1 & 0x7f;
-    let pos = offset + 2;
-
-    if (payloadLen === 126) {
-      if (pos + 2 > buf.length) break;
-      payloadLen = buf.readUInt16BE(pos);
-      pos += 2;
-    } else if (payloadLen === 127) {
-      if (pos + 8 > buf.length) break;
-      payloadLen = Number(buf.readBigUInt64BE(pos));
-      pos += 8;
-    }
-
-    const maskSize = masked ? 4 : 0;
-    if (pos + maskSize + payloadLen > buf.length) break;
-
-    let maskKey = null;
-    if (masked) {
-      maskKey = buf.subarray(pos, pos + 4);
-      pos += 4;
-    }
-    const data = Buffer.allocUnsafe(payloadLen);
-    for (let i = 0; i < payloadLen; i++) {
-      data[i] = masked ? (buf[pos + i] ^ maskKey[i & 3]) : buf[pos + i];
-    }
-    pos += payloadLen;
-    offset = pos;
-
-    if (opcode === 0x8) {
-      messages.push({ close: true });
-    } else if (opcode === 0x9) {
-      messages.push({ ping: data });
-    } else if (opcode === 0x1) {
-      messages.push({ text: data.toString('utf8') });
-    }
+export function sanitizeIncomingCard(card) {
+  if (!card || typeof card !== 'object' || Array.isArray(card)) return null;
+  let rawJson;
+  try {
+    rawJson = JSON.stringify(card);
+  } catch (_) {
+    return null;
   }
-  return { messages, remaining: buf.subarray(offset) };
+  if (!rawJson || rawJson.length > MAX_CARD_JSON_BYTES) return null;
+  const sanitized = sanitizeCardValue(card, '', 0);
+  if (!sanitized || typeof sanitized !== 'object') return null;
+  try {
+    if (JSON.stringify(sanitized).length > MAX_CARD_JSON_BYTES) return null;
+  } catch (_) {
+    return null;
+  }
+  return sanitized;
 }
 
-export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = null, storeOptions = {}, quietLogs = false } = {}) {
+export function createPitRoomServer({
+  port = 8787,
+  host = '0.0.0.0',
+  secret = null,
+  storeOptions = {},
+  quietLogs = false,
+  heartbeatIntervalMs = 15000,
+  heartbeatTimeoutMs = 30000
+} = {}) {
   const serverSecret = secret || crypto.randomBytes(24).toString('hex');
   const store = createPitStore({ secret: serverSecret, ...storeOptions });
   const rooms = new Map();
+  const activeClients = new Set();
   const MAX_SERVER_LOGS = 150;
   const serverLogs = [];
 
@@ -279,11 +304,10 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
     }, Math.round(1000 / tickHz));
   }
 
-  function removeClient(client, reason = 'disconnect') {
-    if (client.closed) return;
-    client.closed = true;
+  function leaveRoom(client, reason = 'leave') {
     const room = client.room;
     if (!room) return;
+    client.room = null;
     room.clients = room.clients.filter((c) => c !== client);
     logServerEvent('info', 'room_leave', {
       roomCode: room.code,
@@ -303,6 +327,41 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
         broadcastRoomLobby(room);
       }
     }
+  }
+
+  function removeClient(client, reason = 'disconnect') {
+    if (client.closed) return;
+    client.closed = true;
+    activeClients.delete(client);
+    leaveRoom(client, reason);
+  }
+
+  let heartbeatInterval = null;
+  if (heartbeatIntervalMs > 0) {
+    heartbeatInterval = setInterval(() => {
+      const now = Date.now();
+      for (const client of Array.from(activeClients)) {
+        if (client.closed || !client.socket || client.socket.destroyed) {
+          activeClients.delete(client);
+          continue;
+        }
+        if (now - client.lastSeenAt > heartbeatTimeoutMs) {
+          logServerEvent('warn', 'ws_heartbeat_timeout', {
+            roomCode: client.room ? client.room.code : null,
+            playerId: client.playerId,
+            idleMs: now - client.lastSeenAt
+          });
+          try { client.socket.write(encodeWsClose(1001, 'Heartbeat timeout')); } catch (_) {}
+          removeClient(client, 'heartbeat_timeout');
+          try { client.socket.destroy(); } catch (_) {}
+        } else {
+          try {
+            client.socket.write(encodeWsPing(Buffer.from('pit')));
+          } catch (_) {}
+        }
+      }
+    }, heartbeatIntervalMs);
+    if (typeof heartbeatInterval.unref === 'function') heartbeatInterval.unref();
   }
 
   const corsHeaders = {
@@ -477,7 +536,7 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
     }
   });
 
-  server.on('upgrade', (req, socket) => {
+  server.on('upgrade', (req, socket, head) => {
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
     const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
@@ -491,31 +550,51 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
     const client = {
       socket,
       closed: false,
-      buffer: Buffer.alloc(0),
+      decoder: createWsFrameDecoder(),
+      lastSeenAt: Date.now(),
       room: null,
       playerId: null,
       card: null,
       input: { ix: 0, iy: 0, ab: false, swap: false, flare: false, fire: true }
     };
+    activeClients.add(client);
 
-    socket.on('data', (chunk) => {
-      client.buffer = Buffer.concat([client.buffer, chunk]);
-      const { messages, remaining } = decodeWsFrames(client.buffer);
-      client.buffer = remaining;
+    function handleChunk(chunk) {
+      if (client.closed) return;
+      const { messages, error } = client.decoder.push(chunk);
+      if (error) {
+        logServerEvent('warn', 'ws_protocol_error', {
+          roomCode: client.room ? client.room.code : null,
+          playerId: client.playerId,
+          code: error.code,
+          reason: error.reason
+        });
+        try { socket.write(encodeWsClose(error.code, error.reason)); } catch (_) {}
+        removeClient(client, 'protocol_error');
+        try { socket.destroy(); } catch (_) {}
+        return;
+      }
+
+      client.lastSeenAt = Date.now();
 
       for (const m of messages) {
         if (m.close) {
-          removeClient(client);
-          socket.end();
+          try { socket.write(encodeWsClose(1000, 'Normal closure')); } catch (_) {}
+          removeClient(client, 'client_close');
+          try { socket.end(); } catch (_) {}
           return;
         }
         if (m.ping) {
-          // Pong frame
-          const pong = Buffer.concat([Buffer.from([0x8a, m.ping.length]), m.ping]);
-          try { socket.write(pong); } catch (_) {}
+          client.lastSeenAt = Date.now();
+          try { socket.write(encodeWsPong(m.ping)); } catch (_) {}
+          continue;
+        }
+        if (m.pong) {
+          client.lastSeenAt = Date.now();
           continue;
         }
         if (!m.text) continue;
+        client.lastSeenAt = Date.now();
         let msg;
         try { msg = JSON.parse(m.text); } catch (_) { continue; }
         if (!msg || typeof msg !== 'object') continue;
@@ -526,6 +605,9 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
         }
 
         if (msg.type === 'join_room') {
+          if (client.room) {
+            leaveRoom(client, 'switch_room');
+          }
           const code = String(msg.roomCode || 'ONLINE-1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'ONLINE-1';
           const modeId = getPitModeConfig(msg.modeId).id;
           let room = rooms.get(code);
@@ -547,9 +629,13 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
             sendJson(client, { type: 'error', message: `Room ${code} is full (${cfg.maxPlayers}/${cfg.maxPlayers}).` });
             continue;
           }
+          const usedIds = new Set(room.clients.map((c) => c.playerId));
+          let nextIdx = 1;
+          while (usedIds.has(`p${nextIdx}`)) nextIdx++;
           client.room = room;
-          client.card = msg.card || null;
-          client.playerId = `p${room.clients.length + 1}`;
+          client.card = sanitizeIncomingCard(msg.card);
+          client.playerId = `p${nextIdx}`;
+          client.input = { ix: 0, iy: 0, ab: false, swap: false, flare: false, fire: true };
           if (room.clients.length === 0) room.hostPlayerId = client.playerId;
           room.clients.push(client);
           logServerEvent('info', 'room_join', {
@@ -573,7 +659,10 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
           if (inp.flare) client.input.flare = true;
         }
       }
-    });
+    }
+
+    socket.on('data', handleChunk);
+    if (head && head.length > 0) handleChunk(head);
 
     socket.on('close', () => removeClient(client, 'socket_close'));
     socket.on('error', (err) => {
@@ -589,6 +678,7 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
   return {
     server,
     rooms,
+    activeClients,
     getDiagnostics: () => serverLogs.slice(),
     listen() {
       return new Promise((resolve) => {
@@ -600,9 +690,30 @@ export function createPitRoomServer({ port = 8787, host = '0.0.0.0', secret = nu
       });
     },
     close() {
+      if (heartbeatInterval) {
+        clearInterval(heartbeatInterval);
+        heartbeatInterval = null;
+      }
       for (const room of rooms.values()) stopRoomLoop(room);
+      for (const client of Array.from(activeClients)) {
+        client.closed = true;
+        client.room = null;
+        if (client.socket && !client.socket.destroyed) {
+          try { client.socket.destroy(); } catch (_) {}
+        }
+      }
+      activeClients.clear();
       rooms.clear();
-      return new Promise((resolve) => server.close(() => resolve()));
+      if (typeof server.closeAllConnections === 'function') {
+        try { server.closeAllConnections(); } catch (_) {}
+      }
+      return new Promise((resolve) => {
+        if (!server.listening) {
+          resolve();
+          return;
+        }
+        server.close(() => resolve());
+      });
     }
   };
 }
@@ -619,6 +730,15 @@ if (isMain) {
   const host = process.env.HOST || '0.0.0.0';
   const secret = process.env.PIT_HMAC_SECRET || null;
   const pitSrv = createPitRoomServer({ port, host, secret });
+  let shuttingDown = false;
+  const handleSignal = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[THE PIT] Received ${signal}, closing server...`);
+    pitSrv.close().finally(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => handleSignal('SIGTERM'));
+  process.on('SIGINT', () => handleSignal('SIGINT'));
   pitSrv.listen().then(({ port: boundPort, host: boundHost }) => {
     console.log(`[THE PIT] Authoritative WebSocket Arena Server listening on ws://${boundHost}:${boundPort}`);
   });
