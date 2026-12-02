@@ -1,0 +1,30 @@
+appId: com.coronadocowboys.game
+productName: Coronado Cowboys
+copyright: Copyright 2026 Coronado Cowboys
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+extraMetadata:
+  main: electron/main.cjs
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+mac:
+  category: public.app-category.arcade-games
+  target:
+    - target: dmg
+      arch: [universal]
+linux:
+  category: Game
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: tar.gz
+      arch: [x64]

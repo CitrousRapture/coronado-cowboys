@@ -1,0 +1,30 @@
+import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
+
+export default defineConfig({
+  base: './',
+  plugins: [tailwindcss()],
+  server: {
+    host: true,
+    port: 5173
+  },
+  build: {
+    outDir: 'dist',
+    assetsDir: 'bundle',
+    sourcemap: false,
+    chunkSizeWarningLimit: 750,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('pixi.js') || id.includes('@pixi')) return 'vendor-pixi';
+            return 'vendor';
+          }
+          if (id.includes('/src/data/')) return 'game-data';
+          if (id.includes('/src/pit/')) return 'pit-arena';
+          if (id.includes('/src/vfx/')) return 'game-vfx';
+        }
+      }
+    }
+  }
+});

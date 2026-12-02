@@ -1,0 +1,30 @@
+{
+  "name": "coronado-cowboys",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Top-down 1986 U.S. Navy F-14A Tomcat roguelike extraction survivor (5 Theaters + Secret) with PixiJS WebGL weapon FX and custom soundtrack.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
+    "pit:server": "node server/pitServer.mjs",
+    "desktop:start": "npm run build && electron electron/main.cjs",
+    "desktop:pack": "npm run build && electron-builder --config electron/electron-builder.yml",
+    "mobile:sync": "npm run build && cap sync",
+    "mobile:ios": "npm run mobile:sync && cap open ios",
+    "mobile:android": "npm run mobile:sync && cap open android"
+  },
+  "dependencies": {
+    "@fontsource/black-ops-one": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/orbitron": "^5.3.0",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0"
+  }
+}
