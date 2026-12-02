@@ -521,7 +521,12 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
       y: nd.y,
       r: 74,
       flareSide: side,
-      sectorIdx: nd.sectorIdx
+      sectorIdx: nd.sectorIdx,
+      hp: 260,
+      maxHp: 260,
+      alive: true,
+      plane: 0,
+      hitFlash: 0
     });
   }
 
@@ -536,9 +541,23 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
       x: nd.cx + side * (nd.halfWidth + 138),
       y: nd.y,
       side,
-      sectorIdx: nd.sectorIdx
+      sectorIdx: nd.sectorIdx,
+      hp: 180,
+      maxHp: 180,
+      alive: true,
+      plane: 1,
+      r: 44,
+      hitFlash: 0,
+      lockTimer: 0
     });
   }
+
+  const zoneBossGates = {
+    1: { triggerY: Math.round(-0.195 * (-endY)), holdY: Math.round(-0.245 * (-endY)) },
+    2: { triggerY: Math.round(-0.468 * (-endY)), holdY: Math.round(-0.515 * (-endY)) },
+    3: { triggerY: Math.round(-0.716 * (-endY)), holdY: Math.round(-0.765 * (-endY)) },
+    4: { triggerY: Math.round(breakoutEntryY - 820), holdY: null }
+  };
 
   return {
     seed,
@@ -547,6 +566,7 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
     startY,
     endY,
     zoneBreaks,
+    zoneBossGates,
     breakoutEntryY,
     breakoutCenterX: breakoutMouthCx,
     breakoutCenterY,
@@ -559,6 +579,40 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
     oilRigs,
     rimRadars
   };
+}
+
+/**
+ * Restores all destructible oil rigs and canyon-rim SAM radars to full HP and alive state at mission start.
+ */
+export function resetCorridorProps(corridor) {
+  if (!corridor) return corridor;
+  if (Array.isArray(corridor.oilRigs)) {
+    for (let i = 0; i < corridor.oilRigs.length; i++) {
+      const rig = corridor.oilRigs[i];
+      if (!rig) continue;
+      const maxHp = Number.isFinite(rig.maxHp) && rig.maxHp > 0 ? rig.maxHp : 260;
+      rig.maxHp = maxHp;
+      rig.hp = maxHp;
+      rig.alive = true;
+      rig.plane = 0;
+      rig.hitFlash = 0;
+    }
+  }
+  if (Array.isArray(corridor.rimRadars)) {
+    for (let i = 0; i < corridor.rimRadars.length; i++) {
+      const rad = corridor.rimRadars[i];
+      if (!rad) continue;
+      const maxHp = Number.isFinite(rad.maxHp) && rad.maxHp > 0 ? rad.maxHp : 180;
+      rad.maxHp = maxHp;
+      rad.hp = maxHp;
+      rad.alive = true;
+      rad.plane = 1;
+      rad.r = Number.isFinite(rad.r) && rad.r > 0 ? rad.r : 44;
+      rad.hitFlash = 0;
+      rad.lockTimer = 0;
+    }
+  }
+  return corridor;
 }
 
 export function sampleCorridorAt(corridor, x, y) {
@@ -745,8 +799,11 @@ export function sampleCorridorVisualPalette(corridor, y, isNight = false) {
 
 /**
  * High-Speed South-to-North Forward Canyon Flight Step (Zones 0..3):
- * - Always flies northward (dy < 0) so the player never backtracks.
+ * - Always flies northward (dy < 0) so the player never backtracks when bossHoldY is null.
  * - Forward speed ramps up across Zones 1 -> 2 -> 3 via zoneSpeedMult.
+ * - When bossHoldY is set (active Zone 1..3 boss), smoothly damps northward scroll as player
+ *   approaches bossHoldY so y never crosses north of bossHoldY, allowing modest tactical
+ *   forward/back throttle inside [bossHoldY, bossHoldY + 340] while preserving crisp lateral dodging.
  */
 export function stepCorridorForwardFlight({
   corridor,
@@ -763,6 +820,7 @@ export function stepCorridorForwardFlight({
   abMult = 1.85,
   abFuelMult = 1.0,
   turnMult = 1.0,
+  bossHoldY = null,
   dt = 0.016
 }) {
   const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
@@ -785,11 +843,49 @@ export function stepCorridorForwardFlight({
   }
 
   const forwardSpeed = Math.max(110, baseSpeed * 1.12 * zMult * fwdThrottle);
-  const dy = -forwardSpeed * safeDt;
+  let dy = -forwardSpeed * safeDt;
+  let effectiveForwardSpeed = forwardSpeed;
+  let bossHoldActive = false;
+
+  if (bossHoldY !== null && Number.isFinite(bossHoldY)) {
+    const distSouth = y - bossHoldY;
+    const pocketBackY = bossHoldY + 340;
+    if (distSouth <= 260 || (distSouth <= 340 && sy > 0.06)) {
+      bossHoldActive = true;
+      const damp = smoothstep(0, 260, distSouth);
+      if (sy > 0.06 && !abActive) {
+        // Modest tactical retreat inside [bossHoldY, bossHoldY + 340]
+        const backRoom = Math.max(0, pocketBackY - y);
+        const backDamp = smoothstep(0, 75, backRoom);
+        const backSpeed = baseSpeed * 0.58 * sy * backDamp;
+        dy = Math.min(backRoom, backSpeed * safeDt);
+        effectiveForwardSpeed = 0;
+      } else if (sy < -0.06 || abActive) {
+        // Modest tactical surge forward up to bossHoldY (never crossing north of bossHoldY)
+        const surgeSpeed = Math.max(forwardSpeed * damp, baseSpeed * (abActive ? 0.88 : 0.65 * (-sy)));
+        dy = -surgeSpeed * safeDt;
+        effectiveForwardSpeed = surgeSpeed;
+      } else {
+        // Smoothly damp northward auto-scroll down to 0 at bossHoldY
+        effectiveForwardSpeed = forwardSpeed * damp;
+        dy = effectiveForwardSpeed > 0 ? (-effectiveForwardSpeed * safeDt) : 0;
+      }
+      // Enforce tactical pocket bounds [bossHoldY, bossHoldY + 340]
+      if (y + dy > pocketBackY) {
+        dy = pocketBackY - y;
+      }
+    }
+    // Authoritative north gate clamp: never cross north of bossHoldY while zone boss is alive
+    if (y + dy < bossHoldY) {
+      dy = bossHoldY - y;
+      effectiveForwardSpeed = Math.max(0, -dy / Math.max(1e-4, safeDt));
+    }
+    if (dy === 0) dy = 0;
+  }
 
   const sample = corridor ? sampleCorridorAt(corridor, x, y) : null;
   const lateralMaxSpeed = baseSpeed * (1.08 + (zMult - 1) * 0.55) * Math.max(0.85, Math.min(1.35, turnMult));
-  const curveAssistVx = sample ? clamp(sample.spineSlopeX * forwardSpeed * 0.38, -240, 240) : 0;
+  const curveAssistVx = sample ? clamp(sample.spineSlopeX * effectiveForwardSpeed * 0.38, -240, 240) : 0;
   const dx = (sx * lateralMaxSpeed + curveAssistVx) * safeDt;
 
   const targetHeading = -Math.PI * 0.5 + sx * 0.54;
@@ -806,6 +902,8 @@ export function stepCorridorForwardFlight({
     heading: nextHeading,
     bank: nextBank,
     forwardSpeed,
+    effectiveForwardSpeed,
+    bossHoldActive,
     moveMult
   };
 }
@@ -818,18 +916,21 @@ export function isCorridorWaterAt(corridor, x, y) {
 }
 
 /**
- * Hard Deck (500 FT) Canyon Wall & Braided Island Collision + Soft Pushback:
- * - Normal mode: grazing within 55px triggers proximity warning; solid strikes
- *   apply ~30% HP damage (0.82s scrape CD) and deflect cleanly back into water.
- *   Drifting slightly past the edge also receives a smooth elastic restoring drift.
- * - God Mode: bypasses damage and uses a much softer gradual pushback once you
- *   drift a little past the rock edge (+38px grace) so dev testing feels silky!
+ * Hard Deck (500 FT) Canyon Wall & Braided Island Collision + Containment:
+ * - Normal mode: positionally authoritative containment so steering can never overpower
+ *   solid canyon walls or braided rock islands; pushes cleanly to safe water edge (jetR + 4)
+ *   and applies ~30% maxHp damage on the hardDeckScrapeCdSec cooldown with smooth wall alignment.
+ * - God Mode: zero hull damage, +36px edge grace, smooth restoring cushion exceeding max lateral
+ *   steering, plus a hard max penetration clamp at 115px past the rock edge.
  */
 export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breakoutLocked = false, godMode = false } = {}) {
   const out = {
     nearWall: false,
     wallHit: false,
     softPush: false,
+    scraping: false,
+    wallSide: null,
+    inIsland: false,
     damage: 0,
     impactX: player ? player.x : 0,
     impactY: player ? player.y : 0,
@@ -837,8 +938,9 @@ export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breako
   };
   if (!corridor || !player || player.plane !== 0) return out;
 
+  const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
   if ((player.canyonScrapeCd || 0) > 0) {
-    player.canyonScrapeCd = Math.max(0, player.canyonScrapeCd - dt);
+    player.canyonScrapeCd = Math.max(0, player.canyonScrapeCd - safeDt);
   }
 
   const s = sampleCorridorAt(corridor, player.x, player.y);
@@ -862,17 +964,29 @@ export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breako
   }
 
   if (godMode) {
-    // God Mode: zero hull damage + much softer gradual pushback once a little ways past the rock edge!
+    // God Mode: zero hull damage + buttery cushion pushback that beats max steering + 115px clamp
     const softEdgeGracePx = 36;
+    const maxGodPenPx = 115;
     const pastEdge = -s.wallClearance - softEdgeGracePx;
     if (pastEdge > 0) {
       out.softPush = true;
-      const pushSpeed = Math.min(260, 75 + pastEdge * 1.65);
-      player.x += s.pushDirX * pushSpeed * dt;
+      out.scraping = true;
+      out.wallSide = s.pushDirX > 0 ? 'left' : 'right';
+      out.inIsland = s.inIsland;
+      const pushSpeed = Math.min(720, 220 + pastEdge * 5.2);
+      const pushDist = pushSpeed * safeDt;
+      player.x += s.pushDirX * pushDist;
+
+      // Clamp max penetration at 115px past the rock edge so player can never fly off into the desert
+      const remainingPen = -s.wallClearance - pushDist;
+      if (remainingPen > maxGodPenPx) {
+        player.x += s.pushDirX * (remainingPen - maxGodPenPx);
+      }
+
       // Gently bias heading back toward open water
-      const inwardAng = Math.atan2(-0.85, s.pushDirX * 0.52);
+      const inwardAng = Math.atan2(-0.85, s.pushDirX * 0.45);
       const diff = normalizeAngle(inwardAng - (player.heading || -Math.PI * 0.5));
-      player.heading = (player.heading || -Math.PI * 0.5) + clamp(diff, -2.4 * dt, 2.4 * dt);
+      player.heading = (player.heading || -Math.PI * 0.5) + clamp(diff, -3.2 * safeDt, 3.2 * safeDt);
     }
     return out;
   }
@@ -882,20 +996,23 @@ export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breako
     out.impactX = player.x - s.pushDirX * (jetR * 0.6);
     out.impactY = player.y;
 
-    // Smooth elastic deflection + soft restoring pushback so the jet never hard-snaps or pins in rock
-    const immediateNudge = Math.min(pen + 8, 22);
-    const softRestoring = Math.min(320, 120 + pen * 3.2) * dt;
-    player.x += s.pushDirX * Math.max(immediateNudge, softRestoring);
+    // Positionally authoritative push to safe water edge (jetR + 4) so steering can never overpower rock
+    player.x += s.pushDirX * (pen + 4);
     out.softPush = true;
+    out.scraping = true;
+    out.wallSide = s.pushDirX > 0 ? 'left' : 'right';
+    out.inIsland = s.inIsland;
 
-    // Deflect heading inward along the canyon wall tangent
-    const vx = Math.cos(player.heading || 0);
-    const vy = Math.sin(player.heading || 0);
+    // Gently align heading along the canyon wall without violent snapping
+    const curHeading = Number.isFinite(player.heading) ? player.heading : -Math.PI * 0.5;
+    const vx = Math.cos(curHeading);
+    const vy = Math.sin(curHeading);
     const outwardDot = vx * (-s.pushDirX);
-    if (outwardDot > -0.15) {
-      const reflectedVx = s.pushDirX * Math.max(0.38, Math.abs(vx) * 0.65);
-      const keepVy = Math.abs(vy) < 0.25 ? -0.75 : vy;
-      player.heading = Math.atan2(keepVy, reflectedVx);
+    if (outwardDot > -0.1) {
+      const keepVy = Math.abs(vy) < 0.25 ? -0.85 : vy;
+      const tangentHeading = Math.atan2(keepVy, s.pushDirX * 0.32);
+      const hDiff = normalizeAngle(tangentHeading - curHeading);
+      player.heading = curHeading + hDiff * Math.min(1, 0.35 + safeDt * 10);
     }
 
     if ((player.canyonScrapeCd || 0) <= 0) {
@@ -909,25 +1026,31 @@ export function resolveHardDeckCanyonWall(corridor, player, dt = 0.016, { breako
 }
 
 /**
- * Angels 20 (20,000 FT) & Inverted Mode High-Altitude Rim Skimming & Gentle Forced Pushback:
+ * Angels 20 (20,000 FT) & Inverted Mode High-Altitude Rim Skimming & Sky-Fence Containment:
  * - Allows flying up to +290px OVER the canyon lips & freely over all islands.
- * - Beyond halfWidth + 290px (or past north/south caps), gently banks the jet back inbound.
+ * - Beyond halfWidth + 290px, smoothly banks inbound and applies restoring pushback exceeding
+ *   max lateral steering, plus a firm sky-fence clamp at halfWidth + 430px.
  */
 export function stepAngels20CorridorPushback(corridor, player, dt = 0.016, { breakoutLocked = false } = {}) {
   const out = { active: false, overRim: false, sample: null };
   if (!corridor || !player || player.plane === 0) return out;
 
+  const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
   const s = sampleCorridorAt(corridor, player.x, player.y);
   out.sample = s;
   out.overRim = s.rimOverhang > 0;
 
-  const maxHighHalfW = s.halfWidth + (corridor.angelsRimAllowancePx || 290);
+  const rimAllow = corridor.angelsRimAllowancePx || 290;
+  const maxHighHalfW = s.halfWidth + rimAllow;
+  const skyFenceHalfW = s.halfWidth + 430;
+  const midX = (s.leftX + s.rightX) * 0.5;
   const lateralExcess = s.absOffset - maxHighHalfW;
   const southCap = breakoutLocked && corridor.breakoutEntryY !== undefined
     ? (corridor.breakoutEntryY - 120)
     : (corridor.startY - 120);
+  const northCap = corridor.endY + 120;
   const southExcess = player.y - southCap;
-  const northExcess = (corridor.endY + 120) - player.y;
+  const northExcess = northCap - player.y;
 
   if (lateralExcess > 0 || southExcess > 0 || northExcess > 0) {
     out.active = true;
@@ -935,14 +1058,27 @@ export function stepAngels20CorridorPushback(corridor, player, dt = 0.016, { bre
     const targetY = clamp(player.y, corridor.endY + 600, southCap - 420);
     const backAng = Math.atan2(targetY - player.y, targetX - player.x);
     const diff = normalizeAngle(backAng - (player.heading || 0));
-    const bankRate = 3.2 * dt;
+    const bankRate = 3.6 * safeDt;
     player.heading = (player.heading || 0) + clamp(diff, -bankRate, bankRate);
 
-    if (lateralExcess > 24) {
-      player.x += (s.signedOffset >= 0 ? -1 : 1) * Math.min(260, lateralExcess * 1.45) * dt;
+    if (lateralExcess > 0) {
+      const pushDir = s.signedOffset >= 0 ? -1 : 1;
+      const pushDist = Math.min(740, 210 + lateralExcess * 4.8) * safeDt;
+      player.x += pushDir * pushDist;
+      // Firm sky-fence clamp at halfWidth + 430 so player can never escape the canyon corridor
+      const clampedOffset = player.x - midX;
+      if (Math.abs(clampedOffset) > skyFenceHalfW) {
+        player.x = midX + Math.sign(clampedOffset) * skyFenceHalfW;
+      }
     }
-    if (southExcess > 24) player.y -= Math.min(260, southExcess * 1.45) * dt;
-    if (northExcess > 24) player.y += Math.min(260, northExcess * 1.45) * dt;
+    if (southExcess > 0) {
+      player.y -= Math.min(740, 210 + southExcess * 4.8) * safeDt;
+      if (player.y > southCap + 140) player.y = southCap + 140;
+    }
+    if (northExcess > 0) {
+      player.y += Math.min(740, 210 + northExcess * 4.8) * safeDt;
+      if (player.y < northCap - 140) player.y = northCap - 140;
+    }
   }
 
   return out;

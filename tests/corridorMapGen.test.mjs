@@ -10,7 +10,8 @@ import {
   stepCorridorForwardFlight,
   isCorridorWaterAt,
   resolveHardDeckCanyonWall,
-  stepAngels20CorridorPushback
+  stepAngels20CorridorPushback,
+  resetCorridorProps
 } from '../src/engine/corridorMapGen.js';
 import { selectZoneBossToSpawn } from '../src/engine/bossBounds.js';
 import { createSpawnedEnemy } from '../src/engine/enemySpawner.js';
@@ -243,3 +244,291 @@ test('createSpawnedEnemy on Hormuz spawns oncoming canyon enemies ahead to the n
   const enSample = sampleCorridorAt(cor, enemy.x, enemy.y);
   assert.ok(enSample.wallClearance > 30, 'Hard Deck enemy spawns cleanly inside navigable canyon water');
 });
+
+test('generateLinearCorridor populates zoneBossGates, oilRig/rimRadar combat fields, and resetCorridorProps restores them', () => {
+  const cor = generateLinearCorridor(DEFAULT_HORMUZ_SEED);
+
+  // zoneBossGates strictly ordered south -> north for Zones 1..4
+  assert.ok(cor.zoneBossGates, 'zoneBossGates present on corridor');
+  assert.equal(cor.zoneBossGates[1].triggerY, Math.round(-0.195 * (-cor.endY)));
+  assert.equal(cor.zoneBossGates[1].holdY, Math.round(-0.245 * (-cor.endY)));
+  assert.equal(cor.zoneBossGates[2].triggerY, Math.round(-0.468 * (-cor.endY)));
+  assert.equal(cor.zoneBossGates[2].holdY, Math.round(-0.515 * (-cor.endY)));
+  assert.equal(cor.zoneBossGates[3].triggerY, Math.round(-0.716 * (-cor.endY)));
+  assert.equal(cor.zoneBossGates[3].holdY, Math.round(-0.765 * (-cor.endY)));
+  assert.equal(cor.zoneBossGates[4].triggerY, Math.round(cor.breakoutEntryY - 820));
+  assert.equal(cor.zoneBossGates[4].holdY, null);
+
+  // Combat fields initialized on every oilRig and rimRadar
+  assert.ok(cor.oilRigs.length >= 5);
+  for (const rig of cor.oilRigs) {
+    assert.equal(rig.hp, 260);
+    assert.equal(rig.maxHp, 260);
+    assert.equal(rig.alive, true);
+    assert.equal(rig.plane, 0);
+    assert.equal(rig.hitFlash, 0);
+    assert.equal(rig.r, 74);
+  }
+  assert.ok(cor.rimRadars.length >= 5);
+  for (const rad of cor.rimRadars) {
+    assert.equal(rad.hp, 180);
+    assert.equal(rad.maxHp, 180);
+    assert.equal(rad.alive, true);
+    assert.equal(rad.plane, 1);
+    assert.equal(rad.r, 44);
+    assert.equal(rad.hitFlash, 0);
+    assert.equal(rad.lockTimer, 0);
+  }
+
+  // Mutate and reset via resetCorridorProps
+  cor.oilRigs[0].hp = 0;
+  cor.oilRigs[0].alive = false;
+  cor.oilRigs[0].hitFlash = 0.16;
+  cor.rimRadars[0].hp = 0;
+  cor.rimRadars[0].alive = false;
+  cor.rimRadars[0].hitFlash = 0.16;
+  cor.rimRadars[0].lockTimer = 0.9;
+
+  resetCorridorProps(cor);
+  assert.equal(cor.oilRigs[0].hp, 260);
+  assert.equal(cor.oilRigs[0].alive, true);
+  assert.equal(cor.oilRigs[0].hitFlash, 0);
+  assert.equal(cor.rimRadars[0].hp, 180);
+  assert.equal(cor.rimRadars[0].alive, true);
+  assert.equal(cor.rimRadars[0].hitFlash, 0);
+  assert.equal(cor.rimRadars[0].lockTimer, 0);
+});
+
+test('Hard Deck normal mode wall and braided-island containment is positionally authoritative against sustained max steering', () => {
+  const cor = generateLinearCorridor(DEFAULT_HORMUZ_SEED);
+  const yStart = -12000;
+  const spStart = sampleCorridorAt(cor, 0, yStart);
+
+  // Hold full RIGHT steering into right canyon wall for 120 frames
+  const playerRight = {
+    x: spStart.rightX - 35,
+    y: yStart,
+    heading: -Math.PI * 0.5,
+    bank: 0,
+    plane: 0,
+    r: 20,
+    hp: 100,
+    maxHp: 100,
+    canyonScrapeCd: 0
+  };
+  let sawRightScrape = false;
+  for (let i = 0; i < 120; i++) {
+    const step = stepCorridorForwardFlight({
+      corridor: cor,
+      x: playerRight.x,
+      y: playerRight.y,
+      heading: playerRight.heading,
+      bank: playerRight.bank,
+      steerX: 1,
+      steerY: 0,
+      zoneSpeedMult: 1.34,
+      baseSpeed: 320,
+      turnMult: 1.2,
+      dt: 0.016
+    });
+    playerRight.x += step.dx;
+    playerRight.y += step.dy;
+    playerRight.heading = step.heading;
+    playerRight.bank = step.bank;
+
+    const res = resolveHardDeckCanyonWall(cor, playerRight, 0.016);
+    if (res.scraping && res.wallSide === 'right') sawRightScrape = true;
+
+    const after = sampleCorridorAt(cor, playerRight.x, playerRight.y);
+    assert.ok(after.wallClearance >= 20, `frame ${i}: jet never penetrates canyon wall (clearance=${after.wallClearance})`);
+  }
+  assert.equal(sawRightScrape, true, 'reports scraping and right wallSide on wall contact');
+
+  // Test braided island collision directly in Zone 2 twin-island section
+  const yIsland = -0.40 * (-cor.endY);
+  const spIsl = sampleCorridorAt(cor, 0, yIsland);
+  const westIsl = spIsl.islands[0];
+  const playerIsl = {
+    x: westIsl.x + westIsl.halfW - 6, // inside rock edge of island
+    y: yIsland,
+    heading: -Math.PI * 0.5,
+    plane: 0,
+    r: 20,
+    hp: 100,
+    maxHp: 100,
+    canyonScrapeCd: 0
+  };
+  const islHit = resolveHardDeckCanyonWall(cor, playerIsl, 0.016);
+  assert.equal(islHit.softPush, true);
+  assert.equal(islHit.scraping, true);
+  assert.equal(islHit.inIsland, true, 'identifies braided island collision');
+  assert.equal(islHit.wallSide, 'left', 'pushed rightward away from island on jet left');
+  const afterIsl = sampleCorridorAt(cor, playerIsl.x, playerIsl.y);
+  assert.ok(afterIsl.wallClearance >= 22, 'cleanly ejected out of braided island into safe water');
+});
+
+test('Hard Deck God Mode cushion beats max steering, enforces 115px max penetration clamp, and deals zero hull damage', () => {
+  const cor = generateLinearCorridor(DEFAULT_HORMUZ_SEED);
+  const yStart = -14000;
+  const spStart = sampleCorridorAt(cor, 0, yStart);
+  const player = {
+    x: spStart.rightX - 10,
+    y: yStart,
+    heading: -Math.PI * 0.5,
+    bank: 0,
+    plane: 0,
+    r: 20,
+    hp: 100,
+    maxHp: 100,
+    canyonScrapeCd: 0
+  };
+
+  let pushedBackCount = 0;
+  for (let i = 0; i < 180; i++) {
+    const step = stepCorridorForwardFlight({
+      corridor: cor,
+      x: player.x,
+      y: player.y,
+      heading: player.heading,
+      bank: player.bank,
+      steerX: 1,
+      steerY: 0,
+      zoneSpeedMult: 1.34,
+      baseSpeed: 320,
+      turnMult: 1.2,
+      dt: 0.016
+    });
+    player.x += step.dx;
+    player.y += step.dy;
+    player.heading = step.heading;
+    player.bank = step.bank;
+
+    const res = resolveHardDeckCanyonWall(cor, player, 0.016, { godMode: true });
+    assert.equal(res.damage, 0, 'God Mode never inflicts wall damage');
+    assert.equal(res.wallHit, false);
+    if (res.softPush) pushedBackCount++;
+
+    const after = sampleCorridorAt(cor, player.x, player.y);
+    assert.ok(after.wallClearance >= -116, `frame ${i}: God Mode max penetration clamped at 115px (clearance=${after.wallClearance})`);
+  }
+  assert.ok(pushedBackCount > 20, 'God Mode soft cushion actively pushes back against sustained steering');
+});
+
+test('Angels 20 sky-fence pushback prevents escaping corridor even under sustained max lateral steering', () => {
+  const cor = generateLinearCorridor(DEFAULT_HORMUZ_SEED);
+  const yStart = -15000;
+  const spStart = sampleCorridorAt(cor, 0, yStart);
+  const player = {
+    x: spStart.rightX + 260,
+    y: yStart,
+    heading: -Math.PI * 0.5,
+    bank: 0,
+    plane: 1
+  };
+
+  let activeCount = 0;
+  for (let i = 0; i < 180; i++) {
+    const step = stepCorridorForwardFlight({
+      corridor: cor,
+      x: player.x,
+      y: player.y,
+      heading: player.heading,
+      bank: player.bank,
+      steerX: 1,
+      steerY: 0,
+      zoneSpeedMult: 1.34,
+      baseSpeed: 320,
+      turnMult: 1.25,
+      dt: 0.016
+    });
+    player.x += step.dx;
+    player.y += step.dy;
+    player.heading = step.heading;
+    player.bank = step.bank;
+
+    const res = stepAngels20CorridorPushback(cor, player, 0.016);
+    if (res.active) activeCount++;
+
+    const after = sampleCorridorAt(cor, player.x, player.y);
+    assert.ok(
+      after.absOffset <= after.halfWidth + 431,
+      `frame ${i}: Angels 20 stays within halfWidth + 430 sky-fence (offset=${after.absOffset}, limit=${after.halfWidth + 430})`
+    );
+  }
+  assert.ok(activeCount > 50, 'sky-fence pushback stays engaged when pushing past rim allowance');
+});
+
+test('stepCorridorForwardFlight bossHoldY damps northward scroll, blocks crossing north of holdY, and keeps tactical throttle & lateral dodge', () => {
+  const cor = generateLinearCorridor(DEFAULT_HORMUZ_SEED);
+  const holdY = cor.zoneBossGates[1].holdY;
+  const sp = sampleCorridorAt(cor, 0, holdY + 420);
+
+  let x = sp.cx;
+  let y = holdY + 420;
+  let heading = -Math.PI * 0.5;
+  let bank = 0;
+
+  // Approach holdY at full Afterburner + Up for 180 frames -> must NEVER cross north of holdY
+  for (let i = 0; i < 180; i++) {
+    const step = stepCorridorForwardFlight({
+      corridor: cor,
+      x,
+      y,
+      heading,
+      bank,
+      steerX: 0,
+      steerY: -1,
+      abActive: true,
+      zoneSpeedMult: 1.0,
+      baseSpeed: 320,
+      bossHoldY: holdY,
+      dt: 0.016
+    });
+    x += step.dx;
+    y += step.dy;
+    heading = step.heading;
+    bank = step.bank;
+    assert.ok(y >= holdY, `frame ${i}: player y (${y}) never crosses north of bossHoldY (${holdY})`);
+  }
+  assert.ok(Math.abs(y - holdY) < 1, 'settles cleanly right at bossHoldY');
+
+  // Inside hold pocket, holding steerY = +1 (South) backs up modestly within [holdY, holdY + 340]
+  const yBeforeBack = y;
+  for (let i = 0; i < 150; i++) {
+    const step = stepCorridorForwardFlight({
+      corridor: cor,
+      x,
+      y,
+      heading,
+      bank,
+      steerX: 0,
+      steerY: 1,
+      abActive: false,
+      zoneSpeedMult: 1.0,
+      baseSpeed: 320,
+      bossHoldY: holdY,
+      dt: 0.016
+    });
+    y += step.dy;
+    assert.ok(y >= holdY && y <= holdY + 340.5, `tactical back stays inside [holdY, holdY + 340] (y=${y})`);
+  }
+  assert.ok(y > yBeforeBack + 120, 'allows tactical backward spacing inside boss hold pocket');
+
+  // Full crisp lateral dodging remains active while holding at bossHoldY
+  const dodgeRight = stepCorridorForwardFlight({
+    corridor: cor,
+    x,
+    y: holdY,
+    heading: -Math.PI * 0.5,
+    bank: 0,
+    steerX: 1,
+    steerY: 0,
+    zoneSpeedMult: 1.0,
+    baseSpeed: 320,
+    bossHoldY: holdY,
+    dt: 0.05
+  });
+  assert.equal(dodgeRight.dy, 0, 'neutral throttle at bossHoldY holds latitude steady');
+  assert.ok(dodgeRight.dx > 14, 'full crisp lateral dodge speed preserved during boss hold');
+});
+

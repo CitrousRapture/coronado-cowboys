@@ -294,15 +294,25 @@ import {
   stepCorridorForwardFlight,
   isCorridorWaterAt,
   resolveHardDeckCanyonWall,
-  stepAngels20CorridorPushback
+  stepAngels20CorridorPushback,
+  resetCorridorProps
 } from "../engine/corridorMapGen.js";
 import { drawCorridorWorld } from "../vfx/corridorMapRenderer.js";
 import {
   initHormuzBossState,
+  findHormuzSubsystemAt,
   resolveHormuzBossHit,
   stepHormuzBossBehavior
 } from "../engine/hormuzBossSystem.js";
-import { drawHormuzBossVisuals } from "../vfx/hormuzBossRenderer.js";
+import { drawHormuzBossVisuals, drawHormuzOrdnance } from "../vfx/hormuzBossRenderer.js";
+import {
+  createHormuzTacticsState,
+  stepHormuzAltitudeTactics,
+  resolveHormuzPropHit,
+  checkHormuzBossMilestone,
+  computeHormuzActiveBossHoldY,
+  stepHormuzCanyonEnemyAI
+} from "../engine/hormuzCombatSystem.js";
 import {
   FORMATIONS_ENABLED,
   rollFormationPlan,
@@ -2129,6 +2139,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (typeof _ms.sessionSplashes === 'number') sessionSplashes = Math.max(sessionSplashes, _ms.sessionSplashes);
           if (typeof _ms.sessionCombatSec === 'number') sessionCombatSec = Math.max(sessionCombatSec, _ms.sessionCombatSec);
         }
+        const _initCor = getActiveCorridor();
+        if (_initCor) resetCorridorProps(_initCor);
         const _initState = {
           mode,
           time: 0,
@@ -2143,6 +2155,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           surfaceBossSpawnedStages: {},
           surfaceBossDefeatedStages: {},
           allBossesCleared: false,
+          hormuzTactics: createHormuzTacticsState(),
+          hormuzVictoryCarrier: null,
           buzzPhase: null, // 'buggedOut' -> 'permission'
           buzzPhaseTimer: 0,
           towerBuzz: null,
@@ -5268,6 +5282,44 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return { gunR, outerR };
       }
 
+      function handleHormuzPropHitFx(propRes) {
+        if (!propRes || !propRes.hit || !propRes.prop) return;
+        const pr = propRes.prop;
+        const p = state.player;
+        if (!propRes.destroyed) {
+          spawnRing(pr.x, pr.y, propRes.kind === 'oilRig' ? '#fb923c' : '#38bdf8', 5, 38, pr.plane || 0);
+          return;
+        }
+        AudioFX.explode(true);
+        state.screenShake = Math.max(state.screenShake || 0, propRes.kind === 'oilRig' ? 16 : 11);
+        spawnExplosion(pr.x, pr.y, pr.plane || 0, propRes.kind === 'oilRig' ? '#f97316' : '#38bdf8', propRes.kind === 'oilRig' ? 30 : 20, true);
+        spawnRing(pr.x, pr.y, propRes.kind === 'oilRig' ? '#fde047' : '#38bdf8', 16, propRes.blastRadius || 160, pr.plane || 0);
+        if (propRes.kind === 'oilRig') {
+          addFloatingText(pr.x, pr.y - 34, '🛢 OIL RIG DETONATED! +FUEL & CR', '#fde047', 13);
+          if (p && propRes.fuelReward) p.fuel = Math.min(p.maxFuel, p.fuel + propRes.fuelReward);
+          // Chain-reaction fireball scorches nearby surface & air enemies!
+          const bRSq = (propRes.blastRadius || 235) * (propRes.blastRadius || 235);
+          for (let ei = state.enemies.length - 1; ei >= 0; ei--) {
+            const en = state.enemies[ei];
+            if (!en || en.hp <= 0) continue;
+            const edx = en.x - pr.x, edy = en.y - pr.y;
+            if (edx * edx + edy * edy <= bRSq) {
+              damageEnemy(en, propRes.blastDmg || 175, true, 'missile');
+            }
+          }
+        } else {
+          addFloatingText(pr.x, pr.y - 34, '📡 SAM RADAR SILENCED! +XP', '#7dd3fc', 12);
+          if (state.hormuzTactics && state.hormuzTactics.lockedRadarId === pr.id) {
+            state.hormuzTactics.samLockProgress = 0;
+            state.hormuzTactics.lockedRadarId = null;
+          }
+        }
+        if (propRes.creditReward) {
+          state.pickups.push({ kind: 'credit', x: pr.x, y: pr.y, plane: p ? p.plane : 0, val: propRes.creditReward, r: 10, life: 35 });
+        }
+        if (propRes.xpReward) gainXP(propRes.xpReward);
+      }
+
       function findTarget(x, y, plane, mode = 'same', minDist = 0, maxDist = Infinity) {
         let best = null, bestDistSq = Infinity;
         const minSq = minDist * minDist;
@@ -5276,8 +5328,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         for (let i = 0, n = enemies.length; i < n; i++) {
           const e = enemies[i];
           if (e.hp <= 0) continue;
-          if (mode === 'same' && e.plane !== plane) continue;
-          if (mode === 'other' && e.plane === plane) continue;
+          if (mode === 'same' && !e.dualPlaneTarget && e.plane !== plane) continue;
+          if (mode === 'other' && !e.dualPlaneTarget && e.plane === plane) continue;
           const dx = e.x - x, dy = e.y - y;
           const dSq = dx * dx + dy * dy;
           if (dSq < minSq || dSq > maxSq) continue;
@@ -5856,11 +5908,40 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const _enList = state.enemies;
             for (let i = 0, n = _enList.length; i < n; i++) {
               const e = _enList[i];
-              if (e.hp <= 0 || e.plane !== p.plane) continue;
+              if (e.hp <= 0 || (!e.dualPlaneTarget && e.plane !== p.plane)) continue;
               const dx = e.x - p.x, dy = e.y - p.y;
               const lim = gunR + e.r;
-              const dSq = dx * dx + dy * dy;
-              if (dSq <= lim * lim) { e._tmpDistSq = dSq; _gunScratch.push(e); }
+              let dSq = dx * dx + dy * dy;
+              let inRange = dSq <= lim * lim;
+              if (!inRange && e.isHormuzBoss && e.hzSys && e.hzSys.subsystems) {
+                for (let si = 0; si < e.hzSys.subsystems.length; si++) {
+                  const sub = e.hzSys.subsystems[si];
+                  if (!sub.alive) continue;
+                  const sdx = sub.wx - p.x, sdy = sub.wy - p.y;
+                  const sLim = gunR + sub.r + 18;
+                  const sdSq = sdx * sdx + sdy * sdy;
+                  if (sdSq <= sLim * sLim) { inRange = true; dSq = Math.min(dSq, sdSq); break; }
+                }
+              }
+              if (inRange) { e._tmpDistSq = dSq; _gunScratch.push(e); }
+            }
+            const _gunCor = getActiveCorridor();
+            if (_gunCor) {
+              const propLists = p.plane === 0 ? [_gunCor.oilRigs] : [_gunCor.rimRadars];
+              for (let pl = 0; pl < propLists.length; pl++) {
+                const plist = propLists[pl];
+                if (!plist) continue;
+                for (let pi = 0; pi < plist.length; pi++) {
+                  const pr = plist[pi];
+                  if (!pr || pr.alive === false || (pr.hp || 0) <= 0) continue;
+                  const dx = pr.x - p.x, dy = pr.y - p.y;
+                  const lim = gunR + (pr.r || 48) + 22;
+                  const dSq = dx * dx + dy * dy;
+                  if (dSq <= lim * lim) {
+                    _gunScratch.push({ _isHormuzProp: true, prop: pr, x: pr.x, y: pr.y, r: pr.r || 48, hp: pr.hp, plane: pr.plane, _tmpDistSq: dSq });
+                  }
+                }
+              }
             }
             if (state.discoveries && state.discoveries.length) {
               for (let i = 0; i < state.discoveries.length; i++) {
@@ -6108,6 +6189,54 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
                     endX = rx; endY = ry;
                     applyDamageToZone4BossAt(tgt, totalShotDmg, rx, ry, 16, 'gun', null);
+                  }
+                } else if (tgt._isHormuzProp && tgt.prop) {
+                  const _pCor = getActiveCorridor();
+                  if (_pCor) {
+                    const prHit = resolveHormuzPropHit(_pCor, {
+                      hitX: tgt.prop.x,
+                      hitY: tgt.prop.y,
+                      hitRadius: (tgt.prop.r || 48) + 8,
+                      dmg: totalShotDmg,
+                      plane: p.plane,
+                      hitsAllPlanes: !!p.superActive
+                    });
+                    handleHormuzPropHitFx(prHit);
+                    tgt.hp = tgt.prop.alive === false ? 0 : (tgt.prop.hp || 0);
+                  }
+                } else if (tgt.isHormuzBoss && tgt.hzSys) {
+                  let aimedSub = null;
+                  if (isManualFire && _aimW && _aimW.aimStyle === 'pipper') {
+                    aimedSub = findHormuzSubsystemAt(tgt, _aimW.worldX, _aimW.worldY, 64, p.plane);
+                  } else {
+                    aimedSub = findHormuzSubsystemAt(tgt, p.x, p.y, gunR + 180, p.plane);
+                  }
+                  const hitX = aimedSub ? (aimedSub.wx + jx * 0.4) : (isManualFire && _aimW && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX);
+                  const hitY = aimedSub ? (aimedSub.wy + jy * 0.4) : (isManualFire && _aimW && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY);
+                  endX = hitX;
+                  endY = hitY;
+                  const hzRes = resolveHormuzBossHit(tgt, {
+                    hitX,
+                    hitY,
+                    hitRadius: aimedSub ? 32 : 20,
+                    dmg: totalShotDmg,
+                    playerPlane: p.plane
+                  });
+                  if (hzRes.destroyedSubsystem) {
+                    spawnExplosion(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy, 0, '#f97316', 24, true);
+                    spawnRing(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy, '#fde047', 14, 150, 0);
+                    AudioFX.explode(true);
+                    state.screenShake = Math.max(state.screenShake || 0, 14);
+                    addFloatingText(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy - 26, `★ ${hzRes.destroyedSubsystem.label} DESTROYED!`, '#fde047', 12);
+                  }
+                  if (hzRes.triggeredEnrage) {
+                    AudioFX.explode(true);
+                    state.screenShake = Math.max(state.screenShake || 0, 18);
+                    spawnRing(tgt.x, tgt.y, '#f97316', 24, 240, 0);
+                    showBanner(tgt.hzSys.cfg.enrageBanner, 'border-rose-400 text-amber-200');
+                  }
+                  if (tgt.hp <= 0) {
+                    damageEnemy(tgt, 1, false, 'gun');
                   }
                 } else {
                   let hitMine = null;
@@ -6733,7 +6862,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const bCfg = getStageBossCfg(zLvl);
             const sCfg = getSurfaceBossCfg(zLvl, p.x, p.y);
             const _soloBoss = isSoloBossTheater();
-            const nextBoss = selectZoneBossToSpawn({
+            const nextBoss = _soloBoss ? null : selectZoneBossToSpawn({
               zLvl,
               kills: state.kills,
               zoneKills: state.zoneKills,
@@ -6771,7 +6900,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.fuel = p.maxFuel;
             p.abFuel = Math.min(100, (p.abFuel || 0) + 55);
             spawnRing(p.x, p.y, '#34d399', 18, 170, p.plane);
-            addFloatingText(p.x, p.y - 38, '⛽ AERIAL RESUPPLY • +HULL & FULL FUEL', '#6ee7b7', 12);
+            addFloatingText(p.x, p.y - 38, '⛽ SECTOR BREACHED • +HULL & FULL FUEL', '#6ee7b7', 12);
           } else if (e.bossStageLvl === 1) {
             checkZone1MunitionsUnlock({ announce: true });
           } else if (e.bossStageLvl === 2 && state.bossDefeatedStages[2] && state.surfaceBossDefeatedStages[2]) {
@@ -6789,7 +6918,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (clearedCount >= requiredBosses && !state.allBossesCleared) {
             state.allBossesCleared = true;
             state.buzzPhase = 'buggedOut';
-            state.buzzPhaseTimer = 2.8;
+            state.buzzPhaseTimer = 2.4;
+            const _winCor = _soloBoss ? getActiveCorridor() : null;
+            if (_winCor) {
+              state.hormuzVictoryCarrier = {
+                x: _winCor.breakoutCenterX,
+                y: _winCor.breakoutCenterY - 260
+              };
+            }
             // All remaining bogeys bug out and flee off-screen!
             state.enemies.forEach(en => { if (en.hp > 0) en.fleeing = true; });
             state.enemyBullets.length = 0;
@@ -6799,20 +6935,26 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               : null;
             const _abKey = getActiveGlyphs().abKeycap;
             showBanner(
-              _nextDemoUnlock
-                ? `☕ ALL BOSSES CLEARED! FOLLOW THE GOLD TRACE & BUZZ THE TOWER ON ${_abKey} TO UNLOCK SOMETHING COOL! ☕`
-                : '★ BOGEYS BUGGED OUT! ALL BOSSES CLEARED! BUZZ THE TOWER! ★',
+              _winCor
+                ? `☕ STRAIT CLEARED! USS NIMITZ ENTERED THE BASIN • BUZZ THE TOWER ON ${_abKey}! ☕`
+                : (_nextDemoUnlock
+                    ? `☕ ALL BOSSES CLEARED! FOLLOW THE GOLD TRACE & BUZZ THE TOWER ON ${_abKey} TO UNLOCK SOMETHING COOL! ☕`
+                    : '★ BOGEYS BUGGED OUT! ALL BOSSES CLEARED! BUZZ THE TOWER! ★'),
               'border-amber-300 text-amber-200'
             );
             queueInstructorNote(
               'viper',
               'UHF 243.0 • CDR "VIPER" • TOPGUN CO',
-              _nextDemoUnlock
-                ? `"All hostiles are bugging out! Airspace is yours, Maverick! Follow the gold flight trace back to USS Enterprise and SLAM THE AFTERBURNER (${_abKey}) right through the glowing ring by the tower. Buzz the Air Boss's coffee to unlock something very cool back in the Hangar!"`
-                : `"All hostiles are bugging out! Follow the gold flight trace back to base and slam the afterburner (${_abKey}) right past the tower to bring it home in style!"`,
-              _nextDemoUnlock
-                ? `☕ BUZZ THE TOWER ON AFTERBURNER (${_abKey}) TO UNLOCK A NEW AIRCRAFT! ☕`
-                : `☕ BUZZ THE TOWER ON AFTERBURNER (${_abKey}) PAST BASE! ☕`,
+              _winCor
+                ? `"Island Zero is sinking and the Strait of Hormuz is wide open! USS Nimitz just steamed into the northern Gulf of Oman Basin right ahead of you. Follow the gold trace and SLAM THE AFTERBURNER (${_abKey}) past her tower to spill the Air Boss's coffee!"`
+                : (_nextDemoUnlock
+                    ? `"All hostiles are bugging out! Airspace is yours, Maverick! Follow the gold flight trace back to USS Enterprise and SLAM THE AFTERBURNER (${_abKey}) right through the glowing ring by the tower. Buzz the Air Boss's coffee to unlock something very cool back in the Hangar!"`
+                    : `"All hostiles are bugging out! Follow the gold flight trace back to base and slam the afterburner (${_abKey}) right past the tower to bring it home in style!"`),
+              _winCor
+                ? `☕ BUZZ USS NIMITZ IN THE BASIN ON AFTERBURNER (${_abKey})! ☕`
+                : (_nextDemoUnlock
+                    ? `☕ BUZZ THE TOWER ON AFTERBURNER (${_abKey}) TO UNLOCK A NEW AIRCRAFT! ☕`
+                    : `☕ BUZZ THE TOWER ON AFTERBURNER (${_abKey}) PAST BASE! ☕`),
               true
             );
           }
@@ -7558,13 +7700,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.mode = 'playing';
         if (!tutorialWelcomeSent && !sessionUnlocks.altitude) {
           tutorialWelcomeSent = true;
+          const _isHzLaunch = _mTheme === 'hormuz';
           setTimeout(() => {
             if (state && state.mode === 'playing') {
               queueInstructorNote(
                 'viper',
-                'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
-                `"Good shot off Catapult 1, kid. You're at Angels 20 on Close-In Guns—fly past the 5.5 NM perimeter and splash bogeys. Land over Enterprise anytime to bank and save!"`,
-                'OBJECTIVE: CLEAR ZONE 1 BOGEYS (5.5+ NM)'
+                _isHzLaunch ? 'UHF 243.0 • CDR "VIPER" • STRAIT OF HORMUZ' : 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+                _isHzLaunch
+                  ? `"Good shot off Nimitz! Carve the canyon at Hard Deck to break cliff SAM locks for a +35% Trench Bonus and blow oil rigs for fuel, or pop Angels 20 to cut corners and snipe rim radars!"`
+                  : `"Good shot off Catapult 1, kid. You're at Angels 20 on Close-In Guns—fly past the 5.5 NM perimeter and splash bogeys. Land over Enterprise anytime to bank and save!"`,
+                _isHzLaunch ? 'OBJECTIVE: CARVE NORTH & CLEAR ALL 4 CANYON BOSSES' : 'OBJECTIVE: CLEAR ZONE 1 BOGEYS (5.5+ NM)'
               );
             }
           }, 2200);
@@ -8648,8 +8793,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 true
               );
             }
-            // ZONE 4 (FINAL ZONE) UNLOCK: KC-130F "SKYKING 01" Mid-Air Extraction!
-            if (threat.lvl >= 4 && !sessionUnlocks.skyhook) {
+            // ZONE 4 (FINAL ZONE) UNLOCK: KC-130F "SKYKING 01" Mid-Air Extraction! (Non-corridor theaters only)
+            if (!_isHormuzCorridor && threat.lvl >= 4 && !sessionUnlocks.skyhook) {
               sessionUnlocks.skyhook = true;
               const crossAng = p.heading + 0.45;
               state.skyhook = {
@@ -9040,7 +9185,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             AudioFX.dodgeBonus();
           }
           const _frontierInfo = getClearedAirspaceInfo();
-          const _engageActive = !(state.storyMode && state.storyMode.active) && !state.allBossesCleared;
+          const _corFlight = getActiveCorridor();
+          const _engageActive = !(state.storyMode && state.storyMode.active) && !state.allBossesCleared && !_corFlight;
           const _ecRes = stepArcadeEngageCue(engageCue, {
             x: p.x,
             y: p.y,
@@ -9055,7 +9201,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             AudioFX.engageAlert(_ecRes.urgency);
           }
 
-          const _corFlight = getActiveCorridor();
           const _inCorridorRun = Boolean(_corFlight && !state._hormuzBreakoutUnlocked);
 
           if (_sbRes.overrideControl) {
@@ -9089,11 +9234,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.bank = 0;
             p._moveMult = 0.0;
           } else if (_inCorridorRun) {
-            // ★ HIGH-SPEED STRAIT OF HORMUZ CANYON RUN (Zones 0-3): Always surging North with progressive zone speed!
+            // ★ HIGH-SPEED STRAIT OF HORMUZ CANYON RUN (Zones 0-3): Always surging North with progressive zone speed + boss gate hold!
             p._kbYawHold = 0;
             const _cmMov = p.cardMods || null;
             const abSpd = (_ac.abMult || 1.85) * (1 + (_cmMov ? _cmMov.abSpeedBonus : 0));
-            const altSpdMult = getAltitudeSpeedMultiplier(p.plane, p.superActive);
             let corSteerX = ix;
             let corSteerY = iy;
             let corInvert = false;
@@ -9106,6 +9250,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               corSteerY = (_kbDown ? 1 : 0) - (_kbUp ? 1 : 0);
               corInvert = Boolean(p.superActive && _ac.reversesControls);
             }
+            const _activeBossHoldY = computeHormuzActiveBossHoldY(_corFlight, state.enemies);
             const corStep = stepCorridorForwardFlight({
               corridor: _corFlight,
               x: p.x,
@@ -9117,10 +9262,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               abActive: p.abActive,
               inverted: corInvert,
               zoneSpeedMult: threat.speedMult || 1.0,
-              baseSpeed: speed * altSpdMult,
+              baseSpeed: speed,
               abMult: abSpd,
               abFuelMult: _ac.abFuelMult || 1.0,
               turnMult: (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0)),
+              bossHoldY: _activeBossHoldY,
               dt
             });
             p.heading = corStep.heading;
@@ -9267,7 +9413,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // Seeded Procedural Linear Canyon / Strait Dual-Altitude Physics (Level 2 Hormuz)
         const _activeCor = getActiveCorridor();
-        const _inLaunchSeq = Boolean(state.catShot || (state.launchTimer || 0) > 0);
+        const _inLaunchSeq = Boolean((state.catShot && !state.catShot.fired) || (state.launchTimer || 0) > 0);
         if (_activeCor && state.mode === 'playing' && !_inLaunchSeq) {
           const _dfCor = getDevFlags();
           const _corOpts = {
@@ -9293,7 +9439,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   color: sp % 2 === 0 ? '#fde047' : '#fb923c'
                 });
               }
-              addFloatingText(p.x, p.y - 34, '⚠ CANYON WALL STRIKE!', '#fda4af', 13);
+              addFloatingText(p.x, p.y - 34, cw.inIsland ? '⚠ ISLAND ROCK STRIKE!' : '⚠ CANYON WALL STRIKE!', '#fda4af', 13);
+            } else if (cw.scraping && !_corOpts.godMode && Math.random() < 0.65) {
+              pushParticle({
+                kind: 'spark',
+                x: cw.impactX, y: cw.impactY, plane: 0,
+                vx: (Math.random() - 0.5) * 90, vy: 55 + Math.random() * 75,
+                life: 0.22, maxLife: 0.22, size: 2.4,
+                color: '#fde047'
+              });
             } else if (cw.softPush && _corOpts.godMode && Math.random() < 0.45) {
               // Subtle desert dust/vapor trail during gentle God Mode soft edge pushback
               pushParticle({
@@ -9331,6 +9485,56 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               state._corridorPushBannerCd = Math.max(0, state._corridorPushBannerCd - dt);
             }
           }
+
+          // Hard Deck Radar-Masking (+35% Trench Bonus) vs. Angels 20 Rim-Radar SAM Locks!
+          if (!state.hormuzTactics) state.hormuzTactics = createHormuzTacticsState();
+          stepHormuzAltitudeTactics(state.hormuzTactics, {
+            corridor: _activeCor,
+            player: p,
+            dt,
+            enemyBullets: state.enemyBullets,
+            onLockStart: () => {
+              AudioFX.dodgeBonus();
+              addFloatingText(p.x, p.y - 38, '⚠ SAM RADAR LOCK • DIVE TO HARD DECK!', '#fda4af', 11);
+            },
+            onSamLaunch: (rad) => {
+              AudioFX.armed();
+              spawnRing(rad.x, rad.y, '#f43f5e', 10, 90, 1);
+              addFloatingText(p.x, p.y - 42, '🚀 SA-6 SAM LAUNCHED!', '#fb7185', 12);
+            },
+            onMaskBreak: () => {
+              AudioFX.dodgeBonus();
+              addFloatingText(p.x, p.y - 34, '✓ RADAR MASKED • LOCK BROKEN!', '#6ee7b7', 12);
+            }
+          });
+          if (state.hormuzTactics.trenchBonusActive && !p.abActive && (p.abFuel || 0) < 100) {
+            p.abFuel = Math.min(100, (p.abFuel || 0) + dt * 6.5);
+          }
+
+          // Unskippable Distance-Gated & Kill-Triggered Hormuz Zone Boss Milestones (1 -> 2 -> 3 -> 4)
+          if (!state.allBossesCleared && !(state.storyMode && state.storyMode.active)) {
+            const msBoss = checkHormuzBossMilestone({
+              corridor: _activeCor,
+              player: p,
+              zoneKills: state.zoneKills,
+              bossSpawnedStages: state.bossSpawnedStages,
+              bossDefeatedStages: state.bossDefeatedStages,
+              hasActiveBoss: state.enemies.some(en => en.type === 'boss' && en.hp > 0),
+              stageBossKillsMap: {
+                1: STAGE_BOSSES_HORMUZ[1].killsNeeded,
+                2: STAGE_BOSSES_HORMUZ[2].killsNeeded,
+                3: STAGE_BOSSES_HORMUZ[3].killsNeeded,
+                4: STAGE_BOSSES_HORMUZ[4].killsNeeded
+              }
+            });
+            if (msBoss && msBoss.stageLvl) {
+              const zoneKey = [null, null, 'missiles', null, 'superState'][msBoss.stageLvl];
+              if (zoneKey) checkSessionUnlocks(msBoss.stageLvl, zoneKey);
+              state.bossSpawnedStages[msBoss.stageLvl] = true;
+              spawnStageBoss(msBoss.stageLvl);
+            }
+          }
+
           // Recycle non-boss enemies left far behind to the south during the one-way trench run!
           if (!state._hormuzBreakoutUnlocked && state.enemies && state.enemies.length > 0) {
             const cullSouthY = p.y + Math.max(H * 0.95, 780);
@@ -9629,8 +9833,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               showBanner('☕ "PERMISSION TO BUZZ THE TOWER" — HIT AFTERBURNER PAST HOME! ☕', 'border-amber-400 text-amber-200');
             }
           }
-          // Pass by the home point while on Afterburner to trigger the coffee-spill cutscene!
-          if (p.abActive && Math.hypot(p.x, p.y) < 195 && state.trapGrace <= 0) {
+          // Pass by the home carrier (or Zone 4 USS Nimitz on Hormuz) while on Afterburner to trigger the coffee-spill cutscene!
+          const _buzzAnchor = state.hormuzVictoryCarrier || { x: 0, y: 0 };
+          if (p.abActive && Math.hypot(p.x - _buzzAnchor.x, p.y - _buzzAnchor.y) < 210 && state.trapGrace <= 0) {
             startTowerBuzzCutscene();
             return;
           }
@@ -9845,7 +10050,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         for (let i = state.enemies.length - 1; i >= 0; i--) {
           const e = state.enemies[i];
           if (e.hp <= 0) { swapRemove(state.enemies, i); continue; }
-          const eTimeScale = getPlaneTimeScale(e.plane, p);
+          const eTimeScale = getPlaneTimeScale(e.plane, p, ALTITUDE_CONFIG, !!e.dualPlaneTarget);
           const eDt = dt * eTimeScale;
           e.hitFlash = Math.max(0, e.hitFlash - dt);
           e.phaseTimer += eDt;
@@ -10701,6 +10906,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const by = e.y - Math.sin(e.angle) * (e.r * 0.95);
               pushParticle({ x: bx, y: by, plane: 0, vx: (Math.random()-0.5)*10, vy: (Math.random()-0.5)*10, life: 0.55, maxLife: 0.55, size: 4.5, color: 'rgba(224,242,254,0.4)' });
             }
+          } else if (_activeCor && !state._hormuzBreakoutUnlocked && stepHormuzCanyonEnemyAI(e, _activeCor, p, eDt)) {
+            // Handled cleanly inside the Strait of Hormuz canyon channel
           } else {
             // Realistic Top Gun dogfight maneuvers instead of bee-lining straight at your nose!
             const toPlayer = Math.atan2(dy, dx);
@@ -11226,6 +11433,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               hit = true; break;
             }
           }
+          if (!hit && _activeCor) {
+            const prRes = resolveHormuzPropHit(_activeCor, {
+              hitX: b.x,
+              hitY: b.y,
+              hitRadius: (b.r || 8) + 8,
+              dmg: b.dmg,
+              plane: b.plane,
+              hitsAllPlanes: !!b.hitsAllPlanes
+            });
+            if (prRes && prRes.hit) {
+              handleHormuzPropHitFx(prRes);
+              hit = true;
+            }
+          }
           if (!hit && !b.airOnly && state.discoveries && state.discoveries.length) {
             for (let di = state.discoveries.length - 1; di >= 0; di--) {
               const d = state.discoveries[di];
@@ -11266,6 +11487,18 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
           const b = state.enemyBullets[i];
           const bDt = getPlaneDelta(dt, b.plane, p);
+          if (b.homing && b.plane === p.plane && !p.superActive && bDt > 0) {
+            const curSpd = Math.hypot(b.vx, b.vy) || 320;
+            const curAng = Math.atan2(b.vy, b.vx);
+            const tgtAng = Math.atan2(p.y - b.y, p.x - b.x);
+            let aDiff = tgtAng - curAng;
+            while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+            while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+            const maxT = (b.turnRate || 1.35) * bDt;
+            const nextAng = curAng + Math.max(-maxT, Math.min(maxT, aDiff));
+            b.vx = Math.cos(nextAng) * curSpd;
+            b.vy = Math.sin(nextAng) * curSpd;
+          }
           const _ewSlow = (_hasEwJam && ((b.x - p.x) * (b.x - p.x) + (b.y - p.y) * (b.y - p.y)) < 57600) ? 0.72 : 1.0;
           b.life -= bDt; b.x += b.vx * bDt * _ewSlow; b.y += b.vy * bDt * _ewSlow;
           if (b.life <= 0) { swapRemove(state.enemyBullets, i); continue; }
@@ -11284,7 +11517,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               break;
             }
             if (eDistSq < er * er) {
-              const bDmg = threat.lvl <= 1 ? 7 : (threat.lvl === 2 ? 9 : (threat.lvl === 3 ? 11 : 12));
+              const bDmg = b.dmg || (threat.lvl <= 1 ? 7 : (threat.lvl === 2 ? 9 : (threat.lvl === 3 ? 11 : 12)));
               damagePlayer(bDmg);
               swapRemove(state.enemyBullets, i);
             }
@@ -11293,7 +11526,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // Update Pickups (capped + squared-distance cull; off-altitude pickup timers slow with their plane)
         while (state.pickups.length > ENGINE_CFG.maxPickups) swapRemove(state.pickups, 0);
-        const magnetR = (130 + p.weapons.sweep * 34 + (p.superActive ? 150 : 0)) * (1 + profile.upgrades.salvageRig * 0.25) * (_ptMov.magnetMult || 1) * (hasRelicOpt('salvage_vortex') ? 2.10 : 1.0);
+        const _canyonMagnetMult = (_activeCor && !state._hormuzBreakoutUnlocked) ? 2.65 : 1.0;
+        const _hormuzLootBonus = (_activeCor && state.hormuzTactics && state.hormuzTactics.trenchBonusActive) ? (state.hormuzTactics.lootMult || 1.35) : 1.0;
+        const magnetR = (130 + p.weapons.sweep * 34 + (p.superActive ? 150 : 0)) * (1 + profile.upgrades.salvageRig * 0.25) * (_ptMov.magnetMult || 1) * (hasRelicOpt('salvage_vortex') ? 2.10 : 1.0) * _canyonMagnetMult;
         const magnetRSq = magnetR * magnetR;
         for (let i = state.pickups.length - 1; i >= 0; i--) {
           const g = state.pickups[i];
@@ -11303,7 +11538,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const distSq = dx * dx + dy * dy;
           if (distSq >= magnetRSq) continue;
           const dist = Math.sqrt(distSq) || 1;
-          const pull = 440 + (magnetR - dist) * 2.2;
+          const pull = (_canyonMagnetMult > 1 ? 680 : 440) + (magnetR - dist) * 2.2;
           g.x += (dx / dist) * pull * dt; g.y += (dy / dist) * pull * dt;
           if (dist < 28) {
             if (g.kind === 'emblem') {
@@ -11313,8 +11548,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               addFloatingText(p.x, p.y - 24, 'TOMCAT EMBLEM ★ +BURN!', '#fde047', 11);
               AudioFX.coinLoot(true); checkSuperArmed();
             } else if (g.kind === 'credit') {
-              state.cargo.credits += g.val;
-              addFloatingText(p.x, p.y - 22, `+${g.val} CR`, '#fde047', 10);
+              const crVal = Math.round(g.val * _hormuzLootBonus);
+              state.cargo.credits += crVal;
+              addFloatingText(p.x, p.y - 22, `+${crVal} CR`, '#fde047', 10);
               AudioFX.coinLoot(false);
             } else if (g.kind === 'intel') {
               state.cargo.intel += g.val;
@@ -11340,7 +11576,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 }
               }
             } else {
-              gainXP(g.val);
+              gainXP(Math.round(g.val * _hormuzLootBonus));
               if (hasRelicOpt('salvage_vortex')) {
                 fireRelicHomingBolt(p.x, p.y, p.plane, 45, '#fbbf24', 580, 0);
               }
@@ -11600,11 +11836,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
           if (state.allBossesCleared) {
-            setHudText(zbp, state.buzzPhase === 'buggedOut' ? '★ BOGEYS BUGGED OUT!' : (_soloBossHud ? '★ STRAIT CLEARED!' : '☕ BUZZ TOWER ON BURNER!'));
+            setHudText(zbp, state.buzzPhase === 'buggedOut' ? '★ BOGEYS BUGGED OUT!' : (_soloBossHud ? '☕ BUZZ USS NIMITZ ON BURNER!' : '☕ BUZZ TOWER ON BURNER!'));
             setHudClass(zbp, 'text-amber-300 font-arcade animate-pulse');
           } else if (_soloBossHud) {
             const pctStr = `${Math.round((threat.progress || 0) * 100)}%`;
-            const modeTag = state._hormuzBreakoutUnlocked ? '360° BASIN' : `${(threat.speedMult || 1).toFixed(2)}× MACH`;
+            const _ht = state.hormuzTactics || null;
+            const tacTag = (_ht && _ht.samLockProgress > 0.20)
+              ? `⚠ SAM LOCK ${Math.round(_ht.samLockProgress * 100)}%`
+              : (_ht && _ht.radarMasked ? '✓ MASKED +35%' : (state._hormuzBreakoutUnlocked ? '360° BASIN' : `${(threat.speedMult || 1).toFixed(2)}× MACH`));
             if (threat.lvl === 0) {
               setHudText(zbp, `HORMUZ RUN [${clearedTot}/4] • LAUNCH NORTH`);
               setHudClass(zbp, 'text-emerald-300 font-arcade');
@@ -11613,15 +11852,18 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const zDone = !!(state.bossDefeatedStages[threat.lvl] || state.surfaceBossDefeatedStages[threat.lvl]);
               const zAct = !!state.bossSpawnedStages[threat.lvl] && !zDone;
               const k = state.zoneKills[threat.lvl] || 0;
-              if (zDone) {
-                setHudText(zbp, `✓ Z${threat.lvl} CLEAR (${clearedTot}/4) • ${modeTag} • ${pctStr}`);
+              if (_ht && _ht.samLockProgress > 0.35) {
+                setHudText(zbp, `${tacTag} • DIVE HARD DECK! (${clearedTot}/4)`);
+                setHudClass(zbp, 'text-rose-400 font-arcade animate-pulse');
+              } else if (zDone) {
+                setHudText(zbp, `✓ Z${threat.lvl} CLEAR (${clearedTot}/4) • ${tacTag} • ${pctStr}`);
                 setHudClass(zbp, 'text-emerald-300 font-arcade');
               } else if (zAct) {
-                setHudText(zbp, `⚠ Z${threat.lvl} BOSS: ${bCfg.shortName} (${clearedTot}/4) • ${modeTag}`);
+                setHudText(zbp, `⚠ Z${threat.lvl} BOSS: ${bCfg.shortName} (${clearedTot}/4) • ${tacTag}`);
                 setHudClass(zbp, 'text-rose-400 font-arcade');
               } else {
-                setHudText(zbp, `Z${threat.lvl} BOSS: ${k}/${bCfg.killsNeeded} (${clearedTot}/4) • ${modeTag}`);
-                setHudClass(zbp, state._hormuzBreakoutUnlocked ? 'text-rose-300 font-arcade' : 'text-sky-300 font-arcade');
+                setHudText(zbp, `Z${threat.lvl} BOSS: ${k}/${bCfg.killsNeeded} (${clearedTot}/4) • ${tacTag}`);
+                setHudClass(zbp, _ht && _ht.radarMasked ? 'text-emerald-300 font-arcade' : (state._hormuzBreakoutUnlocked ? 'text-rose-300 font-arcade' : 'text-sky-300 font-arcade'));
               }
             }
           } else if (threat.lvl === 0) {
@@ -12627,6 +12869,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               nearWall: !!state._corridorNearWall,
               speedMult: (threat && threat.speedMult) || 1.0,
               inBreakoutBasin: !!(state && state._hormuzBreakoutUnlocked),
+              trenchBonusActive: !!(state.hormuzTactics && state.hormuzTactics.trenchBonusActive),
+              tactics: state.hormuzTactics || null,
+              playerX: p.x,
+              playerY: p.y,
+              activeHoldY: computeHormuzActiveBossHoldY(cor, state.enemies),
               oilRigImg: SPRITES.hormuzOilRig,
               radarImg: SPRITES.hormuzRadar
             });
@@ -13087,10 +13334,34 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         }
 
-        // GOLDEN TOWER BUZZ FLIGHT TRACE & AFTERBURNER SLAM ZONE (active once all 8 theater bosses are cleared!)
+        // GOLDEN TOWER BUZZ FLIGHT TRACE & AFTERBURNER SLAM ZONE (active once all theater bosses are cleared!)
         if (state.mode === 'playing' && state.allBossesCleared) {
           const _hasNextDemoAc = isDemoModeActive(profileStore) && Boolean(grantNextDemoAircraft(profileStore.ownedAircraft, AIRCRAFT).unlockedAircraft);
-          drawTowerBuzzWorldGuide(ctx, p, state.time, getActiveGlyphs().abKeycap, _hasNextDemoAc);
+          if (state.hormuzVictoryCarrier) {
+            const vc = state.hormuzVictoryCarrier;
+            // Render USS Nimitz (CVN-68) steamed into the Zone 4 Gulf of Oman Breakout Basin!
+            ctx.save();
+            ctx.translate(vc.x, vc.y);
+            if (spriteReady('carrier')) {
+              const im = (state.isNightOps && spriteReady('carrierNight')) ? SPRITES.carrierNight : SPRITES.carrier;
+              const ch = 375;
+              const cw = ch * (im.naturalWidth / im.naturalHeight);
+              ctx.drawImage(im, -cw / 2, -ch / 2, cw, ch);
+            }
+            ctx.font = '900 11px Orbitron, sans-serif';
+            ctx.textAlign = 'center';
+            fillOutlinedText('★ USS NIMITZ CVN-68 • BUZZ TOWER ON BURNER! ★', 0, -206, '#fde047', '#000000', 3.6);
+            drawTowerBuzzWorldGuide(
+              ctx,
+              { x: p.x - vc.x, y: p.y - vc.y, abActive: p.abActive },
+              state.time,
+              getActiveGlyphs().abKeycap,
+              _hasNextDemoAc
+            );
+            ctx.restore();
+          } else {
+            drawTowerBuzzWorldGuide(ctx, p, state.time, getActiveGlyphs().abKeycap, _hasNextDemoAc);
+          }
         }
 
         // SH-3H SEA KING "PLANE GUARD" VERTREP STATION (Launches off deck on Zone 2 unlock!)
@@ -13557,6 +13828,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
           const b = state.enemyBullets[i];
           if (b.plane !== planeIdx || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
+          if (b.ordnanceKind && drawHormuzOrdnance(ctx, b, state.time)) continue;
           ctx.fillStyle = b.color;
           ctx.beginPath(); ctx.arc(b.x, b.y, b.r * scale * _bBeatScale, 0, Math.PI * 2); ctx.fill();
         }
@@ -13564,7 +13836,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.beginPath();
         for (let i = 0, n = state.enemyBullets.length; i < n; i++) {
           const b = state.enemyBullets[i];
-          if (b.plane !== planeIdx || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
+          if (b.ordnanceKind || b.plane !== planeIdx || Math.abs(b.x - camX) > cullX || Math.abs(b.y - camY) > cullY) continue;
           const cr = b.r * scale * _bBeatScale * 0.48;
           ctx.moveTo(b.x + cr, b.y);
           ctx.arc(b.x, b.y, cr, 0, Math.PI * 2);
@@ -13955,19 +14227,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function drawCarrierHomeBeacon(distNM) {
         if (state.mode !== 'playing') return;
-        if (getActiveCorridor()) {
+        const _corBeacon = getActiveCorridor();
+        if (_corBeacon && !(state.allBossesCleared && state.hormuzVictoryCarrier)) {
           homeBeaconPos.active = false;
           return;
         }
         const p = state.player;
-        const screenX = W * 0.5 - state.camX;
-        const screenY = H * 0.5 - state.camY;
+        const anchorX = (state.allBossesCleared && state.hormuzVictoryCarrier) ? state.hormuzVictoryCarrier.x : 0;
+        const anchorY = (state.allBossesCleared && state.hormuzVictoryCarrier) ? state.hormuzVictoryCarrier.y : 0;
+        const effDistNM = (state.allBossesCleared && state.hormuzVictoryCarrier)
+          ? (Math.hypot(p.x - anchorX, p.y - anchorY) / 140)
+          : distNM;
+        const screenX = W * 0.5 + (anchorX - state.camX);
+        const screenY = H * 0.5 + (anchorY - state.camY);
         homeBeaconPos.active = false;
         // Only draw edge compass arrow when home base is off-screen
         if (screenX > 70 && screenX < W - 70 && screenY > 70 && screenY < H - 70) return;
 
         // Compute bearing strictly from player position (no camera-lag jitter!)
-        const ang = Math.atan2(-p.y, -p.x);
+        const ang = Math.atan2(anchorY - p.y, anchorX - p.x);
         const cosA = Math.cos(ang), sinA = Math.sin(ang);
         const halfW = Math.max(80, W * 0.5 - 52);
         const halfH = Math.max(80, H * 0.5 - 88);
@@ -13998,11 +14276,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText('☕', 0, 1);
           ctx.font = '900 9px Orbitron, sans-serif'; ctx.textBaseline = 'alphabetic';
-          ctx.fillStyle = '#fde047'; ctx.fillText(`${distNM.toFixed(1)} NM`, 0, 34);
-          ctx.fillStyle = '#fbbf24'; ctx.fillText('BUZZ TOWER!', 0, -26);
+          ctx.fillStyle = '#fde047'; ctx.fillText(`${effDistNM.toFixed(1)} NM`, 0, 34);
+          ctx.fillStyle = '#fbbf24'; ctx.fillText(state.hormuzVictoryCarrier ? 'BUZZ NIMITZ!' : 'BUZZ TOWER!', 0, -26);
         } else {
           ctx.font = '800 9px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fde047';
-          ctx.fillText(`${distNM.toFixed(1)} NM`, 0, 33);
+          ctx.fillText(`${effDistNM.toFixed(1)} NM`, 0, 33);
           ctx.fillStyle = '#4ade80';
           const cm = getCurrentMap(); ctx.fillText((cm.baseType === 'airbase' ? '★' : '⚓') + cm.baseShort, 0, -25);
         }

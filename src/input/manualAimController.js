@@ -91,74 +91,96 @@ export function resolveManualGunTargets({
   let altMismatch = null;
   let altMismatchScore = Infinity;
 
-  const evalCandidate = (e, isTrawler) => {
-    if (!e || e.hp <= 0) return;
-    const er = e.r || (isTrawler ? 42 : 18);
+  const isCircleVisible = (cx, cy, cr) => (
+    cx >= bounds.minX - cr &&
+    cx <= bounds.maxX + cr &&
+    cy >= bounds.minY - cr &&
+    cy <= bounds.maxY + cr
+  );
 
+  const scoreCircle = (cx, cy, cr, planeMatches) => {
     // Strict full-screen visibility gate
-    if (
-      e.x < bounds.minX - er ||
-      e.x > bounds.maxX + er ||
-      e.y < bounds.minY - er ||
-      e.y > bounds.maxY + er
-    ) {
-      return;
+    if (!isCircleVisible(cx, cy, cr)) {
+      return { matchScore: Infinity, mismatchScore: Infinity };
     }
 
     if (directionalOnly) {
       // Pure directional firing lane from the jet along (ux, uy) across the visible screen
-      const ex = e.x - startX;
-      const ey = e.y - startY;
+      const ex = cx - startX;
+      const ey = cy - startY;
       const proj = ex * ux + ey * uy;
-      if (proj <= 0) return;
+      if (proj <= 0) return { matchScore: Infinity, mismatchScore: Infinity };
       const perpSq = Math.max(0, (ex * ex + ey * ey) - proj * proj);
       const coneSpread = proj * 0.115; // ~6.5 deg half-angle directional corridor
-      const corLim = er + corridorPad + coneSpread;
-      if (perpSq > corLim * corLim) return;
+      const corLim = cr + corridorPad + coneSpread;
+      if (perpSq > corLim * corLim) return { matchScore: Infinity, mismatchScore: Infinity };
 
       const laneScore = proj + perpSq * 0.008;
-      if (!isTrawler && e.plane !== playerPlane) {
-        if (laneScore < altMismatchScore) {
-          altMismatchScore = laneScore;
-          altMismatch = e;
-        }
-        return;
-      }
-      scored.push({ target: e, score: laneScore });
-      return;
+      return planeMatches
+        ? { matchScore: laneScore, mismatchScore: Infinity }
+        : { matchScore: Infinity, mismatchScore: laneScore };
     }
 
-    const pdx = e.x - aimWorldX;
-    const pdy = e.y - aimWorldY;
+    const pdx = cx - aimWorldX;
+    const pdy = cy - aimWorldY;
     const pipDistSq = pdx * pdx + pdy * pdy;
-    const pipLim = er + pipperPad;
+    const pipLim = cr + pipperPad;
 
     // Track opposite-altitude target directly under the pipper for the ALT swap cue
-    if (!isTrawler && e.plane !== playerPlane) {
-      if (pipDistSq <= pipLim * pipLim && pipDistSq < altMismatchScore) {
-        altMismatchScore = pipDistSq;
-        altMismatch = e;
-      }
-      return;
+    if (!planeMatches) {
+      return pipDistSq <= pipLim * pipLim
+        ? { matchScore: Infinity, mismatchScore: pipDistSq }
+        : { matchScore: Infinity, mismatchScore: Infinity };
     }
 
     // Stage 1: Pipper Aperture lock (highest priority)
     if (pipDistSq <= pipLim * pipLim) {
-      scored.push({ target: e, score: pipDistSq });
-      return;
+      return { matchScore: pipDistSq, mismatchScore: Infinity };
     }
 
     // Stage 2: Full-screen Ray-Corridor from muzzle through pipper toward viewport edge
-    const ex = e.x - startX;
-    const ey = e.y - startY;
+    const ex = cx - startX;
+    const ey = cy - startY;
     const proj = ex * ux + ey * uy;
     if (proj > 0) {
       const perpSq = Math.max(0, (ex * ex + ey * ey) - proj * proj);
-      const corLim = er + corridorPad;
+      const corLim = cr + corridorPad;
       if (perpSq <= corLim * corLim) {
         const score = 1e7 + Math.abs(proj - rayLen) * 50 + perpSq;
-        scored.push({ target: e, score });
+        return { matchScore: score, mismatchScore: Infinity };
       }
+    }
+
+    return { matchScore: Infinity, mismatchScore: Infinity };
+  };
+
+  const evalCandidate = (e, isTrawler) => {
+    if (!e || e.hp <= 0) return;
+    const er = e.r || (isTrawler ? 42 : 18);
+    const planeMatches = isTrawler || Boolean(e.dualPlaneTarget) || e.plane === playerPlane;
+
+    const mainRes = scoreCircle(e.x, e.y, er, planeMatches);
+    let bestMatch = mainRes.matchScore;
+    let bestMismatch = mainRes.mismatchScore;
+
+    // Wide Hormuz bosses expose distant weakpoint subsystems (e.g. Silkworm cliff-rim bogies)
+    if (e.isHormuzBoss && e.hzSys && Array.isArray(e.hzSys.subsystems)) {
+      const subs = e.hzSys.subsystems;
+      for (let si = 0; si < subs.length; si++) {
+        const sub = subs[si];
+        if (!sub || !sub.alive || sub.hp <= 0) continue;
+        if (!Number.isFinite(sub.wx) || !Number.isFinite(sub.wy)) continue;
+        const subRes = scoreCircle(sub.wx, sub.wy, sub.r || 42, planeMatches);
+        if (subRes.matchScore < bestMatch) bestMatch = subRes.matchScore;
+        if (subRes.mismatchScore < bestMismatch) bestMismatch = subRes.mismatchScore;
+      }
+    }
+
+    if (bestMatch < Infinity) {
+      scored.push({ target: e, score: bestMatch });
+    } else if (bestMismatch < altMismatchScore) {
+      altMismatchScore = bestMismatch;
+      altMismatch = e;
     }
   };
 

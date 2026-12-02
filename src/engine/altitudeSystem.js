@@ -18,24 +18,26 @@ export const ALTITUDE_CONFIG = {
 
 /**
  * Returns the simulation time scale for an entity on `entityPlane`.
- * Off-altitude entities slow down to `offPlaneTimeScale` unless the player is in Super State.
+ * Off-altitude entities slow down to `offPlaneTimeScale` unless the player is in Super State
+ * or the entity is a `dualPlaneTarget` (such as Hormuz canyon bosses).
  */
-export function getPlaneTimeScale(entityPlane, player, config = ALTITUDE_CONFIG) {
-  if (!player || player.superActive) return config.activePlaneTimeScale;
+export function getPlaneTimeScale(entityPlane, player, config = ALTITUDE_CONFIG, dualPlaneTarget = false) {
+  if (dualPlaneTarget || !player || player.superActive) return config.activePlaneTimeScale;
   return entityPlane === player.plane ? config.activePlaneTimeScale : config.offPlaneTimeScale;
 }
 
 /**
  * Returns the scaled delta time (`dt`) for an entity on `entityPlane`.
  */
-export function getPlaneDelta(dt, entityPlane, player, config = ALTITUDE_CONFIG) {
-  return dt * getPlaneTimeScale(entityPlane, player, config);
+export function getPlaneDelta(dt, entityPlane, player, config = ALTITUDE_CONFIG, dualPlaneTarget = false) {
+  return dt * getPlaneTimeScale(entityPlane, player, config, dualPlaneTarget);
 }
 
 /**
  * Returns true when `entityPlane` is currently slowed down (off-altitude while not in Super State).
  */
-export function isPlaneTimeDilated(entityPlane, player) {
+export function isPlaneTimeDilated(entityPlane, player, dualPlaneTarget = false) {
+  if (dualPlaneTarget) return false;
   return Boolean(player && !player.superActive && entityPlane !== player.plane);
 }
 

@@ -180,6 +180,35 @@ export function getAliveHormuzSubsystems(bossObj) {
   return bossObj.hzSys.subsystems.filter((s) => s.alive && s.hp > 0);
 }
 
+/**
+ * Finds the closest alive Hormuz boss subsystem within `sub.r + maxDist` of `(x, y)`,
+ * applying a slight tiebreak bonus when `sub.prefPlane === preferredPlane`.
+ */
+export function findHormuzSubsystemAt(bossObj, x, y, maxDist = Infinity, preferredPlane = null) {
+  if (!bossObj || !bossObj.hzSys || !Array.isArray(bossObj.hzSys.subsystems)) return null;
+  const subs = bossObj.hzSys.subsystems;
+  const limitPad = Number.isFinite(maxDist) ? maxDist : Infinity;
+  let best = null;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < subs.length; i++) {
+    const sub = subs[i];
+    if (!sub || !sub.alive || sub.hp <= 0) continue;
+    const dist = Math.hypot(x - sub.wx, y - sub.wy);
+    if (!Number.isFinite(dist)) continue;
+    if (dist > (sub.r || 0) + limitPad) continue;
+    const planeBonus = (preferredPlane !== null && preferredPlane !== undefined && sub.prefPlane === preferredPlane)
+      ? 16
+      : 0;
+    const score = dist - planeBonus;
+    if (score < bestScore) {
+      bestScore = score;
+      best = sub;
+    }
+  }
+  return best;
+}
+
 export function syncHormuzSubsystems(bossObj, corridor = null) {
   if (!bossObj || !bossObj.hzSys) return;
   const sys = bossObj.hzSys;
@@ -305,7 +334,7 @@ export function resolveHormuzBossHit(bossObj, {
   return out;
 }
 
-function pushBossBullet(bullets, x, y, vx, vy, plane, color, r = 5.5, dmg = 11) {
+function pushBossBullet(bullets, x, y, vx, vy, plane, color, r = 5.5, dmg = 11, ordnanceKind = null) {
   if (!bullets) return;
   bullets.push({
     x, y, vx, vy,
@@ -314,7 +343,8 @@ function pushBossBullet(bullets, x, y, vx, vy, plane, color, r = 5.5, dmg = 11) 
     dmg,
     color,
     life: 4.5,
-    fromBoss: true
+    fromBoss: true,
+    ordnanceKind
   });
 }
 
@@ -327,6 +357,7 @@ export function stepHormuzBossBehavior(bossObj, {
   dt = 0.016,
   player,
   corridor = null,
+  holdY = null,
   enemies = [],
   enemyBullets = [],
   onSpawnEscort = null,
@@ -369,10 +400,27 @@ export function stepHormuzBossBehavior(bossObj, {
     bossObj.angle = -Math.PI * 0.5;
   } else {
     // Zones 1-3 Trench Run Bosses: pace dynamically AHEAD of the jet moving North!
-    // Clamp north boundary safely short of Zone 4 Breakout Entry so boss never leaves its canyon
-    const maxNorthY = corridor
-      ? (corridor.breakoutEntryY + 460)
-      : (player.y - 320);
+    // Clamp north boundary cleanly inside the boss's own zone (around holdY - 220 when a zone gate exists)
+    const stageLvl = bossObj.bossStageLvl || sys.cfg.stageLvl;
+    const zoneGate = corridor && corridor.zoneBossGates ? corridor.zoneBossGates[stageLvl] : null;
+    const resolvedHoldY = Number.isFinite(holdY)
+      ? holdY
+      : (zoneGate && Number.isFinite(zoneGate.holdY) ? zoneGate.holdY : null);
+
+    let maxNorthY = player.y - 320;
+    if (resolvedHoldY !== null) {
+      maxNorthY = resolvedHoldY - 220;
+    } else if (corridor) {
+      const zb = corridor.zoneBreaks;
+      const totalNorth = Number.isFinite(corridor.endY) ? -corridor.endY : 44000;
+      if (zb && stageLvl === 1 && Number.isFinite(zb.z2StartU)) {
+        maxNorthY = -zb.z2StartU * totalNorth + 460;
+      } else if (zb && stageLvl === 2 && Number.isFinite(zb.z3StartU)) {
+        maxNorthY = -zb.z3StartU * totalNorth + 460;
+      } else if (Number.isFinite(corridor.breakoutEntryY)) {
+        maxNorthY = corridor.breakoutEntryY + 460;
+      }
+    }
     const desiredY = Math.max(maxNorthY, player.y - sys.cfg.leadAheadPx);
     bossObj.y += (desiredY - bossObj.y) * Math.min(1, safeDt * 5.2);
 
@@ -479,7 +527,8 @@ export function stepHormuzBossBehavior(bossObj, {
           targetPlane,
           targetPlane === 0 ? '#fb923c' : '#fde047',
           5.8,
-          10
+          10,
+          'flak'
         );
       }
     }
@@ -540,7 +589,8 @@ export function stepHormuzBossBehavior(bossObj, {
             1, // Angels 20 flak curtain!
             '#38bdf8',
             6.2,
-            11
+            11,
+            'plasma'
           );
         }
       } else {
@@ -557,7 +607,8 @@ export function stepHormuzBossBehavior(bossObj, {
             player.plane === 2 ? 1 : player.plane,
             '#fbbf24',
             6.0,
-            11
+            11,
+            'plasma'
           );
         }
       }
@@ -610,14 +661,15 @@ export function stepHormuzBossBehavior(bossObj, {
           planeBit,
           planeBit === 0 ? '#f97316' : '#f43f5e',
           6.8,
-          12
+          12,
+          'silkworm'
         );
       }
       // Cliff-rim bogies fire angled flak inward at Angels 20 rim-flankers!
       for (const bogie of [westB, eastB]) {
         if (!bogie || !bogie.alive) continue;
         const bAng = Math.atan2(player.y - bogie.wy, player.x - bogie.wx);
-        pushBossBullet(enemyBullets, bogie.wx, bogie.wy, Math.cos(bAng) * 265, Math.sin(bAng) * 265, 1, '#fde047', 5.8, 11);
+        pushBossBullet(enemyBullets, bogie.wx, bogie.wy, Math.cos(bAng) * 265, Math.sin(bAng) * 265, 1, '#fde047', 5.8, 11, 'flak');
       }
     }
   } else if (sys.kind === 'hormuz_leviathan') {
@@ -671,7 +723,8 @@ export function stepHormuzBossBehavior(bossObj, {
             pl,
             pl === 0 ? '#fb923c' : '#f43f5e',
             6.5,
-            12
+            12,
+            'silkworm'
           );
         }
       } else {
@@ -691,7 +744,8 @@ export function stepHormuzBossBehavior(bossObj, {
               pl,
               pl === 0 ? '#fde047' : '#38bdf8',
               5.8,
-              11
+              11,
+              'plasma'
             );
           }
         }
