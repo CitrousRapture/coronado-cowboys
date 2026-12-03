@@ -314,6 +314,12 @@ import {
   stepHormuzCanyonEnemyAI
 } from "../engine/hormuzCombatSystem.js";
 import {
+  COLLISION_PHYSICS_CFG,
+  stepCollisionKnockback,
+  resolveAirframeContact,
+  checkCorridorEnemyWallSlam
+} from "../engine/collisionPhysics.js";
+import {
   FORMATIONS_ENABLED,
   rollFormationPlan,
   attachFormationGroup,
@@ -8509,6 +8515,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }
         }
+        if (state.collisionHitstopTimer > 0) {
+          state.collisionHitstopTimer = Math.max(0, state.collisionHitstopTimer - dt);
+          return;
+        }
         if (_glintStep.inHitstop) {
           return;
         }
@@ -9133,6 +9143,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.bank *= Math.pow(0.04, dt);
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.42 * (_ac.abFuelMult || 1.0));
           }
+          // Damped deflection impulse from small-boss wing clips & wake shoves
+          stepCollisionKnockback(p, dt, COLLISION_PHYSICS_CFG.playerKnockDamping);
           if (state.roeWarnCd > 0) state.roeWarnCd = Math.max(0, state.roeWarnCd - dt);
 
           // ⛽ SPEED-BASED FUEL CONSUMPTION (Paused during ★ Inverted Mode!)
@@ -10700,10 +10712,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               // Boom-and-Zoom: dives in fast, then pulls away on an angled break-turn
               const cycle = e.phaseTimer % 4.5;
               if (cycle < 2.2) {
-                desiredAngle = toPlayer + e.turnSign * 0.18;
+                desiredAngle = toPlayer + _eTurn * 0.18;
                 spd = e.speed * 1.25;
               } else {
-                desiredAngle = toPlayer + e.turnSign * 1.35;
+                desiredAngle = toPlayer + _eTurn * 1.35;
                 spd = e.speed * 1.05;
               }
             }
@@ -10717,6 +10729,31 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
             e.x += Math.cos(e.angle) * spd * eDt;
             e.y += Math.sin(e.angle) * spd * eDt;
+          }
+          if (e.type !== 'boss') {
+            stepCollisionKnockback(e, eDt, COLLISION_PHYSICS_CFG.enemyKnockDamping);
+            if (_activeCor && e._wallSlamArmedTimer > 0) {
+              const _wSlam = checkCorridorEnemyWallSlam(_activeCor, e, isCorridorWaterAt);
+              if (_wSlam && _wSlam.slammed) {
+                damageEnemy(e, _wSlam.damage, true, 'wall_slam');
+                AudioFX.explode(false);
+                state.screenShake = Math.max(state.screenShake || 0, 10);
+                spawnRing(_wSlam.x, _wSlam.y, '#fb923c', 10, 96, e.plane);
+                for (let ws = 0; ws < 12; ws++) {
+                  const wa = Math.random() * Math.PI * 2;
+                  const wspd = 90 + Math.random() * 175;
+                  pushParticle({
+                    kind: 'spark',
+                    x: _wSlam.x, y: _wSlam.y, plane: e.plane,
+                    vx: Math.cos(wa) * wspd, vy: Math.sin(wa) * wspd,
+                    life: 0.32, maxLife: 0.32, size: 3.1,
+                    color: ws % 2 === 0 ? '#fde047' : '#fb923c'
+                  });
+                }
+                addFloatingText(_wSlam.x, _wSlam.y - 28, _wSlam.callout, '#fbbf24', 12);
+                if (e.hp <= 0) continue;
+              }
+            }
           }
           if (e.type !== 'boss' && e.minZoneRadiusPx > 0) {
             enforceEnemyMinZoneBoundary(e, eDt);
@@ -10955,14 +10992,82 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
 
           if (!p.superActive && e.plane === p.plane && dist < e.r + 16) {
-            if (hasRelicOpt('ramming_prow') && e.type !== 'boss') {
-              damageEnemy(e, 240, true, 'relic');
-              spawnExplosion(e.x, e.y, e.plane, '#34d399', 14, false);
-              addFloatingText(e.x, e.y - 26, 'RAMMED 240!', '#34d399', 11);
-            } else {
-              damagePlayer(e.type === 'boss' ? 24 : 16);
+            const _cHit = resolveAirframeContact(p, e, {
+              rammingProw: hasRelicOpt('ramming_prow')
+            });
+            if (_cHit.collided && !_cHit.onCooldown) {
+              if (_cHit.jetwash) {
+                // Giant multi-part stage bosses: zero bounce (fly over freely to strafe turrets), subtle jetwash buffet
+                damagePlayer(_cHit.playerDamage);
+                state.screenShake = Math.max(state.screenShake || 0, _cHit.screenShake);
+                if (Math.random() < 0.45) {
+                  const jAng = p.heading + Math.PI + (Math.random() - 0.5) * 0.55;
+                  const jSpd = 95 + Math.random() * 90;
+                  pushParticle({
+                    x: p.x + (Math.random() - 0.5) * 18,
+                    y: p.y + (Math.random() - 0.5) * 18,
+                    plane: p.plane,
+                    vx: Math.cos(jAng) * jSpd,
+                    vy: Math.sin(jAng) * jSpd,
+                    life: 0.24, maxLife: 0.24, size: 3.4,
+                    color: 'rgba(226, 232, 240, 0.55)'
+                  });
+                }
+              } else {
+                if (_cHit.playerDamage > 0) damagePlayer(_cHit.playerDamage);
+                if (_cHit.enemyDamage > 0) {
+                  const dmgTag = _cHit.kind === 'ramming_prow' ? 'relic' : 'collision';
+                  damageEnemy(e, _cHit.enemyDamage, _cHit.kind === 'ramming_prow' || _cHit.kind === 'burner_check', dmgTag);
+                }
+                if (_cHit.screenShake > 0) {
+                  state.screenShake = Math.max(state.screenShake || 0, _cHit.screenShake);
+                }
+                if (_cHit.hitstopSec > 0) {
+                  state.collisionHitstopTimer = Math.max(state.collisionHitstopTimer || 0, _cHit.hitstopSec);
+                }
+                if (_cHit.kind === 'ramming_prow') {
+                  spawnExplosion(_cHit.impactX, _cHit.impactY, e.plane, '#34d399', 14, false);
+                  AudioFX.explode(false);
+                } else if (_cHit.kind === 'burner_check' || _cHit.kind === 'head_on_bounce') {
+                  AudioFX.ricochet();
+                  AudioFX.hit();
+                } else {
+                  AudioFX.ricochet();
+                }
+                if (_cHit.ringColor) {
+                  spawnRing(_cHit.impactX, _cHit.impactY, _cHit.ringColor, 7, _cHit.weight === 'small_boss' ? 76 : 52, p.plane);
+                }
+                if (hasPixi() && _cHit.weight === 'small_boss') {
+                  pixiVfx.spawnBurst({
+                    kind: 'flash',
+                    x: _cHit.impactX,
+                    y: _cHit.impactY,
+                    plane: p.plane,
+                    color: _cHit.ringColor || '#fde047',
+                    radius: _cHit.kind === 'burner_check' ? 68 : 54,
+                    life: 0.18
+                  });
+                }
+                // Titanium impact sparks spraying out along the contact plane
+                for (let sp = 0; sp < (_cHit.sparkCount || 0); sp++) {
+                  const sa = Math.atan2(_cHit.ny, _cHit.nx) + (Math.random() - 0.5) * 2.4;
+                  const ss = 105 + Math.random() * 190;
+                  pushParticle({
+                    kind: 'spark',
+                    x: _cHit.impactX,
+                    y: _cHit.impactY,
+                    plane: p.plane,
+                    vx: Math.cos(sa) * ss,
+                    vy: Math.sin(sa) * ss,
+                    life: 0.28, maxLife: 0.28, size: 2.7,
+                    color: sp % 3 === 0 ? '#ffffff' : (sp % 2 === 0 ? (_cHit.ringColor || '#fde047') : '#fb923c')
+                  });
+                }
+                if (_cHit.callout) {
+                  addFloatingText(_cHit.impactX, _cHit.impactY - 26, _cHit.callout, _cHit.calloutColor || '#fde047', 11);
+                }
+              }
             }
-            if (e.type !== 'boss') damageEnemy(e, 32);
           }
         }
 
