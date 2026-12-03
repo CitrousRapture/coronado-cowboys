@@ -321,8 +321,10 @@ import {
 } from "../engine/collisionPhysics.js";
 import {
   FORMATIONS_ENABLED,
+  FORMATION_TUNING,
   rollFormationPlan,
   attachFormationGroup,
+  isFormationLeaderActive,
   stepFormationWingmanSteering
 } from "../engine/formationSystem.js";
 import { UI_ICONS, getRelicIconSvg } from "../data/icons.js";
@@ -10701,7 +10703,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             let spd = e.speed;
 
             const _eTurn = e.turnSign || 1;
-            if (e.maneuver === 'bankingPass') {
+            const _isFormLead = isFormationLeaderActive(e);
+            if (_isFormLead) {
+              // Active squadron lead flies smooth, cohesive sweeping banks so V / Finger-4 / Echelon stays locked!
+              const sweepOffset = dist < 240 ? (_eTurn * 0.55) : (_eTurn * 0.24 + Math.sin(e.phaseTimer * 1.15 + (e.id || 0)) * 0.22);
+              desiredAngle = toPlayer + sweepOffset;
+            } else if (e.maneuver === 'bankingPass') {
               // Sweeps past on a flanking offset, then banks around in a wide graceful arc
               const flankOffset = dist < 210 ? (_eTurn * 1.15) : (_eTurn * 0.42);
               desiredAngle = toPlayer + flankOffset;
@@ -10724,7 +10731,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             let aDiff = desiredAngle - e.angle;
             while (aDiff > Math.PI) aDiff -= Math.PI * 2;
             while (aDiff < -Math.PI) aDiff += Math.PI * 2;
-            const maxTurn = (e.type === 'bomber' ? 1.4 : 2.8) * eDt;
+            const baseMaxTurn = _isFormLead
+              ? FORMATION_TUNING.leaderAirMaxTurnRate
+              : (e.type === 'bomber' ? 1.4 : 2.8);
+            const maxTurn = baseMaxTurn * eDt;
             e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
 
             e.x += Math.cos(e.angle) * spd * eDt;
@@ -15119,6 +15129,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state.mode = 'paused';
           canvas.classList.remove('manual-aim-cursor');
           AudioFX.pauseMusic(true);
+          const storyHubPauseBtn = document.getElementById('pauseStoryHubBtn');
+          if (storyHubPauseBtn) {
+            const inStory = Boolean(state.storyMode && state.storyMode.active);
+            storyHubPauseBtn.classList.toggle('hidden', !inStory);
+          }
           pauseOverlay.classList.remove('hidden'); pauseOverlay.classList.add('flex');
           syncControlSchemeUI(true);
           syncGunControlHudPill(true);
@@ -15132,6 +15147,32 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           simAccum = 0;
           syncGunControlHudPill(true);
           if (typeof syncMobileGunPadUI === 'function') syncMobileGunPadUI();
+        }
+      }
+
+      function exitMissionFromPause(destination = 'menu') {
+        AudioFX.unlock();
+        AudioFX.click();
+        AudioFX.pauseMusic(false);
+        manualAim.clearTriggers();
+        if (typeof releaseGunPadTouch === 'function') releaseGunPadTouch();
+        canvas.classList.remove('manual-aim-cursor');
+        pauseOverlay.classList.add('hidden'); pauseOverlay.classList.remove('flex');
+        menuNavigator.clearFocus();
+        if (state) {
+          state.mode = 'title';
+          state.storyMode = null;
+          state.midMissionDocked = false;
+          state.catShot = null;
+          state.collisionHitstopTimer = 0;
+        }
+        lastTime = null;
+        simAccum = 0;
+        AudioFX.playTrack('menu', false);
+        if (destination === 'story' && typeof openStoryHub === 'function') {
+          openStoryHub();
+        } else {
+          openModeSelect();
         }
       }
 
@@ -15850,7 +15891,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state && state.storyMode && state.storyMode.active) startStoryMissionById(state.storyMode.missionId);
         else startGame();
       });
-      document.getElementById('restartFromPauseBtn').addEventListener('click', startGame);
+      document.getElementById('restartFromPauseBtn').addEventListener('click', () => {
+        AudioFX.pauseMusic(false);
+        if (state && state.storyMode && state.storyMode.active) startStoryMissionById(state.storyMode.missionId);
+        else startGame();
+      });
+      const _pauseStoryBtn = document.getElementById('pauseStoryHubBtn');
+      if (_pauseStoryBtn) _pauseStoryBtn.addEventListener('click', () => exitMissionFromPause('story'));
+      const _pauseMenuBtn = document.getElementById('pauseReturnMenuBtn');
+      if (_pauseMenuBtn) _pauseMenuBtn.addEventListener('click', () => exitMissionFromPause('menu'));
       document.getElementById('launchFromHangarBtn').addEventListener('click', () => {
         if (state && state.midMissionDocked) resumeFromFlightDeck();
         else startGame();
@@ -15955,7 +16004,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // SHARED MODE OVERLAYS & PLAYTEST WALL UI
       // ============================================================
       function hideAllMajorOverlays() {
-        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','pitHubOverlay','pitMintOverlay','pitArenaOverlay','pitPostMatchOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
+        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','pitHubOverlay','pitMintOverlay','pitArenaOverlay','pitPostMatchOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','pauseOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
           const el = document.getElementById(id);
           if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
         });
