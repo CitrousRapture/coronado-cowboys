@@ -35,6 +35,22 @@ export function createSettingsView({
     eco: 'BATTERY SAVER • 1.0× DPR'
   };
 
+  const OPTICS_DESCRIPTIONS = {
+    panavision: 'GOD-RAYS • ANAMORPHIC • 35MM',
+    flir: 'TCS PHOSPHOR • RADAR SWEEP',
+    vhs: 'ANALOG TRACKING • VCR CHROMA',
+    crisp: 'CLEAN CLARITY • NO GRAIN'
+  };
+
+  const OPTICS_LABELS = {
+    panavision: '1986 PANAVISION',
+    flir: 'FLIR GUN-CAM',
+    vhs: '1986 VHS TAPE',
+    crisp: 'CRISP MODERN'
+  };
+
+  const OPTICS_ORDER = ['panavision', 'flir', 'vhs', 'crisp'];
+
   const GAMEPAD_AIM_DESCRIPTIONS = {
     directional: 'DIRECTIONAL CONE • NO PIPPER',
     pipper: 'FULL LCOS PIPPER • STICK CURSOR'
@@ -103,6 +119,26 @@ export function createSettingsView({
       btn.className = `py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer ${
         isAct
           ? 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+          : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
+      }`;
+    });
+
+    const curOptics = OPTICS_ORDER.includes(activeSettings.shaderOptics) ? activeSettings.shaderOptics : 'panavision';
+    const optDesc = document.getElementById('settingsOpticsDesc');
+    if (optDesc) optDesc.textContent = OPTICS_DESCRIPTIONS[curOptics] || OPTICS_DESCRIPTIONS.panavision;
+    const pauseOptTxt = document.getElementById('pauseOpticsStateText');
+    if (pauseOptTxt) pauseOptTxt.textContent = OPTICS_LABELS[curOptics] || OPTICS_LABELS.panavision;
+    document.querySelectorAll('[data-shader-optics]').forEach((btn) => {
+      const oKey = btn.getAttribute('data-shader-optics');
+      const isAct = oKey === curOptics;
+      btn.setAttribute('aria-pressed', String(isAct));
+      btn.className = `py-1.5 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer ${
+        isAct
+          ? (oKey === 'flir'
+              ? 'bg-emerald-500/25 border-emerald-300 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.24)]'
+              : (oKey === 'vhs'
+                  ? 'bg-rose-500/20 border-rose-300 text-rose-200 shadow-[0_0_12px_rgba(244,63,94,0.22)]'
+                  : 'bg-amber-400/20 border-amber-300 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'))
           : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:border-sky-400/60 hover:text-slate-200'
       }`;
     });
@@ -321,6 +357,23 @@ export function createSettingsView({
       });
     });
 
+    document.querySelectorAll('[data-shader-optics]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (audioFX) audioFX.click();
+        const raw = btn.getAttribute('data-shader-optics') || 'panavision';
+        const nextOptics = OPTICS_ORDER.includes(raw) ? raw : 'panavision';
+        persistPartial({ shaderOptics: nextOptics });
+      });
+    });
+
+    const pauseOptBtn = document.getElementById('pauseOpticsToggleBtn');
+    if (pauseOptBtn) {
+      pauseOptBtn.addEventListener('click', () => {
+        if (audioFX) audioFX.click();
+        cycleOpticsMode();
+      });
+    }
+
     document.querySelectorAll('[data-gamepad-aim-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (audioFX) audioFX.click();
@@ -449,6 +502,20 @@ export function createSettingsView({
     }
   }
 
+  function setOpticsMode(mode) {
+    const key = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
+    const next = OPTICS_ORDER.includes(key) ? key : 'panavision';
+    persistPartial({ shaderOptics: next });
+    return next;
+  }
+
+  function cycleOpticsMode() {
+    const cur = OPTICS_ORDER.includes(activeSettings.shaderOptics) ? activeSettings.shaderOptics : 'panavision';
+    const next = OPTICS_ORDER[(OPTICS_ORDER.indexOf(cur) + 1) % OPTICS_ORDER.length];
+    persistPartial({ shaderOptics: next });
+    return next;
+  }
+
   applySettingsToDom(activeSettings);
   bindEvents();
   updateControlsUI();
@@ -456,6 +523,8 @@ export function createSettingsView({
   return {
     open,
     close,
+    setOpticsMode,
+    cycleOpticsMode,
     getSettings: () => ({ ...activeSettings }),
     refresh: () => {
       if (saveService) activeSettings = saveService.loadSettings();

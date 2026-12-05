@@ -38,6 +38,8 @@ export const GRAPHICS_QUALITY_PRESETS = Object.freeze({
   })
 });
 
+export const VALID_SHADER_OPTICS = Object.freeze(['panavision', 'flir', 'vhs', 'crisp']);
+
 export const DEFAULT_SETTINGS = Object.freeze({
   masterVolume: 1.0,
   musicVolume: 0.72,
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keyboardSteerMode: 'cardinal',
   keyboardYawSens: 1.0,
   graphicsQuality: 'high',
+  shaderOptics: 'panavision',
   gamepadAimMode: 'directional',
   gamepadSteerMode: 'cardinal'
 });
@@ -73,6 +76,10 @@ export function normalizeSettings(raw) {
   const graphicsQuality = Object.prototype.hasOwnProperty.call(GRAPHICS_QUALITY_PRESETS, rawQuality)
     ? rawQuality
     : DEFAULT_SETTINGS.graphicsQuality;
+  const rawOptics = typeof src.shaderOptics === 'string' ? src.shaderOptics.trim().toLowerCase() : '';
+  const shaderOptics = VALID_SHADER_OPTICS.includes(rawOptics)
+    ? rawOptics
+    : DEFAULT_SETTINGS.shaderOptics;
   const rawAimMode = typeof src.gamepadAimMode === 'string' ? src.gamepadAimMode.toLowerCase() : '';
   const gamepadAimMode = (rawAimMode === 'pipper' || rawAimMode === 'directional')
     ? rawAimMode
@@ -94,6 +101,7 @@ export function normalizeSettings(raw) {
     keyboardSteerMode,
     keyboardYawSens: Number.isFinite(yawSens) ? Math.max(0.4, Math.min(1.8, yawSens)) : DEFAULT_SETTINGS.keyboardYawSens,
     graphicsQuality,
+    shaderOptics,
     gamepadAimMode,
     gamepadSteerMode
   };

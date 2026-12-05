@@ -3104,6 +3104,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         AudioFX,
         hasPixi,
         pixiVfx,
+        emitShellCasing: (opts) => { if (typeof worldRenderer !== 'undefined' && worldRenderer && worldRenderer.emitShellCasing) worldRenderer.emitShellCasing(opts); },
         pushParticle,
         pushTracer,
         spawnExplosion,
@@ -3197,6 +3198,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         queueInstructorNote,
         updateWeaponsHud: (...a) => updateWeaponsHud(...a),
         updateRelicsHudStrip,
+        onDamageFlash: (intensity) => {
+          if (hasPixi() && typeof pixiVfx.triggerDamageFlash === 'function') pixiVfx.triggerDamageFlash(intensity);
+        },
+        onSplashFlare: (opts) => {
+          if (hasPixi() && typeof pixiVfx.triggerSplashFlare === 'function') pixiVfx.triggerSplashFlare(opts);
+        },
         manualAim,
         canvas,
         upgradeOverlay,
@@ -5002,8 +5009,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               damagePlayer(cw.damage);
               AudioFX.explode(false);
               if (typeof AudioFX.wingCrunch === 'function') AudioFX.wingCrunch(true);
-              if (hasPixi() && typeof pixiVfx.triggerShockwave === 'function') {
-                pixiVfx.triggerShockwave({ worldX: cw.impactX, worldY: cw.impactY, strength: 0.72, maxRadius: 0.34, speed: 1.35 });
+              if (hasPixi()) {
+                if (typeof pixiVfx.triggerShockwave === 'function') {
+                  pixiVfx.triggerShockwave({ worldX: cw.impactX, worldY: cw.impactY, strength: 0.72, maxRadius: 0.34, speed: 1.35 });
+                }
+                if (typeof pixiVfx.triggerDamageFlash === 'function') {
+                  pixiVfx.triggerDamageFlash(0.86);
+                }
               }
               state.screenShake = Math.max(state.screenShake || 0, 16);
               spawnRing(cw.impactX, cw.impactY, '#fb923c', 10, 95, 0);
@@ -8243,6 +8255,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           setMuteIcon(AudioFX.isMuted());
           if (typeof settingsView !== 'undefined' && settingsView) settingsView.refresh();
         }
+        if (e.code === 'F8' && !e.repeat && (state.mode === 'playing' || state.mode === 'paused')) {
+          e.preventDefault();
+          if (typeof settingsView !== 'undefined' && settingsView && typeof settingsView.cycleOpticsMode === 'function') {
+            const nextOpt = settingsView.cycleOpticsMode();
+            const optBannerMap = {
+              panavision: ['OPTICS: 1986 PANAVISION FILM', 'border-amber-400 text-amber-200'],
+              flir: ['OPTICS: AN/AAS-33 FLIR GUN-CAM', 'border-emerald-400 text-emerald-200'],
+              vhs: ['OPTICS: 1986 READY-ROOM VHS TAPE', 'border-rose-400 text-rose-200'],
+              crisp: ['OPTICS: CRISP MODERN CLARITY', 'border-sky-400 text-sky-200']
+            };
+            const [msg, cls] = optBannerMap[nextOpt] || optBannerMap.panavision;
+            AudioFX.click();
+            showBanner(msg, cls);
+          }
+        }
         if (e.code === 'KeyP' || e.code === 'Escape') { if (state.mode === 'playing' || state.mode === 'paused') togglePause(); }
         if (state.mode === 'radiocomm') {
           if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape' || e.code === 'KeyE')) {
@@ -9503,9 +9530,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           hasBackdrop: Boolean(pixiVfx.backdropSprite && pixiVfx.backdropSprite.visible),
           activeShockwaves: pixiVfx.postFxState ? pixiVfx.postFxState.shockwaves.length : 0,
           machWarp: pixiVfx.postFxState ? Number((pixiVfx.postFxState.machWarp || 0).toFixed(3)) : 0,
-          gradeMode: pixiVfx.postFxState ? pixiVfx.postFxState.gradeMode : -1
+          gradeMode: pixiVfx.postFxState ? pixiVfx.postFxState.gradeMode : -1,
+          opticsMode: pixiVfx.postFxState ? pixiVfx.postFxState.opticsMode : 0,
+          gForce: pixiVfx.postFxState ? Number((pixiVfx.postFxState.gForce || 0).toFixed(3)) : 0,
+          altBlend: pixiVfx.postFxState ? Number((pixiVfx.postFxState.altBlend || 0).toFixed(3)) : 0,
+          damageFlash: pixiVfx.postFxState ? Number((pixiVfx.postFxState.damageFlash || 0).toFixed(3)) : 0,
+          splashFlare: pixiVfx.postFxState ? Number((pixiVfx.postFxState.splashFlare || 0).toFixed(3)) : 0
         } : null),
+        setOpticsMode: (mode) => (typeof settingsView !== 'undefined' && settingsView && typeof settingsView.setOpticsMode === 'function' ? settingsView.setOpticsMode(mode) : null),
         triggerShockwave: (opts = {}) => (pixiVfx && typeof pixiVfx.triggerShockwave === 'function' ? pixiVfx.triggerShockwave(opts) : false),
+        triggerSplashFlare: (opts = {}) => (pixiVfx && typeof pixiVfx.triggerSplashFlare === 'function' ? pixiVfx.triggerSplashFlare(opts) : 0),
+        triggerDamageFlash: (intensity = 0.85) => (pixiVfx && typeof pixiVfx.triggerDamageFlash === 'function' ? pixiVfx.triggerDamageFlash(intensity) : 0),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),

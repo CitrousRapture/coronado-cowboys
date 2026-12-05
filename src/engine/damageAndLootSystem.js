@@ -103,6 +103,8 @@ export function createDamageAndLootSystem(deps) {
     queueInstructorNote,
     updateWeaponsHud,
     updateRelicsHudStrip,
+    onDamageFlash,
+    onSplashFlare,
 
     // Input & DOM references
     manualAim,
@@ -344,6 +346,9 @@ export function createDamageAndLootSystem(deps) {
     if (e.type === 'boss') {
       state.bossSlowMoTimer = 0.45;
       state.screenShake = Math.max(state.screenShake, 18);
+    }
+    if (typeof onSplashFlare === 'function' && (e.type === 'boss' || e.isAce || e.elite)) {
+      onSplashFlare({ worldX: e.x, worldY: e.y, intensity: e.type === 'boss' ? 1.0 : 0.72 });
     }
     state.kills++; incrementSessionSplashes();
     const _tbKill = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
@@ -676,6 +681,9 @@ export function createDamageAndLootSystem(deps) {
     const mitigated = Math.max(1, Math.round(amount * (1 - totalMit)));
     p.hp = Math.max(0, p.hp - mitigated);
     p.lastHitTime = state.time || 0;
+    if (typeof onDamageFlash === 'function') {
+      onDamageFlash(Math.min(1.0, 0.55 + mitigated / Math.max(24, p.maxHp * 0.42)));
+    }
     p.invuln = 0.8 + (_ptDef.invulnBonus || 0);
     if (_ptDef.hitDrainsSuper > 0 && !p.superArmed) {
       p.burnCharge = Math.max(0, p.burnCharge - _ptDef.hitDrainsSuper);

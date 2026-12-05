@@ -333,8 +333,8 @@ export function createHangarAndCareerUI(deps = {}) {
       const u = _pSkins[rawU.id] ? { ...rawU, name: _pSkins[rawU.id].name, desc: _pSkins[rawU.id].desc } : rawU;
       const lvl = profile.upgrades[u.id] || 0;
       if (lvl >= u.maxLvl) continue;
-      const crNeed = u.baseCr + lvl * u.stepCr;
-      const prtNeed = u.basePart + lvl * u.stepPart;
+      const crNeed = (u.crCost || 90) * (lvl + 1);
+      const prtNeed = (u.partCost || 1) * (lvl + 1);
       const canBuy = profile.credits >= crNeed && profile.parts >= prtNeed;
       recs.push({
         priority: canBuy ? 2 : 4,

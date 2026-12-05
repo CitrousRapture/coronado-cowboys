@@ -104,6 +104,16 @@ import {
   drawHardDeckDownwash,
   drawMachVaporCone
 } from './oceanAtmosphereVfx.js';
+import {
+  computeCockpitGLoad,
+  createWingtipVortexBuffer,
+  clearWingtipVortexBuffer,
+  updateAndDrawWingtipVortices,
+  createShellCasingPool,
+  spawnShellCasing as pushShellCasing,
+  stepAndDrawShellCasings,
+  drawCockpitEdgeHud
+} from './cockpitFlavorVfx.js';
 import { resolveTheaterGradeMode } from './PixiPostShaders.js';
 import { drawHormuzBossVisuals, drawHormuzOrdnance } from './hormuzBossRenderer.js';
 import { computeHormuzActiveBossHoldY } from '../engine/hormuzCombatSystem.js';
@@ -163,6 +173,29 @@ export function createWorldRenderer(deps) {
     getRuntimeSettings,
     getActiveQualityPreset
   } = deps;
+
+  const wingtipVortices = createWingtipVortexBuffer(24);
+  const shellCasings = createShellCasingPool(40);
+  let _flavorPrevHeading = null;
+  let _flavorTurnRate = 0;
+  let _flavorGLoad = { displayG: 1.0, norm: 0 };
+  let _flavorFrameDt = 0.016;
+  let _flavorFrameId = 0;
+  let _flavorShellsSteppedId = -1;
+
+  function emitShellCasing(opts) {
+    const q = typeof getActiveQualityPreset === 'function' ? getActiveQualityPreset() : null;
+    if (q && q.id === 'eco') return;
+    pushShellCasing(shellCasings, opts);
+  }
+
+  function resetFlavorVfx() {
+    clearWingtipVortexBuffer(wingtipVortices);
+    shellCasings.items.length = 0;
+    _flavorPrevHeading = null;
+    _flavorTurnRate = 0;
+    _flavorGLoad = { displayG: 1.0, norm: 0 };
+  }
 
   const isMobileTouchViewport = deps.isMobileTouchViewport || defaultIsMobileTouchViewport;
   const getSwapCooldownProgress = deps.getSwapCooldownProgress || defaultGetSwapCooldownProgress;
@@ -2093,6 +2126,15 @@ export function createWorldRenderer(deps) {
       ctx.restore();
     }
 
+    const _shouldStepShells = _flavorShellsSteppedId !== _flavorFrameId;
+    if (_shouldStepShells) _flavorShellsSteppedId = _flavorFrameId;
+    stepAndDrawShellCasings(ctx, shellCasings, {
+      dt: _flavorFrameDt,
+      planeIdx,
+      stepPhysics: _shouldStepShells,
+      planeAlpha: alpha
+    });
+
     if (state.mode !== 'csar' && !p.superActive && Math.round(p.visualPlane) === planeIdx) drawPlayerFormationWorld();
   }
 
@@ -2185,6 +2227,23 @@ export function createWorldRenderer(deps) {
         speedMult: _curMachSpeedMult,
         isNight: state.isNightOps
       });
+    }
+    if (state.mode === 'playing') {
+      const _qPres = typeof getActiveQualityPreset === 'function' ? getActiveQualityPreset() : null;
+      if (!_qPres || _qPres.id !== 'eco') {
+        updateAndDrawWingtipVortices(ctx, wingtipVortices, {
+          x: p.x,
+          y: p.y,
+          angle: p.heading,
+          dt: _flavorFrameDt,
+          gNorm: _flavorGLoad.norm,
+          abActive: Boolean(p.abActive),
+          superActive: Boolean(p.superActive),
+          wingSpan: 22 * sc,
+          planeAlpha: 1,
+          isNight: Boolean(state.isNightOps)
+        });
+      }
     }
     drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, getSelectedAircraftCfg());
     if (state.mode === 'playing') {
@@ -2688,9 +2747,35 @@ export function createWorldRenderer(deps) {
   }
 
   function render(frameDt = 1 / 60) {
+    _flavorFrameId++;
+    _flavorFrameDt = Number.isFinite(frameDt) && frameDt > 0 ? Math.min(0.08, frameDt) : 0.016;
     if (setLastRenderDt) setLastRenderDt(frameDt);
     syncDynamicCameraTransform();
     const state = getState();
+    if (state && state.mode === 'playing' && state.player) {
+      const _fp = state.player;
+      if (_flavorPrevHeading !== null) {
+        let dAng = _fp.heading - _flavorPrevHeading;
+        while (dAng > Math.PI) dAng -= Math.PI * 2;
+        while (dAng < -Math.PI) dAng += Math.PI * 2;
+        const instRate = dAng / Math.max(0.008, _flavorFrameDt);
+        const alpha = 1 - Math.exp(-10 * _flavorFrameDt);
+        _flavorTurnRate += (instRate - _flavorTurnRate) * alpha;
+      }
+      _flavorPrevHeading = _fp.heading;
+      const _corFl = getActiveCorridor();
+      const _thrFl = _corFl ? getCorridorThreatInfo(_corFl, _fp.x, _fp.y) : null;
+      _flavorGLoad = computeCockpitGLoad({
+        turnRateRad: _flavorTurnRate,
+        speedMult: (_thrFl && _thrFl.speedMult) ? _thrFl.speedMult : 1.0,
+        abActive: Boolean(_fp.abActive),
+        superActive: Boolean(_fp.superActive)
+      });
+    } else {
+      _flavorPrevHeading = null;
+      _flavorTurnRate = 0;
+      _flavorGLoad = { displayG: 1.0, norm: 0 };
+    }
     let { W, H, viewW, viewH, camZoom, baseCamZoom, DPR } = getViewport();
     if (!state || state.mode !== 'playing') {
       if (canvas.classList.contains('manual-aim-cursor')) {
@@ -3281,6 +3366,30 @@ export function createWorldRenderer(deps) {
       }
     }
 
+    // Subtle 1986 F-14 Cockpit Edge Avionics HUD (Mach, G-Load, Altitude + FLIR/VHS stamps)
+    if (state.mode === 'playing' && p) {
+      const _rtCfg = typeof getRuntimeSettings === 'function' ? getRuntimeSettings() : null;
+      const _qPresHud = typeof getActiveQualityPreset === 'function' ? getActiveQualityPreset() : null;
+      if (!_qPresHud || _qPresHud.id !== 'eco') {
+        const _hudCor = getActiveCorridor();
+        const _hudThr = _hudCor ? getCorridorThreatInfo(_hudCor, p.x, p.y) : null;
+        const _hudSpdMult = (_hudThr && _hudThr.speedMult) ? _hudThr.speedMult : 1.0;
+        const _hudMach = (p.superActive ? 2.15 : (p.abActive ? 1.48 : 0.86)) * _hudSpdMult;
+        drawCockpitEdgeHud(ctx, {
+          W,
+          H,
+          time: state.time,
+          mach: _hudMach,
+          displayG: _flavorGLoad.displayG,
+          altBlend: Math.max(0, Math.min(1, altCam.camAlt || 0)),
+          superActive: Boolean(p.superActive),
+          abActive: Boolean(p.abActive),
+          opticsMode: (_rtCfg && _rtCfg.shaderOptics) || 'panavision',
+          isNight: Boolean(state.isNightOps)
+        });
+      }
+    }
+
     // Floating Virtual Flight Stick visual for mobile/touch play (pure CSS pixels under thumb)
     if (pointer.active && state.mode === 'playing') {
       const dx = pointer.x - pointer.startX;
@@ -3324,6 +3433,7 @@ export function createWorldRenderer(deps) {
     ctx.restore();
 
     if (hasPixi()) {
+      const _rtPost = typeof getRuntimeSettings === 'function' ? getRuntimeSettings() : null;
       const _pfCor = getActiveCorridor();
       const _pfCorThr = (_pfCor && p) ? getCorridorThreatInfo(_pfCor, p.x, p.y) : null;
       const _pfMachSpd = (_pfCorThr && _pfCorThr.speedMult) ? _pfCorThr.speedMult : 1.0;
@@ -3365,7 +3475,11 @@ export function createWorldRenderer(deps) {
           dangerPulse: Math.max(_pfSamLock, _pfNearWall, _pfLowHp),
           superGlow: (p && p.superActive) ? 1.0 : 0.0,
           jetScreenU: _pfJetU,
-          jetScreenV: _pfJetV
+          jetScreenV: _pfJetV,
+          opticsMode: (_rtPost && _rtPost.shaderOptics) || 'panavision',
+          gForce: _flavorGLoad.norm,
+          altBlend: Math.max(0, Math.min(1, altCam.camAlt || 0)),
+          scanlinesEnabled: _rtPost ? (_rtPost.scanlines !== false) : true
         },
         active: state.mode === 'playing' || state.mode === 'catshot' || state.mode === 'csar'
       });
@@ -3383,6 +3497,8 @@ export function createWorldRenderer(deps) {
     drawCarrierHomeBeacon,
     drawBossGuidanceArrow,
     drawTowerBuzzCutscene,
+    emitShellCasing,
+    resetFlavorVfx,
     render
   };
 }

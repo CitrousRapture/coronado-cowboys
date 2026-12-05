@@ -1,11 +1,19 @@
 /**
  * Node-safe GPU Post-Processing Shader & Uniform State for Coronado Cowboys.
  *
- * Implements a single-pass PixiJS v8 GLSL300 screen-space filter providing:
+ * Implements a single-pass PixiJS v8 GLSL300 full-screen filter providing:
  *  - 3 simultaneous aspect-corrected radial lens-refraction shockwaves + caustic rim
- *  - Mach / afterburner radial chromatic aberration + localized exhaust heat shimmer
+ *  - Mach / afterburner radial chromatic aberration, speed-tunnel rays & exhaust heat shimmer
  *  - 1986 Theater cinematic color grading (Indian Ocean, Strait of Hormuz, Night Ops,
- *    Inverted Super Overdrive, Mojave/Nevada Desert) + highlight lift + crimson danger pulse
+ *    Inverted Super Overdrive, Mojave/Nevada Desert, Area 51 S-4 Quantum Aurora)
+ *  - 4 selectable full-screen Optics / Shader Modes:
+ *      0 = 1986 PANAVISION (volumetric god-rays, anamorphic lens streaks, 35mm film grain,
+ *          altitude horizon sheen, high-G canopy tunneling)
+ *      1 = FLIR GUN-CAM (1986 F-14 TCS/LANTIRN phosphor cyan-green visor, CRT scanlines,
+ *          concentric range rings, rotating radar sweep beam)
+ *      2 = 1986 VHS TAPE (analog tracking band, RGB chroma tape bleed, warm VCR grain)
+ *      3 = CRISP MODERN (clean arcade visuals with shockwaves, Mach warp & danger alerts)
+ *  - Event-driven full-screen pulses: hull-damage prismatic static jolt + Boss/Ace anamorphic splash flare
  *
  * IMPORTANT: Never instantiate Pixi `Filter` at module top level so this module remains
  * 100% Node-safe for unit tests and headless tooling.
@@ -29,7 +37,12 @@ export const POST_FX_CFG = Object.freeze({
   superRate: 7.0,
   nightRate: 4.5,
   bloomRate: 5.0,
-  jetUvRate: 14.0
+  jetUvRate: 14.0,
+  gForceAttackRate: 9.0,
+  gForceDecayRate: 4.2,
+  altBlendRate: 5.5,
+  damageDecayRate: 6.2,
+  splashDecayRate: 3.1
 });
 
 export const THEATER_GRADE_MODES = Object.freeze({
@@ -37,7 +50,48 @@ export const THEATER_GRADE_MODES = Object.freeze({
   hormuz: 1,
   night: 2,
   super: 3,
-  desert: 4
+  desert: 4,
+  area51: 5
+});
+
+export const SHADER_OPTICS_MODES = Object.freeze({
+  panavision: 0,
+  flir: 1,
+  vhs: 2,
+  crisp: 3
+});
+
+export const SHADER_OPTICS_LIST = Object.freeze(['panavision', 'flir', 'vhs', 'crisp']);
+
+export const SHADER_OPTICS_META = Object.freeze({
+  panavision: Object.freeze({
+    id: 'panavision',
+    index: 0,
+    shortLabel: '1986 FILM',
+    label: '1986 PANAVISION',
+    desc: 'GOD-RAYS • ANAMORPHIC FLARES • 35MM GRAIN'
+  }),
+  flir: Object.freeze({
+    id: 'flir',
+    index: 1,
+    shortLabel: 'FLIR CAM',
+    label: 'FLIR GUN-CAM',
+    desc: 'TCS PHOSPHOR • RADAR SWEEP • CRT VISOR'
+  }),
+  vhs: Object.freeze({
+    id: 'vhs',
+    index: 2,
+    shortLabel: '1986 VHS',
+    label: '1986 VHS TAPE',
+    desc: 'ANALOG TRACKING • CHROMA BLEED • VCR NOISE'
+  }),
+  crisp: Object.freeze({
+    id: 'crisp',
+    index: 3,
+    shortLabel: 'CRISP',
+    label: 'CRISP MODERN',
+    desc: 'CLEAN CLARITY • SHOCKWAVES & MACH ONLY'
+  })
 });
 
 function clamp(v, lo, hi) {
@@ -59,8 +113,22 @@ function expApproach(cur, target, rate, dt) {
 }
 
 /**
- * Resolves the active shader theater grade mode index (0..4).
- * Priority: Inverted Super (3) > Night Ops (2) > Theater Theme (0, 1, 4).
+ * Resolves a string optics preset ID or numeric index to an integer 0..3.
+ */
+export function resolveShaderOpticsMode(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Math.round(clamp(val, 0, 3));
+  }
+  const key = typeof val === 'string' ? val.trim().toLowerCase() : '';
+  if (Object.prototype.hasOwnProperty.call(SHADER_OPTICS_MODES, key)) {
+    return SHADER_OPTICS_MODES[key];
+  }
+  return SHADER_OPTICS_MODES.panavision;
+}
+
+/**
+ * Resolves the active shader theater grade mode index (0..5).
+ * Priority: Inverted Super (3) > Night Ops (2) > Theater Theme (0, 1, 4, 5).
  */
 export function resolveTheaterGradeMode({ theme, isNight, superActive } = {}) {
   if (superActive) return THEATER_GRADE_MODES.super;
@@ -70,13 +138,14 @@ export function resolveTheaterGradeMode({ theme, isNight, superActive } = {}) {
   if (key === 'hormuz' || key === 'persian_gulf' || key === 'gulf') {
     return THEATER_GRADE_MODES.hormuz;
   }
+  if (key === 'area51' || key === 'groom_lake' || key === 's4') {
+    return THEATER_GRADE_MODES.area51;
+  }
   if (
     key === 'desert' ||
     key === 'miramar' ||
     key === 'chinalake' ||
-    key === 'china_lake' ||
-    key === 'area51' ||
-    key === 'groom_lake'
+    key === 'china_lake'
   ) {
     return THEATER_GRADE_MODES.desert;
   }
@@ -106,9 +175,41 @@ export function createPostFxState() {
     heatHaze: 0,
     jetScreenU: 0.5,
     jetScreenV: 0.5,
+    opticsMode: SHADER_OPTICS_MODES.panavision,
+    gForce: 0,
+    altBlend: 0,
+    scanlinesEnabled: 1,
+    damageFlash: 0,
+    splashFlare: 0,
+    flareU: 0.5,
+    flareV: 0.5,
     shockwaves: [],
     _seq: 0
   };
+}
+
+/**
+ * Triggers a punchy hull-damage / canyon-impact chromatic static flash.
+ */
+export function triggerPostDamageFlash(state, intensity = 0.85) {
+  if (!state) return 0;
+  const val = clamp01(finite(intensity, 0.85));
+  state.damageFlash = Math.max(clamp01(finite(state.damageFlash, 0)), val);
+  return state.damageFlash;
+}
+
+/**
+ * Triggers a horizontal anamorphic cinema lens flare on Ace/Boss splash or enrage.
+ */
+export function triggerPostSplashFlare(state, { u = 0.5, v = 0.5, intensity = 1.0 } = {}) {
+  if (!state) return 0;
+  const val = clamp01(finite(intensity, 1.0));
+  if (val >= clamp01(finite(state.splashFlare, 0)) * 0.7) {
+    state.flareU = clamp01(finite(u, 0.5));
+    state.flareV = clamp01(finite(v, 0.5));
+  }
+  state.splashFlare = Math.max(clamp01(finite(state.splashFlare, 0)), val);
+  return state.splashFlare;
 }
 
 /**
@@ -167,7 +268,7 @@ export function triggerPostShockwave(
 }
 
 /**
- * Advances post-FX smoothing ramps and active shockwave rings by `dt` seconds.
+ * Advances post-FX smoothing ramps, event pulses, and active shockwave rings by `dt` seconds.
  */
 export function stepPostFxState(state, dt, targets = {}) {
   if (!state) return state;
@@ -181,9 +282,16 @@ export function stepPostFxState(state, dt, targets = {}) {
   }
 
   if (Number.isFinite(t.gradeMode)) {
-    state.gradeMode = Math.round(clamp(t.gradeMode, 0, 4));
+    state.gradeMode = Math.round(clamp(t.gradeMode, 0, 5));
   } else if (t.theme !== undefined || t.isNight !== undefined || t.superActive !== undefined) {
     state.gradeMode = resolveTheaterGradeMode(t);
+  }
+
+  if (t.opticsMode !== undefined) {
+    state.opticsMode = resolveShaderOpticsMode(t.opticsMode);
+  }
+  if (t.scanlinesEnabled !== undefined) {
+    state.scanlinesEnabled = t.scanlinesEnabled ? 1 : 0;
   }
 
   const tgtMach = clamp01(finite(t.machWarp, 0));
@@ -222,6 +330,22 @@ export function stepPostFxState(state, dt, targets = {}) {
   state.jetScreenU = expApproach(finite(state.jetScreenU, 0.5), tgtJetU, POST_FX_CFG.jetUvRate, stepDt);
   state.jetScreenV = expApproach(finite(state.jetScreenV, 0.5), tgtJetV, POST_FX_CFG.jetUvRate, stepDt);
 
+  const tgtG = clamp01(finite(t.gForce, 0));
+  const gRate = tgtG > finite(state.gForce, 0) ? POST_FX_CFG.gForceAttackRate : POST_FX_CFG.gForceDecayRate;
+  state.gForce = expApproach(finite(state.gForce, 0), tgtG, gRate, stepDt);
+
+  const tgtAlt = clamp01(finite(t.altBlend, finite(state.altBlend, 0)));
+  state.altBlend = expApproach(finite(state.altBlend, 0), tgtAlt, POST_FX_CFG.altBlendRate, stepDt);
+
+  // Exponential decay for one-shot impact static and anamorphic splash flare pulses
+  if (stepDt > 0) {
+    state.damageFlash = clamp01(finite(state.damageFlash, 0) * Math.exp(-POST_FX_CFG.damageDecayRate * stepDt));
+    if (state.damageFlash < 0.004) state.damageFlash = 0;
+
+    state.splashFlare = clamp01(finite(state.splashFlare, 0) * Math.exp(-POST_FX_CFG.splashDecayRate * stepDt));
+    if (state.splashFlare < 0.004) state.splashFlare = 0;
+  }
+
   if (Array.isArray(state.shockwaves) && state.shockwaves.length > 0) {
     for (let i = state.shockwaves.length - 1; i >= 0; i--) {
       const w = state.shockwaves[i];
@@ -258,7 +382,7 @@ export function packPostFxUniforms(state, out = {}) {
   const uTimeAspect = ensureVec4(dst, 'uTimeAspect');
   uTimeAspect[0] = finite(s.time, 0);
   uTimeAspect[1] = clamp(finite(s.aspect, 1.6), 0.3, 5.0);
-  uTimeAspect[2] = clamp(Math.round(finite(s.gradeMode, 0)), 0, 4);
+  uTimeAspect[2] = clamp(Math.round(finite(s.gradeMode, 0)), 0, 5);
   uTimeAspect[3] = clamp01(finite(s.superGlow, 0));
 
   const uGradeParams = ensureVec4(dst, 'uGradeParams');
@@ -272,6 +396,18 @@ export function packPostFxUniforms(state, out = {}) {
   uWarpParams[1] = clamp01(finite(s.heatHaze, 0));
   uWarpParams[2] = clamp01(finite(s.jetScreenU, 0.5));
   uWarpParams[3] = clamp01(finite(s.jetScreenV, 0.5));
+
+  const uCinemaParams = ensureVec4(dst, 'uCinemaParams');
+  uCinemaParams[0] = resolveShaderOpticsMode(s.opticsMode);
+  uCinemaParams[1] = clamp01(finite(s.gForce, 0));
+  uCinemaParams[2] = clamp01(finite(s.altBlend, 0));
+  uCinemaParams[3] = s.scanlinesEnabled === 0 ? 0 : 1;
+
+  const uEventParams = ensureVec4(dst, 'uEventParams');
+  uEventParams[0] = clamp01(finite(s.damageFlash, 0));
+  uEventParams[1] = clamp01(finite(s.splashFlare, 0));
+  uEventParams[2] = clamp01(finite(s.flareU, 0.5));
+  uEventParams[3] = clamp01(finite(s.flareV, 0.5));
 
   const shocks = Array.isArray(s.shockwaves) ? s.shockwaves : [];
   const keys = ['uShock0', 'uShock1', 'uShock2'];
@@ -295,7 +431,7 @@ export function packPostFxUniforms(state, out = {}) {
 }
 
 /**
- * PixiJS v8 GLSL300 fragment shader compatible with `defaultFilterVert`.
+ * PixiJS v8 GLSL300 full-screen post-processing fragment shader compatible with `defaultFilterVert`.
  */
 export const CORONADO_POST_FRAG = `precision highp float;
 
@@ -309,9 +445,17 @@ uniform vec4 uOutputFrame;
 uniform vec4 uTimeAspect;
 uniform vec4 uGradeParams;
 uniform vec4 uWarpParams;
+uniform vec4 uCinemaParams;
+uniform vec4 uEventParams;
 uniform vec4 uShock0;
 uniform vec4 uShock1;
 uniform vec4 uShock2;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 
 vec3 evalShockwave(vec2 screenUv, vec4 shock, float aspect) {
   float strength = shock.w;
@@ -326,10 +470,12 @@ vec3 evalShockwave(vec2 screenUv, vec4 shock, float aspect) {
   float r = shock.z;
   float ringWidth = mix(0.022, 0.055, clamp(r * 1.4, 0.0, 1.0));
   float diff = d - r;
-  float ring = exp(-pow(diff / ringWidth, 2.0));
-  float crest = exp(-pow((diff - ringWidth * 0.24) / (ringWidth * 0.42), 2.0));
+  float u1 = diff / ringWidth;
+  float ring = exp(-(u1 * u1));
+  float u2 = (diff - ringWidth * 0.24) / (ringWidth * 0.42);
+  float crest = exp(-(u2 * u2));
 
-  float lensShape = ring * (0.72 + 0.55 * clamp(diff / ringWidth, -1.0, 1.0));
+  float lensShape = ring * (0.72 + 0.55 * clamp(u1, -1.0, 1.0));
   vec2 disp = -vec2(dir.x / max(aspect, 0.5), dir.y) * lensShape * strength * 0.028;
   float caustic = (ring * 0.42 + crest * 0.92) * strength;
   return vec3(disp, caustic);
@@ -360,6 +506,20 @@ void main() {
   float heatHaze = uWarpParams.y;
   vec2 jetUv = uWarpParams.zw;
 
+  float opticsMode = floor(uCinemaParams.x + 0.5);
+  float gForce = uCinemaParams.y;
+  float altBlend = uCinemaParams.z;
+  float scanlinesOn = uCinemaParams.w;
+
+  float damageFlash = uEventParams.x;
+  float splashFlare = uEventParams.y;
+  vec2 flareUv = uEventParams.zw;
+
+  bool isPanavision = opticsMode < 0.5;
+  bool isFlir = opticsMode > 0.5 && opticsMode < 1.5;
+  bool isVhs = opticsMode > 1.5 && opticsMode < 2.5;
+  bool isCrisp = opticsMode > 2.5;
+
   vec2 uvScale = max(uOutputFrame.zw * uInputSize.zw, vec2(0.0001));
   vec2 screenUv = vTextureCoord / uvScale;
   vec2 uvMin = vec2(0.0005);
@@ -374,166 +534,316 @@ void main() {
 
   // 2. Localized afterburner exhaust heat shimmer behind jet
   vec2 hazeDisp = vec2(0.0);
+  float jetHazeEnv = 0.0;
   if (heatHaze > 0.01) {
     vec2 jetDelta = screenUv - jetUv;
-    vec2 jetCorr = vec2(jetDelta.x * aspect, jetDelta.y);
-    float jetDist = length(jetCorr);
-    float hazeEnv = exp(-pow(jetDist / 0.145, 2.0)) * smoothstep(0.008, 0.036, jetDist);
-    float rippleX = sin(screenUv.y * 86.0 - time * 26.0 + screenUv.x * 19.0);
-    float rippleY = cos(screenUv.x * 78.0 + time * 22.0 - screenUv.y * 21.0);
-    hazeDisp = vec2(rippleX, rippleY) * hazeEnv * heatHaze * 0.0052;
+    float jetDist = length(vec2(jetDelta.x * aspect, jetDelta.y));
+    float jNorm = jetDist / 0.14;
+    jetHazeEnv = exp(-(jNorm * jNorm)) * smoothstep(0.008, 0.036, jetDist);
+    if (jetHazeEnv > 0.004) {
+      float rippleX = sin(screenUv.y * 86.0 - time * 26.0 + screenUv.x * 19.0);
+      float rippleY = cos(screenUv.x * 78.0 + time * 22.0 - screenUv.y * 21.0);
+      hazeDisp = vec2(rippleX, rippleY) * jetHazeEnv * heatHaze * 0.0052;
+    }
   }
 
-  vec2 warpedUv = screenUv + shockDisp + hazeDisp;
+  // VHS horizontal tracking band wobble or hull-damage micro-tear
+  vec2 glitchDisp = vec2(0.0);
+  float vhsTrackMask = 0.0;
+  if (isVhs) {
+    float trackY = fract(time * 0.17);
+    float distTrack = abs(screenUv.y - trackY);
+    distTrack = min(distTrack, 1.0 - distTrack);
+    vhsTrackMask = smoothstep(0.045, 0.0, distTrack);
+    if (vhsTrackMask > 0.005) {
+      float jitter = (hash12(vec2(floor(screenUv.y * 180.0), floor(time * 24.0))) - 0.5) * 2.0;
+      glitchDisp.x += vhsTrackMask * (sin(screenUv.y * 140.0 + time * 30.0) * 0.0045 + jitter * 0.003);
+    }
+  }
+  if (damageFlash > 0.02) {
+    float rowNoise = hash12(vec2(floor(screenUv.y * 54.0), floor(time * 42.0)));
+    float tear = step(0.76, rowNoise) * (rowNoise - 0.88) * 0.12 * damageFlash;
+    glitchDisp.x += tear;
+  }
+
+  vec2 warpedUv = screenUv + shockDisp + hazeDisp + glitchDisp;
   vec2 baseCoord = clamp(warpedUv * uvScale, uvMin, uvMax);
   vec4 base = texture(uTexture, baseCoord);
 
-  // 3. Mach / afterburner radial chromatic aberration + shockwave prismatic split
+  // 3. Shared radial metrics + Mach / shockwave / VHS / damage chromatic aberration
   vec2 fromCenter = screenUv - vec2(0.5);
   float centerDist = length(fromCenter);
-  float edge = smoothstep(0.14, 0.72, length(fromCenter * vec2(aspect * 0.62, 1.0)));
+  float edgeLen = length(fromCenter * vec2(aspect * 0.63, 1.0));
+  float edge = smoothstep(0.14, 0.72, edgeLen);
   vec2 radialDir = centerDist > 0.0001 ? (fromCenter / centerDist) : vec2(0.0);
 
   float machSplit = machWarp > 0.01 ? (edge * machWarp * 0.0085) : 0.0;
   float shockSplit = shockCaustic * 0.0042;
+  float vhsSplit = isVhs ? (0.0024 + vhsTrackMask * 0.0045) : 0.0;
+  float dmgSplit = damageFlash * 0.0095;
   vec3 col = base.rgb;
 
-  if (machSplit + shockSplit > 0.0003) {
-    vec2 caShift = (radialDir * (machSplit + shockSplit) + shockDisp * 0.25) * uvScale;
+  if (base.a > 0.002 && (machSplit + shockSplit + vhsSplit + dmgSplit > 0.0003)) {
+    vec2 caShift = (radialDir * (machSplit + shockSplit) + vec2(vhsSplit + dmgSplit, 0.0) + shockDisp * 0.25) * uvScale;
     vec2 rCoord = clamp(baseCoord + caShift, uvMin, uvMax);
     vec2 bCoord = clamp(baseCoord - caShift, uvMin, uvMax);
     col.r = texture(uTexture, rCoord).r;
     col.b = texture(uTexture, bCoord).b;
   }
 
-  // Un-premultiply for accurate grading if partially transparent
-  if (base.a > 0.001 && base.a < 0.999) {
-    col /= base.a;
+  // Only perform full weapon color grading on pixels with weapon/FX alpha
+  if (base.a > 0.002) {
+    if (base.a < 0.999) {
+      col /= base.a;
+    }
+
+    if (shockCaustic > 0.002) {
+      vec3 causticTint = mix(vec3(0.68, 0.92, 1.08), vec3(1.12, 0.95, 0.68), clamp(superGlow, 0.0, 1.0));
+      col += causticTint * shockCaustic * 0.28;
+    }
+
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float hiMask = smoothstep(0.55, 1.0, luma);
+    float loMask = 1.0 - smoothstep(0.0, 0.48, luma);
+
+    vec3 graded = col;
+    if (gradeMode < 0.5) {
+      graded = applySCurve(graded, 0.16);
+      graded = applySaturation(graded, 1.11);
+      graded *= mix(vec3(1.0), vec3(0.91, 0.97, 1.11), loMask * 0.78);
+      graded *= mix(vec3(1.0), vec3(1.08, 1.03, 0.94), hiMask * 0.85);
+      graded += vec3(0.06, 0.04, 0.01) * hiMask * bloomLift;
+    } else if (gradeMode < 1.5) {
+      graded = applySCurve(graded, 0.21);
+      graded = applySaturation(graded, 1.15);
+      float reefMask = clamp((graded.g + graded.b) * 0.5 - graded.r * 0.72, 0.0, 1.0);
+      graded *= mix(vec3(1.0), vec3(1.14, 1.02, 0.85), 0.55 + hiMask * 0.45);
+      graded += vec3(-0.02, 0.10, 0.11) * reefMask * 0.65;
+      graded += vec3(0.09, 0.045, 0.01) * hiMask * bloomLift;
+    } else if (gradeMode < 2.5) {
+      graded = applySCurve(graded, 0.18);
+      graded = applySaturation(graded, 1.08);
+      graded *= mix(vec3(1.0), vec3(0.80, 0.87, 1.16), loMask * 0.85);
+      graded *= mix(vec3(1.0), vec3(0.84, 1.09, 1.20), hiMask * 0.90);
+      graded += vec3(0.02, 0.08, 0.11) * hiMask * bloomLift;
+    } else if (gradeMode < 3.5) {
+      graded = applySCurve(graded, 0.22);
+      graded = applySaturation(graded, 1.22);
+      graded *= mix(vec3(1.0), vec3(0.92, 1.06, 1.14), loMask * 0.72);
+      graded *= mix(vec3(1.0), vec3(1.16, 1.07, 0.88), hiMask * 0.92);
+      graded += vec3(0.09, 0.075, 0.03) * hiMask * (bloomLift + 0.18);
+    } else if (gradeMode < 4.5) {
+      graded = applySCurve(graded, 0.19);
+      graded = applySaturation(graded, 1.12);
+      graded *= mix(vec3(1.0), vec3(0.94, 0.96, 1.06), loMask * 0.70);
+      graded *= mix(vec3(1.0), vec3(1.11, 1.03, 0.89), hiMask * 0.88);
+      graded += vec3(0.08, 0.05, 0.015) * hiMask * bloomLift;
+    } else {
+      graded = applySCurve(graded, 0.22);
+      graded = applySaturation(graded, 1.18);
+      graded *= mix(vec3(1.0), vec3(0.86, 0.82, 1.16), loMask * 0.82);
+      graded *= mix(vec3(1.0), vec3(0.88, 1.14, 1.08), hiMask * 0.90);
+      graded += vec3(0.06, 0.09, 0.11) * hiMask * bloomLift;
+    }
+
+    if (nightFactor > 0.01 && gradeMode < 1.5) {
+      vec3 nightTint = graded * mix(vec3(0.84, 0.91, 1.12), vec3(0.88, 1.07, 1.16), hiMask);
+      graded = mix(graded, nightTint, nightFactor * 0.45);
+    }
+
+    if (isFlir) {
+      float flirLuma = dot(graded, vec3(0.28, 0.62, 0.10));
+      vec3 flirCol = mix(vec3(0.08, 0.42, 0.36), vec3(0.58, 1.0, 0.82), smoothstep(0.05, 0.95, flirLuma));
+      graded = mix(graded, flirCol, 0.76);
+    }
+
+    graded += col * hiMask * (bloomLift * 0.22);
+    col = mix(col, graded, gradeStrength);
   }
 
-  // Crisp prismatic caustic highlight along leading shockwave edge
-  if (shockCaustic > 0.002) {
-    vec3 causticTint = mix(vec3(0.68, 0.92, 1.08), vec3(1.12, 0.95, 0.68), clamp(superGlow, 0.0, 1.0));
-    col += causticTint * shockCaustic * 0.28;
-  }
-
-  // 4. Theater 1986 Cinematic Color Grading + Highlight Lift
-  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  float hiMask = smoothstep(0.55, 1.0, luma);
-  float loMask = 1.0 - smoothstep(0.0, 0.48, luma);
-
-  vec3 graded = col;
-  if (gradeMode < 0.5) {
-    // Mode 0: Indian Ocean (golden-hour highlight lift + Pacific cobalt shadows + punchy S-curve)
-    graded = applySCurve(graded, 0.16);
-    graded = applySaturation(graded, 1.11);
-    graded *= mix(vec3(1.0), vec3(0.91, 0.97, 1.11), loMask * 0.78);
-    graded *= mix(vec3(1.0), vec3(1.08, 1.03, 0.94), hiMask * 0.85);
-    graded += vec3(0.06, 0.04, 0.01) * hiMask * bloomLift;
-  } else if (gradeMode < 1.5) {
-    // Mode 1: Strait of Hormuz (sun-baked terracotta/amber warmth + crisp emerald-teal reef)
-    graded = applySCurve(graded, 0.21);
-    graded = applySaturation(graded, 1.15);
-    float reefMask = clamp((graded.g + graded.b) * 0.5 - graded.r * 0.72, 0.0, 1.0);
-    graded *= mix(vec3(1.0), vec3(1.14, 1.02, 0.85), 0.55 + hiMask * 0.45);
-    graded += vec3(-0.02, 0.10, 0.11) * reefMask * 0.65;
-    graded += vec3(0.09, 0.045, 0.01) * hiMask * bloomLift;
-  } else if (gradeMode < 2.5) {
-    // Mode 2: Night Ops (electric-cyan moonlight highlights + deep indigo shadows)
-    graded = applySCurve(graded, 0.18);
-    graded = applySaturation(graded, 1.08);
-    graded *= mix(vec3(1.0), vec3(0.80, 0.87, 1.16), loMask * 0.85);
-    graded *= mix(vec3(1.0), vec3(0.84, 1.09, 1.20), hiMask * 0.90);
-    graded += vec3(0.02, 0.08, 0.11) * hiMask * bloomLift;
-  } else if (gradeMode < 3.5) {
-    // Mode 3: Inverted Super Overdrive (vibrant golden-cyan boost + kinetic edge energy)
-    graded = applySCurve(graded, 0.22);
-    graded = applySaturation(graded, 1.22);
-    graded *= mix(vec3(1.0), vec3(0.92, 1.06, 1.14), loMask * 0.72);
-    graded *= mix(vec3(1.0), vec3(1.16, 1.07, 0.88), hiMask * 0.92);
-    graded += vec3(0.09, 0.075, 0.03) * hiMask * (bloomLift + 0.18);
-  } else {
-    // Mode 4: Desert / China Lake / Miramar / Area 51 (dry tungsten-gold highs + slate shadows)
-    graded = applySCurve(graded, 0.19);
-    graded = applySaturation(graded, 1.12);
-    graded *= mix(vec3(1.0), vec3(0.94, 0.96, 1.06), loMask * 0.70);
-    graded *= mix(vec3(1.0), vec3(1.11, 1.03, 0.89), hiMask * 0.88);
-    graded += vec3(0.08, 0.05, 0.015) * hiMask * bloomLift;
-  }
-
-  // Smooth night overlay blend when nightFactor transitions independently of discrete mode
-  if (nightFactor > 0.01 && gradeMode < 1.5) {
-    vec3 nightTint = graded * mix(vec3(0.84, 0.91, 1.12), vec3(0.88, 1.07, 1.16), hiMask);
-    graded = mix(graded, nightTint, nightFactor * 0.45);
-  }
-
-  // General bright highlight lift (weapon blooms, explosions, afterburner cores)
-  graded += col * hiMask * (bloomLift * 0.22);
-
-  col = mix(col, graded, gradeStrength);
-
-  // 5. Screen-space translucent GPU atmospheric overlay (zero-readback compositing over 2D world canvas)
+  // 5. Screen-space translucent GPU full-screen atmospheric & cinema shader pass
   vec3 fxRgb = vec3(0.0);
   float fxAlpha = 0.0;
 
-  // Bold prismatic shockwave halo & caustic leading crest visible across the full viewport
+  // 5A. Bold prismatic shockwave halo & caustic leading crest
   if (shockCaustic > 0.004) {
     vec3 prism = mix(vec3(0.55, 0.92, 1.0), vec3(1.0, 0.84, 0.42), clamp(superGlow + (gradeMode > 0.5 && gradeMode < 1.5 ? 0.45 : 0.0), 0.0, 1.0));
+    if (isFlir) prism = vec3(0.45, 1.0, 0.78);
     float swA = clamp(shockCaustic * 0.44, 0.0, 0.72);
     fxRgb += prism * swA;
     fxAlpha = max(fxAlpha, swA * 0.85);
   }
 
-  // Localized exhaust heat-shimmer aura pulsing behind the jet
-  if (heatHaze > 0.02) {
-    vec2 jDelta = screenUv - jetUv;
-    vec2 jCorr = vec2(jDelta.x * aspect, jDelta.y);
-    float jDist = length(jCorr);
-    float jEnv = exp(-pow(jDist / 0.13, 2.0)) * smoothstep(0.012, 0.042, jDist);
+  // 5B. Localized exhaust heat-shimmer aura pulsing behind the jet (reuses jetHazeEnv)
+  if (jetHazeEnv > 0.006 && heatHaze > 0.02) {
     float shimmerWave = 0.5 + 0.5 * sin(screenUv.y * 92.0 - time * 28.0 + screenUv.x * 22.0);
-    float hA = jEnv * heatHaze * shimmerWave * 0.22;
+    float hA = jetHazeEnv * heatHaze * shimmerWave * 0.22;
     vec3 hTint = mix(vec3(0.35, 0.85, 1.0), vec3(1.0, 0.62, 0.22), clamp(gradeMode > 0.5 && gradeMode < 1.5 ? 0.65 : 0.25, 0.0, 1.0));
     fxRgb += hTint * hA;
     fxAlpha = max(fxAlpha, hA * 0.7);
   }
 
-  // Subtle 1986 theater cinematic lighting veil (upper-horizon sun warmth / desert gorge glow / night cyan)
-  if (gradeStrength > 0.01) {
-    float topGrad = smoothstep(0.75, 0.0, screenUv.y);
-    float vigEdge = smoothstep(0.32, 0.92, length(fromCenter * vec2(aspect * 0.62, 1.0)));
+  // 5C. 1986 Theater Cinematic Lighting Veil + Altitude Atmosphere
+  float topGrad = smoothstep(0.78, 0.0, screenUv.y);
+  float botGrad = smoothstep(0.68, 1.0, screenUv.y);
+  float vigEdge = smoothstep(0.32, 0.92, edgeLen);
+
+  if (gradeStrength > 0.01 && !isFlir) {
     if (gradeMode < 0.5) {
-      // Indian Ocean golden-hour horizon warmth + deep Pacific edge depth
-      float sunA = topGrad * 0.09 * gradeStrength;
+      float sunA = topGrad * (0.09 + altBlend * 0.04) * gradeStrength;
       fxRgb += vec3(1.0, 0.78, 0.42) * sunA;
       fxAlpha = max(fxAlpha, sunA * 0.55);
-      float vigA = vigEdge * 0.14 * gradeStrength;
-      fxAlpha = max(fxAlpha, vigA);
+      float sprayA = botGrad * (1.0 - altBlend) * 0.075 * gradeStrength;
+      fxRgb += vec3(0.55, 0.86, 1.0) * sprayA;
+      fxAlpha = max(fxAlpha, sprayA * 0.45);
+      fxAlpha = max(fxAlpha, vigEdge * 0.14 * gradeStrength);
     } else if (gradeMode < 1.5) {
-      // Strait of Hormuz sun-baked terracotta rim glow + dramatic gorge vignette
       float heatA = (topGrad * 0.11 + vigEdge * 0.08) * gradeStrength;
       fxRgb += vec3(1.0, 0.56, 0.22) * heatA;
       fxAlpha = max(fxAlpha, heatA * 0.65);
+      float mirageWave = 0.5 + 0.5 * sin(screenUv.x * 34.0 + time * 4.5 + screenUv.y * 42.0);
+      float mirageA = botGrad * (1.0 - altBlend * 0.65) * mirageWave * 0.075 * gradeStrength;
+      fxRgb += vec3(1.0, 0.68, 0.30) * mirageA;
+      fxAlpha = max(fxAlpha, mirageA * 0.5);
       fxAlpha = max(fxAlpha, vigEdge * 0.18 * gradeStrength);
     } else if (gradeMode < 2.5) {
-      // Night Ops crisp cyan moonlight sheen + deep indigo vignette
       float moonA = topGrad * 0.10 * gradeStrength;
       fxRgb += vec3(0.28, 0.78, 1.0) * moonA;
       fxAlpha = max(fxAlpha, vigEdge * 0.24 * gradeStrength);
+    } else if (gradeMode > 4.5) {
+      float auroraWave = 0.5 + 0.5 * sin(screenUv.x * 7.5 + time * 0.9 + sin(screenUv.y * 5.0 - time * 0.5));
+      float auroraA = topGrad * auroraWave * 0.14 * gradeStrength;
+      vec3 auroraCol = mix(vec3(0.18, 0.95, 0.68), vec3(0.68, 0.35, 1.0), 0.5 + 0.5 * sin(screenUv.x * 4.0 - time * 0.6));
+      fxRgb += auroraCol * auroraA;
+      fxAlpha = max(fxAlpha, auroraA * 0.68);
+      fxAlpha = max(fxAlpha, vigEdge * 0.22 * gradeStrength);
+    } else if (gradeMode > 3.5) {
+      float desA = topGrad * 0.10 * gradeStrength;
+      fxRgb += vec3(1.0, 0.72, 0.36) * desA;
+      fxAlpha = max(fxAlpha, desA * 0.55);
+      fxAlpha = max(fxAlpha, vigEdge * 0.15 * gradeStrength);
     }
   }
 
-  // Mach / Afterburner radial speed-tunnel vignette + cyan/gold chromatic edge energy
+  // 5D. Sweeping Volumetric Diagonal Sunbeams / God-Rays (Panavision mode, boosted at Angels 20)
+  if (isPanavision && gradeStrength > 0.05) {
+    float diag = screenUv.x * 0.82 - screenUv.y * 0.58;
+    float s1 = 0.5 + 0.5 * sin(diag * 15.0 - time * 0.24);
+    s1 *= s1; s1 *= s1;
+    float s2 = 0.5 + 0.5 * sin(diag * 25.0 + time * 0.16 + 1.4);
+    float s2sq = s2 * s2;
+    s2 = s2sq * s2sq * s2;
+    float cornerFade = smoothstep(1.05, 0.05, length(screenUv - vec2(0.86, 0.06)));
+    float godRay = (s1 * 0.62 + s2 * 0.38) * cornerFade * (0.58 + altBlend * 0.55);
+    vec3 rayCol = vec3(1.0, 0.84, 0.50);
+    if (gradeMode > 0.5 && gradeMode < 1.5) {
+      rayCol = vec3(1.0, 0.66, 0.30);
+    } else if (gradeMode > 1.5 && gradeMode < 2.5) {
+      rayCol = vec3(0.38, 0.84, 1.0);
+      godRay *= 0.72;
+    } else if (gradeMode > 4.5) {
+      rayCol = vec3(0.45, 0.96, 0.82);
+    }
+    float rayA = godRay * 0.125 * gradeStrength;
+    fxRgb += rayCol * rayA;
+    fxAlpha = max(fxAlpha, rayA * 0.68);
+  }
+
+  // 5E. Anamorphic Horizontal 1986 Cinema Lens Streaks (Splash Flares + Mach / Shockwaves)
+  if (!isCrisp) {
+    float anamBoost = clamp(splashFlare * 1.15 + shockCaustic * 0.26 + machWarp * 0.18, 0.0, 1.4);
+    if (anamBoost > 0.04) {
+      float flareMix = clamp(splashFlare * 1.4, 0.0, 1.0);
+      float streakY = mix(jetUv.y, flareUv.y, flareMix);
+      float streakX = mix(jetUv.x, flareUv.x, flareMix);
+      float vBand = exp(-abs(screenUv.y - streakY) * (isFlir ? 56.0 : 42.0));
+      float hFall = exp(-abs(screenUv.x - streakX) * 2.1);
+      float streakVal = vBand * (0.35 + 0.65 * hFall) * anamBoost;
+      vec3 streakCol = vec3(1.0, 0.82, 0.42);
+      if (gradeMode > 1.5 && gradeMode < 2.5) streakCol = vec3(0.35, 0.90, 1.0);
+      else if (gradeMode > 4.5) streakCol = vec3(0.75, 0.50, 1.0);
+      else if (isFlir) streakCol = vec3(0.55, 1.0, 0.84);
+      float stA = clamp(streakVal * 0.36, 0.0, 0.58);
+      fxRgb += streakCol * stA;
+      fxAlpha = max(fxAlpha, stA * 0.82);
+    }
+  }
+
+  // 5F. FLIR Gun-Cam Phosphor Visor, Scanlines, Range Rings & Rotating Radar Sweep
+  if (isFlir || (isPanavision && gradeMode > 1.5 && gradeMode < 2.5)) {
+    vec2 rCorr = fromCenter * vec2(aspect, 1.0);
+    float rDist = length(rCorr);
+    float rAng = atan(rCorr.y, rCorr.x);
+    float sweepPhase = fract((rAng * 0.15915494) - time * (isFlir ? 0.28 : 0.16));
+    float swLin = smoothstep(0.24, 0.0, sweepPhase);
+    float sweepArm = swLin * swLin;
+
+    if (isFlir) {
+      float flirGlaze = 0.16;
+      fxRgb += vec3(0.06, 0.46, 0.34) * flirGlaze;
+      fxAlpha = max(fxAlpha, flirGlaze);
+
+      float rings = smoothstep(0.005, 0.0, abs(fract(rDist * 4.2) - 0.5)) * smoothstep(0.10, 0.22, rDist) * 0.18;
+      float radarGlow = (sweepArm * 0.16 + rings) * smoothstep(0.06, 0.18, rDist);
+      fxRgb += vec3(0.25, 1.0, 0.72) * radarGlow;
+      fxAlpha = max(fxAlpha, radarGlow * 0.85);
+
+      if (scanlinesOn > 0.5) {
+        float scan = 0.5 + 0.5 * sin(screenUv.y * 520.0);
+        fxAlpha = max(fxAlpha, scan * 0.12);
+      }
+      float crtVig = smoothstep(0.46, 0.96, edgeLen);
+      fxAlpha = max(fxAlpha, crtVig * 0.48);
+    } else {
+      float perimMask = smoothstep(0.32, 0.68, rDist);
+      float cicA = sweepArm * perimMask * 0.085;
+      fxRgb += vec3(0.22, 0.90, 1.0) * cicA;
+      fxAlpha = max(fxAlpha, cicA * 0.65);
+    }
+  }
+
+  // 5G. 1986 VHS Cockpit Tape Optics
+  if (isVhs) {
+    float vhsGrain = (hash12(floor(screenUv * vec2(420.0, 260.0)) + floor(time * 24.0) * 17.3) - 0.5);
+    float tapeStatic = vhsTrackMask * (0.09 + abs(vhsGrain) * 0.16);
+    fxRgb += vec3(0.95, 0.86, 0.72) * (0.042 + tapeStatic);
+    fxAlpha = max(fxAlpha, 0.07 + tapeStatic * 0.65);
+    if (scanlinesOn > 0.5) {
+      float vhsLine = 0.5 + 0.5 * sin(screenUv.y * 340.0 + time * 12.0);
+      fxAlpha = max(fxAlpha, vhsLine * 0.10);
+    }
+    fxAlpha = max(fxAlpha, vigEdge * 0.24);
+  }
+
+  // 5H. Subtle 35mm Kodak Celluloid Film Grain (Panavision mode only)
+  if (isPanavision) {
+    float frameTick = floor(time * 24.0);
+    float grain = hash12(floor(screenUv * vec2(640.0, 360.0)) + frameTick * 13.7) - 0.5;
+    float gAmt = abs(grain) * 0.042;
+    fxRgb += vec3(0.95, 0.92, 0.86) * max(0.0, grain) * 0.045;
+    fxAlpha = max(fxAlpha, gAmt * 0.55);
+  }
+
+  // 5I. High-G Peripheral Canopy Tunneling (GLOC vignette on sharp break-turns)
+  if (gForce > 0.04 && !isCrisp) {
+    float gEdge = smoothstep(0.26, 0.92, edgeLen);
+    fxAlpha = max(fxAlpha, gEdge * gEdge * gForce * 0.34);
+  }
+
+  // 5J. Mach / Afterburner radial speed-tunnel vignette + cyan/gold chromatic edge energy
   if (machWarp > 0.02) {
     float ang = atan(fromCenter.y, fromCenter.x);
-    float rays = pow(0.5 + 0.5 * sin(ang * 28.0 + time * 14.0), 3.0);
+    float rBase = 0.5 + 0.5 * sin(ang * 28.0 + time * 14.0);
+    float rays = rBase * rBase * rBase;
     float streakMask = edge * edge * machWarp;
     float sA = streakMask * (0.14 + rays * 0.22);
     vec3 machCol = mix(vec3(0.22, 0.85, 1.0), vec3(1.0, 0.82, 0.28), rays * 0.5 + superGlow * 0.5);
+    if (isFlir) machCol = vec3(0.35, 1.0, 0.78);
     fxRgb += machCol * sA;
     fxAlpha = max(fxAlpha, clamp(streakMask * 0.24, 0.0, 0.42));
   }
 
-  // Inverted Super State radial overdrive rim glow
+  // 5K. Inverted Super State radial overdrive rim glow
   if (superGlow > 0.01) {
     float rimPulse = 0.78 + 0.22 * sin(time * 9.5);
     vec3 rimCol = mix(vec3(0.18, 0.82, 1.0), vec3(1.0, 0.78, 0.22), 0.5 + 0.5 * sin(time * 3.5 + screenUv.x * 4.0));
@@ -542,16 +852,26 @@ void main() {
     fxAlpha = max(fxAlpha, supA * 0.85);
   }
 
-  // Crimson edge threat pulse (Hormuz SAM locks / wall strikes / low HP)
+  // 5L. Hull-Impact / Wall-Slam Prismatic Interference Static Burst
+  if (damageFlash > 0.01) {
+    float dmgEdge = smoothstep(0.18, 0.88, edgeLen);
+    float staticSpark = hash12(floor(screenUv * vec2(220.0, 120.0)) + floor(time * 48.0) * 9.1);
+    float dA = clamp((dmgEdge * 0.58 + step(0.84, staticSpark) * 0.25) * damageFlash, 0.0, 0.72);
+    vec3 dmgCol = mix(vec3(1.0, 0.22, 0.26), vec3(1.0, 0.78, 0.22), step(0.86, staticSpark));
+    fxRgb = mix(fxRgb, dmgCol * dA, clamp(dA * 1.1, 0.0, 1.0));
+    fxAlpha = max(fxAlpha, dA);
+  }
+
+  // 5M. Crimson edge threat pulse (Hormuz SAM locks / wall proximity / low HP)
   if (dangerPulse > 0.005) {
     float threatBeat = 0.72 + 0.28 * sin(time * 14.0);
-    float threatEdge = smoothstep(0.24, 0.86, length(fromCenter * vec2(aspect * 0.65, 1.0)));
+    float threatEdge = smoothstep(0.24, 0.86, edgeLen);
     float threatMask = clamp(threatEdge * dangerPulse * threatBeat * 0.62, 0.0, 0.74);
     fxRgb = mix(fxRgb, vec3(0.95, 0.14, 0.20) * threatMask, threatMask);
     fxAlpha = max(fxAlpha, threatMask);
   }
 
-  // Combine Pixi weapon/explosion premultiplied color with screen-space GPU atmospheric pass
+  // Combine Pixi weapon/explosion premultiplied color with full-screen GPU shader pass
   col = clamp(col, 0.0, 1.0);
   vec3 basePremul = col * base.a;
   vec3 outRgb = clamp(basePremul + fxRgb * (1.0 - base.a * 0.45), 0.0, 1.0);
@@ -579,6 +899,8 @@ export function createCoronadoPostFilter({ Filter, defaultFilterVert } = {}) {
         uTimeAspect: { value: new Float32Array([0, 1.6, 0, 0]), type: 'vec4<f32>' },
         uGradeParams: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
         uWarpParams: { value: new Float32Array([0, 0, 0.5, 0.5]), type: 'vec4<f32>' },
+        uCinemaParams: { value: new Float32Array([0, 0, 0, 1]), type: 'vec4<f32>' },
+        uEventParams: { value: new Float32Array([0, 0, 0.5, 0.5]), type: 'vec4<f32>' },
         uShock0: { value: new Float32Array([0.5, 0.5, 0, 0]), type: 'vec4<f32>' },
         uShock1: { value: new Float32Array([0.5, 0.5, 0, 0]), type: 'vec4<f32>' },
         uShock2: { value: new Float32Array([0.5, 0.5, 0, 0]), type: 'vec4<f32>' }

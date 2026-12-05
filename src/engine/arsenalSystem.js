@@ -57,6 +57,7 @@ export function createArsenalSystem({
   AudioFX,
   hasPixi,
   pixiVfx,
+  emitShellCasing,
   pushParticle,
   pushTracer,
   spawnExplosion,
@@ -824,8 +825,14 @@ export function createArsenalSystem({
           }
           manualAim.notifyFired();
           AudioFX.vulcan();
+          if (typeof emitShellCasing === 'function') {
+            emitShellCasing({ x: p.x, y: p.y, angle: p.heading, plane: p.plane, jetVx: p.vx || 0, jetVy: p.vy || 0 });
+          }
         } else {
           p.gunBurstCount = (p.gunBurstCount || 0) + 1;
+          if (typeof emitShellCasing === 'function') {
+            emitShellCasing({ x: p.x, y: p.y, angle: p.heading, plane: p.plane, jetVx: p.vx || 0, jetVy: p.vy || 0 });
+          }
           const isTcsCrit = _tb.hasTcsCrit && (p.gunBurstCount % 4 === 0);
           const baseShotDmg = (9.5 + w.vulcan * 3.3) * gunDmgMult * (isTcsCrit ? 2.2 : 1.0);
           const _isAnvil = !!(p.capstones && p.capstones.guns === 'devils_anvil');
@@ -1047,6 +1054,14 @@ export function createArsenalSystem({
                 AudioFX.explode(true);
                 state.screenShake = Math.max(state.screenShake || 0, 18);
                 spawnRing(tgt.x, tgt.y, '#f97316', 24, 240, 0);
+                if (hasPixi()) {
+                  if (typeof pixiVfx.triggerShockwave === 'function') {
+                    pixiVfx.triggerShockwave({ worldX: tgt.x, worldY: tgt.y, strength: 1.15, maxRadius: 0.56, speed: 1.3 });
+                  }
+                  if (typeof pixiVfx.triggerSplashFlare === 'function') {
+                    pixiVfx.triggerSplashFlare({ worldX: tgt.x, worldY: tgt.y, intensity: 0.95 });
+                  }
+                }
                 showBanner(tgt.hzSys.cfg.enrageBanner, 'border-rose-400 text-amber-200');
               }
               if (tgt.hp <= 0) {

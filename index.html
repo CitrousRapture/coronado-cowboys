@@ -1508,6 +1508,10 @@
           <span>GUN CONTROL</span>
           <span id="pauseManualAimStateText" class="text-amber-300">AUTO • STD RANGE</span>
         </button>
+        <button id="pauseOpticsToggleBtn" type="button" class="btn-navy w-full mt-1.5 py-1.5 px-2.5 rounded-lg font-arcade text-[9px] font-black tracking-wider text-sky-200 cursor-pointer flex items-center justify-between">
+          <span>OPTICS SHADER [F8]</span>
+          <span id="pauseOpticsStateText" class="text-amber-300">1986 PANAVISION</span>
+        </button>
       </div>
       <div class="flex flex-col gap-2.5">
         <button id="resumeBtn" class="btn-catapult w-full py-2.5 rounded-xl font-arcade text-sm font-black transition cursor-pointer">
@@ -1764,6 +1768,19 @@
               <button type="button" data-quality-preset="high" class="py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer">HIGH</button>
               <button type="button" data-quality-preset="balanced" class="py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer">BALANCED</button>
               <button type="button" data-quality-preset="eco" class="py-1.5 rounded-md font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer">ECO</button>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-700/60">
+            <div class="flex items-center justify-between font-arcade text-[10px] text-slate-200 mb-1.5">
+              <span>OPTICS SHADER</span>
+              <span id="settingsOpticsDesc" class="text-[8.5px] text-amber-300 font-bold text-right">GOD-RAYS • ANAMORPHIC • 35MM</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Full-screen optics shader mode">
+              <button type="button" data-shader-optics="panavision" class="py-1.5 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer">1986 FILM</button>
+              <button type="button" data-shader-optics="flir" class="py-1.5 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer">FLIR CAM</button>
+              <button type="button" data-shader-optics="vhs" class="py-1.5 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer">1986 VHS</button>
+              <button type="button" data-shader-optics="crisp" class="py-1.5 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer">CRISP</button>
             </div>
           </div>
 

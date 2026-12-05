@@ -19,7 +19,9 @@ import {
   createPostFxState,
   packPostFxUniforms,
   stepPostFxState,
-  triggerPostShockwave
+  triggerPostDamageFlash,
+  triggerPostShockwave,
+  triggerPostSplashFlare
 } from './PixiPostShaders.js';
 
 /**
@@ -346,6 +348,38 @@ export class PixiWeaponRenderer {
       v = (worldY - camY + (shakeY || 0)) / H + 0.5;
     }
     return triggerPostShockwave(this.postFxState, { u, v, strength, maxRadius, speed });
+  }
+
+  /**
+   * Triggers a sharp hull-damage / wall-slam prismatic interference flash.
+   */
+  triggerDamageFlash(intensity = 0.85) {
+    if (!this.postFxState) return 0;
+    return triggerPostDamageFlash(this.postFxState, intensity);
+  }
+
+  /**
+   * Triggers a 1986 horizontal anamorphic cinema lens flare on Ace/Boss splash or enrage.
+   */
+  triggerSplashFlare({ worldX, worldY, screenU, screenV, intensity = 1.0 } = {}) {
+    if (!this.postFxState) return 0;
+    let u = 0.5;
+    let v = 0.5;
+    if (Number.isFinite(screenU) && Number.isFinite(screenV)) {
+      u = screenU;
+      v = screenV;
+    } else if (
+      Number.isFinite(worldX) &&
+      Number.isFinite(worldY) &&
+      this._lastCam &&
+      this._lastCam.W > 0 &&
+      this._lastCam.H > 0
+    ) {
+      const { camX, camY, shakeX, shakeY, W, H } = this._lastCam;
+      u = (worldX - camX + (shakeX || 0)) / W + 0.5;
+      v = (worldY - camY + (shakeY || 0)) / H + 0.5;
+    }
+    return triggerPostSplashFlare(this.postFxState, { u, v, intensity });
   }
 
   /**
