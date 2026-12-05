@@ -89,6 +89,17 @@ export function selectActivePitCard(vault, cardId) {
   return true;
 }
 
+export function cycleActivePitCard(vault, delta = 1) {
+  if (!vault || !Array.isArray(vault.cards) || vault.cards.length === 0) return null;
+  const len = vault.cards.length;
+  const curIdx = vault.cards.findIndex((c) => c.id === vault.activeCardId);
+  const baseIdx = curIdx >= 0 ? curIdx : 0;
+  const nextIdx = (((baseIdx + delta) % len) + len) % len;
+  const nextCard = vault.cards[nextIdx];
+  vault.activeCardId = nextCard.id;
+  return nextCard;
+}
+
 export function toggleFavoritePitCard(vault, cardId) {
   const card = vault && vault.cards && vault.cards.find((c) => c.id === cardId);
   if (!card) return false;

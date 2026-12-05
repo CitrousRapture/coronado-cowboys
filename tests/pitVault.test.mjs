@@ -11,6 +11,8 @@ import {
   PIT_BINDER_CAP,
   createStarterPitVault,
   getActiveDuelCard,
+  selectActivePitCard,
+  cycleActivePitCard,
   addCardToPitVault,
   crushCardInPitVault,
   resolvePinkSlipVictory,
@@ -138,4 +140,27 @@ test('saveService persists and reloads pitVault cleanly', () => {
   const loaded = svc.loadPitVault();
   assert.equal(loaded.cardDust, 777);
   assert.equal(loaded.cards.length, 2);
+});
+
+test('selectActivePitCard and cycleActivePitCard switch and wrap active staked cards cleanly', () => {
+  const vault = createStarterPitVault();
+  const extra = mintCardFromSortieSnapshot({ aircraftId: 'f14', level: 4, weapons: { vulcan: 3 } }, 'VIPER-3');
+  addCardToPitVault(vault, extra, { source: 'mint' });
+  assert.equal(vault.cards.length, 3);
+
+  const [c0, c1, c2] = vault.cards;
+  assert.equal(selectActivePitCard(vault, c0.id), true);
+  assert.equal(getActiveDuelCard(vault).id, c0.id);
+
+  assert.equal(cycleActivePitCard(vault, 1).id, c1.id);
+  assert.equal(cycleActivePitCard(vault, 1).id, c2.id);
+  assert.equal(cycleActivePitCard(vault, 1).id, c0.id);
+  assert.equal(cycleActivePitCard(vault, -1).id, c2.id);
+
+  assert.equal(selectActivePitCard(vault, 'nonexistent_id'), false);
+  assert.equal(getActiveDuelCard(vault).id, c2.id);
+
+  vault.cards = [];
+  vault.activeCardId = null;
+  assert.equal(cycleActivePitCard(vault, 1), null);
 });

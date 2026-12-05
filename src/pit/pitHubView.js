@@ -34,6 +34,7 @@ import {
   normalizePitVault,
   getActiveDuelCard,
   selectActivePitCard,
+  cycleActivePitCard,
   toggleFavoritePitCard,
   addCardToPitVault,
   crushCardInPitVault
@@ -128,14 +129,15 @@ export function renderPitTradingCardHtml(card, {
   ` : '';
 
   const isConfirming = confirmCrushId && confirmCrushId === card.id;
-  const actionsHtml = showActions && !card.isRental ? `
+  const isSelectableCard = Boolean(showActions && !card.isRental);
+  const actionsHtml = isSelectableCard ? `
     <div class="mt-2 pt-2 border-t border-slate-700/60 flex items-center justify-between gap-1.5">
       <button type="button" data-pit-action="select" data-card-id="${escapeHtml(card.id)}" class="flex-1 py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider transition cursor-pointer ${
         isActive
           ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
-          : 'bg-slate-900/90 hover:bg-slate-800 border border-slate-600/80 text-sky-200'
+          : 'bg-slate-900/90 hover:bg-emerald-950/80 hover:border-emerald-400/80 border border-slate-600/80 text-sky-200 hover:text-emerald-200'
       }">
-        ${isActive ? '✓ EQUIPPED' : 'EQUIP DUEL'}
+        ${isActive ? '✓ ACTIVE CARD' : '★ SET ACTIVE'}
       </button>
       <button type="button" data-pit-action="fav" data-card-id="${escapeHtml(card.id)}" title="Favorite Card" class="px-2 py-1.5 rounded-md font-arcade text-[9px] font-black border transition cursor-pointer ${
         card.favorite
@@ -153,7 +155,7 @@ export function renderPitTradingCardHtml(card, {
   ` : '';
 
   return `
-    <div class="pit-card pit-tier-${tier.id} ${finishCls} ${isActive ? 'is-active-pit-card' : ''} ${compact ? 'p-3' : 'p-3.5'} rounded-xl flex flex-col justify-between gap-2 text-left relative select-none">
+    <div ${isSelectableCard ? `data-pit-select-card="${escapeHtml(card.id)}" title="Click to set as active staked card"` : ''} class="pit-card pit-tier-${tier.id} ${finishCls} ${isActive ? 'is-active-pit-card' : ''} ${isSelectableCard ? 'cursor-pointer hover:brightness-110 transition' : ''} ${compact ? 'p-3' : 'p-3.5'} rounded-xl flex flex-col justify-between gap-2 text-left relative select-none">
       <div>
         <div class="flex items-center justify-between gap-1.5 mb-2">
           <span class="font-arcade text-[8px] font-black px-2 py-0.5 rounded tracking-wider whitespace-nowrap" style="background:${tier.badgeBg};border:1px solid ${tier.border};color:${tier.color}">${tier.label}</span>
@@ -221,6 +223,7 @@ export function createPitHubController({
   let lastForgeResult = null;
   let pendingMintSnapshot = null;
   let hasMintedCurrentSnapshot = false;
+  let lastMintedCardId = null;
   let pilotSession = loadStoredPilotSession();
   let syncStatus = pilotSession ? 'synced' : 'local'; // 'local' | 'syncing' | 'synced' | 'offline'
   let syncTimer = null;
@@ -317,8 +320,8 @@ export function createPitHubController({
       const panel = getEl(`pitTabPanel_${tab}`);
       if (btn) {
         btn.className = tab === activeTab
-          ? 'px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-rose-500/25 border border-rose-400 text-rose-100 cursor-pointer transition'
-          : 'px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-slate-900/80 border border-slate-700 text-slate-400 hover:text-white cursor-pointer transition';
+          ? 'px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-rose-500/25 border border-rose-400 text-rose-100 cursor-pointer'
+          : 'px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-slate-900/80 border border-slate-700 text-slate-400 hover:text-white cursor-pointer';
       }
       if (panel) {
         panel.classList.toggle('hidden', tab !== activeTab);
@@ -345,6 +348,14 @@ export function createPitHubController({
     if (activeWrap) {
       activeWrap.innerHTML = renderPitTradingCardHtml(activeCard, { isActive: true, compact: true, showActions: false });
     }
+    const canCycleBinder = vault.cards.length > 1;
+    ['pitBinderPrevCardBtn', 'pitBinderNextCardBtn'].forEach((id) => {
+      const btn = getEl(id);
+      if (!btn) return;
+      btn.disabled = !canCycleBinder;
+      btn.classList.toggle('opacity-40', !canCycleBinder);
+      btn.classList.toggle('cursor-not-allowed', !canCycleBinder);
+    });
 
     let list = vault.cards.slice();
     if (binderFilter === 'fav') list = list.filter((c) => c.favorite);
@@ -405,9 +416,10 @@ export function createPitHubController({
       const tier = getPitTierMeta(r.rarity);
       const crushVal = getCardCrushDust(r.card);
       const stillInBinder = vault.cards.some((c) => c.id === r.card.id);
+      const isForgedActive = vault.activeCardId === r.card.id;
       revealWrap.innerHTML = `
         <div class="rounded-xl p-3.5 bg-slate-950/90 border flex flex-col sm:flex-row items-center gap-4" style="border-color:${tier.border};box-shadow:0 0 24px ${tier.glow}">
-          <div class="w-full sm:w-64 shrink-0">${renderPitTradingCardHtml(r.card, { compact: true, showActions: false })}</div>
+          <div class="w-full sm:w-64 shrink-0">${renderPitTradingCardHtml(r.card, { isActive: isForgedActive, compact: true, showActions: false })}</div>
           <div class="flex-1 text-left">
             <div class="font-arcade text-[10px] font-black tracking-widest mb-1" style="color:${tier.color}">${tier.label} PULL!</div>
             <div class="font-stencil text-2xl text-white leading-tight mb-1">${escapeHtml(r.card.title)}</div>
@@ -415,6 +427,11 @@ export function createPitHubController({
             ${r.storedInBinder
               ? `<div class="flex flex-wrap items-center gap-2">
                   <span class="font-arcade text-[9px] font-bold text-emerald-300 px-2 py-1 rounded bg-emerald-950/80 border border-emerald-500/40">✓ ADDED TO BINDER</span>
+                  ${stillInBinder ? `<button type="button" data-pit-action="select" data-card-id="${escapeHtml(r.card.id)}" class="px-3 py-1 rounded-md font-arcade text-[9px] font-black border transition cursor-pointer ${
+                    isForgedActive
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                      : 'bg-sky-950/90 hover:bg-emerald-950/90 border-sky-400/70 hover:border-emerald-400 text-sky-200 hover:text-emerald-200'
+                  }">${isForgedActive ? '✓ ACTIVE CARD' : '★ SET AS ACTIVE CARD'}</button>` : ''}
                   ${stillInBinder ? `<button type="button" data-pit-action="quick_crush" data-card-id="${escapeHtml(r.card.id)}" class="px-3 py-1 rounded-md font-arcade text-[9px] font-black bg-rose-950/90 hover:bg-rose-900 border border-rose-500/70 text-rose-200 cursor-pointer">CRUSH IMMEDIATELY (+${crushVal} DUST)</button>` : '<span class="font-arcade text-[9px] text-rose-300">CRUSHED INTO DUST</span>'}
                 </div>`
               : `<div class="font-arcade text-[10px] font-bold text-amber-300">BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) • AUTO-CRUSHED FOR +${r.autoDustRefund} DUST!</div>`
@@ -433,8 +450,40 @@ export function createPitHubController({
 
   function renderArenaTab() {
     const activeSlot = getEl('pitArenaStakedCard');
+    const selectEl = getEl('pitArenaCardSelect');
+    const counterEl = getEl('pitArenaCardCounter');
+    const card = getActiveDuelCard(vault);
+    const totalCards = vault.cards.length;
+    const activeIdx = vault.cards.findIndex((c) => c.id === card.id);
+    const canCycle = totalCards > 1;
+
+    if (counterEl) {
+      counterEl.textContent = totalCards > 0
+        ? `${(activeIdx >= 0 ? activeIdx : 0) + 1} / ${totalCards}`
+        : 'LOANER';
+    }
+    ['pitArenaPrevCardBtn', 'pitArenaNextCardBtn'].forEach((id) => {
+      const btn = getEl(id);
+      if (!btn) return;
+      btn.disabled = !canCycle;
+      btn.classList.toggle('opacity-40', !canCycle);
+      btn.classList.toggle('cursor-not-allowed', !canCycle);
+    });
+    if (selectEl) {
+      if (totalCards === 0) {
+        selectEl.innerHTML = '<option value="">CADET LOANER (NO BINDER CARDS)</option>';
+        selectEl.disabled = true;
+      } else {
+        selectEl.disabled = false;
+        selectEl.innerHTML = vault.cards.map((c) => {
+          const t = getPitTierMeta(c.rarity);
+          const star = c.favorite ? '★ ' : '';
+          return `<option value="${escapeHtml(c.id)}">${star}[${escapeHtml(t.shortLabel)}] ${escapeHtml(c.title)} • PWR ${c.powerScore || 100}</option>`;
+        }).join('');
+        selectEl.value = card.id;
+      }
+    }
     if (activeSlot) {
-      const card = getActiveDuelCard(vault);
       activeSlot.innerHTML = renderPitTradingCardHtml(card, { isActive: true, compact: false, showActions: false });
     }
   }
@@ -1109,6 +1158,22 @@ export function createPitHubController({
     renderMintPreview();
   }
 
+  function syncMintRevealEquipBtn() {
+    const btn = getEl('pitMintEquipBtn');
+    if (!btn) return;
+    const stillExists = Boolean(lastMintedCardId && vault.cards.some((c) => c.id === lastMintedCardId));
+    const isActive = stillExists && vault.activeCardId === lastMintedCardId;
+    btn.classList.toggle('hidden', !stillExists);
+    btn.disabled = isActive;
+    if (isActive) {
+      btn.textContent = '✓ ACTIVE STAKED PIT CARD';
+      btn.className = 'w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10.5px] font-black tracking-wider bg-emerald-500/30 border border-emerald-400 text-emerald-100 cursor-default';
+    } else {
+      btn.textContent = '★ SET AS ACTIVE PIT CARD';
+      btn.className = 'w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10.5px] font-black tracking-wider bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/80 text-emerald-200 transition cursor-pointer';
+    }
+  }
+
   function finalizeAndLaunchEpicReveal() {
     if (!pendingMintSnapshot || hasMintedCurrentSnapshot) return;
     if (vault.cards.length >= PIT_BINDER_CAP) {
@@ -1123,6 +1188,7 @@ export function createPitHubController({
       return;
     }
     hasMintedCurrentSnapshot = true;
+    lastMintedCardId = card.id;
     pendingMintSnapshot._mintedCount = getSnapshotMintCount(pendingMintSnapshot) + 1;
     persist();
     renderAll();
@@ -1133,6 +1199,7 @@ export function createPitHubController({
     // Launch Phase 3: Epic Wild 3D Card Reveal + Confetti Vortex + Permanent Minter Stamp Spotlight!
     stopMintAnimations();
     setMintPhaseUi('reveal');
+    syncMintRevealEquipBtn();
     if (audio && audio.cardMint) audio.cardMint();
     if (audio && audio.streakFull) audio.streakFull();
 
@@ -1269,45 +1336,80 @@ export function createPitHubController({
       });
     }
 
+    const stepActiveCard = (delta) => {
+      if (vault.cards.length <= 1) return;
+      const next = cycleActivePitCard(vault, delta);
+      if (!next) return;
+      confirmCrushId = null;
+      persist();
+      if (audio && audio.click) audio.click();
+      renderAll();
+    };
+    getEl('pitBinderPrevCardBtn')?.addEventListener('click', () => stepActiveCard(-1));
+    getEl('pitBinderNextCardBtn')?.addEventListener('click', () => stepActiveCard(1));
+    getEl('pitArenaPrevCardBtn')?.addEventListener('click', () => stepActiveCard(-1));
+    getEl('pitArenaNextCardBtn')?.addEventListener('click', () => stepActiveCard(1));
+    getEl('pitArenaCardSelect')?.addEventListener('change', (ev) => {
+      const cardId = ev.target && ev.target.value;
+      if (!cardId || !selectActivePitCard(vault, cardId)) return;
+      confirmCrushId = null;
+      persist();
+      if (audio && audio.click) audio.click();
+      renderAll();
+    });
+
     const hubOv = getEl('pitHubOverlay');
     if (hubOv) {
       hubOv.addEventListener('click', (ev) => {
         const btn = ev.target.closest('button[data-pit-action]');
-        if (!btn) return;
-        const action = btn.dataset.pitAction;
-        const cardId = btn.dataset.cardId;
-        if (action === 'select') {
-          selectActivePitCard(vault, cardId);
-          confirmCrushId = null;
-          persist();
-          if (audio && audio.click) audio.click();
-          renderAll();
-        } else if (action === 'fav') {
-          toggleFavoritePitCard(vault, cardId);
-          persist();
-          if (audio && audio.click) audio.click();
-          renderBinderTab();
-        } else if (action === 'crush') {
-          if (confirmCrushId !== cardId) {
-            confirmCrushId = cardId;
+        if (btn) {
+          const action = btn.dataset.pitAction;
+          const cardId = btn.dataset.cardId;
+          if (action === 'select') {
+            selectActivePitCard(vault, cardId);
+            confirmCrushId = null;
+            persist();
+            if (audio && audio.click) audio.click();
+            renderAll();
+          } else if (action === 'fav') {
+            toggleFavoritePitCard(vault, cardId);
+            persist();
             if (audio && audio.click) audio.click();
             renderBinderTab();
-          } else {
+          } else if (action === 'crush') {
+            if (confirmCrushId !== cardId) {
+              confirmCrushId = cardId;
+              if (audio && audio.click) audio.click();
+              renderBinderTab();
+            } else {
+              const res = crushCardInPitVault(vault, cardId);
+              confirmCrushId = null;
+              if (res.ok) {
+                persist();
+                if (audio && audio.cardCrush) audio.cardCrush();
+                renderAll();
+              }
+            }
+          } else if (action === 'quick_crush') {
             const res = crushCardInPitVault(vault, cardId);
-            confirmCrushId = null;
             if (res.ok) {
               persist();
               if (audio && audio.cardCrush) audio.cardCrush();
               renderAll();
             }
           }
-        } else if (action === 'quick_crush') {
-          const res = crushCardInPitVault(vault, cardId);
-          if (res.ok) {
-            persist();
-            if (audio && audio.cardCrush) audio.cardCrush();
-            renderAll();
-          }
+          return;
+        }
+        if (ev.target.closest('button, select, input, a')) return;
+        const cardEl = ev.target.closest('[data-pit-select-card]');
+        if (!cardEl) return;
+        const cardId = cardEl.dataset.pitSelectCard;
+        if (!cardId || cardId === vault.activeCardId) return;
+        if (selectActivePitCard(vault, cardId)) {
+          confirmCrushId = null;
+          persist();
+          if (audio && audio.click) audio.click();
+          renderAll();
         }
       });
     }
@@ -1578,7 +1680,10 @@ export function createPitHubController({
             if (audio && audio.cardCrush) audio.cardCrush();
             renderAll();
             if (mintPhase === 'customize') renderMintPreview();
-            else renderMintWalletBar();
+            else {
+              renderMintWalletBar();
+              if (mintPhase === 'reveal') syncMintRevealEquipBtn();
+            }
           }
         }
       });
@@ -1614,6 +1719,18 @@ export function createPitHubController({
     if (mintConfirmBtn) {
       mintConfirmBtn.addEventListener('click', () => {
         finalizeAndLaunchEpicReveal();
+      });
+    }
+
+    const mintEquipBtn = getEl('pitMintEquipBtn');
+    if (mintEquipBtn) {
+      mintEquipBtn.addEventListener('click', () => {
+        if (!lastMintedCardId || !selectActivePitCard(vault, lastMintedCardId)) return;
+        confirmCrushId = null;
+        persist();
+        if (audio && audio.click) audio.click();
+        renderAll();
+        syncMintRevealEquipBtn();
       });
     }
 
