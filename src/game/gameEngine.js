@@ -74,6 +74,7 @@ import {
   applyInflightCardChoice
 } from "../engine/inflightCardsSystem.js";
 import { createPitHubController } from "../pit/pitHubView.js";
+import { getRemintDustCost } from "../pit/mintCeremony.js";
 import {
   SECONDARY_ORDNANCE_CONFIG,
   getAirframeMunitionPlanePolicy,
@@ -8799,10 +8800,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       if (_selArcadeBtn) _selArcadeBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openArcadeTitle(); });
 
       let lastTowerBuzzMintSnapshot = null;
+      function syncMintBuzzButton(snap = lastTowerBuzzMintSnapshot) {
+        const btn = document.getElementById('mintBuzzCardBtn');
+        if (!btn) return;
+        if (!snap) return;
+        const mintedSoFar = Math.max(0, Math.floor(Number(snap._mintedCount) || 0));
+        if (mintedSoFar <= 0) {
+          btn.textContent = '★ MINT BUILD AS TRADING CARD (FREE) ▶';
+        } else {
+          const nextCost = getRemintDustCost(mintedSoFar, snap._baseTierDust || 0);
+          const nextTier = mintedSoFar + 1;
+          btn.textContent = `★ RE-MINT BUILD (${nextCost} DUST • TIER ${nextTier}) ▶`;
+        }
+      }
       const pitHub = createPitHubController({
         saveService,
         audio: AudioFX,
         onCloseToModes: () => openModeSelect(),
+        onMintCountChanged: (snap) => syncMintBuzzButton(snap),
         onLaunchArenaPreview: (stakedCard) => {
           showBanner(`✦ STAKED CARD READY: ${(stakedCard && stakedCard.title) || 'F-14A'} (PHASE 2 1V1 ARENA NEXT!)`, 'border-rose-400 text-rose-200');
         }
@@ -8816,21 +8831,28 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
 
       function openPitMintModal(customSnap = null) {
-        const snap = customSnap || lastTowerBuzzMintSnapshot || {
-          aircraftId: getSelectedAircraftCfg().id,
-          aircraftName: getSelectedAircraftCfg().name,
-          pilotId: getSelectedPilotCfg().id,
-          pilotCallsign: getSelectedPilotCfg().callsign || 'MAVERICK',
-          mapName: getCurrentMap().name,
-          maxHp: (state && state.player && state.player.maxHp) || 165,
-          level: (state && state.player && state.player.level) || 6,
-          score: (state && state.score) || 12400,
-          kills: (state && state.kills) || 148,
-          weapons: (state && state.player && state.player.weapons) || { vulcan: 4, sidewinder: 2, sparrow: 1, flares: 2, sweep: 2 },
-          cardMods: (state && state.player && state.player.cardMods) || { gunDmgBonus: 0.25, gunSplashR: 42 },
-          capstones: (state && state.player && state.player.capstones) || { guns: 'devils_anvil', flight: null, defense: null, munitions: null }
-        };
-        pitHub.openMintModal(snap);
+        if (customSnap) {
+          lastTowerBuzzMintSnapshot = customSnap;
+        }
+        if (!lastTowerBuzzMintSnapshot) {
+          lastTowerBuzzMintSnapshot = {
+            aircraftId: getSelectedAircraftCfg().id,
+            aircraftName: getSelectedAircraftCfg().name,
+            pilotId: getSelectedPilotCfg().id,
+            pilotCallsign: getSelectedPilotCfg().callsign || 'MAVERICK',
+            mapName: getCurrentMap().name,
+            maxHp: (state && state.player && state.player.maxHp) || 165,
+            level: (state && state.player && state.player.level) || 6,
+            score: (state && state.score) || 12400,
+            kills: (state && state.kills) || 148,
+            weapons: (state && state.player && state.player.weapons) || { vulcan: 4, sidewinder: 2, sparrow: 1, flares: 2, sweep: 2 },
+            cardMods: (state && state.player && state.player.cardMods) || { gunDmgBonus: 0.25, gunSplashR: 42 },
+            capstones: (state && state.player && state.player.capstones) || { guns: 'devils_anvil', flight: null, defense: null, munitions: null },
+            _mintedCount: 0
+          };
+        }
+        syncMintBuzzButton(lastTowerBuzzMintSnapshot);
+        pitHub.openMintModal(lastTowerBuzzMintSnapshot);
       }
 
       const _selPitBtn = document.getElementById('selectPitModeBtn');

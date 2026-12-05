@@ -831,12 +831,36 @@
   <!-- TOWER BUZZ: 3-PHASE CARD MINTING CEREMONY MODAL -->
   <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-4 bg-slate-950/90">
     <div class="cockpit-panel deck-modal rounded-2xl max-w-xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/75 my-auto relative overflow-hidden">
-      <div class="text-center mb-3">
+      <div class="text-center mb-2.5">
         <div id="pitMintPhaseBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
           ★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★
         </div>
         <h3 id="pitMintHeadline" class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight">KEEP THE AIR BOSS COFFEE UPRIGHT</h3>
         <p id="pitMintSubtitle" class="text-[11px] text-slate-300 mt-0.5">Hold A/D, Arrow Keys, or Left/Right buttons to balance through the tower shockwaves for a higher Trophy Mint Grade.</p>
+      </div>
+
+      <!-- CARD DUST WALLET & INLINE CARD-TO-DUST CONVERTER BAR -->
+      <div id="pitMintWalletBar" class="rounded-xl bg-slate-950/90 border border-slate-700/80 px-3 py-2 mb-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-arcade text-[9.5px] font-black text-amber-300 tracking-wider tabular-nums">✦ <span id="pitMintDustValue">350</span> DUST</span>
+            <span class="text-slate-600">•</span>
+            <span class="font-arcade text-[9px] font-bold text-slate-300 tracking-wider tabular-nums">BINDER <span id="pitMintBinderCount">2/24</span></span>
+            <span id="pitMintRollCostBadge" class="font-arcade text-[8.5px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/70 text-emerald-200 tracking-wider">1ST MINT • FREE</span>
+          </div>
+          <button id="pitMintCrushToggleBtn" type="button" class="px-2.5 py-1 rounded-lg font-arcade text-[8.5px] font-black tracking-wider bg-slate-900 hover:bg-slate-800 border border-amber-400/55 text-amber-200 transition cursor-pointer whitespace-nowrap">
+            ♻ CONVERT CARDS TO DUST
+          </button>
+        </div>
+
+        <!-- INLINE BINDER CARD-TO-DUST CRUSHER DRAWER -->
+        <div id="pitMintCrushDrawer" class="hidden mt-2.5 pt-2.5 border-t border-slate-700/80">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="font-arcade text-[8.5px] font-black text-amber-300 tracking-wider">SCRAP BINDER CARDS FOR CARD DUST</span>
+            <span id="pitMintCrushFeedback" class="font-arcade text-[8.5px] font-bold text-emerald-300"></span>
+          </div>
+          <div id="pitMintCrushList" class="max-h-40 overflow-y-auto space-y-1.5 pr-1"></div>
+        </div>
       </div>
 
       <!-- PHASE 1: AIR BOSS COFFEE CUP BALANCE MINIGAME (OR SKIP & ROLL) -->
@@ -859,12 +883,17 @@
           </button>
         </div>
 
+        <div id="pitCoffeeDustWarn" class="hidden mb-2 px-3 py-1.5 rounded-lg bg-rose-950/80 border border-rose-400/60 text-rose-200 font-arcade text-[9.5px] text-center"></div>
+
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <button id="pitCoffeeStartBtn" type="button" class="btn-catapult flex-1 py-2.5 px-4 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
             ☕ START BALANCE CHALLENGE (6.5s)
           </button>
           <button id="pitCoffeeSkipRollBtn" type="button" class="btn-navy py-2.5 px-4 rounded-xl font-arcade text-[10px] font-black tracking-wider text-amber-200 border border-amber-400/50 cursor-pointer whitespace-nowrap" title="Skip the minigame and roll with harsher RNG odds">
             🎲 SKIP &amp; ROLL GRADE
+          </button>
+          <button id="pitCoffeeCancelBtn" type="button" class="hidden btn-navy py-2.5 px-3 rounded-xl font-arcade text-[10px] font-bold text-slate-300 border border-slate-600/70 cursor-pointer whitespace-nowrap">
+            ✕ BACK
           </button>
         </div>
         <div id="pitCoffeeSkipHint" class="text-[10px] text-slate-400 text-center mt-1.5">
@@ -938,7 +967,14 @@
           </div>
         </div>
 
-        <div id="pitMintRevealBonusSummary" class="text-[11px] text-amber-200/95 font-arcade text-center mb-3"></div>
+        <div id="pitMintRevealBonusSummary" class="text-[11px] text-amber-200/95 font-arcade text-center mb-2.5"></div>
+
+        <button id="pitMintRemintBtn" type="button" class="w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10.5px] font-black tracking-wider bg-rose-600/85 hover:bg-rose-500 border border-amber-300/80 text-amber-100 shadow-[0_0_16px_rgba(244,63,94,0.35)] transition cursor-pointer">
+          ★ RE-MINT THIS BUILD (120 DUST • TIER 2 HARDER)
+        </button>
+        <div id="pitMintRemintHint" class="text-[10px] text-slate-400 text-center mb-2.5">
+          Each extra mint costs more Card Dust and cranks up Tower Buzz shockwave turbulence.
+        </div>
 
         <div class="flex items-center gap-2">
           <button id="pitMintOpenBinderBtn" type="button" class="btn-catapult flex-1 py-2.5 rounded-xl font-arcade text-[10.5px] font-black tracking-wider cursor-pointer">

@@ -47,12 +47,129 @@ export function getMintGradeMeta(grade = 0) {
 }
 
 /**
+ * Escalating Card Dust cost for minting additional Trophy Cards from the same sortie build.
+ * Roll #0 (first mint after Tower Buzz victory) is FREE (0 Dust).
+ * Subsequent rolls escalate steeply (120 -> 220 -> 360 -> 540 -> 760...) and scale above
+ * the build's max Grade-5 crush value (`baseTierDust * 1.90`) so infinite dust loops are impossible.
+ */
+export function getRemintDustCost(remintCount = 0, baseTierDust = 0) {
+  const n = Math.max(0, Math.floor(Number(remintCount) || 0));
+  if (n <= 0) return 0;
+  const baseEscalation = 120 + (n - 1) * 100 + (n - 1) * Math.max(0, n - 2) * 20;
+  const tierDust = Math.max(0, Number(baseTierDust) || 0);
+  if (tierDust <= 0) return baseEscalation;
+  const antiExploitFloor = Math.ceil((tierDust * (1.95 + (n - 1) * 0.75)) / 10) * 10;
+  return Math.max(baseEscalation, antiExploitFloor);
+}
+
+const GUST_SCHEDULE = Object.freeze([
+  { at: 1.15, dur: 0.55, force: 1.05, dir: 1,  label: 'JET WASH!' },
+  { at: 2.85, dur: 0.62, force: 1.38, dir: -1, label: 'TOWER RATTLE!' },
+  { at: 4.55, dur: 0.72, force: 1.68, dir: 1,  label: 'MACH 1 SHOCKWAVE!' }
+]);
+
+const EXTRA_GUST_LABELS = Object.freeze([
+  'AFTERBURNER SHEAR!',
+  'SONIC WHIPLASH!',
+  'SUPERSONIC CROSSWIND!',
+  'MACH 2 TURBULENCE!',
+  'REDLINE SHOCKWAVE!'
+]);
+
+const DIFFICULTY_TIER_LABELS = Object.freeze([
+  'STANDARD BUZZ',
+  'TIER 2 • AFTERSHOCKS',
+  'TIER 3 • MACH 1.5 SHEAR',
+  'TIER 4 • CAT-5 JET WASH',
+  'TIER 5+ • REDLINE OVERDRIVE'
+]);
+
+/**
+ * Computes progressive Coffee Balance minigame parameters for a given remint difficulty tier (0 = first free mint).
+ * Tier 0 matches the exact baseline tuning; each additional mint narrows the gold/safe bands,
+ * lengthens the run, raises instability/tremor, and adds stronger rapid-fire shockwave gusts.
+ */
+export function getCoffeeDifficultyProfile(difficultyTier = 0) {
+  const tier = Math.max(0, Math.floor(Number(difficultyTier) || 0));
+  const capped = Math.min(tier, 6);
+  const label = DIFFICULTY_TIER_LABELS[Math.min(tier, DIFFICULTY_TIER_LABELS.length - 1)];
+
+  if (tier === 0) {
+    return {
+      tier: 0,
+      label,
+      durationSec: COFFEE_GAME_CFG.durationSec,
+      goldBandRad: COFFEE_GAME_CFG.goldBandRad,
+      safeBandRad: COFFEE_GAME_CFG.safeBandRad,
+      rimBandRad: COFFEE_GAME_CFG.rimBandRad,
+      instabilityGravity: COFFEE_GAME_CFG.instabilityGravity,
+      tremorAmp: 1.0,
+      tremorFreqMult: 1.0,
+      gustForceMult: 1.0,
+      spillPenaltyPerSpill: 7.5,
+      gusts: GUST_SCHEDULE.map((g) => ({ ...g }))
+    };
+  }
+
+  const durationSec = Math.round((COFFEE_GAME_CFG.durationSec + Math.min(4.0, capped * 0.85)) * 10) / 10;
+  const goldBandRad = Math.max(0.072, COFFEE_GAME_CFG.goldBandRad - capped * 0.019);
+  const safeBandRad = Math.max(0.19, COFFEE_GAME_CFG.safeBandRad - capped * 0.036);
+  const rimBandRad = Math.max(0.46, COFFEE_GAME_CFG.rimBandRad - capped * 0.035);
+  const instabilityGravity = COFFEE_GAME_CFG.instabilityGravity * (1 + capped * 0.21);
+  const tremorAmp = 1 + capped * 0.30;
+  const tremorFreqMult = 1 + capped * 0.16;
+  const gustForceMult = 1 + capped * 0.22;
+  const spillPenaltyPerSpill = 7.5 + capped * 1.6;
+
+  // Build progressively denser alternating shockwave gust schedule
+  const gustCount = Math.min(8, 3 + capped);
+  const startAt = Math.max(0.65, 1.05 - capped * 0.08);
+  const endAt = Math.max(startAt + 1.5, durationSec - 0.95);
+  const span = endAt - startAt;
+  const gusts = [];
+  for (let i = 0; i < gustCount; i++) {
+    const frac = gustCount > 1 ? i / (gustCount - 1) : 0;
+    const baseForce = (1.12 + frac * 0.72) * gustForceMult;
+    const dir = ((i + tier) % 2 === 0) ? 1 : -1;
+    const gLabel = i < GUST_SCHEDULE.length
+      ? GUST_SCHEDULE[i].label
+      : EXTRA_GUST_LABELS[(i - GUST_SCHEDULE.length + tier) % EXTRA_GUST_LABELS.length];
+    gusts.push({
+      at: Math.round((startAt + frac * span) * 100) / 100,
+      dur: Math.max(0.44, 0.56 + frac * 0.16 - capped * 0.015),
+      force: Math.round(baseForce * 100) / 100,
+      dir,
+      label: gLabel
+    });
+  }
+
+  return {
+    tier,
+    label,
+    durationSec,
+    goldBandRad,
+    safeBandRad,
+    rimBandRad,
+    instabilityGravity,
+    tremorAmp,
+    tremorFreqMult,
+    gustForceMult,
+    spillPenaltyPerSpill,
+    gusts
+  };
+}
+
+/**
  * Unforgiving weighted RNG for players who skip the Coffee Balance minigame.
  * Rewards players who actually balance the Air Boss's mug with noticeably better odds!
+ * Higher remint difficulty tiers push skip-roll odds even harsher.
  */
-export function rollSkipMintGrade(rng = Math.random) {
-  const r = Math.max(0, Math.min(0.999999, typeof rng === 'function' ? rng() : Math.random()));
-  // Cumulative: G0 25%, G1 36% (61), G2 22% (83), G3 11% (94), G4 4.5% (98.5), G5 1.5% (100)
+export function rollSkipMintGrade(rng = Math.random, difficultyTier = 0) {
+  const raw = Math.max(0, Math.min(0.999999, typeof rng === 'function' ? rng() : Math.random()));
+  const tier = Math.max(0, Math.floor(Number(difficultyTier) || 0));
+  // Shift roll distribution downward on re-mints so skipping stays strictly worse than balancing
+  const r = tier > 0 ? Math.max(0, raw - Math.min(0.24, tier * 0.06)) : raw;
+  // Cumulative (tier 0): G0 25%, G1 36% (61), G2 22% (83), G3 11% (94), G4 4.5% (98.5), G5 1.5% (100)
   if (r < 0.25) return 0;
   if (r < 0.61) return 1;
   if (r < 0.83) return 2;
@@ -95,12 +212,23 @@ export const COFFEE_GAME_CFG = Object.freeze({
   damping: 1.55
 });
 
-export function createCoffeeBalanceState() {
+export function createCoffeeBalanceState(difficultyTier = 0) {
+  const prof = getCoffeeDifficultyProfile(difficultyTier);
   return {
+    difficultyTier: prof.tier,
+    difficultyLabel: prof.label,
     elapsed: 0,
-    duration: COFFEE_GAME_CFG.durationSec,
+    duration: prof.durationSec,
+    goldBandRad: prof.goldBandRad,
+    safeBandRad: prof.safeBandRad,
+    rimBandRad: prof.rimBandRad,
+    instabilityGravity: prof.instabilityGravity,
+    tremorAmp: prof.tremorAmp,
+    tremorFreqMult: prof.tremorFreqMult,
+    spillPenaltyPerSpill: prof.spillPenaltyPerSpill,
+    gustSchedule: prof.gusts,
     done: false,
-    angle: 0.04,        // rad: 0 is dead-center upright, +-0.88 is rim spill
+    angle: 0.04 + Math.min(0.10, prof.tier * 0.025), // rad: 0 is dead-center upright, +-0.88 is rim spill
     angVel: 0,
     trayTilt: 0,        // visual tray counter-tilt
     slosh: 0,           // liquid slosh offset
@@ -118,12 +246,6 @@ export function createCoffeeBalanceState() {
     finalGrade: 1
   };
 }
-
-const GUST_SCHEDULE = Object.freeze([
-  { at: 1.15, dur: 0.55, force: 1.05, dir: 1,  label: 'JET WASH!' },
-  { at: 2.85, dur: 0.62, force: 1.38, dir: -1, label: 'TOWER RATTLE!' },
-  { at: 4.55, dur: 0.72, force: 1.68, dir: 1,  label: 'MACH 1 SHOCKWAVE!' }
-]);
 
 export function computeCoffeeMintGrade(perfectionPct) {
   const p = Math.max(0, Math.min(100, Number(perfectionPct) || 0));
@@ -152,6 +274,17 @@ export function stepCoffeeBalance(cState, dt, steerInput = 0) {
     };
   }
 
+  const schedule = Array.isArray(cState.gustSchedule) && cState.gustSchedule.length > 0
+    ? cState.gustSchedule
+    : GUST_SCHEDULE;
+  const goldBand = Number.isFinite(cState.goldBandRad) ? cState.goldBandRad : COFFEE_GAME_CFG.goldBandRad;
+  const safeBand = Number.isFinite(cState.safeBandRad) ? cState.safeBandRad : COFFEE_GAME_CFG.safeBandRad;
+  const rimBand = Number.isFinite(cState.rimBandRad) ? cState.rimBandRad : COFFEE_GAME_CFG.rimBandRad;
+  const grav = Number.isFinite(cState.instabilityGravity) ? cState.instabilityGravity : COFFEE_GAME_CFG.instabilityGravity;
+  const tAmp = Number.isFinite(cState.tremorAmp) ? cState.tremorAmp : 1.0;
+  const tFreq = Number.isFinite(cState.tremorFreqMult) ? cState.tremorFreqMult : 1.0;
+  const spillPen = Number.isFinite(cState.spillPenaltyPerSpill) ? cState.spillPenaltyPerSpill : 7.5;
+
   cState.elapsed += safeDt;
   cState.steamPhase += safeDt * 3.2;
   if (cState.spillCooldown > 0) cState.spillCooldown = Math.max(0, cState.spillCooldown - safeDt);
@@ -161,8 +294,8 @@ export function stepCoffeeBalance(cState, dt, steerInput = 0) {
 
   // Trigger scheduled tower-buzz shockwave gusts!
   let gustStarted = false;
-  if (cState.nextGustIdx < GUST_SCHEDULE.length && cState.elapsed >= GUST_SCHEDULE[cState.nextGustIdx].at) {
-    const g = GUST_SCHEDULE[cState.nextGustIdx];
+  if (cState.nextGustIdx < schedule.length && cState.elapsed >= schedule[cState.nextGustIdx].at) {
+    const g = schedule[cState.nextGustIdx];
     cState.gustActive = g.dur;
     cState.gustSign = g.dir;
     cState.gustLabel = g.label;
@@ -172,7 +305,7 @@ export function stepCoffeeBalance(cState, dt, steerInput = 0) {
 
   let gustTorque = 0;
   if (cState.gustActive > 0) {
-    const gCfg = GUST_SCHEDULE[Math.max(0, cState.nextGustIdx - 1)];
+    const gCfg = schedule[Math.max(0, cState.nextGustIdx - 1)];
     gustTorque = gCfg.force * cState.gustSign * (0.75 + 0.25 * Math.sin(cState.elapsed * 22));
     cState.gustActive = Math.max(0, cState.gustActive - safeDt);
   } else {
@@ -180,9 +313,9 @@ export function stepCoffeeBalance(cState, dt, steerInput = 0) {
   }
 
   // Subtle tower vibration tremor so dead-center requires delicate active balance
-  const tremor = Math.sin(cState.elapsed * 5.7) * 0.42 + Math.cos(cState.elapsed * 9.3) * 0.28;
+  const tremor = (Math.sin(cState.elapsed * 5.7 * tFreq) * 0.42 + Math.cos(cState.elapsed * 9.3 * tFreq) * 0.28) * tAmp;
   // Soft inverted-pendulum pull + stabilizing outer rim cushion (hard to lose completely, hard to stay dead center!)
-  const instability = Math.sin(cState.angle) * COFFEE_GAME_CFG.instabilityGravity;
+  const instability = Math.sin(cState.angle) * grav;
   const rimGuard = Math.abs(cState.angle) > 0.52
     ? -Math.sign(cState.angle) * Math.pow((Math.abs(cState.angle) - 0.52) * 3.2, 2) * 2.2
     : 0;
@@ -217,12 +350,12 @@ export function stepCoffeeBalance(cState, dt, steerInput = 0) {
 
   cState.slosh += (cState.angle * 1.15 + cState.angVel * 0.16 - cState.slosh) * Math.min(1, safeDt * 14);
 
-  // Continuous scoring: Gold bullseye = 1.0, Safe = 0.72, Amber = 0.42, Rim = 0.14
+  // Continuous scoring: Gold bullseye = 1.0, Safe = 0.74, Amber = 0.42, Rim = 0.14
   const absA = Math.abs(cState.angle);
   let frameRate = 0.14;
-  if (absA <= COFFEE_GAME_CFG.goldBandRad) frameRate = 1.0;
-  else if (absA <= COFFEE_GAME_CFG.safeBandRad) frameRate = 0.74;
-  else if (absA <= COFFEE_GAME_CFG.rimBandRad) frameRate = 0.42;
+  if (absA <= goldBand) frameRate = 1.0;
+  else if (absA <= safeBand) frameRate = 0.74;
+  else if (absA <= rimBand) frameRate = 0.42;
 
   cState.scoreAccum += frameRate * safeDt;
   cState.maxPossibleAccum += safeDt;
@@ -237,7 +370,7 @@ export function stepCoffeeBalance(cState, dt, steerInput = 0) {
   }
 
   const rawPct = cState.maxPossibleAccum > 0 ? (cState.scoreAccum / cState.maxPossibleAccum) * 100 : 100;
-  const spillPenalty = Math.min(34, cState.spills * 7.5);
+  const spillPenalty = Math.min(48, cState.spills * spillPen);
   const perfectionPct = Math.max(0, Math.min(100, Math.round(rawPct - spillPenalty)));
   const projectedGrade = computeCoffeeMintGrade(perfectionPct);
 
@@ -283,7 +416,10 @@ export function drawCoffeeBalanceCanvas(ctx, W, H, cState) {
     ctx.stroke();
   }
 
-  // 2. Curved Balance Gauge Arc behind the mug
+  // 2. Curved Balance Gauge Arc behind the mug (uses active difficulty tier band widths)
+  const goldBand = Number.isFinite(cState.goldBandRad) ? cState.goldBandRad : COFFEE_GAME_CFG.goldBandRad;
+  const safeBand = Number.isFinite(cState.safeBandRad) ? cState.safeBandRad : COFFEE_GAME_CFG.safeBandRad;
+  const rimBand = Number.isFinite(cState.rimBandRad) ? cState.rimBandRad : COFFEE_GAME_CFG.rimBandRad;
   const arcR = Math.min(W * 0.34, H * 0.48);
   const drawZoneArc = (halfRad, color, lw) => {
     ctx.strokeStyle = color;
@@ -293,15 +429,15 @@ export function drawCoffeeBalanceCanvas(ctx, W, H, cState) {
     ctx.stroke();
   };
   drawZoneArc(COFFEE_GAME_CFG.maxAngleRad, 'rgba(244, 63, 94, 0.32)', 14);
-  drawZoneArc(COFFEE_GAME_CFG.rimBandRad,  'rgba(245, 158, 11, 0.34)', 14);
-  drawZoneArc(COFFEE_GAME_CFG.safeBandRad, 'rgba(52, 211, 153, 0.44)', 14);
-  drawZoneArc(COFFEE_GAME_CFG.goldBandRad, 'rgba(253, 224, 71, 0.85)', 16);
+  drawZoneArc(rimBand,  'rgba(245, 158, 11, 0.34)', 14);
+  drawZoneArc(safeBand, 'rgba(52, 211, 153, 0.44)', 14);
+  drawZoneArc(goldBand, 'rgba(253, 224, 71, 0.88)', 16);
 
   // Needle indicator along arc
   const needleAng = -Math.PI * 0.5 + cState.angle;
   const nx = cx + Math.cos(needleAng) * arcR;
   const ny = cy + Math.sin(needleAng) * arcR;
-  ctx.fillStyle = Math.abs(cState.angle) <= COFFEE_GAME_CFG.goldBandRad ? '#fef08a' : '#ffffff';
+  ctx.fillStyle = Math.abs(cState.angle) <= goldBand ? '#fef08a' : '#ffffff';
   ctx.strokeStyle = '#090d1a';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -402,7 +538,7 @@ export function drawCoffeeBalanceCanvas(ctx, W, H, cState) {
   ctx.restore();
   ctx.restore();
 
-  // 4. Gust Warning Banner when Tower Shockwave hits!
+  // 4. Gust Warning Banner when Tower Shockwave hits (or Re-Mint Turbulence Tier indicator)!
   if (cState.gustActive > 0 && cState.gustLabel) {
     ctx.save();
     const arrow = cState.gustSign > 0 ? '>>>' : '<<<';
@@ -411,13 +547,20 @@ export function drawCoffeeBalanceCanvas(ctx, W, H, cState) {
     ctx.fillStyle = '#fda4af';
     ctx.fillText(`${arrow} ${cState.gustLabel} ${arrow}`, cx, 24);
     ctx.restore();
+  } else if ((cState.difficultyTier || 0) > 0 && cState.difficultyLabel) {
+    ctx.save();
+    ctx.font = '800 9px Orbitron, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.90)';
+    ctx.fillText(`⚡ RE-MINT ${cState.difficultyLabel}`, cx, H - 22);
+    ctx.restore();
   }
 
   // 5. Bottom Progress Bar
   const pct = Math.max(0, Math.min(1, cState.elapsed / Math.max(0.1, cState.duration)));
   ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
   ctx.fillRect(16, H - 14, W - 32, 6);
-  ctx.fillStyle = '#fbbf24';
+  ctx.fillStyle = (cState.difficultyTier || 0) > 0 ? '#fb7185' : '#fbbf24';
   ctx.fillRect(16, H - 14, (W - 32) * pct, 6);
   ctx.restore();
 }

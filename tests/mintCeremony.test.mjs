@@ -4,6 +4,8 @@ import {
   MINT_PORTRAIT_CHOICES,
   MINT_FINISH_CHOICES,
   MINT_MOTTO_CHOICES,
+  getRemintDustCost,
+  getCoffeeDifficultyProfile,
   rollSkipMintGrade,
   randomizeMintCustomization,
   createCoffeeBalanceState,
@@ -126,4 +128,51 @@ test('Minted Trophy cards scale Pit combat weight, bonus flares, perks, and dust
   assert.ok(MINT_PORTRAIT_CHOICES.some((p) => p.asset === rnd.portraitAsset));
   assert.ok(MINT_FINISH_CHOICES.some((f) => f.id === rnd.mintFinish));
   assert.ok(MINT_MOTTO_CHOICES.includes(rnd.mintMotto));
+});
+
+test('getRemintDustCost is free for first mint, strictly escalates, and prevents infinite-dust crush loops across all rarities', () => {
+  const costs = [0, 1, 2, 3, 4, 5].map((n) => getRemintDustCost(n));
+  assert.equal(costs[0], 0, 'first mint after Tower Buzz victory is free');
+  assert.deepEqual(costs.slice(1), [120, 220, 360, 540, 760]);
+  for (let i = 1; i < costs.length; i++) {
+    assert.ok(costs[i] > costs[i - 1], `cost[${i}] (${costs[i]}) must strictly exceed cost[${i - 1}] (${costs[i - 1]})`);
+  }
+  // Anti-exploit invariant: even a Grade-5 Master Brew (1.90x crush dust) cannot profit from Re-Minting
+  for (const tierDust of [15, 35, 65, 120, 220, 450]) {
+    const maxG5Crush = Math.round(tierDust * 1.90);
+    const remint1 = getRemintDustCost(1, tierDust);
+    const remint2 = getRemintDustCost(2, tierDust);
+    assert.ok(remint1 > maxG5Crush, `tierDust ${tierDust}: remint #1 (${remint1}) must exceed max G5 crush (${maxG5Crush})`);
+    assert.ok(remint2 > remint1, `tierDust ${tierDust}: remint #2 (${remint2}) must exceed remint #1 (${remint1})`);
+  }
+});
+
+test('Coffee Balance minigame and Skip & Roll grow progressively harder on each Re-Mint tier', () => {
+  const t0 = getCoffeeDifficultyProfile(0);
+  const t1 = getCoffeeDifficultyProfile(1);
+  const t3 = getCoffeeDifficultyProfile(3);
+
+  assert.ok(t1.durationSec > t0.durationSec && t3.durationSec > t1.durationSec, 'duration lengthens on higher tiers');
+  assert.ok(t1.goldBandRad < t0.goldBandRad && t3.goldBandRad < t1.goldBandRad, 'gold bullseye narrows on higher tiers');
+  assert.ok(t1.safeBandRad < t0.safeBandRad && t3.safeBandRad < t1.safeBandRad, 'safe band narrows on higher tiers');
+  assert.ok(t1.instabilityGravity > t0.instabilityGravity && t3.instabilityGravity > t1.instabilityGravity, 'instability increases');
+  assert.ok(t1.gusts.length > t0.gusts.length && t3.gusts.length > t1.gusts.length, 'extra shockwave gusts added');
+  assert.ok(t3.gustForceMult > t1.gustForceMult && t1.gustForceMult > t0.gustForceMult, 'gust torque scales upward');
+
+  // Verify tier 3 balance run completes cleanly and fires multiple gusts
+  const hard = createCoffeeBalanceState(3);
+  assert.equal(hard.difficultyTier, 3);
+  let gustsFired = 0;
+  for (let i = 0; i < 700; i++) {
+    const steer = Math.max(-1, Math.min(1, -hard.angle * 3.8 - hard.angVel * 0.65));
+    const res = stepCoffeeBalance(hard, 1 / 60, steer);
+    if (res.gustStarted) gustsFired++;
+    if (res.done) break;
+  }
+  assert.equal(hard.done, true);
+  assert.ok(gustsFired >= 5, `tier 3 should fire at least 5 gusts (fired ${gustsFired})`);
+
+  // Harsher Skip & Roll odds on higher tiers for same RNG roll
+  assert.ok(rollSkipMintGrade(() => 0.85, 3) <= rollSkipMintGrade(() => 0.85, 0));
+  assert.ok(rollSkipMintGrade(() => 0.96, 3) < rollSkipMintGrade(() => 0.96, 0));
 });

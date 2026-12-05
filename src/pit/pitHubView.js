@@ -17,6 +17,8 @@ import {
   MINT_FINISH_CHOICES,
   MINT_MOTTO_CHOICES,
   getMintGradeMeta,
+  getRemintDustCost,
+  getCoffeeDifficultyProfile,
   rollSkipMintGrade,
   randomizeMintCustomization,
   createCoffeeBalanceState,
@@ -208,7 +210,8 @@ export function createPitHubController({
   saveService,
   audio,
   onCloseToModes,
-  onLaunchArenaPreview
+  onLaunchArenaPreview,
+  onMintCountChanged = null
 }) {
   let vault = normalizePitVault(saveService && saveService.loadPitVault ? saveService.loadPitVault() : null);
   let activeTab = 'binder'; // 'binder' | 'forge' | 'arena'
@@ -591,6 +594,12 @@ export function createPitHubController({
   let mintPhase = 'coffee'; // 'coffee' | 'customize' | 'reveal'
   let mintGradeLocked = 1;
   let mintMethodLocked = 'coffee_balance';
+  let mintDifficultyTier = 0;
+  let mintRollCost = 0;
+  let paidDustForCurrentRoll = false;
+  let mintCrushDrawerOpen = false;
+  let mintCrushConfirmId = null;
+  let mintCrushFeedbackMsg = '';
   let mintCustom = {
     portraitAsset: MINT_PORTRAIT_CHOICES[0].asset,
     mintFinish: 'standard',
@@ -609,6 +618,20 @@ export function createPitHubController({
   let revealRafId = 0;
   let revealLastTs = 0;
 
+  function getSnapshotMintCount(snap) {
+    return Math.max(0, Math.floor(Number(snap && snap._mintedCount) || 0));
+  }
+
+  function getSnapshotBaseTierDust(snap) {
+    if (!snap) return 0;
+    if (Number.isFinite(snap._baseTierDust) && snap._baseTierDust > 0) return snap._baseTierDust;
+    const probe = mintCardFromSortieSnapshot(snap, '', null, { mintGrade: 0 });
+    const tier = getPitTierMeta(probe && probe.rarity);
+    const val = (tier && tier.dustValue) || 0;
+    snap._baseTierDust = val;
+    return val;
+  }
+
   function stopMintAnimations() {
     if (coffeeRafId) { cancelAnimationFrame(coffeeRafId); coffeeRafId = 0; }
     if (revealRafId) { cancelAnimationFrame(revealRafId); revealRafId = 0; }
@@ -623,12 +646,12 @@ export function createPitHubController({
   function onMintKeyDown(ev) {
     if (mintPhase !== 'coffee') return;
     if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') {
-      if (!coffeeRunning && !skipRollTimer) startCoffeeBalanceRun();
+      if (!coffeeRunning && !skipRollTimer && (mintRollCost === 0 || paidDustForCurrentRoll)) startCoffeeBalanceRun();
       coffeeInputLeft = true;
       ev.preventDefault();
     }
     if (ev.code === 'ArrowRight' || ev.code === 'KeyD') {
-      if (!coffeeRunning && !skipRollTimer) startCoffeeBalanceRun();
+      if (!coffeeRunning && !skipRollTimer && (mintRollCost === 0 || paidDustForCurrentRoll)) startCoffeeBalanceRun();
       coffeeInputRight = true;
       ev.preventDefault();
     }
@@ -637,6 +660,193 @@ export function createPitHubController({
   function onMintKeyUp(ev) {
     if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') coffeeInputLeft = false;
     if (ev.code === 'ArrowRight' || ev.code === 'KeyD') coffeeInputRight = false;
+  }
+
+  function renderMintCrushDrawer() {
+    const drawer = getEl('pitMintCrushDrawer');
+    const toggleBtn = getEl('pitMintCrushToggleBtn');
+    const listEl = getEl('pitMintCrushList');
+    const fbEl = getEl('pitMintCrushFeedback');
+    if (toggleBtn) {
+      toggleBtn.textContent = mintCrushDrawerOpen
+        ? `▲ HIDE CONVERTER (${vault.cards.length})`
+        : `♻ CONVERT CARDS TO DUST (${vault.cards.length})`;
+    }
+    if (fbEl) fbEl.textContent = mintCrushFeedbackMsg;
+    if (!drawer) return;
+    drawer.classList.toggle('hidden', !mintCrushDrawerOpen);
+    if (!mintCrushDrawerOpen || !listEl) return;
+
+    if (!vault.cards.length) {
+      listEl.innerHTML = `<div class="text-[10px] font-arcade text-slate-400 text-center py-2">No binder cards available to scrap. Win Pit duels or mint cards to earn more Card Dust.</div>`;
+      return;
+    }
+
+    const sorted = [...vault.cards].sort((a, b) => {
+      if (Boolean(a.favorite) !== Boolean(b.favorite)) return a.favorite ? 1 : -1;
+      const oa = (PIT_CARD_TIERS[a.rarity] && PIT_CARD_TIERS[a.rarity].order) || 0;
+      const ob = (PIT_CARD_TIERS[b.rarity] && PIT_CARD_TIERS[b.rarity].order) || 0;
+      if (oa !== ob) return oa - ob;
+      return (a.powerScore || 0) - (b.powerScore || 0);
+    });
+
+    listEl.innerHTML = sorted.map((card) => {
+      const tier = getPitTierMeta(card.rarity);
+      const dustVal = getCardCrushDust(card);
+      const isActive = vault.activeCardId === card.id;
+      const isConfirm = mintCrushConfirmId === card.id;
+      const gMeta = Number.isFinite(card.mintGrade) ? getMintGradeMeta(card.mintGrade) : null;
+      return `
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700/80">
+          <div class="min-w-0 flex-1 text-left">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-arcade text-[7.5px] font-black px-1.5 py-0.5 rounded" style="background:${tier.color}22;color:${tier.color};border:1px solid ${tier.color}66">${escapeHtml(tier.shortLabel || tier.label)}</span>
+              <span class="font-arcade text-[9.5px] font-black text-white truncate">${escapeHtml(card.title || card.aircraftName || 'CARD')}</span>
+              ${gMeta ? `<span class="font-arcade text-[7.5px] font-bold" style="color:${gMeta.color}">${escapeHtml(gMeta.shortLabel)}</span>` : ''}
+              ${card.favorite ? '<span class="font-arcade text-[7.5px] font-black text-amber-300">★ FAV</span>' : ''}
+              ${isActive ? '<span class="font-arcade text-[7.5px] font-black text-emerald-300">ACTIVE</span>' : ''}
+            </div>
+            <div class="font-arcade text-[8px] text-slate-400">PWR ${Math.round(card.powerScore || 0)} • ${escapeHtml(card.aircraftName || '')}</div>
+          </div>
+          <button type="button" data-mint-crush-id="${escapeHtml(card.id)}" class="px-2.5 py-1 rounded-md font-arcade text-[8.5px] font-black tracking-wider border transition cursor-pointer whitespace-nowrap ${
+            isConfirm
+              ? 'bg-rose-600/90 border-amber-300 text-amber-100 shadow-[0_0_10px_rgba(244,63,94,0.4)]'
+              : 'bg-slate-950/90 border-rose-400/55 text-rose-200 hover:bg-rose-950/70'
+          }">
+            ${isConfirm ? `CONFIRM +${dustVal} DUST?` : `CRUSH +${dustVal} DUST`}
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderMintWalletBar() {
+    const dustEl = getEl('pitMintDustValue');
+    const binderEl = getEl('pitMintBinderCount');
+    const costBadge = getEl('pitMintRollCostBadge');
+    const warnEl = getEl('pitCoffeeDustWarn');
+    const startBtn = getEl('pitCoffeeStartBtn');
+    const skipBtn = getEl('pitCoffeeSkipRollBtn');
+    const cancelBtn = getEl('pitCoffeeCancelBtn');
+    const skipHint = getEl('pitCoffeeSkipHint');
+    const remintBtn = getEl('pitMintRemintBtn');
+    const remintHint = getEl('pitMintRemintHint');
+
+    const dustHave = Math.max(0, Math.round(vault.cardDust || 0));
+    const isFull = vault.cards.length >= PIT_BINDER_CAP;
+    const activeCost = mintPhase === 'reveal'
+      ? getRemintDustCost(getSnapshotMintCount(pendingMintSnapshot), getSnapshotBaseTierDust(pendingMintSnapshot))
+      : mintRollCost;
+    const activeTier = mintPhase === 'reveal'
+      ? getSnapshotMintCount(pendingMintSnapshot)
+      : mintDifficultyTier;
+    const diffProf = getCoffeeDifficultyProfile(activeTier);
+
+    if (dustEl) dustEl.textContent = String(dustHave);
+    if (binderEl) {
+      binderEl.textContent = `${vault.cards.length}/${PIT_BINDER_CAP}`;
+      binderEl.className = isFull ? 'text-rose-300 font-black' : '';
+    }
+    if (costBadge) {
+      if (mintPhase !== 'reveal' && paidDustForCurrentRoll && mintRollCost > 0) {
+        costBadge.textContent = `PAID ${mintRollCost} DUST • ${diffProf.label}`;
+        costBadge.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/70 text-amber-200 tracking-wider';
+      } else if (activeCost <= 0) {
+        costBadge.textContent = '1ST MINT • FREE';
+        costBadge.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/70 text-emerald-200 tracking-wider';
+      } else {
+        costBadge.textContent = `RE-MINT #${activeTier + 1} • ${activeCost} DUST`;
+        costBadge.className = 'font-arcade text-[8.5px] font-black px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/75 text-rose-200 tracking-wider';
+      }
+    }
+
+    if (mintPhase === 'coffee') {
+      const needsDust = !paidDustForCurrentRoll && mintRollCost > 0 && dustHave < mintRollCost;
+      const showCancel = mintRollCost > 0 && !paidDustForCurrentRoll && !coffeeRunning && !skipRollTimer;
+      if (cancelBtn) cancelBtn.classList.toggle('hidden', !showCancel);
+
+      if (warnEl) {
+        if (isFull) {
+          warnEl.classList.remove('hidden');
+          warnEl.textContent = `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) — CONVERT A CARD TO DUST ABOVE TO FREE A SLOT!`;
+        } else if (needsDust) {
+          warnEl.classList.remove('hidden');
+          warnEl.textContent = `NEED ${mintRollCost} CARD DUST (HAVE ${dustHave}) — CONVERT EXISTING BINDER CARDS ABOVE FOR DUST!`;
+        } else {
+          warnEl.classList.add('hidden');
+          warnEl.textContent = '';
+        }
+      }
+
+      if (startBtn && !coffeeRunning && !skipRollTimer) {
+        startBtn.disabled = false;
+        startBtn.textContent = mintRollCost > 0 && !paidDustForCurrentRoll
+          ? `☕ PAY ${mintRollCost} DUST • START (${diffProf.durationSec}s)`
+          : `☕ START BALANCE CHALLENGE (${diffProf.durationSec}s)`;
+      }
+      if (skipBtn && !coffeeRunning && !skipRollTimer) {
+        skipBtn.disabled = false;
+        skipBtn.textContent = mintRollCost > 0 && !paidDustForCurrentRoll
+          ? `🎲 PAY ${mintRollCost} DUST • SKIP ROLL`
+          : '🎲 SKIP & ROLL GRADE';
+      }
+      if (skipHint) {
+        skipHint.textContent = mintDifficultyTier > 0
+          ? `${diffProf.label}: narrower gold zone, ${diffProf.gusts.length} stronger shockwaves, and harsher Skip & Roll odds!`
+          : 'Playing the balance game earns higher Trophy Weight much more reliably than Skip & Roll.';
+      }
+    }
+
+    if (mintPhase === 'reveal' && remintBtn) {
+      const nextCount = getSnapshotMintCount(pendingMintSnapshot);
+      const nextCost = getRemintDustCost(nextCount, getSnapshotBaseTierDust(pendingMintSnapshot));
+      const nextProf = getCoffeeDifficultyProfile(nextCount);
+      const canAfford = !isFull && dustHave >= nextCost;
+      remintBtn.textContent = isFull
+        ? `♻ BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) — CONVERT CARDS TO RE-MINT`
+        : (canAfford
+            ? `★ RE-MINT THIS BUILD (${nextCost} DUST • ${nextProf.label})`
+            : `♻ NEED ${nextCost} DUST TO RE-MINT (HAVE ${dustHave}) — SCRAP CARDS`);
+      remintBtn.className = canAfford
+        ? 'w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10.5px] font-black tracking-wider bg-rose-600/85 hover:bg-rose-500 border border-amber-300/80 text-amber-100 shadow-[0_0_16px_rgba(244,63,94,0.35)] transition cursor-pointer'
+        : 'w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10px] font-black tracking-wider bg-slate-900/90 hover:bg-slate-800 border border-amber-400/60 text-amber-200 transition cursor-pointer';
+      if (remintHint) {
+        remintHint.textContent = `Minted ${nextCount}× from this sortie • Next roll: ${nextCost} Dust, ${nextProf.durationSec}s run, ${nextProf.gusts.length} shockwaves (narrower gold zone).`;
+      }
+    }
+
+    renderMintCrushDrawer();
+  }
+
+  function commitDustForCurrentRoll() {
+    if (paidDustForCurrentRoll) return { ok: true };
+    if (vault.cards.length >= PIT_BINDER_CAP) {
+      mintCrushDrawerOpen = true;
+      mintCrushFeedbackMsg = 'FREE 1 SLOT FIRST';
+      renderMintWalletBar();
+      return { ok: false, reason: 'binder_full' };
+    }
+    if (mintRollCost > 0) {
+      const dustHave = Math.max(0, Math.round(vault.cardDust || 0));
+      if (dustHave < mintRollCost) {
+        mintCrushDrawerOpen = true;
+        mintCrushFeedbackMsg = `NEED +${mintRollCost - dustHave} DUST`;
+        renderMintWalletBar();
+        return { ok: false, reason: 'insufficient_dust' };
+      }
+      vault.cardDust = dustHave - mintRollCost;
+      paidDustForCurrentRoll = true;
+      mintCrushDrawerOpen = false;
+      mintCrushConfirmId = null;
+      mintCrushFeedbackMsg = '';
+      persist();
+      renderAll();
+      renderMintWalletBar();
+      return { ok: true };
+    }
+    paidDustForCurrentRoll = true;
+    renderMintWalletBar();
+    return { ok: true };
   }
 
   function setMintPhaseUi(phase) {
@@ -653,9 +863,22 @@ export function createPitHubController({
     if (stepRev) stepRev.classList.toggle('hidden', phase !== 'reveal');
 
     if (phase === 'coffee') {
-      if (badge) badge.textContent = '★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★';
-      if (headline) headline.textContent = 'KEEP THE AIR BOSS COFFEE UPRIGHT';
-      if (sub) sub.textContent = 'Hold A/D, Arrow Keys, or Left/Right buttons to ride out the sonic shockwaves for a higher Trophy Mint Grade.';
+      const prof = getCoffeeDifficultyProfile(mintDifficultyTier);
+      if (badge) {
+        badge.textContent = mintDifficultyTier > 0
+          ? `⚡ RE-MINT #${mintDifficultyTier + 1} • ${prof.label} • PHASE 1/3 ⚡`
+          : '★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★';
+      }
+      if (headline) {
+        headline.textContent = mintDifficultyTier > 0
+          ? 'HOLD STEADY THROUGH HEAVY TURBULENCE'
+          : 'KEEP THE AIR BOSS COFFEE UPRIGHT';
+      }
+      if (sub) {
+        sub.textContent = mintDifficultyTier > 0
+          ? `${prof.label}: tighter bullseye, ${prof.gusts.length} stronger shockwaves, and ${prof.durationSec}s balance test.`
+          : 'Hold A/D, Arrow Keys, or Left/Right buttons to ride out the sonic shockwaves for a higher Trophy Mint Grade.';
+      }
     } else if (phase === 'customize') {
       if (badge) badge.textContent = '★ PHASE 2/3: CUSTOMIZE YOUR TROPHY CARD ★';
       if (headline) headline.textContent = 'DIAL IN YOUR CALLSIGN EDITION';
@@ -665,6 +888,7 @@ export function createPitHubController({
       if (headline) headline.textContent = 'FRESHLY MINTED TROPHY!';
       if (sub) sub.textContent = 'Permanently stamped with your provenance seal and loaded with Trophy Weight for The Pit.';
     }
+    renderMintWalletBar();
   }
 
   function updateCoffeeHud(perfectionPct, projectedGrade) {
@@ -691,17 +915,26 @@ export function createPitHubController({
 
   function startCoffeeBalanceRun() {
     if (coffeeRunning || mintPhase !== 'coffee') return;
+    const commit = commitDustForCurrentRoll();
+    if (!commit.ok) {
+      if (audio && audio.ricochet) audio.ricochet();
+      return;
+    }
     if (skipRollTimer) { clearInterval(skipRollTimer); skipRollTimer = null; }
-    coffeeState = createCoffeeBalanceState();
+    coffeeState = createCoffeeBalanceState(mintDifficultyTier);
     coffeeRunning = true;
     coffeeLastTs = performance.now();
     const startBtn = getEl('pitCoffeeStartBtn');
     const skipBtn = getEl('pitCoffeeSkipRollBtn');
+    const cancelBtn = getEl('pitCoffeeCancelBtn');
     if (startBtn) {
       startBtn.disabled = true;
-      startBtn.textContent = '☕ BALANCING THROUGH TOWER SHOCKWAVE...';
+      startBtn.textContent = mintDifficultyTier > 0
+        ? `☕ RIDING ${coffeeState.difficultyLabel}...`
+        : '☕ BALANCING THROUGH TOWER SHOCKWAVE...';
     }
     if (skipBtn) skipBtn.disabled = false;
+    if (cancelBtn) cancelBtn.classList.add('hidden');
     if (audio && audio.armed) audio.armed();
 
     const tick = (now) => {
@@ -733,11 +966,18 @@ export function createPitHubController({
 
   function runSkipAndRollGrade() {
     if (mintPhase !== 'coffee' || skipRollTimer) return;
+    const commit = commitDustForCurrentRoll();
+    if (!commit.ok) {
+      if (audio && audio.ricochet) audio.ricochet();
+      return;
+    }
     stopMintAnimations();
-    const targetGrade = rollSkipMintGrade();
+    const targetGrade = rollSkipMintGrade(Math.random, mintDifficultyTier);
     const startBtn = getEl('pitCoffeeStartBtn');
     const skipBtn = getEl('pitCoffeeSkipRollBtn');
+    const cancelBtn = getEl('pitCoffeeCancelBtn');
     if (startBtn) startBtn.disabled = true;
+    if (cancelBtn) cancelBtn.classList.add('hidden');
     if (skipBtn) {
       skipBtn.disabled = true;
       skipBtn.textContent = '🎲 ROLLING MINT GRADE...';
@@ -852,13 +1092,14 @@ export function createPitHubController({
       btn.disabled = hasMintedCurrentSnapshot || isFull;
       btn.textContent = hasMintedCurrentSnapshot
         ? '✓ STAMPED & MINTED'
-        : (isFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP})` : '★ STAMP & MINT TROPHY CARD');
+        : (isFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) — SCRAP ABOVE` : '★ STAMP & MINT TROPHY CARD');
     }
     if (status) {
       status.textContent = isFull
-        ? `Your ${PIT_BINDER_CAP}-card binder is full. Open THE PIT to crush a card first.`
+        ? `Your ${PIT_BINDER_CAP}-card binder is full. Use CONVERT CARDS TO DUST above to free a slot.`
         : `Binder Space: ${vault.cards.length} / ${PIT_BINDER_CAP} slots used • Method: ${mintMethodLocked === 'skip_roll' ? 'SKIP & ROLL' : 'AIR BOSS COFFEE BALANCE'}`;
     }
+    renderMintWalletBar();
   }
 
   function enterCustomizePhase() {
@@ -871,6 +1112,7 @@ export function createPitHubController({
   function finalizeAndLaunchEpicReveal() {
     if (!pendingMintSnapshot || hasMintedCurrentSnapshot) return;
     if (vault.cards.length >= PIT_BINDER_CAP) {
+      mintCrushDrawerOpen = true;
       renderMintPreview();
       return;
     }
@@ -881,8 +1123,12 @@ export function createPitHubController({
       return;
     }
     hasMintedCurrentSnapshot = true;
+    pendingMintSnapshot._mintedCount = getSnapshotMintCount(pendingMintSnapshot) + 1;
     persist();
     renderAll();
+    if (typeof onMintCountChanged === 'function') {
+      onMintCountChanged(pendingMintSnapshot);
+    }
 
     // Launch Phase 3: Epic Wild 3D Card Reveal + Confetti Vortex + Permanent Minter Stamp Spotlight!
     stopMintAnimations();
@@ -943,7 +1189,14 @@ export function createPitHubController({
     if (!snapshot) return;
     stopMintAnimations();
     pendingMintSnapshot = snapshot;
+    const prevCount = getSnapshotMintCount(snapshot);
+    mintDifficultyTier = prevCount;
+    mintRollCost = getRemintDustCost(prevCount, getSnapshotBaseTierDust(snapshot));
+    paidDustForCurrentRoll = false;
     hasMintedCurrentSnapshot = false;
+    mintCrushDrawerOpen = false;
+    mintCrushConfirmId = null;
+    mintCrushFeedbackMsg = '';
     mintGradeLocked = 1;
     mintMethodLocked = 'coffee_balance';
     const loggedCallsign = (pilotSession && pilotSession.pilot && pilotSession.pilot.callsign) || '';
@@ -958,21 +1211,10 @@ export function createPitHubController({
     if (input) {
       const acShort = (snapshot.aircraftName || 'F-14A').split(' ')[0];
       const tag = loggedCallsign || snapshot.pilotCallsign || 'MAVERICK';
-      input.value = `${tag} ${acShort}`;
+      input.value = prevCount > 0 ? `${tag} ${acShort} #${prevCount + 1}`.slice(0, 28) : `${tag} ${acShort}`;
     }
 
-    const startBtn = getEl('pitCoffeeStartBtn');
-    const skipBtn = getEl('pitCoffeeSkipRollBtn');
-    if (startBtn) {
-      startBtn.disabled = false;
-      startBtn.textContent = '☕ START BALANCE CHALLENGE (6.5s)';
-    }
-    if (skipBtn) {
-      skipBtn.disabled = false;
-      skipBtn.textContent = '🎲 SKIP & ROLL GRADE';
-    }
-
-    coffeeState = createCoffeeBalanceState();
+    coffeeState = createCoffeeBalanceState(mintDifficultyTier);
     setMintPhaseUi('coffee');
     updateCoffeeHud(75, 2);
     const ov = getEl('pitMintOverlay');
@@ -993,6 +1235,9 @@ export function createPitHubController({
     if (ov) {
       ov.classList.add('hidden');
       ov.classList.remove('flex');
+    }
+    if (pendingMintSnapshot && typeof onMintCountChanged === 'function') {
+      onMintCountChanged(pendingMintSnapshot);
     }
   }
 
@@ -1292,6 +1537,78 @@ export function createPitHubController({
 
     const mintCloseBtn = getEl('pitMintCloseBtn');
     if (mintCloseBtn) mintCloseBtn.addEventListener('click', () => { if (audio && audio.click) audio.click(); closeMintModal(); });
+
+    const coffeeCancelBtn = getEl('pitCoffeeCancelBtn');
+    if (coffeeCancelBtn) {
+      coffeeCancelBtn.addEventListener('click', () => {
+        if (coffeeRunning || skipRollTimer || paidDustForCurrentRoll) return;
+        if (audio && audio.click) audio.click();
+        closeMintModal();
+      });
+    }
+
+    const crushToggleBtn = getEl('pitMintCrushToggleBtn');
+    if (crushToggleBtn) {
+      crushToggleBtn.addEventListener('click', () => {
+        if (audio && audio.click) audio.click();
+        mintCrushDrawerOpen = !mintCrushDrawerOpen;
+        mintCrushConfirmId = null;
+        if (!mintCrushDrawerOpen) mintCrushFeedbackMsg = '';
+        renderMintWalletBar();
+      });
+    }
+
+    const crushList = getEl('pitMintCrushList');
+    if (crushList) {
+      crushList.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('button[data-mint-crush-id]');
+        if (!btn) return;
+        const cardId = btn.dataset.mintCrushId;
+        if (!cardId) return;
+        if (mintCrushConfirmId !== cardId) {
+          mintCrushConfirmId = cardId;
+          if (audio && audio.click) audio.click();
+          renderMintCrushDrawer();
+        } else {
+          const res = crushCardInPitVault(vault, cardId);
+          mintCrushConfirmId = null;
+          if (res.ok) {
+            mintCrushFeedbackMsg = `+${res.dustGained} DUST GAINED!`;
+            persist();
+            if (audio && audio.cardCrush) audio.cardCrush();
+            renderAll();
+            if (mintPhase === 'customize') renderMintPreview();
+            else renderMintWalletBar();
+          }
+        }
+      });
+    }
+
+    const mintRemintBtn = getEl('pitMintRemintBtn');
+    if (mintRemintBtn) {
+      mintRemintBtn.addEventListener('click', () => {
+        if (!pendingMintSnapshot) return;
+        const nextCount = getSnapshotMintCount(pendingMintSnapshot);
+        const nextCost = getRemintDustCost(nextCount, getSnapshotBaseTierDust(pendingMintSnapshot));
+        const dustHave = Math.max(0, Math.round(vault.cardDust || 0));
+        if (vault.cards.length >= PIT_BINDER_CAP) {
+          if (audio && audio.ricochet) audio.ricochet();
+          mintCrushDrawerOpen = true;
+          mintCrushFeedbackMsg = 'BINDER FULL — SCRAP 1 CARD';
+          renderMintWalletBar();
+          return;
+        }
+        if (dustHave < nextCost) {
+          if (audio && audio.ricochet) audio.ricochet();
+          mintCrushDrawerOpen = true;
+          mintCrushFeedbackMsg = `NEED +${nextCost - dustHave} DUST`;
+          renderMintWalletBar();
+          return;
+        }
+        if (audio && audio.click) audio.click();
+        openMintModal(pendingMintSnapshot);
+      });
+    }
 
     const mintConfirmBtn = getEl('pitConfirmMintBtn');
     if (mintConfirmBtn) {
