@@ -299,6 +299,13 @@ import {
 } from "../engine/corridorMapGen.js";
 import { drawCorridorWorld } from "../vfx/corridorMapRenderer.js";
 import {
+  drawOceanSwellsAndCaustics,
+  drawPacificCloudShadows,
+  drawHardDeckDownwash,
+  drawMachVaporCone
+} from "../vfx/oceanAtmosphereVfx.js";
+import { resolveTheaterGradeMode } from "../vfx/PixiPostShaders.js";
+import {
   initHormuzBossState,
   findHormuzSubsystemAt,
   resolveHormuzBossHit,
@@ -3629,6 +3636,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             life: big ? 0.44 : 0.26,
             screenPulse: big ? 0.11 : 0
           });
+          if (big && typeof pixiVfx.triggerShockwave === 'function') {
+            pixiVfx.triggerShockwave({
+              worldX: x,
+              worldY: y,
+              strength: 1.0,
+              maxRadius: 0.44,
+              speed: 1.25
+            });
+          }
         }
 
         // 1) Lingering billowing JP-5 jet-fuel smoke plumes (drifts downwind with state.wind!)
@@ -8881,8 +8897,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
           // AFTERBURNER TURBO BOOST (Hold SHIFT / On-Screen Button / Gamepad LT — gated by sessionUnlocks.afterburner!)
           const wantAb = sessionUnlocks.afterburner && Boolean(keys['ShiftLeft'] || keys['ShiftRight'] || holdAfterburnerBtn || (gpFrame.connected && gpFrame.held.afterburner));
+          const _wasAbActive = Boolean(p.abActive);
+          p._abBurstTimer = Math.max(0, (p._abBurstTimer || 0) - dt);
           if (wantAb && p.abFuel > 1) {
             p.abActive = true;
+            if (!_wasAbActive) {
+              p._abBurstTimer = 0.65;
+              if (typeof AudioFX.sonicBoom === 'function') AudioFX.sonicBoom();
+            }
             p.abFuel = Math.max(0, p.abFuel - 32 * (_ptMov.abBurnMult || 1.0) * dt); // ~3.1s full continuous burn
             p.abSoundTimer -= dt;
             if (p.abSoundTimer <= 0) {
@@ -9214,6 +9236,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (cw.wallHit) {
               damagePlayer(cw.damage);
               AudioFX.explode(false);
+              if (typeof AudioFX.wingCrunch === 'function') AudioFX.wingCrunch(true);
+              if (hasPixi() && typeof pixiVfx.triggerShockwave === 'function') {
+                pixiVfx.triggerShockwave({ worldX: cw.impactX, worldY: cw.impactY, strength: 0.72, maxRadius: 0.34, speed: 1.35 });
+              }
               state.screenShake = Math.max(state.screenShake || 0, 16);
               spawnRing(cw.impactX, cw.impactY, '#fb923c', 10, 95, 0);
               for (let sp = 0; sp < 14; sp++) {
@@ -9282,11 +9308,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             dt,
             enemyBullets: state.enemyBullets,
             onLockStart: () => {
-              AudioFX.dodgeBonus();
+              if (typeof AudioFX.rwrLockWarn === 'function') AudioFX.rwrLockWarn(0.35);
+              else AudioFX.dodgeBonus();
               addFloatingText(p.x, p.y - 38, '⚠ SAM RADAR LOCK • DIVE TO HARD DECK!', '#fda4af', 11);
             },
             onSamLaunch: (rad) => {
               AudioFX.armed();
+              if (typeof AudioFX.rwrLockWarn === 'function') AudioFX.rwrLockWarn(1.0);
               spawnRing(rad.x, rad.y, '#f43f5e', 10, 90, 1);
               addFloatingText(p.x, p.y - 42, '🚀 SA-6 SAM LAUNCHED!', '#fb7185', 12);
             },
@@ -9295,6 +9323,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               addFloatingText(p.x, p.y - 34, '✓ RADAR MASKED • LOCK BROKEN!', '#6ee7b7', 12);
             }
           });
+          if (state.hormuzTactics.samLockProgress > 0.12 && typeof AudioFX.rwrLockWarn === 'function') {
+            AudioFX.rwrLockWarn(state.hormuzTactics.samLockProgress);
+          }
           if (state.hormuzTactics.trenchBonusActive && !p.abActive && (p.abFuel || 0) < 100) {
             p.abFuel = Math.min(100, (p.abFuel || 0) + dt * 6.5);
           }
@@ -10747,6 +10778,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               if (_wSlam && _wSlam.slammed) {
                 damageEnemy(e, _wSlam.damage, true, 'wall_slam');
                 AudioFX.explode(false);
+                if (typeof AudioFX.wingCrunch === 'function') AudioFX.wingCrunch(true);
+                if (hasPixi() && typeof pixiVfx.triggerShockwave === 'function') {
+                  pixiVfx.triggerShockwave({ worldX: _wSlam.x, worldY: _wSlam.y, strength: 0.80, maxRadius: 0.36, speed: 1.35 });
+                }
                 state.screenShake = Math.max(state.screenShake || 0, 10);
                 spawnRing(_wSlam.x, _wSlam.y, '#fb923c', 10, 96, e.plane);
                 for (let ws = 0; ws < 12; ws++) {
@@ -11038,11 +11073,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 if (_cHit.kind === 'ramming_prow') {
                   spawnExplosion(_cHit.impactX, _cHit.impactY, e.plane, '#34d399', 14, false);
                   AudioFX.explode(false);
+                  if (typeof AudioFX.wingCrunch === 'function') AudioFX.wingCrunch(true);
                 } else if (_cHit.kind === 'burner_check' || _cHit.kind === 'head_on_bounce') {
-                  AudioFX.ricochet();
+                  if (typeof AudioFX.wingCrunch === 'function') AudioFX.wingCrunch(true);
+                  else AudioFX.ricochet();
                   AudioFX.hit();
                 } else {
-                  AudioFX.ricochet();
+                  if (typeof AudioFX.wingCrunch === 'function') AudioFX.wingCrunch(false);
+                  else AudioFX.ricochet();
                 }
                 if (_cHit.ringColor) {
                   spawnRing(_cHit.impactX, _cHit.impactY, _cHit.ringColor, 7, _cHit.weight === 'small_boss' ? 76 : 52, p.plane);
@@ -11057,6 +11095,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     radius: _cHit.kind === 'burner_check' ? 68 : 54,
                     life: 0.18
                   });
+                  if (typeof pixiVfx.triggerShockwave === 'function') {
+                    pixiVfx.triggerShockwave({
+                      worldX: _cHit.impactX,
+                      worldY: _cHit.impactY,
+                      strength: _cHit.kind === 'burner_check' ? 0.72 : 0.56,
+                      maxRadius: _cHit.kind === 'burner_check' ? 0.32 : 0.25,
+                      speed: 1.45
+                    });
+                  }
                 }
                 // Titanium impact sparks spraying out along the contact plane
                 for (let sp = 0; sp < (_cHit.sparkCount || 0); sp++) {
@@ -12702,27 +12749,29 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // Theater-tuned layered specular wave glints on the water (Silver-cyan moonlit sparkles in Night Ops!)
-        const _glintOuter = state.isNightOps ? 'rgba(125, 211, 252, 0.34)' : _pal.glint;
-        const _glintCore = state.isNightOps ? 'rgba(224, 242, 254, 0.78)' : 'rgba(255, 251, 235, 0.72)';
-        for (let y = startY; y <= endY; y += tile * 2) {
-          for (let x = startX; x <= endX; x += tile * 2) {
-            const h = Math.sin(x * 0.019 + y * 0.041) * 5000;
-            const f = h - Math.floor(h);
-            const shimmer = Math.sin(state.time * 3.4 + f * 20);
-            if (shimmer > 0.56) {
-              const gx = x + f * 120;
-              const gy = y + ((f * 91) % 1) * 120;
-              const wOuter = 13 + (shimmer - 0.56) * 16;
-              ctx.fillStyle = _glintOuter;
-              ctx.fillRect(gx - wOuter * 0.5, gy - 0.5, wOuter, 2.5);
-              if (shimmer > 0.76) {
-                ctx.fillStyle = _glintCore;
-                ctx.fillRect(gx - wOuter * 0.24, gy, wOuter * 0.48, 1.4);
-              }
-            }
-          }
-        }
+        // Theater-tuned curved ocean swell crests, delicate sunlit caustics & sweeping Pacific cloud shadows
+        const _curOceanTheme = getCurrentMap().theme || 'ocean';
+        drawOceanSwellsAndCaustics(ctx, {
+          startX,
+          endX,
+          startY,
+          endY,
+          tile,
+          time: state.time,
+          isNight: state.isNightOps,
+          theme: _curOceanTheme,
+          glintColor: state.isNightOps ? 'rgba(125, 211, 252, 0.34)' : _pal.glint
+        });
+        drawPacificCloudShadows(ctx, {
+          camX: state.camX,
+          camY: state.camY,
+          viewW,
+          viewH,
+          time: state.time,
+          isNight: state.isNightOps,
+          playerPlane: p.plane,
+          theme: _curOceanTheme
+        });
 
         // Nautical Threat Rings (only show unlocked corridors!) + Glowing AWACS ROE Boundary Ring
         const _dfOcean = getDevFlags();
@@ -13918,7 +13967,35 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ctx.stroke();
           ctx.restore();
         }
+        const _corSpdDraw = getActiveCorridor();
+        const _curCorThreat = _corSpdDraw ? getCorridorThreatInfo(_corSpdDraw, p.x, p.y) : null;
+        const _curMachSpeedMult = (_curCorThreat && _curCorThreat.speedMult) ? _curCorThreat.speedMult : 1.0;
+        const _playerOnWater = _corSpdDraw ? isCorridorWaterAt(_corSpdDraw, p.x, p.y) : isOceanAt(p.x, p.y);
+        if (state.mode === 'playing' && !p.superActive) {
+          drawHardDeckDownwash(ctx, {
+            x: p.x,
+            y: p.y,
+            heading: p.heading,
+            time: state.time,
+            plane: p.plane,
+            onWater: _playerOnWater,
+            speedMult: _curMachSpeedMult,
+            isNight: state.isNightOps
+          });
+        }
         drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, getSelectedAircraftCfg());
+        if (state.mode === 'playing') {
+          drawMachVaporCone(ctx, {
+            x: p.x,
+            y: p.y,
+            heading: p.heading,
+            time: state.time,
+            abActive: Boolean(p.abActive),
+            superActive: Boolean(p.superActive),
+            speedMult: _curMachSpeedMult,
+            abBurstTimer: p._abBurstTimer || 0
+          });
+        }
         const haloR = 32 * sc;
         const swapCd = getSwapCooldownProgress(p);
         if (!p.superActive && swapCd.onCooldown) {
@@ -15011,6 +15088,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         ctx.restore();
 
         if (hasPixi()) {
+          const _pfCor = getActiveCorridor();
+          const _pfCorThr = (_pfCor && p) ? getCorridorThreatInfo(_pfCor, p.x, p.y) : null;
+          const _pfMachSpd = (_pfCorThr && _pfCorThr.speedMult) ? _pfCorThr.speedMult : 1.0;
+          const _pfSamLock = (state.hormuzTactics && state.hormuzTactics.samLockProgress) || 0;
+          const _pfNearWall = state._corridorNearWall ? 0.58 : 0;
+          const _pfLowHp = (p && p.maxHp > 0 && p.hp < p.maxHp * 0.28) ? 0.52 : 0;
+          const _pfMachWarp = (p && p.superActive)
+            ? 0.92
+            : ((p && p.abActive) ? 0.78 : (_pfMachSpd > 1.06 ? Math.min(0.68, (_pfMachSpd - 1.0) * 1.45) : 0));
+          const _pfHeatHaze = (p && p.superActive)
+            ? 0.85
+            : ((p && p.abActive) ? 0.72 : (_pfMachSpd > 1.08 ? 0.34 : 0.14));
+          const _pfJetU = p ? ((p.x - state.camX + _shakeX) / Math.max(1, W) + 0.5) : 0.5;
+          const _pfJetV = p ? ((p.y - state.camY + _shakeY) / Math.max(1, H) + 0.5) : 0.5;
           pixiVfx.syncFrame({
             W, H, viewW, viewH, camZoom,
             dt: frameDt,
@@ -15023,7 +15114,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             aircraftId: getSelectedAircraftCfg().id,
             aim: manualAim.getState(),
             angelsVis: computeAngelsLayerVisibility(altCam.camAlt, p.superActive),
-            active: state.mode !== 'towerBuzz'
+            sourceCanvas: canvas,
+            postFx: {
+              gradeMode: resolveTheaterGradeMode({
+                theme: getCurrentMap().theme || 'ocean',
+                isNight: Boolean(state.isNightOps),
+                superActive: Boolean(p && p.superActive)
+              }),
+              gradeStrength: 0.88,
+              bloomLift: state.isNightOps ? 0.28 : 0.22,
+              nightFactor: state.isNightOps ? 1.0 : 0.0,
+              machWarp: _pfMachWarp,
+              heatHaze: _pfHeatHaze,
+              dangerPulse: Math.max(_pfSamLock, _pfNearWall, _pfLowHp),
+              superGlow: (p && p.superActive) ? 1.0 : 0.0,
+              jetScreenU: _pfJetU,
+              jetScreenV: _pfJetV
+            },
+            active: state.mode === 'playing' || state.mode === 'catshot' || state.mode === 'csar'
           });
         }
       }
@@ -17048,6 +17156,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         spawnVvp6Boss: () => spawnStageBoss(4),
         spawnA57Boss: () => spawnSurfaceBoss(4),
         spawnHormuzBoss: (zoneNum = 1) => spawnStageBoss(zoneNum),
+        getPostFxState: () => (pixiVfx ? {
+          ready: Boolean(pixiVfx.ready),
+          postShaderEnabled: Boolean(pixiVfx.postShaderEnabled),
+          hasFilter: Boolean(pixiVfx.postFilter),
+          hasBackdrop: Boolean(pixiVfx.backdropSprite && pixiVfx.backdropSprite.visible),
+          activeShockwaves: pixiVfx.postFxState ? pixiVfx.postFxState.shockwaves.length : 0,
+          machWarp: pixiVfx.postFxState ? Number((pixiVfx.postFxState.machWarp || 0).toFixed(3)) : 0,
+          gradeMode: pixiVfx.postFxState ? pixiVfx.postFxState.gradeMode : -1
+        } : null),
+        triggerShockwave: (opts = {}) => (pixiVfx && typeof pixiVfx.triggerShockwave === 'function' ? pixiVfx.triggerShockwave(opts) : false),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),

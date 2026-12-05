@@ -1028,14 +1028,88 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.32, 0.30, 680, 140, 'lowpass', 0.9, 'sfx', 0.01, 'brown', true, true);
     },
     explode(big = false) {
+      if (muted) return;
+      // Deep 45Hz -> 24Hz sub-bass sine pitch-drop chest thump (stronger & longer on big demolitions)
+      playSubPunch(45, 24, big ? 0.80 : 0.36, big ? 0.58 : 0.38, 0, true);
+      // Existing punchy arcade explosion rumble & pressure blast
       playSubPunch(big ? 98 : 135, big ? 20 : 28, big ? 0.62 : 0.30, big ? 0.54 : 0.38, 0, true);
       playSweepNoise(big ? 0.075 : 0.042, big ? 0.38 : 0.26, 5200, 1100, 'highpass', 0.85, 'sfx', 0, 'white', true, true);
       playSweepNoise(big ? 0.72 : 0.32, big ? 0.42 : 0.28, big ? 950 : 1250, big ? 95 : 150, 'lowpass', 0.8, 'sfx', 0.012, 'brown', true, true);
       playSweepNoise(big ? 0.48 : 0.20, big ? 0.26 : 0.16, 2200, 420, 'bandpass', 0.95, 'sfx', 0.035, 'pink', true, true);
+      // Crisp mid-band metallic debris crackle burst (1.4-2.6 kHz bandpass)
+      playSweepNoise(big ? 0.22 : 0.11, big ? 0.30 : 0.20, 2600, 1400, 'bandpass', 2.1, 'sfx', 0.018, 'white', true, true);
       if (big) {
         playSubPunch(84, 22, 0.46, 0.38, 0.16, true);
         playSweepNoise(0.45, 0.30, 1600, 140, 'lowpass', 0.85, 'sfx', 0.18, 'brown', true, true);
+        playSweepNoise(0.18, 0.24, 2350, 1450, 'bandpass', 2.3, 'sfx', 0.11, 'white', true, true);
+        playSweepNoise(0.24, 0.19, 2050, 1400, 'bandpass', 2.0, 'sfx', 0.22, 'white', false, true);
       }
+    },
+    sonicBoom() {
+      if (muted || !api._allowSfx('sonicBoom', 450)) return;
+      // Supersonic double-thump N-wave pressure pop (two 45ms-spaced 95Hz -> 34Hz sine/triangle drops)
+      playSubPunch(95, 34, 0.16, 0.46, 0, true);
+      playTone(95, 34, 0.12, 'triangle', 0.22, 'sfx', 320, 0, true);
+      playSweepNoise(0.032, 0.26, 3600, 900, 'bandpass', 1.3, 'sfx', 0, 'white', true, true);
+
+      playSubPunch(95, 34, 0.20, 0.42, 0.045, true);
+      playTone(95, 34, 0.14, 'triangle', 0.18, 'sfx', 280, 0.045, true);
+      playSweepNoise(0.038, 0.22, 3100, 760, 'bandpass', 1.2, 'sfx', 0.045, 'white', true, true);
+
+      // Sweeping high-velocity jet turbine roar wash (420Hz -> 1400Hz -> 320Hz over 0.38s)
+      if (!ensureContext()) return;
+      bakeNoiseBuffers();
+      const now = actx.currentTime + 0.02;
+      const washDur = 0.38;
+      const src = actx.createBufferSource();
+      src.buffer = _bufPink || _bufWhite;
+      src.loop = true;
+      const bp = actx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.35;
+      bp.frequency.setValueAtTime(420, now);
+      bp.frequency.exponentialRampToValueAtTime(1400, now + washDur * 0.38);
+      bp.frequency.exponentialRampToValueAtTime(320, now + washDur);
+      const gain = actx.createGain();
+      gain.gain.setValueAtTime(0.0005, now);
+      gain.gain.linearRampToValueAtTime(0.32, now + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + washDur);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(sfxDrive || sfxBus);
+      if (sfxReverb) gain.connect(sfxReverb);
+      src.start(now, Math.random() * 0.8);
+      src.stop(now + washDur + 0.025);
+    },
+    wingCrunch(heavy = false) {
+      if (muted || !api._allowSfx(heavy ? 'wingCrunchHeavy' : 'wingCrunch', heavy ? 90 : 75)) return;
+      const jit = 0.93 + Math.random() * 0.14;
+      // Punchy 110Hz -> 42Hz hull thud
+      playSubPunch(110, 42, heavy ? 0.24 : 0.14, heavy ? 0.48 : 0.32, 0, true);
+      // Tactile metallic airframe shear chirp (sawtooth + square)
+      playTone((heavy ? 640 : 780) * jit, (heavy ? 185 : 270) * jit, heavy ? 0.17 : 0.10, 'sawtooth', heavy ? 0.17 : 0.11, 'sfx', heavy ? 2600 : 2100, 0, true);
+      playTone((heavy ? 1120 : 1280) * jit, (heavy ? 360 : 520) * jit, heavy ? 0.12 : 0.075, 'square', heavy ? 0.10 : 0.065, 'sfx', 3200, 0.012, true);
+      // Short bandpass metallic scrape
+      playSweepNoise(heavy ? 0.22 : 0.12, heavy ? 0.34 : 0.22, (heavy ? 3400 : 2900) * jit, (heavy ? 880 : 1150) * jit, 'bandpass', heavy ? 2.4 : 1.9, 'sfx', 0.008, 'white', true, true);
+      if (heavy) {
+        playSubPunch(82, 30, 0.22, 0.34, 0.045, true);
+        playSweepNoise(0.16, 0.24, 4200 * jit, 1350 * jit, 'bandpass', 2.8, 'sfx', 0.055, 'white', true, true);
+      }
+    },
+    rwrLockWarn(urgency = 0.5) {
+      if (muted) return;
+      const u = clamp01(urgency, 0.5);
+      const cooldownMs = Math.round(340 - u * 160);
+      if (!api._allowSfx('rwrLockWarn', cooldownMs)) return;
+      // Authentic 1986 F-14 RWR pulsed threat-lock warble (1480Hz -> 2150Hz with urgency)
+      const baseHz = 1480 + u * 670;
+      const secondHz = Math.min(2400, baseHz * 1.12);
+      const sqVol = 0.062 + u * 0.028;
+      const triVol = 0.055 + u * 0.025;
+      playTone(baseHz, baseHz * 1.06, 0.042, 'square', sqVol, 'sfx', 3800, 0, false);
+      playTone(baseHz * 1.01, baseHz * 1.08, 0.044, 'triangle', triVol, 'sfx', 4400, 0, false);
+      playTone(secondHz, baseHz * 1.02, 0.048, 'square', sqVol * 0.95, 'sfx', 3800, 0.058, false);
+      playTone(secondHz * 0.99, baseHz * 1.03, 0.050, 'triangle', triVol * 0.95, 'sfx', 4400, 0.058, false);
     },
     coinLoot(rare = false) {
       if (rare) {

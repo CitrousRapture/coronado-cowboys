@@ -121,6 +121,64 @@ function drawCompactHpBar(ctx, x, y, width, height, pct, fillColor, borderColor 
   ctx.restore();
 }
 
+function drawOilRigSmokePlume(ctx, originX, originY, rig, time, isNight, { destroyed = false } = {}) {
+  const puffCount = destroyed ? 9 : 7;
+  const maxDriftX = destroyed ? -155 : -118;
+  const maxDriftY = destroyed ? 132 : 96;
+  const speed = destroyed ? 0.30 : 0.26;
+  const seed = (rig.x || 0) * 0.0043 + (rig.y || 0) * 0.0029;
+  const z4Scale = (rig.sectorIdx || 1) >= 4 ? 1.2 : 1.0;
+
+  ctx.save();
+  for (let p = 0; p < puffCount; p++) {
+    const rawPhase = (time * speed + p / puffCount + seed) % 1;
+    const phase = rawPhase < 0 ? rawPhase + 1 : rawPhase;
+    const ease = Math.pow(phase, 0.88);
+    const sway = Math.sin(time * 1.65 + p * 1.35 + seed * 5) * (8 + phase * 18);
+    const px = originX + maxDriftX * ease * z4Scale + sway * 0.55;
+    const py = originY + maxDriftY * ease * z4Scale - sway * 0.45;
+    const rad = ((destroyed ? 15 : 10) + phase * (destroyed ? 42 : 30)) * z4Scale;
+
+    // Fade smoothly in at base and disperse cleanly at plume tip
+    const fadeIn = Math.min(1, phase * 5.2);
+    const fadeOut = Math.pow(Math.max(0, 1 - phase), 0.78);
+    const baseAlpha = fadeIn * fadeOut * (destroyed ? (isNight ? 0.58 : 0.64) : (isNight ? 0.44 : 0.50));
+    if (baseAlpha <= 0.02) continue;
+
+    // Dark crude-soot billow core
+    const smokeG = ctx.createRadialGradient(px - rad * 0.16, py - rad * 0.16, rad * 0.08, px, py, rad);
+    if (phase < 0.34) {
+      // Lower column backlit with warm amber-orange flare/fire glow
+      const glowA = baseAlpha * (1 - phase / 0.34) * (destroyed ? 0.82 : 0.62);
+      smokeG.addColorStop(0, `rgba(251, 146, 60, ${glowA.toFixed(3)})`);
+      smokeG.addColorStop(0.45, `rgba(38, 41, 52, ${(baseAlpha * 0.92).toFixed(3)})`);
+      smokeG.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    } else {
+      const shade = isNight ? '22, 29, 44' : '38, 46, 60';
+      const rim = isNight ? '51, 65, 85' : '71, 85, 105';
+      smokeG.addColorStop(0, `rgba(${shade}, ${(baseAlpha * 0.94).toFixed(3)})`);
+      smokeG.addColorStop(0.58, `rgba(${rim}, ${(baseAlpha * 0.58).toFixed(3)})`);
+      smokeG.addColorStop(1, `rgba(${shade}, 0)`);
+    }
+
+    ctx.fillStyle = smokeG;
+    ctx.beginPath();
+    ctx.arc(px, py, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Warm golden-amber sunlit/fire backlit edge crescent along eastern windward flank
+    if (!isNight || phase < 0.45) {
+      const rimAlpha = baseAlpha * (phase < 0.45 ? 0.42 : 0.22);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${rimAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2.0 + phase * 2.2;
+      ctx.beginPath();
+      ctx.arc(px, py, rad * 0.74, -0.85, 0.55);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawDestroyedOilRig(ctx, rig, time, isNight) {
   ctx.save();
   ctx.translate(rig.x, rig.y);
@@ -199,6 +257,9 @@ function drawDestroyedOilRig(ctx, rig, time, isNight) {
   ctx.arc(-4, 2, fireR, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+
+  // Tall billowing dark-gray & amber-backlit crude smoke column rising diagonally across the gorge
+  drawOilRigSmokePlume(ctx, -4, 2, rig, time, isNight, { destroyed: true });
 
   // Drifting smoke rings billowing off the burning wreck
   for (let s = 0; s < 4; s++) {
@@ -313,6 +374,9 @@ function drawOilRigProp(ctx, rig, time, isNight, pal, oilRigImg = null, playerPl
     ctx.fill();
     ctx.restore();
   }
+
+  // Tall billowing dark-gray & amber-backlit crude smoke column drifting diagonally from flare boom
+  drawOilRigSmokePlume(ctx, fx, fy, rig, time, isNight, { destroyed: false });
 
   // Live flickering additive gas-flare flame on the rig boom (blazing larger in Zone 4!)
   const flicker = 0.78 + 0.22 * Math.sin(time * 24 + rig.y);
@@ -501,6 +565,70 @@ function drawRimRadarProp(ctx, radar, time, isNight, radarImg = null, playerPlan
   ctx.lineTo(isLockingPlayer ? 80 : 68, 0);
   ctx.stroke();
   ctx.restore();
+
+  // Crisp horizontal anamorphic crimson lens flare when actively locking the player jet
+  if (isLockingPlayer) {
+    const flarePulse = 0.78 + 0.22 * Math.sin(time * 18 + radar.y * 0.03);
+    const flareHalfW = (76 + 18 * flarePulse);
+    ctx.save();
+    ctx.translate(-8, -4);
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Wide anamorphic crimson horizontal light blade
+    const hGrad = ctx.createLinearGradient(-flareHalfW, 0, flareHalfW, 0);
+    hGrad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+    hGrad.addColorStop(0.24, `rgba(244, 63, 94, ${(0.44 * flarePulse).toFixed(3)})`);
+    hGrad.addColorStop(0.45, `rgba(254, 205, 211, ${(0.88 * flarePulse).toFixed(3)})`);
+    hGrad.addColorStop(0.50, 'rgba(255, 255, 255, 0.98)');
+    hGrad.addColorStop(0.55, `rgba(254, 205, 211, ${(0.88 * flarePulse).toFixed(3)})`);
+    hGrad.addColorStop(0.76, `rgba(244, 63, 94, ${(0.44 * flarePulse).toFixed(3)})`);
+    hGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = hGrad;
+    ctx.beginPath();
+    ctx.moveTo(-flareHalfW, 0);
+    ctx.lineTo(-flareHalfW * 0.16, -4.2 * flarePulse);
+    ctx.lineTo(0, -5.8 * flarePulse);
+    ctx.lineTo(flareHalfW * 0.16, -4.2 * flarePulse);
+    ctx.lineTo(flareHalfW, 0);
+    ctx.lineTo(flareHalfW * 0.16, 4.2 * flarePulse);
+    ctx.lineTo(0, 5.8 * flarePulse);
+    ctx.lineTo(-flareHalfW * 0.16, 4.2 * flarePulse);
+    ctx.closePath();
+    ctx.fill();
+
+    // Razor-sharp hot white-rose central horizontal filament
+    ctx.strokeStyle = `rgba(255, 241, 242, ${(0.92 * flarePulse).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-flareHalfW * 0.68, 0);
+    ctx.lineTo(flareHalfW * 0.68, 0);
+    ctx.stroke();
+
+    // Crisp vertical cross-star glint & blazing emitter core
+    const vHalfH = 16 * flarePulse;
+    const vGrad = ctx.createLinearGradient(0, -vHalfH, 0, vHalfH);
+    vGrad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+    vGrad.addColorStop(0.5, `rgba(255, 228, 230, ${(0.82 * flarePulse).toFixed(3)})`);
+    vGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = vGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -vHalfH);
+    ctx.lineTo(2.4, 0);
+    ctx.lineTo(0, vHalfH);
+    ctx.lineTo(-2.4, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    const coreG = ctx.createRadialGradient(0, 0, 1, 0, 0, 18 * flarePulse);
+    coreG.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+    coreG.addColorStop(0.4, `rgba(244, 63, 94, ${(0.72 * flarePulse).toFixed(3)})`);
+    coreG.addColorStop(1, 'rgba(225, 29, 72, 0)');
+    ctx.fillStyle = coreG;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18 * flarePulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Angels 20 sky-crimson targeting ticks & SAM tag
   const hasHp = Number.isFinite(radar.hp) && Number.isFinite(radar.maxHp) && radar.maxHp > 0;
@@ -892,6 +1020,128 @@ function drawActiveHoldGate(ctx, corridor, activeHoldY, time) {
   ctx.restore();
 }
 
+function drawEasternGorgeSunShadow(ctx, spine, iStart, iEnd, playerPlane, isNight) {
+  if (iEnd <= iStart) return;
+  const penumbraMax = playerPlane === 0 ? 195 : 138;
+  const umbraMax = playerPlane === 0 ? 114 : 78;
+  const penumbraRakeY = playerPlane === 0 ? 28 : 18;
+  const umbraRakeY = playerPlane === 0 ? 15 : 10;
+
+  const outerPoly = [];
+  const innerPoly = [];
+
+  // Eastern wall boundary (anchor edge)
+  for (let i = iStart; i <= iEnd; i++) {
+    const n = spine[i];
+    outerPoly.push([n.rightX + 8, n.y]);
+    innerPoly.push([n.rightX + 8, n.y]);
+  }
+  // Westward directional shadow projection onto the gorge water
+  for (let i = iEnd; i >= iStart; i--) {
+    const n = spine[i];
+    const span = Math.max(40, n.rightX - n.leftX);
+    const penDepth = Math.min(span * 0.48, penumbraMax);
+    const umbDepth = Math.min(span * 0.28, umbraMax);
+    outerPoly.push([Math.max(n.leftX + 20, n.rightX - penDepth), n.y + penumbraRakeY]);
+    innerPoly.push([Math.max(n.leftX + 36, n.rightX - umbDepth), n.y + umbraRakeY]);
+  }
+
+  ctx.save();
+  // Outer sweeping directional cliff penumbra cast westward across the water
+  tracePoints(ctx, outerPoly);
+  ctx.fillStyle = isNight
+    ? 'rgba(2, 6, 23, 0.28)'
+    : (playerPlane === 0 ? 'rgba(4, 18, 40, 0.24)' : 'rgba(6, 20, 44, 0.17)');
+  ctx.fill();
+
+  // Inner deep directional cliff umbra hugging the eastern mesa face
+  tracePoints(ctx, innerPoly);
+  ctx.fillStyle = isNight
+    ? 'rgba(1, 4, 16, 0.40)'
+    : (playerPlane === 0 ? 'rgba(2, 11, 28, 0.34)' : 'rgba(4, 14, 34, 0.24)');
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFieryCanyonEmbers(ctx, spine, iStart, iEnd, time, speedMult, isNight) {
+  const spd = Math.max(0.9, Number(speedMult) || 1.0);
+  const orangeStreaks = [];
+  const goldStreaks = [];
+  const sparkCores = [];
+
+  for (let i = iStart; i <= iEnd; i += 2) {
+    const n = spine[i];
+    const sec = n.sectorIdx || 0;
+    if (sec < 2) continue;
+
+    // Zones 3 & 4 whip more fiery embers across the desert gorge
+    const count = sec >= 3 ? 3 : 2;
+    const corridorSpan = Math.max(120, n.rightX - n.leftX);
+    const windSpeed = (sec >= 3 ? 390 : 280) * spd;
+
+    for (let e = 0; e < count; e++) {
+      const seed = (i * 43 + e * 97 + sec * 17) % 100;
+      const fracX = (seed / 100) * 1.18 - 0.09; // spans water & sweeps slightly over cliff rims
+      const flutter = Math.sin(time * (3.6 + (seed % 7) * 0.45) + seed * 0.6) * 28;
+      const rawScroll = (time * windSpeed + seed * 37) % 280;
+      const scrollY = rawScroll < 0 ? rawScroll + 280 : rawScroll;
+
+      const ex = n.leftX + fracX * corridorSpan + flutter;
+      const ey = n.y - 140 + scrollY;
+      const tailDx = -4 - (seed % 5) * 1.3;
+      const tailDy = -(12 + spd * 8 + (seed % 4) * 3.5);
+      const isGold = ((i + e) % 3) === 0;
+
+      if (isGold) {
+        goldStreaks.push(ex, ey, ex + tailDx, ey + tailDy);
+      } else {
+        orangeStreaks.push(ex, ey, ex + tailDx, ey + tailDy);
+      }
+      sparkCores.push(ex, ey, isGold ? 2.1 : 1.7);
+    }
+  }
+
+  if (sparkCores.length === 0) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+
+  if (orangeStreaks.length > 0) {
+    ctx.strokeStyle = isNight ? 'rgba(249, 115, 22, 0.72)' : 'rgba(249, 115, 22, 0.58)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    for (let k = 0; k < orangeStreaks.length; k += 4) {
+      ctx.moveTo(orangeStreaks[k], orangeStreaks[k + 1]);
+      ctx.lineTo(orangeStreaks[k + 2], orangeStreaks[k + 3]);
+    }
+    ctx.stroke();
+  }
+
+  if (goldStreaks.length > 0) {
+    ctx.strokeStyle = isNight ? 'rgba(251, 191, 36, 0.78)' : 'rgba(253, 224, 71, 0.64)';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    for (let k = 0; k < goldStreaks.length; k += 4) {
+      ctx.moveTo(goldStreaks[k], goldStreaks[k + 1]);
+      ctx.lineTo(goldStreaks[k + 2], goldStreaks[k + 3]);
+    }
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = isNight ? 'rgba(254, 249, 195, 0.92)' : 'rgba(255, 251, 235, 0.85)';
+  ctx.beginPath();
+  for (let k = 0; k < sparkCores.length; k += 3) {
+    const sx = sparkCores[k];
+    const sy = sparkCores[k + 1];
+    const sr = sparkCores[k + 2];
+    ctx.moveTo(sx + sr, sy);
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landPat, time = 0, {
   isNight = false,
   playerPlane = 1,
@@ -1049,22 +1299,26 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
       : 'rgba(254, 215, 170, 0.14)';
     ctx.fill();
 
-    // Soft drifting aerial-depth mist bands across the gorge floor
-    ctx.strokeStyle = isNight
-      ? 'rgba(186, 230, 253, 0.08)'
-      : 'rgba(255, 237, 213, 0.16)';
-    ctx.lineCap = 'round';
-    for (let i = iStart; i <= iEnd; i += 3) {
+    // Soft drifting radial mist puffs across the deep gorge floor (zero horizontal stripes!)
+    for (let i = iStart; i <= iEnd; i += 5) {
       const n = spine[i];
-      const drift = Math.sin(time * 0.45 + i * 0.7) * 55;
-      ctx.lineWidth = 34 + (i % 3) * 14;
+      const driftX = Math.sin(time * 0.35 + i * 0.7) * 65;
+      const puffX = n.cx + driftX + (((i * 73) % 100) - 50) * 1.4;
+      const puffR = 95 + (i % 3) * 35;
+      const mg = ctx.createRadialGradient(puffX, n.y, 10, puffX, n.y, puffR);
+      mg.addColorStop(0, isNight ? 'rgba(186, 230, 253, 0.08)' : 'rgba(255, 237, 213, 0.11)');
+      mg.addColorStop(0.55, isNight ? 'rgba(148, 163, 184, 0.04)' : 'rgba(254, 215, 170, 0.05)');
+      mg.addColorStop(1, 'rgba(255, 237, 213, 0)');
+      ctx.fillStyle = mg;
       ctx.beginPath();
-      ctx.moveTo(n.leftX + 32 + drift * 0.4, n.y);
-      ctx.lineTo(n.rightX - 32 + drift * 0.4, n.y + 18);
-      ctx.stroke();
+      ctx.arc(puffX, n.y, puffR, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
+
+  // 1b. Directional Sun-Cast Shadow from Eastern Mesa Wall onto Gorge Water
+  drawEasternGorgeSunShadow(ctx, spine, iStart, iEnd, playerPlane, isNight);
 
   // 2. Left & Right Terraced Sandstone / Ochre / Terracotta / Basalt Canyon Cliff Walls with 2.5D Parallax!
   const midParallaxX = 0.032 * parallaxScale;
@@ -1202,6 +1456,9 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     if (Math.hypot(rad.x - camX, rad.y - camY) > viewDiag) continue;
     drawRimRadarProp(ctx, rad, time, isNight, radarImg, playerPlane, lockedRadarId !== null && rad.id === lockedRadarId);
   }
+
+  // 5b. Drifting Fiery Desert Canyon Embers whipping southward across Zones 2, 3 & 4 Breakout
+  drawFieryCanyonEmbers(ctx, spine, iStart, iEnd, time, speedMult, isNight);
 
   // 6. Live SAM Radar Acquisition Beam & Shrinking Lock Reticle (Angels 20 Threat Cue!)
   if (tactics && tactics.samLockProgress > 0.04 && tactics.lockedRadarId) {

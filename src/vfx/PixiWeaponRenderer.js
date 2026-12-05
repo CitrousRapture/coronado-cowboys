@@ -1,9 +1,26 @@
-import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import {
+  Application,
+  CanvasSource,
+  Container,
+  Filter,
+  Graphics,
+  Rectangle,
+  Sprite,
+  Texture,
+  defaultFilterVert
+} from 'pixi.js';
 import {
   hexToInt,
   resolveGunProfile,
   resolveMissileProfile
 } from './weaponProfiles.js';
+import {
+  createCoronadoPostFilter,
+  createPostFxState,
+  packPostFxUniforms,
+  stepPostFxState,
+  triggerPostShockwave
+} from './PixiPostShaders.js';
 
 /**
  * Hardware-accelerated PixiJS v8 WebGL Weapon & Combat FX Renderer.
@@ -16,6 +33,18 @@ export class PixiWeaponRenderer {
     this.app = null;
     this.ready = false;
     this.failed = false;
+
+    this.sceneContainer = null;
+    this.backdropSource = null;
+    this.backdropTexture = null;
+    this.backdropSprite = null;
+    this._sourceCanvasRef = null;
+    this.postFilter = null;
+    this.postFxState = createPostFxState();
+    this.postShaderEnabled = true;
+    this._postFxTargets = null;
+    this._lastCam = null;
+    this._filterRect = new Rectangle(0, 0, 1, 1);
 
     this.world = null;
     this.smokeLayer = null;
@@ -66,6 +95,7 @@ export class PixiWeaponRenderer {
       this.lastH = window.innerHeight;
       this._buildProceduralTextures();
 
+      this.sceneContainer = new Container();
       this.world = new Container();
       this.smokeLayer = new Container();
 
@@ -102,9 +132,23 @@ export class PixiWeaponRenderer {
         this.worldAimGfx
       );
 
-      app.stage.addChild(
+      // Post-processed scene container holds backdropSprite (lazily inserted at 0) + world + screenFlashGfx
+      this.sceneContainer.addChild(
         this.world,
-        this.screenFlashGfx,
+        this.screenFlashGfx
+      );
+
+      this.postFxState = createPostFxState();
+      try {
+        this.postFilter = createCoronadoPostFilter({ Filter, defaultFilterVert });
+      } catch (filterErr) {
+        console.warn('[PixiWeaponRenderer] Post shader init failed, continuing without GPU post FX:', filterErr);
+        this.postFilter = null;
+      }
+
+      // Aiming reticles sit directly on stage ABOVE sceneContainer so they remain 100% razor-sharp
+      app.stage.addChild(
+        this.sceneContainer,
         this.pipperBackGfx,
         this.pipperGfx,
         this.pipperGlowSpr
@@ -246,8 +290,9 @@ export class PixiWeaponRenderer {
       balanced: { maxDpr: 1.5, burstCap: 110, bloom: true },
       eco: { maxDpr: 1.0, burstCap: 64, bloom: false }
     };
+    const presetKey = typeof preset === 'string' ? preset.toLowerCase() : '';
     const cfg = typeof preset === 'string'
-      ? (map[preset.toLowerCase()] || map.high)
+      ? (map[presetKey] || map.high)
       : {
           maxDpr: Number(preset && preset.maxDpr) || 2.0,
           burstCap: Math.round(160 * (Number(preset && preset.vfxScale) || 1.0)),
@@ -255,7 +300,12 @@ export class PixiWeaponRenderer {
         };
     this.maxBurstCap = Math.max(32, cfg.burstCap || 160);
     this.bloomEnabled = cfg.bloom !== false;
+    this.postShaderEnabled = (presetKey !== 'eco' && cfg.bloom !== false);
     if (this.bloomLayer) this.bloomLayer.visible = this.bloomEnabled;
+    if (!this.postShaderEnabled) {
+      if (this.backdropSprite) this.backdropSprite.visible = false;
+      if (this.sceneContainer) this.sceneContainer.filters = [];
+    }
     if (this.ready && this.app && this.app.renderer) {
       const targetRes = Math.min(window.devicePixelRatio || 1, cfg.maxDpr || 2.0);
       if (Math.abs((this.app.renderer.resolution || 1) - targetRes) > 0.05) {
@@ -263,6 +313,46 @@ export class PixiWeaponRenderer {
         this.app.renderer.resize(this.lastW || window.innerWidth, this.lastH || window.innerHeight);
       }
     }
+  }
+
+  /**
+   * Triggers a GPU screen-space radial lens-refraction shockwave.
+   * Accepts either world coordinates (converted via last camera transform) or direct screen UV.
+   */
+  triggerShockwave({
+    worldX,
+    worldY,
+    screenU,
+    screenV,
+    strength = 1.0,
+    maxRadius = 0.42,
+    speed = 1.25
+  } = {}) {
+    if (!this.postFxState) return null;
+    let u = 0.5;
+    let v = 0.5;
+    if (Number.isFinite(screenU) && Number.isFinite(screenV)) {
+      u = screenU;
+      v = screenV;
+    } else if (
+      Number.isFinite(worldX) &&
+      Number.isFinite(worldY) &&
+      this._lastCam &&
+      this._lastCam.W > 0 &&
+      this._lastCam.H > 0
+    ) {
+      const { camX, camY, shakeX, shakeY, W, H } = this._lastCam;
+      u = (worldX - camX + (shakeX || 0)) / W + 0.5;
+      v = (worldY - camY + (shakeY || 0)) / H + 0.5;
+    }
+    return triggerPostShockwave(this.postFxState, { u, v, strength, maxRadius, speed });
+  }
+
+  /**
+   * Sets target GPU post-FX parameters (smoothly interpolated each frame).
+   */
+  setPostFxTargets(targets) {
+    this._postFxTargets = targets ? { ...targets } : null;
   }
 
   /**
@@ -404,9 +494,58 @@ export class PixiWeaponRenderer {
     this.bloomUsed = 0;
     this.smokeUsed = 0;
 
+    this._lastCam = {
+      camX: camX || 0,
+      camY: camY || 0,
+      shakeX: shakeX || 0,
+      shakeY: shakeY || 0,
+      W: W || 1,
+      H: H || 1,
+      camZoom: z
+    };
+
     if (!active || !state) {
+      if (this.backdropSprite) this.backdropSprite.visible = false;
+      if (this.sceneContainer && this.sceneContainer.filters && this.sceneContainer.filters.length) {
+        this.sceneContainer.filters = [];
+      }
       this._finalizePools();
       return;
+    }
+
+    const canPostFx = Boolean(
+      this.postShaderEnabled &&
+      this.postFilter &&
+      frame.active !== false
+    );
+
+    if (canPostFx) {
+      if (this.backdropSprite) this.backdropSprite.visible = false;
+
+      const fW = viewW || W || this.lastW || 1280;
+      const fH = viewH || H || this.lastH || 800;
+      this._filterRect.x = 0;
+      this._filterRect.y = 0;
+      this._filterRect.width = fW;
+      this._filterRect.height = fH;
+      this.sceneContainer.filterArea = this._filterRect;
+
+      const aspect = fW / Math.max(1, fH);
+      const rawTargets = frame.postFx || this._postFxTargets || {};
+      stepPostFxState(this.postFxState, dt, { aspect, ...rawTargets });
+      const postGroup = this.postFilter.resources && this.postFilter.resources.postUniforms;
+      if (postGroup && postGroup.uniforms) {
+        packPostFxUniforms(this.postFxState, postGroup.uniforms);
+        if (typeof postGroup.update === 'function') postGroup.update();
+      }
+      if (!this.sceneContainer.filters || this.sceneContainer.filters[0] !== this.postFilter) {
+        this.sceneContainer.filters = [this.postFilter];
+      }
+    } else {
+      if (this.backdropSprite) this.backdropSprite.visible = false;
+      if (this.sceneContainer && this.sceneContainer.filters && this.sceneContainer.filters.length) {
+        this.sceneContainer.filters = [];
+      }
     }
 
     const p = state.player;
