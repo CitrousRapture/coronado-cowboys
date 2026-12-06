@@ -115,6 +115,7 @@ import {
   drawCockpitEdgeHud
 } from './cockpitFlavorVfx.js';
 import { resolveTheaterGradeMode } from './PixiPostShaders.js';
+import { resolveAircraftNozzles } from './AfterburnerTrailSystem.js';
 import { drawHormuzBossVisuals, drawHormuzOrdnance } from './hormuzBossRenderer.js';
 import { computeHormuzActiveBossHoldY } from '../engine/hormuzCombatSystem.js';
 import { BOSS_RELICS } from '../data/bosses.js';
@@ -302,58 +303,84 @@ export function createWorldRenderer(deps) {
     ctx.scale(scale * rollScaleX, scale);
 
     const abOn = isSuper || (state && state.player && state.player.abActive && scale >= 0.8);
-    const flameLen = (abOn ? (ac.hasAfterburner ? 36 : 25) : 14) + Math.random() * (abOn ? 9 : 6);
-    const exY = ac.exhaustY || 22;
+    const nozInfo = resolveAircraftNozzles(ac, wingSweep);
+    const exY = nozInfo.exhaustY;
     const tPulse = state ? state.time : 0;
-    for (const sx of (ac.exhausts || [-6.5, 6.5])) {
-      // Sputtering starboard engine when heavily damaged
-      if (!isSuper && damageRatio > 0.68 && sx > 0 && Math.random() < 0.45) continue;
-      const fl = (!isSuper && damageRatio > 0.65 && sx > 0) ? flameLen * 0.55 : flameLen;
-      const useBlueAB = abOn && ac.hasAfterburner;
 
-      // 1. Soft nozzle thermal halo (pre-baked radial glow sprite, zero per-frame gradient allocation)
-      const haloR = abOn ? 11 : 6.5;
-      const prevComp = ctx.globalCompositeOperation;
-      ctx.globalCompositeOperation = 'lighter';
-      const haloSpr = FXCache.getGlowSprite(useBlueAB ? 'ab_blue' : 'exhaust_amber');
-      ctx.drawImage(haloSpr, sx - haloR, exY + 4 - haloR, haloR * 2, haloR * 2);
-      ctx.globalCompositeOperation = prevComp;
+    if (nozInfo.exhaustKind === 'propwash') {
+      // Turboprop aircraft (E-2C / AC-130): no jet flames; draw subtle translucent prop slipstream behind nacelles
+      ctx.save();
+      const washLen = (abOn ? 24 : 13) + Math.sin(tPulse * 24) * 2.5;
+      for (const sxRaw of nozInfo.exhausts) {
+        const sx = sxRaw * b25.scaleX;
+        const spiral = Math.sin(tPulse * 18 + sxRaw) * 1.4;
+        ctx.strokeStyle = abOn ? 'rgba(226, 232, 240, 0.34)' : 'rgba(203, 213, 225, 0.18)';
+        ctx.lineWidth = abOn ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx - 1.5, exY + 3);
+        ctx.quadraticCurveTo(sx + spiral, exY + 3 + washLen * 0.55, sx - spiral * 0.6, exY + 3 + washLen);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (nozInfo.exhaustKind !== 'gravitic') {
+      const isSubsonic = nozInfo.exhaustKind === 'subsonic';
+      const flameLen = (abOn
+        ? (isSubsonic ? 20 : 34)
+        : (isSubsonic ? 10 : 14)) + Math.random() * (abOn ? (isSubsonic ? 4 : 8) : 4);
 
-      // 2. Outer supersonic flame envelope
-      const outerW = abOn ? 4.1 : 3.1;
-      ctx.fillStyle = useBlueAB ? 'rgba(56, 189, 248, 0.92)' : (abOn ? 'rgba(251, 191, 36, 0.92)' : 'rgba(249, 115, 22, 0.88)');
-      ctx.beginPath();
-      ctx.moveTo(sx - outerW, exY);
-      ctx.quadraticCurveTo(sx - outerW * 0.55, exY + fl * 0.52, sx, exY + fl);
-      ctx.quadraticCurveTo(sx + outerW * 0.55, exY + fl * 0.52, sx + outerW, exY);
-      ctx.closePath();
-      ctx.fill();
+      for (const sxRaw of nozInfo.exhausts) {
+        // Sputtering starboard engine when heavily damaged
+        if (!isSuper && damageRatio > 0.68 && sxRaw > 0 && Math.random() < 0.45) continue;
+        const sx = sxRaw * b25.scaleX;
+        const fl = (!isSuper && damageRatio > 0.65 && sxRaw > 0) ? flameLen * 0.55 : flameLen;
+        const useBlueAB = abOn && !isSubsonic && ac.hasAfterburner;
 
-      // 3. Hot inner core
-      ctx.fillStyle = useBlueAB ? '#e0f2fe' : '#fef9c3';
-      ctx.beginPath();
-      ctx.moveTo(sx - 1.9, exY);
-      ctx.lineTo(sx, exY + fl * 0.64);
-      ctx.lineTo(sx + 1.9, exY);
-      ctx.closePath();
-      ctx.fill();
+        // 1. Soft nozzle thermal halo shifted slightly aft so it never intrudes into fuselage
+        const haloR = abOn ? (isSubsonic ? 6.5 : 9.5) : 5.2;
+        const prevComp = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'lighter';
+        const haloSpr = FXCache.getGlowSprite(useBlueAB ? 'ab_blue' : 'exhaust_amber');
+        ctx.drawImage(haloSpr, sx - haloR, exY + 5 - haloR, haloR * 2, haloR * 2);
+        ctx.globalCompositeOperation = prevComp;
 
-      // 4. Pulsing Mach shock diamonds on afterburner
-      if (abOn) {
-        const dPhase = 0.85 + 0.15 * Math.sin(tPulse * 38 + sx);
-        ctx.fillStyle = useBlueAB ? 'rgba(254, 249, 195, 0.95)' : 'rgba(255, 255, 255, 0.9)';
-        for (let di = 0; di < 3; di++) {
-          const dy = exY + 6 + di * (fl * 0.22);
-          if (dy > exY + fl - 4) break;
-          const dw = (2.1 - di * 0.45) * dPhase;
-          const dh = (3.4 - di * 0.55) * dPhase;
-          ctx.beginPath();
-          ctx.moveTo(sx, dy - dh);
-          ctx.lineTo(sx + dw, dy);
-          ctx.lineTo(sx, dy + dh);
-          ctx.lineTo(sx - dw, dy);
-          ctx.closePath();
-          ctx.fill();
+        // 2. Outer exhaust flame envelope
+        const outerW = abOn ? (isSubsonic ? 2.8 : 3.9) : (isSubsonic ? 2.2 : 2.9);
+        ctx.fillStyle = useBlueAB
+          ? 'rgba(56, 189, 248, 0.90)'
+          : (abOn ? 'rgba(251, 191, 36, 0.86)' : 'rgba(249, 115, 22, 0.80)');
+        ctx.beginPath();
+        ctx.moveTo(sx - outerW, exY);
+        ctx.quadraticCurveTo(sx - outerW * 0.55, exY + fl * 0.52, sx, exY + fl);
+        ctx.quadraticCurveTo(sx + outerW * 0.55, exY + fl * 0.52, sx + outerW, exY);
+        ctx.closePath();
+        ctx.fill();
+
+        // 3. Hot inner core
+        ctx.fillStyle = useBlueAB ? '#e0f2fe' : '#fef9c3';
+        ctx.beginPath();
+        ctx.moveTo(sx - (isSubsonic ? 1.3 : 1.8), exY);
+        ctx.lineTo(sx, exY + fl * 0.62);
+        ctx.lineTo(sx + (isSubsonic ? 1.3 : 1.8), exY);
+        ctx.closePath();
+        ctx.fill();
+
+        // 4. Pulsing Mach shock diamonds on supersonic afterburner
+        if (abOn && !isSubsonic) {
+          const dPhase = 0.85 + 0.15 * Math.sin(tPulse * 38 + sxRaw);
+          ctx.fillStyle = useBlueAB ? 'rgba(254, 249, 195, 0.95)' : 'rgba(255, 255, 255, 0.9)';
+          for (let di = 0; di < 3; di++) {
+            const dy = exY + 6 + di * (fl * 0.22);
+            if (dy > exY + fl - 4) break;
+            const dw = (2.1 - di * 0.45) * dPhase;
+            const dh = (3.4 - di * 0.55) * dPhase;
+            ctx.beginPath();
+            ctx.moveTo(sx, dy - dh);
+            ctx.lineTo(sx + dw, dy);
+            ctx.lineTo(sx, dy + dh);
+            ctx.lineTo(sx - dw, dy);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       }
     }
@@ -2245,8 +2272,9 @@ export function createWorldRenderer(deps) {
         });
       }
     }
-    drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, getSelectedAircraftCfg());
-    if (state.mode === 'playing') {
+    const _curAcDraw = getSelectedAircraftCfg();
+    drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, _curAcDraw);
+    if (state.mode === 'playing' && (_curAcDraw.exhaustKind !== 'propwash' || p.superActive)) {
       drawMachVaporCone(ctx, {
         x: p.x,
         y: p.y,
@@ -3434,6 +3462,21 @@ export function createWorldRenderer(deps) {
 
     if (hasPixi()) {
       const _rtPost = typeof getRuntimeSettings === 'function' ? getRuntimeSettings() : null;
+      const _curAcCfg = getSelectedAircraftCfg();
+      const _curPlayerSc = p
+        ? computePlayerAltitudeScale(p.visualPlane, altCam.camAlt, p.superActive, altCam.deckWeight)
+        : 1;
+      let _curRollScaleX = 1;
+      if (p && p.rollTimer > 0) {
+        _curRollScaleX = Math.cos((p.rollTimer / 0.36) * Math.PI * 2);
+        if (Math.abs(_curRollScaleX) < 0.25) _curRollScaleX = 0.25 * Math.sign(_curRollScaleX || 1);
+      }
+      const _curBankScaleX = p
+        ? computeBankTransform25D(p.superActive ? 0 : (Number(p.bank) || 0)).scaleX * _curRollScaleX
+        : 1;
+      const _nozInfo = resolveAircraftNozzles(_curAcCfg, p ? (p.wingSweep || 0) : 0);
+      const _isPropwash = _nozInfo.exhaustKind === 'propwash';
+
       const _pfCor = getActiveCorridor();
       const _pfCorThr = (_pfCor && p) ? getCorridorThreatInfo(_pfCor, p.x, p.y) : null;
       const _pfMachSpd = (_pfCorThr && _pfCorThr.speedMult) ? _pfCorThr.speedMult : 1.0;
@@ -3442,12 +3485,18 @@ export function createWorldRenderer(deps) {
       const _pfLowHp = (p && p.maxHp > 0 && p.hp < p.maxHp * 0.28) ? 0.52 : 0;
       const _pfMachWarp = (p && p.superActive)
         ? 0.92
-        : ((p && p.abActive) ? 0.78 : (_pfMachSpd > 1.06 ? Math.min(0.68, (_pfMachSpd - 1.0) * 1.45) : 0));
+        : ((p && p.abActive) ? (_isPropwash ? 0.28 : 0.78) : (_pfMachSpd > 1.06 ? Math.min(0.68, (_pfMachSpd - 1.0) * 1.45) : 0));
       const _pfHeatHaze = (p && p.superActive)
-        ? 0.85
-        : ((p && p.abActive) ? 0.72 : (_pfMachSpd > 1.08 ? 0.34 : 0.14));
-      const _pfJetU = p ? ((p.x - state.camX + _shakeX) / Math.max(1, W) + 0.5) : 0.5;
-      const _pfJetV = p ? ((p.y - state.camY + _shakeY) / Math.max(1, H) + 0.5) : 0.5;
+        ? (_isPropwash ? 0.42 : 0.85)
+        : ((p && p.abActive) ? (_isPropwash ? 0.26 : 0.72) : (_pfMachSpd > 1.08 ? 0.34 : (_isPropwash ? 0.08 : 0.14)));
+
+      // Anchor heat-haze ripple strictly aft behind the calibrated tailpipe / prop-wash wake, never mid-fuselage
+      const _hazeDist = (_nozInfo.exhaustY + (_isPropwash ? 42 : 30)) * _curPlayerSc;
+      const _hazeX = p ? (p.x - Math.cos(p.heading) * _hazeDist) : state.camX;
+      const _hazeY = p ? (p.y - Math.sin(p.heading) * _hazeDist) : state.camY;
+      const _pfJetU = p ? ((_hazeX - state.camX + _shakeX) / Math.max(1, W) + 0.5) : 0.5;
+      const _pfJetV = p ? ((_hazeY - state.camY + _shakeY) / Math.max(1, H) + 0.5) : 0.5;
+
       pixiVfx.syncFrame({
         W, H, viewW, viewH, camZoom,
         dt: frameDt,
@@ -3457,7 +3506,13 @@ export function createWorldRenderer(deps) {
         shakeX: _shakeX,
         shakeY: _shakeY,
         state,
-        aircraftId: getSelectedAircraftCfg().id,
+        aircraftId: _curAcCfg.id,
+        aircraftCfg: _curAcCfg,
+        playerScale: _curPlayerSc,
+        bankScaleX: _curBankScaleX,
+        gForce: _flavorGLoad.norm,
+        wind: state.wind || null,
+        hasNapalmWake: Boolean(state.relicOptSet && state.relicOptSet.napalm_wake),
         aim: manualAim.getState(),
         angelsVis: computeAngelsLayerVisibility(altCam.camAlt, p.superActive),
         sourceCanvas: canvas,

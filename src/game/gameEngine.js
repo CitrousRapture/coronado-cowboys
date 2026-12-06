@@ -4698,16 +4698,29 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 overdrive: Boolean((p.overdriveTimer || 0) > 0 || p.superActive)
               });
             }
-            // Supersonic blue-white afterburner vapor sparks
-            if (Math.random() < 0.85) {
+            // Propulsion-matched afterburner / exhaust sparks (GPU ribbon renders primary hanging trail)
+            const _abKind = _ac.exhaustKind || (_ac.hasAfterburner === false ? 'subsonic' : 'afterburner');
+            if (_abKind === 'afterburner' && Math.random() < 0.28) {
+              const _abDist = ((_ac.exhaustY || 31) + 8);
               pushParticle({
-                x: p.x - Math.cos(p.heading) * 26 + (Math.random() * 8 - 4),
-                y: p.y - Math.sin(p.heading) * 26 + (Math.random() * 8 - 4),
+                x: p.x - Math.cos(p.heading) * _abDist + (Math.random() * 8 - 4),
+                y: p.y - Math.sin(p.heading) * _abDist + (Math.random() * 8 - 4),
                 plane: p.plane,
-                vx: -Math.cos(p.heading) * 180 + (Math.random() - 0.5) * 35,
-                vy: -Math.sin(p.heading) * 180 + (Math.random() - 0.5) * 35,
-                life: 0.24, maxLife: 0.24, size: 3.8,
+                vx: -Math.cos(p.heading) * 165 + (Math.random() - 0.5) * 32,
+                vy: -Math.sin(p.heading) * 165 + (Math.random() - 0.5) * 32,
+                life: 0.22, maxLife: 0.22, size: 3.2,
                 color: Math.random() < 0.6 ? '#38bdf8' : '#fef08a'
+              });
+            } else if (_abKind === 'subsonic' && Math.random() < 0.24) {
+              const _subDist = ((_ac.exhaustY || 17) + 6);
+              pushParticle({
+                x: p.x - Math.cos(p.heading) * _subDist + (Math.random() * 10 - 5),
+                y: p.y - Math.sin(p.heading) * _subDist + (Math.random() * 10 - 5),
+                plane: p.plane,
+                vx: -Math.cos(p.heading) * 90 + (Math.random() - 0.5) * 28,
+                vy: -Math.sin(p.heading) * 90 + (Math.random() - 0.5) * 28,
+                life: 0.28, maxLife: 0.28, size: 3.4,
+                color: Math.random() < 0.5 ? '#94a3b8' : '#cbd5e1'
               });
             }
           } else {

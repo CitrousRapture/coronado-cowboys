@@ -31,6 +31,10 @@ import {
   drawSpriteSilhouetteShadow,
   drawBankedAircraftSprite
 } from '../vfx/spriteBankShadow.js';
+import { AIRCRAFT } from '../data/aircraft.js';
+import { resolveAircraftNozzles } from '../vfx/AfterburnerTrailSystem.js';
+
+const PIT_AIRCRAFT_BY_ID = Object.fromEntries(AIRCRAFT.map((a) => [a.id, a]));
 
 export { createPitMatchState, stepPitMatch };
 
@@ -316,19 +320,50 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
     ctx.restore();
   }
 
-  // Twin animated afterburner plumes extending cleanly past the tail feathers
+  // Calibrated per-aircraft exhaust plumes / prop-wash streaks
   if (jet.abActive && !isGhost) {
-    const fl = 22 + Math.sin(elapsed * 52 + jet.x * 0.05) * 6;
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.moveTo(-8.5, 24); ctx.lineTo(-5, 24 + fl); ctx.lineTo(-1.5, 24);
-    ctx.moveTo(1.5, 24); ctx.lineTo(5, 24 + fl); ctx.lineTo(8.5, 24);
-    ctx.fill();
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.moveTo(-6.8, 24); ctx.lineTo(-5, 24 + fl * 0.58); ctx.lineTo(-3.2, 24);
-    ctx.moveTo(3.2, 24); ctx.lineTo(5, 24 + fl * 0.58); ctx.lineTo(6.8, 24);
-    ctx.fill();
+    const acCfg = PIT_AIRCRAFT_BY_ID[jet.aircraftId] || PIT_AIRCRAFT_BY_ID.f14;
+    const pitScale = 56 / 68;
+    const nozInfo = resolveAircraftNozzles(acCfg, jet.abActive ? 1.0 : 0.0);
+    const exY = nozInfo.exhaustY * pitScale;
+    const bankShrink = 1 - Math.abs(jet.bank || 0) * 0.12;
+    if (nozInfo.exhaustKind === 'propwash') {
+      ctx.save();
+      const washL = 22 + Math.sin(elapsed * 24 + jet.x * 0.04) * 3.5;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.34)';
+      ctx.lineWidth = 1.6;
+      for (const sxRaw of nozInfo.exhausts) {
+        const nx = sxRaw * pitScale * bankShrink;
+        const twist = Math.sin(elapsed * 18 + sxRaw) * 1.4;
+        ctx.beginPath();
+        ctx.moveTo(nx, exY + 2);
+        ctx.quadraticCurveTo(nx + twist, exY + 2 + washL * 0.55, nx - twist * 0.6, exY + 2 + washL);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (nozInfo.exhaustKind !== 'gravitic') {
+      const isSubsonic = nozInfo.exhaustKind === 'subsonic';
+      const fl = (isSubsonic ? 14 : 22) + Math.sin(elapsed * 52 + jet.x * 0.05) * (isSubsonic ? 3.5 : 6);
+      const halfW = isSubsonic ? 2.4 : 3.2;
+      ctx.fillStyle = isSubsonic ? '#fb923c' : '#38bdf8';
+      ctx.beginPath();
+      for (const sxRaw of nozInfo.exhausts) {
+        const nx = sxRaw * pitScale * bankShrink;
+        ctx.moveTo(nx - halfW, exY);
+        ctx.lineTo(nx, exY + fl);
+        ctx.lineTo(nx + halfW, exY);
+      }
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      for (const sxRaw of nozInfo.exhausts) {
+        const nx = sxRaw * pitScale * bankShrink;
+        ctx.moveTo(nx - halfW * 0.55, exY);
+        ctx.lineTo(nx, exY + fl * 0.58);
+        ctx.lineTo(nx + halfW * 0.55, exY);
+      }
+      ctx.fill();
+    }
   }
 
   const accent = isLocal ? '#34d399' : (isAlly ? '#38bdf8' : '#f43f5e');

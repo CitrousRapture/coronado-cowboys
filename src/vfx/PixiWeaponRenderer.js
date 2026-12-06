@@ -3,8 +3,11 @@ import {
   CanvasSource,
   Container,
   Filter,
+  Geometry,
   Graphics,
+  Mesh,
   Rectangle,
+  Shader,
   Sprite,
   Texture,
   defaultFilterVert
@@ -23,6 +26,16 @@ import {
   triggerPostShockwave,
   triggerPostSplashFlare
 } from './PixiPostShaders.js';
+import {
+  AFTERBURNER_TRAIL_FRAG,
+  AFTERBURNER_TRAIL_VERT,
+  TRAIL_LIMITS,
+  computeWorldNozzlePositions,
+  createAfterburnerTrailState,
+  resetAfterburnerTrails,
+  stepAfterburnerTrails,
+  writeTrailsToBuffers
+} from './AfterburnerTrailSystem.js';
 
 /**
  * Hardware-accelerated PixiJS v8 WebGL Weapon & Combat FX Renderer.
@@ -50,6 +63,14 @@ export class PixiWeaponRenderer {
 
     this.world = null;
     this.smokeLayer = null;
+    this.abTrailState = createAfterburnerTrailState();
+    this.abTrailMesh = null;
+    this.abTrailGeo = null;
+    this.abTrailShader = null;
+    this.abTrailPositions = null;
+    this.abTrailUvs = null;
+    this.abTrailMetas = null;
+    this.abTrailIndices = null;
     this.trailGfx = null;
     this.beamGfx = null;
     this.ringGfx = null;
@@ -76,6 +97,54 @@ export class PixiWeaponRenderer {
     this.lastH = 0;
   }
 
+  _initAfterburnerTrailMesh() {
+    try {
+      const maxQuads = TRAIL_LIMITS.maxRibbons * (TRAIL_LIMITS.maxPointsPerRibbon - 1);
+      const maxVerts = maxQuads * 4;
+      this.abTrailPositions = new Float32Array(maxVerts * 2);
+      this.abTrailUvs = new Float32Array(maxVerts * 2);
+      this.abTrailMetas = new Float32Array(maxVerts * 2);
+      this.abTrailIndices = new Uint32Array(maxQuads * 6);
+
+      this.abTrailGeo = new Geometry({
+        attributes: {
+          aPosition: { buffer: this.abTrailPositions, format: 'float32x2' },
+          aUV: { buffer: this.abTrailUvs, format: 'float32x2' },
+          aMeta: { buffer: this.abTrailMetas, format: 'float32x2' }
+        },
+        indexBuffer: this.abTrailIndices
+      });
+
+      this.abTrailShader = Shader.from({
+        gl: {
+          vertex: AFTERBURNER_TRAIL_VERT,
+          fragment: AFTERBURNER_TRAIL_FRAG
+        },
+        resources: {
+          trailUniforms: {
+            uTimeMode: { value: new Float32Array([0, 0, 0.24, 0.055]), type: 'vec4<f32>' },
+            uCoreCol: { value: new Float32Array([0.99, 0.96, 0.80, 1.0]), type: 'vec4<f32>' },
+            uMidCol: { value: new Float32Array([0.22, 0.76, 0.99, 0.95]), type: 'vec4<f32>' },
+            uTailCol: { value: new Float32Array([0.96, 0.52, 0.18, 0.55]), type: 'vec4<f32>' },
+            uStyleParams: { value: new Float32Array([0.9, 1.55, 10.0, 0.0]), type: 'vec4<f32>' }
+          }
+        }
+      });
+
+      this.abTrailMesh = new Mesh({
+        geometry: this.abTrailGeo,
+        shader: this.abTrailShader
+      });
+      this.abTrailMesh.blendMode = 'add';
+      this.abTrailMesh.visible = false;
+    } catch (trailErr) {
+      console.warn('[PixiWeaponRenderer] Hanging afterburner trail shader init failed:', trailErr);
+      this.abTrailMesh = null;
+      this.abTrailGeo = null;
+      this.abTrailShader = null;
+    }
+  }
+
   async init() {
     try {
       const app = new Application();
@@ -96,6 +165,7 @@ export class PixiWeaponRenderer {
       this.lastW = window.innerWidth;
       this.lastH = window.innerHeight;
       this._buildProceduralTextures();
+      this._initAfterburnerTrailMesh();
 
       this.sceneContainer = new Container();
       this.world = new Container();
@@ -124,9 +194,10 @@ export class PixiWeaponRenderer {
       this.pipperGlowSpr.blendMode = 'add';
       this.pipperGlowSpr.visible = false;
 
-      // Layer order: smoke underneath -> additive missile trails -> shockwaves -> weapon beams -> additive blooms -> world aim lock brackets
+      // Layer order: smoke underneath -> hanging GPU exhaust/prop-wash ribbons -> additive missile trails -> shockwaves -> weapon beams -> additive blooms -> world aim lock brackets
+      this.world.addChild(this.smokeLayer);
+      if (this.abTrailMesh) this.world.addChild(this.abTrailMesh);
       this.world.addChild(
-        this.smokeLayer,
         this.trailGfx,
         this.ringGfx,
         this.beamGfx,
@@ -540,6 +611,8 @@ export class PixiWeaponRenderer {
 
     if (!active || !state) {
       if (this.backdropSprite) this.backdropSprite.visible = false;
+      if (this.abTrailMesh) this.abTrailMesh.visible = false;
+      resetAfterburnerTrails(this.abTrailState);
       if (this.sceneContainer && this.sceneContainer.filters && this.sceneContainer.filters.length) {
         this.sceneContainer.filters = [];
       }
@@ -556,15 +629,19 @@ export class PixiWeaponRenderer {
     if (canPostFx) {
       if (this.backdropSprite) this.backdropSprite.visible = false;
 
-      const fW = viewW || W || this.lastW || 1280;
-      const fH = viewH || H || this.lastH || 800;
+      const screenW = viewW || this.lastW || 1280;
+      const screenH = viewH || this.lastH || 800;
+      // PixiJS v8 filterArea is in local container space (scaled by app.stage.scale = z),
+      // so divide screen size by camZoom (z) to cover 100% of the viewport at Angels 20!
+      const fW = W || (screenW / z);
+      const fH = H || (screenH / z);
       this._filterRect.x = 0;
       this._filterRect.y = 0;
       this._filterRect.width = fW;
       this._filterRect.height = fH;
       this.sceneContainer.filterArea = this._filterRect;
 
-      const aspect = fW / Math.max(1, fH);
+      const aspect = screenW / Math.max(1, screenH);
       const rawTargets = frame.postFx || this._postFxTargets || {};
       stepPostFxState(this.postFxState, dt, { aspect, ...rawTargets });
       const postGroup = this.postFilter.resources && this.postFilter.resources.postUniforms;
@@ -589,9 +666,12 @@ export class PixiWeaponRenderer {
     const cullX = W * 0.65 + 180;
     const cullY = H * 0.65 + 180;
 
-    // 1. Player Jet GPU Afterburner Mach-Diamond Plumes & Super Aura
+    // 1. Player Jet GPU Hanging Trails, Calibrated Nozzle Plumes & Super Aura
     if (p && state.mode === 'playing') {
-      this._renderPlayerJetFX(p, aircraftId, time);
+      this._renderPlayerJetFX(p, aircraftId, time, dt, frame);
+    } else {
+      if (this.abTrailMesh) this.abTrailMesh.visible = false;
+      resetAfterburnerTrails(this.abTrailState);
     }
 
     // 2. Active Missiles, Plasma Orbs, Phase-Lances & Homing Trails
@@ -653,16 +733,95 @@ export class PixiWeaponRenderer {
     }
   }
 
-  _renderPlayerJetFX(p, aircraftId, time) {
+  _syncHangingTrailMesh(p, acCfg, sc, bankScaleX, dt, time, frame) {
+    if (!this.abTrailMesh || !this.abTrailGeo || !this.abTrailShader) return;
+    const gNorm = Number.isFinite(frame && frame.gForce)
+      ? frame.gForce
+      : ((frame && frame.postFx && Number.isFinite(frame.postFx.gForce)) ? frame.postFx.gForce : 0);
+    const wind = (frame && frame.wind) || (frame && frame.state && frame.state.wind) || null;
+    const hasNapalmWake = Boolean(frame && frame.hasNapalmWake);
+    const nightFactor = (frame && frame.state && frame.state.isNightOps) ? 1.0 : 0.0;
+
+    const profile = stepAfterburnerTrails(this.abTrailState, {
+      dt,
+      player: p,
+      aircraftCfg: acCfg,
+      playerScale: sc,
+      bankScaleX,
+      gNorm,
+      wind,
+      hasNapalmWake,
+      active: true
+    });
+
+    const stats = writeTrailsToBuffers(
+      this.abTrailState,
+      profile,
+      this.abTrailPositions,
+      this.abTrailUvs,
+      this.abTrailMetas,
+      this.abTrailIndices
+    );
+
+    if (!stats || stats.quadCount <= 0) {
+      this.abTrailMesh.visible = false;
+      return;
+    }
+
+    const posBuf = this.abTrailGeo.getBuffer('aPosition');
+    const uvBuf = this.abTrailGeo.getBuffer('aUV');
+    const metaBuf = this.abTrailGeo.getBuffer('aMeta');
+    const idxBuf = this.abTrailGeo.getIndex();
+    if (posBuf) posBuf.update();
+    if (uvBuf) uvBuf.update();
+    if (metaBuf) metaBuf.update();
+    if (idxBuf) idxBuf.update();
+
+    const trailGroup = this.abTrailShader.resources && this.abTrailShader.resources.trailUniforms;
+    if (trailGroup && trailGroup.uniforms) {
+      const u = trailGroup.uniforms;
+      u.uTimeMode[0] = time;
+      u.uTimeMode[1] = profile.mode;
+      u.uTimeMode[2] = profile.shockFreq;
+      u.uTimeMode[3] = profile.turbScale;
+      u.uCoreCol.set(profile.coreCol);
+      u.uMidCol.set(profile.midCol);
+      u.uTailCol.set(profile.tailCol);
+      u.uStyleParams[0] = profile.opacity;
+      u.uStyleParams[1] = profile.dissolvePower;
+      u.uStyleParams[2] = profile.helixSpeed;
+      u.uStyleParams[3] = nightFactor;
+      if (typeof trailGroup.update === 'function') trailGroup.update();
+    }
+
+    const wantBlend = profile.blend === 'normal' ? 'normal' : 'add';
+    if (this.abTrailMesh.blendMode !== wantBlend) {
+      this.abTrailMesh.blendMode = wantBlend;
+    }
+    this.abTrailMesh.visible = true;
+  }
+
+  _renderPlayerJetFX(p, aircraftId, time, dt = 0.016, frame = null) {
     const isSuper = !!p.superActive;
     const isBurner = !!p.abActive || isSuper;
-    const sc = isSuper ? 1.32 : (0.72 + (p.visualPlane || 0) * 0.44);
+    const acCfg = (frame && frame.aircraftCfg) || { id: aircraftId };
+    const sc = (frame && Number.isFinite(frame.playerScale))
+      ? frame.playerScale
+      : (isSuper ? 1.32 : (0.72 + (p.visualPlane || 0) * 0.44));
+    const bankScaleX = (frame && Number.isFinite(frame.bankScaleX)) ? frame.bankScaleX : 1;
     const cos = Math.cos(p.heading);
     const sin = Math.sin(p.heading);
     const perpX = -sin;
     const perpY = cos;
 
-    // Aircraft-tailored thruster palette
+    // Step and render world-space hanging GPU ribbon trails (Mach plasma / helical prop-wash / subsonic / gravitic)
+    this._syncHangingTrailMesh(p, acCfg, sc, bankScaleX, dt, time, frame);
+
+    // Calibrated world-space nozzle coordinates shared 1:1 with worldRenderer.js
+    const nozInfo = computeWorldNozzlePositions(p, acCfg, sc, bankScaleX, p.wingSweep || 0);
+    const kind = nozInfo.exhaustKind;
+
+    // Aircraft-tailored nozzle thruster palette
     let outerCol = 0x38bdf8;
     let innerCol = 0xfef08a;
     if (aircraftId === 's4') {
@@ -674,101 +833,164 @@ export class PixiWeaponRenderer {
     } else if (aircraftId === 'sr71') {
       outerCol = 0x0ea5e9;
       innerCol = 0xe0f2fe;
-    } else if (aircraftId === 'a6' || aircraftId === 'ac130') {
+    } else if (aircraftId === 'x29') {
+      outerCol = 0xf43f5e;
+      innerCol = 0xfef08a;
+    } else if (aircraftId === 'ea6b') {
+      outerCol = 0xa78bfa;
+      innerCol = 0xfde047;
+    } else if (aircraftId === 'a6' || aircraftId === 's3b') {
       outerCol = 0xf97316;
       innerCol = 0xfde047;
-    } else if (isSuper) {
+    }
+    if (isSuper && kind !== 'gravitic') {
       outerCol = 0xf59e0b;
       innerCol = 0xffffff;
     }
 
-    const flicker = 0.86 + Math.sin(time * 48) * 0.14;
-    const isSingleEngine = aircraftId === 'f35' || aircraftId === 'x29' || aircraftId === 's4';
-    const nozzleOffsets = isSingleEngine ? [0] : [-6.8 * sc, 6.8 * sc];
-    const tailDist = (aircraftId === 's4' ? 4 : 22) * sc;
+    const flicker = 0.88 + Math.sin(time * 48) * 0.12;
 
-    for (const off of nozzleOffsets) {
-      const nx = p.x - cos * tailDist + perpX * off;
-      const ny = p.y - sin * tailDist + perpY * off;
+    if (kind === 'gravitic') {
+      // Element-115 glowing anti-gravity ring under the S-4 saucer
+      const pulse = 0.78 + 0.22 * Math.sin(time * 9);
+      this._placeGlow(p.x, p.y, (isBurner ? 118 : 74) * sc * pulse, outerCol, isBurner ? 0.58 : 0.34);
+      this._placeGlow(p.x, p.y, (isBurner ? 62 : 38) * sc, innerCol, isBurner ? 0.52 : 0.28, this.textures.star, time * 2.4);
+    } else if (kind === 'propwash') {
+      // Turboprop aircraft (E-2C / AC-130): NO neon jet flames!
+      // Subtle translucent air-slipstream highlights behind each nacelle during Overboost.
+      if (isBurner) {
+        const streakLen = (isSuper ? 34 : 24) * sc;
+        for (const noz of nozInfo.nozzles) {
+          const sx = noz.x - cos * (6 * sc);
+          const sy = noz.y - sin * (6 * sc);
+          const ex = sx - cos * streakLen;
+          const ey = sy - sin * streakLen;
+          this.trailGfx
+            .moveTo(sx, sy)
+            .lineTo(ex, ey)
+            .stroke({
+              width: 1.6 * sc,
+              color: 0xe2e8f0,
+              alpha: 0.20,
+              cap: 'round'
+            });
+        }
+      }
+      if (isSuper) {
+        const noseX = p.x + cos * (24 * sc);
+        const noseY = p.y + sin * (24 * sc);
+        this._placeGlow(p.x, p.y, 128 * sc, outerCol, 0.34);
+        this._placeGlow(noseX, noseY, 50 * sc, 0xffffff, 0.52, this.textures.star, p.heading);
+      }
+    } else if (kind === 'subsonic') {
+      // Non-afterburning turbojets & high-bypass turbofans (A-6E, EA-6B, S-3B):
+      // Compact warm aft nozzle flare strictly behind the calibrated exhaust port.
+      for (const noz of nozInfo.nozzles) {
+        const plumeLen = (isBurner ? 26 : 12) * sc * flicker;
+        const plumeW = (isBurner ? 0.42 : 0.24) * sc;
+        const px = noz.x - cos * (plumeLen * 0.62);
+        const py = noz.y - sin * (plumeLen * 0.62);
 
-      if (aircraftId === 's4') {
-        // Element-115 glowing anti-gravity ring under the saucer
-        const pulse = 0.78 + 0.22 * Math.sin(time * 9);
-        this._placeGlow(p.x, p.y, (isBurner ? 118 : 74) * sc * pulse, outerCol, isBurner ? 0.58 : 0.34);
-        this._placeGlow(p.x, p.y, (isBurner ? 62 : 38) * sc, innerCol, isBurner ? 0.52 : 0.28, this.textures.star, time * 2.4);
-      } else {
-        const plumeLen = (isBurner ? 84 : 32) * sc * flicker;
-        const plumeW = (isBurner ? 1.05 : 0.48) * sc;
-        const px = nx - cos * (plumeLen * 0.46);
-        const py = ny - sin * (plumeLen * 0.46);
-
-        // Outer Mach-diamond plume
         const spr = this._acquireBloom(this.textures.plume);
         spr.x = px;
         spr.y = py;
         spr.rotation = p.heading;
         spr.scale.set(plumeLen / 96, plumeW);
         spr.tint = outerCol;
-        spr.alpha = isBurner ? 0.94 : 0.48;
+        spr.alpha = isBurner ? 0.46 : 0.20;
 
-        // Inner white-hot shock diamond core
         if (isBurner) {
-          const coreSpr = this._acquireBloom(this.textures.plume);
-          coreSpr.x = nx - cos * (plumeLen * 0.28);
-          coreSpr.y = ny - sin * (plumeLen * 0.28);
-          coreSpr.rotation = p.heading;
-          coreSpr.scale.set((plumeLen * 0.62) / 96, plumeW * 0.56);
-          coreSpr.tint = innerCol;
-          coreSpr.alpha = 0.98;
-          // Nozzle starburst bloom
-          this._placeGlow(nx, ny, 48 * sc * flicker, outerCol, 0.72);
+          const lipX = noz.x - cos * (7 * sc);
+          const lipY = noz.y - sin * (7 * sc);
+          this._placeGlow(lipX, lipY, 16 * sc * flicker, outerCol, 0.32);
         }
       }
-    }
+      if (isSuper) {
+        const noseX = p.x + cos * (24 * sc);
+        const noseY = p.y + sin * (24 * sc);
+        this._placeGlow(p.x, p.y, 132 * sc, outerCol, 0.36);
+        this._placeGlow(noseX, noseY, 52 * sc, 0xffffff, 0.55, this.textures.star, p.heading);
+      }
+    } else {
+      // Supersonic Afterburning Fighters (F-14A, F/A-18C, F-35B, F-22A, SR-71A, X-29A):
+      // Strictly aft-anchored Mach-diamond core plumes + tight aft lip glow.
+      const singleEngine = nozInfo.nozzles.length === 1;
+      const wScale = singleEngine ? 1.18 : 0.92;
+      for (const noz of nozInfo.nozzles) {
+        const plumeLen = (isBurner ? 76 : 26) * sc * flicker;
+        const plumeW = (isBurner ? 0.96 : 0.42) * sc * wScale;
+        // Center shifted 54% aft so the base never intrudes into the fuselage sprite
+        const px = noz.x - cos * (plumeLen * 0.54);
+        const py = noz.y - sin * (plumeLen * 0.54);
 
-    // Supersonic vapor Mach cone & wingtip condensation streaks when afterburner or Super Mode is active
-    if (isBurner && aircraftId !== 's4') {
-      const noseX = p.x + cos * (24 * sc);
-      const noseY = p.y + sin * (24 * sc);
-      const coneLen = (isSuper ? 62 : 42) * sc;
-      const spread = isSuper ? 0.62 : 0.52;
-      const lx = noseX - Math.cos(p.heading - spread) * coneLen;
-      const ly = noseY - Math.sin(p.heading - spread) * coneLen;
-      const rx = noseX - Math.cos(p.heading + spread) * coneLen;
-      const ry = noseY - Math.sin(p.heading + spread) * coneLen;
+        const spr = this._acquireBloom(this.textures.plume);
+        spr.x = px;
+        spr.y = py;
+        spr.rotation = p.heading;
+        spr.scale.set(plumeLen / 96, plumeW);
+        spr.tint = outerCol;
+        spr.alpha = isBurner ? 0.90 : 0.42;
 
-      this.ringGfx
-        .moveTo(lx, ly)
-        .lineTo(noseX, noseY)
-        .lineTo(rx, ry)
-        .stroke({
-          width: isSuper ? 3.4 : 2.2,
-          color: isSuper ? 0xfef08a : outerCol,
-          alpha: isSuper ? 0.64 : 0.42,
-          cap: 'round',
-          join: 'round'
-        });
+        if (isBurner) {
+          const coreSpr = this._acquireBloom(this.textures.plume);
+          coreSpr.x = noz.x - cos * (plumeLen * 0.36);
+          coreSpr.y = noz.y - sin * (plumeLen * 0.36);
+          coreSpr.rotation = p.heading;
+          coreSpr.scale.set((plumeLen * 0.58) / 96, plumeW * 0.52);
+          coreSpr.tint = innerCol;
+          coreSpr.alpha = 0.96;
 
-      // Twin wingtip vapor condensation ribbons
-      const wingSpan = 22 * sc;
-      const vaporLen = (isSuper ? 64 : 40) * sc;
-      for (const side of [-1, 1]) {
-        const wx = p.x - cos * (6 * sc) + perpX * wingSpan * side;
-        const wy = p.y - sin * (6 * sc) + perpY * wingSpan * side;
-        this.trailGfx
-          .moveTo(wx, wy)
-          .lineTo(wx - cos * vaporLen, wy - sin * vaporLen)
-          .stroke({
-            width: isSuper ? 2.4 : 1.5,
-            color: isSuper ? 0xfef08a : 0xe0f2fe,
-            alpha: isSuper ? 0.48 : 0.28,
-            cap: 'round'
-          });
+          // Tight aft nozzle lip bloom (shifted 6px aft so tail stays razor-sharp)
+          const lipX = noz.x - cos * (6 * sc);
+          const lipY = noz.y - sin * (6 * sc);
+          this._placeGlow(lipX, lipY, 26 * sc * flicker, outerCol, 0.56);
+        }
       }
 
-      if (isSuper) {
-        this._placeGlow(p.x, p.y, 138 * sc, outerCol, 0.38);
-        this._placeGlow(noseX, noseY, 56 * sc, 0xffffff, 0.58, this.textures.star, p.heading);
+      // Supersonic vapor Mach cone & wingtip condensation streaks when afterburner or Super Mode is active
+      if (isBurner) {
+        const noseX = p.x + cos * (24 * sc);
+        const noseY = p.y + sin * (24 * sc);
+        const coneLen = (isSuper ? 62 : 42) * sc;
+        const spread = isSuper ? 0.62 : 0.52;
+        const lx = noseX - Math.cos(p.heading - spread) * coneLen;
+        const ly = noseY - Math.sin(p.heading - spread) * coneLen;
+        const rx = noseX - Math.cos(p.heading + spread) * coneLen;
+        const ry = noseY - Math.sin(p.heading + spread) * coneLen;
+
+        this.ringGfx
+          .moveTo(lx, ly)
+          .lineTo(noseX, noseY)
+          .lineTo(rx, ry)
+          .stroke({
+            width: isSuper ? 3.4 : 2.2,
+            color: isSuper ? 0xfef08a : outerCol,
+            alpha: isSuper ? 0.64 : 0.42,
+            cap: 'round',
+            join: 'round'
+          });
+
+        // Twin wingtip vapor condensation ribbons (bank-foreshortered to match airframe)
+        const wingSpan = 22 * sc * Math.abs(bankScaleX);
+        const vaporLen = (isSuper ? 64 : 40) * sc;
+        for (const side of [-1, 1]) {
+          const wx = p.x - cos * (6 * sc) + perpX * wingSpan * side;
+          const wy = p.y - sin * (6 * sc) + perpY * wingSpan * side;
+          this.trailGfx
+            .moveTo(wx, wy)
+            .lineTo(wx - cos * vaporLen, wy - sin * vaporLen)
+            .stroke({
+              width: isSuper ? 2.4 : 1.5,
+              color: isSuper ? 0xfef08a : 0xe0f2fe,
+              alpha: isSuper ? 0.48 : 0.28,
+              cap: 'round'
+            });
+        }
+
+        if (isSuper) {
+          this._placeGlow(p.x, p.y, 138 * sc, outerCol, 0.38);
+          this._placeGlow(noseX, noseY, 56 * sc, 0xffffff, 0.58, this.textures.star, p.heading);
+        }
       }
     }
   }

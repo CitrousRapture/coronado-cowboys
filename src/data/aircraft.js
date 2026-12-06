@@ -230,7 +230,8 @@ export const AIRCRAFT = [
     superBanner: '★ INVERTED - GIVING THEM THE FINGER ★',
     airDmgMult: 1.24, groundDmgMult: 0.92, speedMult: 1.08, turnMult: 1.0,
     hullBonus: 0, fuelMax: 100, abMult: 1.85, abFuelMult: 1.0,
-    exhausts: [-6.5, 6.5], exhaustY: 22,
+    exhausts: [-6.5, 6.5], exhaustY: 31, exhaustsSwept: [-6.0, 6.0], exhaustYSwept: 33,
+    exhaustKind: 'afterburner', trailProfile: 'tomcat_mach',
     desc: '+24% Air-to-Air Dmg • Fastest top speed • 68° swing-wings on Afterburner.',
     arsenal: {
       vulcan:     { name: 'M61A1 Vulcan 20mm',   icon: 'vulcan', desc: (l) => `Close-In Guns Ring: ${l === 1 ? 'Adds extra 20mm rotary cannon streams & faster fire rate. Only Tomcat weapon able to strafe Hard Deck.' : `Lvl ${l+1}: +1 close-range stream & +16% cyclic rate.`}` },
@@ -248,7 +249,7 @@ export const AIRCRAFT = [
     superBanner: '★ HORNET ALPHA STRIKE! AMRAAM + AGM SALVO! ★',
     airDmgMult: 1.05, groundDmgMult: 1.22, speedMult: 1.02, turnMult: 1.28,
     hullBonus: 15, fuelMax: 108, abMult: 1.78, abFuelMult: 0.85,
-    exhausts: [-4.5, 4.5], exhaustY: 24,
+    exhausts: [-3.5, 3.5], exhaustY: 31, exhaustKind: 'afterburner', trailProfile: 'hornet_mach',
     desc: '+22% Hard Deck Gun Dmg • Dual-altitude AGM/AAM Munitions • Razor-sharp agility & 15% better fuel economy.',
     arsenal: {
       vulcan:     { name: 'M61A2 20mm Strike Gun',     icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} rapid nose cannon tuned for +22% Hard Deck surface bite.` },
@@ -266,7 +267,7 @@ export const AIRCRAFT = [
     superBanner: '★ IRON HAND CARPET BOMB — BOMBS AWAY! ★',
     airDmgMult: 0.90, groundDmgMult: 1.55, speedMult: 0.92, turnMult: 0.94,
     hullBonus: 95, fuelMax: 145, armorMitigation: 0.25, hullRegenPerSec: 1.8, abMult: 1.55, abFuelMult: 0.70,
-    exhausts: [-9.5, 9.5], exhaustY: 12,
+    exhausts: [-6.4, 6.4], exhaustY: 17, exhaustKind: 'subsonic', trailProfile: 'intruder_wash',
     desc: 'FLYING TANK: +95 Hull • -25% Incoming Dmg • Auto-Armor Regen • +55% Hard Deck Dmg & HE Splash!',
     arsenal: {
       vulcan:     { name: 'Mk-4 20mm Gun Pods',  icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} twin underwing explosive HE cannon pods with ground splash.` },
@@ -284,7 +285,7 @@ export const AIRCRAFT = [
     superBanner: '★ VTOL HOVER LOCKED — 360° DEATH BLOSSOM ENGAGED! ★',
     airDmgMult: 1.22, groundDmgMult: 1.28, speedMult: 1.06, turnMult: 1.18,
     hullBonus: 55, fuelMax: 125, armorMitigation: 0.12, abMult: 1.80, abFuelMult: 0.90,
-    exhausts: [0], exhaustY: 22,
+    exhausts: [0], exhaustY: 30, exhaustKind: 'afterburner', trailProfile: 'lightning_mach',
     desc: 'STEALTH ALL-ROUNDER: +22% Air & +28% Ground Dmg • -12% Stealth Mitigation • ★ VTOL Hover 360° Death Blossom Laser!',
     arsenal: {
       vulcan:     { name: 'GAU-22/A 25mm Stealth', icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} internal-bay 25mm stealth rotary cannon streams.` },
@@ -302,7 +303,7 @@ export const AIRCRAFT = [
     superBanner: '★ F-22A SUPERCRUISE — 6-TARGET STEALTH ALPHA! ★',
     airDmgMult: 1.65, groundDmgMult: 1.15, speedMult: 1.24, turnMult: 1.32,
     hullBonus: -30, fuelMax: 115, armorMitigation: -0.25, abMult: 2.15, abFuelMult: 1.05,
-    exhausts: [-6, 6], exhaustY: 22,
+    exhausts: [-4.2, 4.2], exhaustY: 29, exhaustKind: 'afterburner', trailProfile: 'raptor_plasma',
     desc: 'EXTREME GLASS CANNON: +65% Air Dmg • Fastest Mach-2.4 Thrust-Vectoring • Fragile (-30 Hull, +25% Dmg Taken)!',
     arsenal: {
       vulcan:     { name: 'M61A2 Apex 20mm',     icon: 'vulcan', desc: (l) => `Close-In Guns Ring: Lvl ${l+1} blazing hyper-velocity internal stealth rotary streams.` },
@@ -321,7 +322,7 @@ export const AIRCRAFT = [
     superBanner: '★ ALQ-99 TOTAL BLACKOUT — ENEMY RADAR & WEAPONS JAMMED! ★',
     airDmgMult: 1.04, groundDmgMult: 1.15, speedMult: 0.96, turnMult: 1.06,
     hullBonus: 45, fuelMax: 132, armorMitigation: 0.14, abMult: 1.62, abFuelMult: 0.80,
-    exhausts: [-8.5, 8.5], exhaustY: 16,
+    exhausts: [-6.0, 6.0], exhaustY: 18, exhaustKind: 'subsonic', trailProfile: 'prowler_ew',
     desc: 'EW CONTROLLER: ALQ-99 Jamming Aura slows nearby bullets 28% • Chain-Arc EMP hits • ★ Total Blackout freezes enemy fire!',
     arsenal: {
       vulcan:     { name: 'ALQ-99 EMP Pulse Pods', icon: 'vulcan', desc: (l) => `Close-In EW Ring: Lvl ${l+1} high-voltage EMP burst pods with chain-arc lightning.` },
@@ -340,7 +341,7 @@ export const AIRCRAFT = [
     superBanner: '★ MACH 3.5 SONIC BOOM — ORBITAL RECON STRIKE ENGAGED! ★',
     airDmgMult: 1.38, groundDmgMult: 1.25, speedMult: 1.38, turnMult: 0.72,
     hullBonus: 10, fuelMax: 155, armorMitigation: 0.05, abMult: 2.35, abFuelMult: 0.85,
-    exhausts: [-11.5, 11.5], exhaustY: 24,
+    exhausts: [-12.2, 12.2], exhaustY: 29, exhaustKind: 'afterburner', trailProfile: 'blackbird_ramjet',
     desc: 'MACH 3.2 JOUSTER: Sweeping wide turns • Up to +55% Kinetic Speed Dmg • Afterburner Sonic-Boom Wake • ★ Orbital Recon Strike!',
     arsenal: {
       vulcan:     { name: 'Recon Laser Designator', icon: 'vulcan', desc: (l) => `Close-In Beam: Lvl ${l+1} razor-straight Mach-3 kinetic sniper beams.` },
@@ -358,7 +359,7 @@ export const AIRCRAFT = [
     superBanner: '★ ELEMENT-115 GRAVITY SINGULARITY — OMICRON MODE! ★',
     airDmgMult: 1.48, groundDmgMult: 1.48, speedMult: 1.30, turnMult: 1.48,
     hullBonus: 80, fuelMax: 160, armorMitigation: 0.20, hullRegenPerSec: 1.5, abMult: 2.25, abFuelMult: 0.65,
-    exhausts: [], exhaustY: 0,
+    exhausts: [], exhaustY: 6, exhaustKind: 'gravitic', trailProfile: 'element115_wake',
     desc: 'AREA 51 TEST ARTICLE: Zero-Inertia Gravity Drive • +48% All Dmg • +80 Shield • ★ Element-115 Singularity Super!',
     arsenal: {
       vulcan:     { name: 'Gravity-A Energy Beam',  icon: 'vulcan', desc: (l) => `Close-In Emitter: Lvl ${l+1} zero-recoil Element-115 cyan-emerald directed energy beams.` },
@@ -377,7 +378,7 @@ export const AIRCRAFT = [
     superBanner: '★ AWACS ALPHA STRIKE — CARRIER FLEET BARRAGE INBOUND! ★',
     airDmgMult: 1.25, groundDmgMult: 1.25, speedMult: 0.90, turnMult: 0.96,
     hullBonus: 55, fuelMax: 170, armorMitigation: 0.14, abMult: 1.55, abFuelMult: 0.72,
-    exhausts: [-15, 15], exhaustY: 16,
+    exhausts: [-13.5, 13.5], exhaustY: 0, exhaustKind: 'propwash', trailProfile: 'turboprop_vortex',
     desc: 'SECRET BONUS • FLEET QUARTERBACK: Spinning AWACS Radar Aura (+25% Dmg) • Starts with +2 CAP Escorts • ★ Carrier Alpha Strike Super!',
     arsenal: {
       vulcan:     { name: 'CAP Data-Link Turrets',    icon: 'vulcan', desc: (l) => `Close-In Link: Lvl ${l+1} radar-guided defensive tracers painting targets.` },
@@ -396,7 +397,7 @@ export const AIRCRAFT = [
     superBanner: '★ MAGNETIC ANOMALY PULSE — CLUSTER DEPTH-CHARGE BARRAGE! ★',
     airDmgMult: 1.12, groundDmgMult: 1.45, speedMult: 0.98, turnMult: 1.06,
     hullBonus: 45, fuelMax: 185, armorMitigation: 0.12, abMult: 1.68, abFuelMult: 0.65,
-    exhausts: [-11, 11], exhaustY: 18,
+    exhausts: [-11.2, 11.2], exhaustY: 6, exhaustKind: 'subsonic', trailProfile: 'viking_bypass',
     desc: 'SECRET BONUS • SUB-HUNTER: Massive 185 JP-5 Endurance • Drops Trailing Sonobuoy Shock-Mines • +45% Naval/Surface Dmg • ★ MAD Boom!',
     arsenal: {
       vulcan:     { name: 'AGM-84 Harpoon Rack',      icon: 'vulcan', desc: (l) => `Close-In Strike: Lvl ${l+1} heavy anti-ship cannon & acoustic mine drops.` },
@@ -415,7 +416,7 @@ export const AIRCRAFT = [
     superBanner: '★ FORWARD-SWEPT UNSTABLE MACH — 360° HYPER-DRIFT ENGAGED! ★',
     airDmgMult: 1.38, groundDmgMult: 1.18, speedMult: 1.24, turnMult: 1.55,
     hullBonus: -10, fuelMax: 120, armorMitigation: 0.04, abMult: 2.15, abFuelMult: 0.85,
-    exhausts: [0], exhaustY: 26,
+    exhausts: [0], exhaustY: 32, exhaustKind: 'afterburner', trailProfile: 'x29_drift',
     desc: 'SECRET BONUS • FORWARD-SWEPT PROTOTYPE: Insane +55% Turn Rate • +24% Speed • Wide-Arc Drift Guns • ★ Unstable Mach Chain-Slash!',
     arsenal: {
       vulcan:     { name: '360° Canard Snap-Guns',    icon: 'vulcan', desc: (l) => `Close-In Drift: Lvl ${l+1} hyper-agile wide-arc rotary bursts.` },
@@ -434,7 +435,7 @@ export const AIRCRAFT = [
     superBanner: '★ ANGEL OF DEATH — FLARE CURTAIN & 105MM HOWITZER BARRAGE! ★',
     airDmgMult: 1.32, groundDmgMult: 1.55, speedMult: 0.78, turnMult: 0.84,
     hullBonus: 120, fuelMax: 190, armorMitigation: 0.24, abMult: 1.45, abFuelMult: 0.70,
-    exhausts: [-22, -11, 11, 22], exhaustY: 14,
+    exhausts: [-24.5, -14.0, 14.0, 24.5], exhaustY: -1, exhaustKind: 'propwash', trailProfile: 'gunship_propwash',
     desc: 'SECRET BONUS • HEAVY GUNSHIP: +120 Armor Hull • Port-Side 40mm Bofors & 105mm Howitzer Broadside Artillery • ★ Angel of Death Flare Curtain!',
     arsenal: {
       vulcan:     { name: 'Port 40mm Bofors Cannon',  icon: 'vulcan', desc: (l) => `Broadside Auto: Lvl ${l+1} explosive 40mm flak bursts on both planes.` },
