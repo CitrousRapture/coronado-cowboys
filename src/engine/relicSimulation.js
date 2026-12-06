@@ -14,7 +14,8 @@ export function createRelicSimulation({
   spawnRing,
   spawnExplosion,
   addFloatingText,
-  swapRemove
+  swapRemove,
+  AudioFX = null
 }) {
   function fireRelicHomingBolt(x, y, plane, dmg, color, speed = 560, pierce = 0) {
     const state = getState();
@@ -39,6 +40,7 @@ export function createRelicSimulation({
     const p = state.player, rfx = state.relicFx;
     if (!rfx || rfx.timers.machBoomCd > 0) return;
     rfx.timers.machBoomCd = 2.4;
+    if (AudioFX && typeof AudioFX.sonicBoom === 'function') AudioFX.sonicBoom();
     spawnRing(p.x, p.y, '#38bdf8', 22, 260, p.plane);
     spawnRing(p.x, p.y, '#e0f2fe', 14, 180, p.plane);
     state.screenShake = Math.max(state.screenShake || 0, 7);

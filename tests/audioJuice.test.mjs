@@ -5,6 +5,8 @@ import {
   STREAK_ARPEGGIO_SCALE,
   getStreakArpeggioStep,
   BALLISTIC_AUDIO_PROFILES,
+  AFTERBURNER_AUDIO_PROFILES,
+  getAfterburnerAudioProfile,
   createAudioManager
 } from '../src/audio/audioManager.js';
 import { AIRCRAFT } from '../src/data/aircraft.js';
@@ -44,6 +46,21 @@ test('every aircraft in AIRCRAFT has a unique, well-formed Going Ballistic audio
   assert.equal(labels.size, AIRCRAFT.length, 'Each aircraft should have a distinct ballistic audio profile label');
 });
 
+test('every aircraft resolves to a valid continuous Afterburner audio profile', () => {
+  assert.ok(Object.keys(AFTERBURNER_AUDIO_PROFILES).length >= 4);
+  assert.equal(getAfterburnerAudioProfile('f14').id, 'fighter');
+  assert.equal(getAfterburnerAudioProfile('sr71').id, 'ramjet');
+  assert.equal(getAfterburnerAudioProfile('s4').id, 'gravitic');
+  assert.equal(getAfterburnerAudioProfile('a6').id, 'heavy');
+  for (const ac of AIRCRAFT) {
+    const prof = getAfterburnerAudioProfile(ac.id);
+    assert.ok(prof && prof.label, `Missing afterburner profile for ${ac.id}`);
+    assert.ok(prof.coreCutoff[1] > prof.coreCutoff[0]);
+    assert.ok(prof.crackleFreq[1] > prof.crackleFreq[0]);
+    assert.ok(prof.turbineN2[1] > prof.turbineN2[0]);
+  }
+});
+
 test('AudioFX new reward & combat methods run safely headless without AudioContext', () => {
   const audio = createAudioManager({ bgmElement: null });
   assert.doesNotThrow(() => {
@@ -60,6 +77,9 @@ test('AudioFX new reward & combat methods run safely headless without AudioConte
     audio.pickup(true);
     audio.planeSwap(true);
     audio.planeSwap(false);
+    audio.setAfterburner(true, { aircraftId: 'f14', plane: 0, gLoad: 0.5 });
+    audio.setAfterburner(false, { owner: 'flight' });
+    audio.stopAfterburner(true);
     for (const ac of AIRCRAFT) {
       audio.goingBallistic(ac.id);
     }

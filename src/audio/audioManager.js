@@ -79,6 +79,89 @@ export const BALLISTIC_AUDIO_PROFILES = Object.freeze({
   ac130: { label: '105mm Howitzer Shock Boom', subStart: 82,  subEnd: 18, noiseHi: 1400, noiseLo: 110, sweepStart: 140, sweepEnd: 58,  wave: 'sawtooth', chord: [220.0, 329.63, 440.0], doubleBoom: true }
 });
 
+/**
+ * Airframe-tailored continuous Afterburner acoustic profiles.
+ */
+export const AFTERBURNER_AUDIO_PROFILES = Object.freeze({
+  fighter: Object.freeze({
+    id: 'fighter',
+    label: 'Twin-Spool Zone-5 Afterburner',
+    coreCutoff: [220, 620],
+    crackleFreq: [920, 2150],
+    crackleQ: 0.62,
+    turbineN1: [200, 340],
+    turbineN2: [820, 1420],
+    turbineWave: 'triangle',
+    turbineGain: 0.022,
+    coreGain: 0.175,
+    crackleGain: 0.21,
+    airGain: 0.048,
+    masterGain: 0.31,
+    igniteHz: [88, 42],
+    driveAmount: 5
+  }),
+  ramjet: Object.freeze({
+    id: 'ramjet',
+    label: 'J58 Mach-3.2 Turboramjet',
+    coreCutoff: [250, 720],
+    crackleFreq: [1100, 2600],
+    crackleQ: 0.65,
+    turbineN1: [225, 390],
+    turbineN2: [940, 1620],
+    turbineWave: 'triangle',
+    turbineGain: 0.024,
+    coreGain: 0.185,
+    crackleGain: 0.225,
+    airGain: 0.064,
+    masterGain: 0.32,
+    igniteHz: [94, 40],
+    driveAmount: 6
+  }),
+  heavy: Object.freeze({
+    id: 'heavy',
+    label: 'Heavy Twin-Turbine Overboost',
+    coreCutoff: [180, 490],
+    crackleFreq: [720, 1620],
+    crackleQ: 0.60,
+    turbineN1: [152, 255],
+    turbineN2: [610, 1060],
+    turbineWave: 'triangle',
+    turbineGain: 0.019,
+    coreGain: 0.20,
+    crackleGain: 0.18,
+    airGain: 0.034,
+    masterGain: 0.31,
+    igniteHz: [76, 36],
+    driveAmount: 5
+  }),
+  gravitic: Object.freeze({
+    id: 'gravitic',
+    label: 'Element-115 Gravitic Drive',
+    coreCutoff: [165, 430],
+    crackleFreq: [1200, 2750],
+    crackleQ: 1.05,
+    turbineN1: [220, 440],
+    turbineN2: [660, 1320],
+    turbineWave: 'sine',
+    turbineGain: 0.040,
+    coreGain: 0.115,
+    crackleGain: 0.145,
+    airGain: 0.052,
+    masterGain: 0.29,
+    igniteHz: [112, 52],
+    driveAmount: 2
+  })
+});
+
+export function getAfterburnerAudioProfile(aircraftId = 'f14') {
+  if (aircraftId === 'sr71') return AFTERBURNER_AUDIO_PROFILES.ramjet;
+  if (aircraftId === 's4') return AFTERBURNER_AUDIO_PROFILES.gravitic;
+  if (aircraftId === 'a6' || aircraftId === 'ea6b' || aircraftId === 'e2c' || aircraftId === 's3b' || aircraftId === 'ac130') {
+    return AFTERBURNER_AUDIO_PROFILES.heavy;
+  }
+  return AFTERBURNER_AUDIO_PROFILES.fighter;
+}
+
 function clamp01(v, fallback = 1) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
@@ -123,6 +206,15 @@ export function createAudioManager(options = {}) {
   let _bufPink = null;
   let _bufBrown = null;
 
+  // Continuous real-time Afterburner jet synth state
+  let abNodes = null;
+  let abActive = false;
+  let abOwner = null;
+  let abLastPingMs = 0;
+  let abLastIgniteMs = -1e9;
+  let abTeardownTimer = null;
+  let abWatchdogTimer = null;
+
   function persistAudioSettings() {
     if (saveService && typeof saveService.saveSettings === 'function') {
       saveService.saveSettings({
@@ -164,6 +256,9 @@ export function createAudioManager(options = {}) {
 
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopAfterburner(true);
+      }
       if (!bgmEl) return;
       if (document.hidden) {
         wasPlayingBeforeHide = !bgmEl.paused;
@@ -179,10 +274,11 @@ export function createAudioManager(options = {}) {
   }
 
   function makeDistortionCurve(amount = 18) {
-    const n = 256;
+    // Odd sample count guarantees index (n-1)/2 maps input 0.0 -> exact 0.0 (zero DC offset)
+    const n = 257;
     const curve = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const x = (i * 2) / n - 1;
+      const x = (i * 2) / (n - 1) - 1;
       curve[i] = Math.tanh(x * (1 + amount * 0.12));
     }
     return curve;
@@ -191,23 +287,47 @@ export function createAudioManager(options = {}) {
   function bakeNoiseBuffers() {
     if (!actx || _bufWhite) return;
     const sr = actx.sampleRate || 44100;
-    const len = Math.floor(sr * 1.6);
+    const len = Math.floor(sr * 2.4);
+    const fadeLen = Math.min(Math.floor(sr * 0.16), Math.floor(len * 0.2));
+    const totalLen = len + fadeLen;
     _bufWhite = actx.createBuffer(1, len, sr);
     _bufPink = actx.createBuffer(1, len, sr);
     _bufBrown = actx.createBuffer(1, len, sr);
     const dw = _bufWhite.getChannelData(0);
     const dp = _bufPink.getChannelData(0);
     const db = _bufBrown.getChannelData(0);
+    const rawPink = new Float32Array(totalLen);
+    const rawBrown = new Float32Array(totalLen);
     let b0 = 0, b1 = 0, b2 = 0, lastB = 0;
-    for (let i = 0; i < len; i++) {
+    for (let i = 0; i < totalLen; i++) {
       const w = Math.random() * 2 - 1;
-      dw[i] = w;
+      if (i < len) dw[i] = w;
       b0 = 0.997 * b0 + w * 0.029;
       b1 = 0.985 * b1 + w * 0.032;
       b2 = 0.950 * b2 + w * 0.048;
-      dp[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.18) * 2.1));
+      rawPink[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.18) * 2.1));
       lastB = (lastB + 0.045 * w) / 1.045;
-      db[i] = Math.max(-1, Math.min(1, lastB * 3.4));
+      rawBrown[i] = Math.max(-1, Math.min(1, lastB * 3.4));
+    }
+    // Equal-power loop seam crossfade so continuous looping jet roar has zero periodic pops
+    let brownSum = 0;
+    for (let i = 0; i < len; i++) {
+      if (i < fadeLen) {
+        const t = i / Math.max(1, fadeLen);
+        const fadeIn = Math.sin(t * Math.PI * 0.5);
+        const fadeOut = Math.cos(t * Math.PI * 0.5);
+        dp[i] = rawPink[i] * fadeIn + rawPink[len + i] * fadeOut;
+        db[i] = rawBrown[i] * fadeIn + rawBrown[len + i] * fadeOut;
+      } else {
+        dp[i] = rawPink[i];
+        db[i] = rawBrown[i];
+      }
+      brownSum += db[i];
+    }
+    // Strip DC offset from brown noise so looping low-frequency filters stay centered and click-free
+    const brownMean = brownSum / Math.max(1, len);
+    for (let i = 0; i < len; i++) {
+      db[i] = Math.max(-1, Math.min(1, db[i] - brownMean));
     }
   }
 
@@ -289,6 +409,7 @@ export function createAudioManager(options = {}) {
 
   function setMuted(m) {
     muted = Boolean(m);
+    if (muted) stopAfterburner(true);
     applyGainLevels();
     persistAudioSettings();
   }
@@ -446,6 +567,386 @@ export function createAudioManager(options = {}) {
     gain.connect(sfxBus);
     osc.start(now);
     osc.stop(now + dur + 0.02);
+  }
+
+  // ============================================================
+  // CONTINUOUS SUPERSONIC AFTERBURNER JET ENGINE SYNTH
+  // ============================================================
+  function playSoftSubSwell(startHz = 88, endHz = 40, dur = 0.24, vol = 0.22, attackSec = 0.015, wet = true) {
+    if (muted || !ensureContext()) return;
+    const now = actx.currentTime;
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(22, endHz), now + dur * 0.82);
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(vol, now + Math.min(attackSec, dur * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+    osc.connect(gain);
+    gain.connect(sfxBus);
+    if (wet && sfxReverb) gain.connect(sfxReverb);
+    osc.start(now);
+    osc.stop(now + dur + 0.025);
+  }
+
+  function playAfterburnerIgnite(prof) {
+    if (muted || !ensureContext()) return;
+    const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if ((nowMs - abLastIgniteMs) < 380) return;
+    abLastIgniteMs = nowMs;
+
+    // 1. Soft-attack pressurized Zone-5 fuel light-off "FOOMP" (no harsh kick-drum click)
+    const [igHi, igLo] = prof.igniteHz || [88, 40];
+    playSoftSubSwell(igHi, igLo, 0.24, 0.15, 0.018, true);
+
+    // 2. Subtle throttle-gate MIL detent snap
+    playSweepNoise(0.028, 0.055, 2200, 960, 'bandpass', 1.7, 'sfx', 0, 'pink', false, false);
+
+    // 3. Upward-blooming nozzle-opening roar that hands off seamlessly into the continuous jet bed
+    bakeNoiseBuffers();
+    const now = actx.currentTime;
+    const dur = 0.28;
+    const src = actx.createBufferSource();
+    src.buffer = _bufPink || _bufWhite;
+    src.loop = true;
+    const bp = actx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.85;
+    bp.frequency.setValueAtTime(380, now);
+    bp.frequency.exponentialRampToValueAtTime(Math.max(700, (prof.crackleFreq && prof.crackleFreq[1]) ? prof.crackleFreq[1] * 0.86 : 1650), now + dur);
+    const gain = actx.createGain();
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.13, now + 0.022);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(sfxBus);
+    if (sfxReverb) gain.connect(sfxReverb);
+    src.start(now, Math.random() * 0.8);
+    src.stop(now + dur + 0.03);
+  }
+
+  function clearAbTimers() {
+    if (abTeardownTimer) {
+      clearTimeout(abTeardownTimer);
+      abTeardownTimer = null;
+    }
+    if (abWatchdogTimer) {
+      clearInterval(abWatchdogTimer);
+      abWatchdogTimer = null;
+    }
+  }
+
+  function teardownAfterburnerNodes() {
+    if (abTeardownTimer) {
+      clearTimeout(abTeardownTimer);
+      abTeardownTimer = null;
+    }
+    if (!abNodes) return;
+    const nodes = abNodes;
+    abNodes = null;
+    const stopNow = actx ? actx.currentTime + 0.01 : 0;
+    for (const s of nodes.stopList) {
+      try { s.stop(stopNow); } catch (_) {}
+      try { if (s.disconnect) s.disconnect(); } catch (_) {}
+    }
+    for (const n of nodes.disconnectList) {
+      try { if (n.disconnect) n.disconnect(); } catch (_) {}
+    }
+  }
+
+  function ensureAfterburnerNodes(prof) {
+    if (abNodes) return abNodes;
+    if (!ensureContext() || !actx || !sfxBus) return null;
+    bakeNoiseBuffers();
+    const now = actx.currentTime;
+
+    const abMaster = actx.createGain();
+    abMaster.gain.setValueAtTime(0.0001, now);
+    abMaster.connect(sfxBus);
+
+    let abWet = null;
+    if (sfxReverb) {
+      abWet = actx.createGain();
+      abWet.gain.value = 0.11;
+      abMaster.connect(abWet);
+      abWet.connect(sfxReverb);
+    }
+
+    let abDrive = abMaster;
+    let shaper = null;
+    try {
+      shaper = actx.createWaveShaper();
+      shaper.curve = makeDistortionCurve(prof.driveAmount || 7);
+      shaper.oversample = '2x';
+      shaper.connect(abMaster);
+      abDrive = shaper;
+    } catch (_) {
+      abDrive = abMaster;
+    }
+
+    // Layer 1: Deep Nozzle Thrust Core (seamless brown noise -> 42Hz highpass -> warm lowpass)
+    const coreSrc = actx.createBufferSource();
+    coreSrc.buffer = _bufBrown || _bufWhite;
+    coreSrc.loop = true;
+    const coreHp = actx.createBiquadFilter();
+    coreHp.type = 'highpass';
+    coreHp.frequency.setValueAtTime(42, now);
+    coreHp.Q.value = 0.7;
+    const coreLp = actx.createBiquadFilter();
+    coreLp.type = 'lowpass';
+    coreLp.frequency.setValueAtTime(prof.coreCutoff[0], now);
+    coreLp.Q.value = 0.82;
+    const coreGain = actx.createGain();
+    coreGain.gain.setValueAtTime(prof.coreGain, now);
+    coreSrc.connect(coreHp);
+    coreHp.connect(coreLp);
+    coreLp.connect(coreGain);
+    coreGain.connect(abDrive);
+
+    // Layer 2: Supersonic Shock-Diamond Crackle (decorrelated seamless pink noise -> wide bandpass)
+    const crackleSrc = actx.createBufferSource();
+    crackleSrc.buffer = _bufPink || _bufWhite;
+    crackleSrc.loop = true;
+    const crackleBp = actx.createBiquadFilter();
+    crackleBp.type = 'bandpass';
+    crackleBp.frequency.setValueAtTime(prof.crackleFreq[0], now);
+    crackleBp.Q.value = prof.crackleQ;
+    const crackleGain = actx.createGain();
+    crackleGain.gain.setValueAtTime(prof.crackleGain, now);
+    crackleSrc.connect(crackleBp);
+    crackleBp.connect(crackleGain);
+    crackleGain.connect(abDrive);
+
+    // Layer 3: High-Mach Air Slipstream Sheen (band-limited 2.1-7.2 kHz white noise)
+    const airSrc = actx.createBufferSource();
+    airSrc.buffer = _bufWhite;
+    airSrc.loop = true;
+    const airHp = actx.createBiquadFilter();
+    airHp.type = 'highpass';
+    airHp.frequency.setValueAtTime(2100, now);
+    airHp.Q.value = 0.65;
+    const airLp = actx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.setValueAtTime(7200, now);
+    airLp.Q.value = 0.7;
+    const airGain = actx.createGain();
+    airGain.gain.setValueAtTime(prof.airGain, now);
+    airSrc.connect(airHp);
+    airHp.connect(airLp);
+    airLp.connect(airGain);
+    airGain.connect(abMaster);
+
+    // Layer 4: Twin-Spool Turbine Harmonic Whine (silky N1 fan + detuned twin N2 compressor)
+    const turb1Osc = actx.createOscillator();
+    turb1Osc.type = prof.turbineWave || 'triangle';
+    turb1Osc.frequency.setValueAtTime(prof.turbineN1[0], now);
+    const turb1Gain = actx.createGain();
+    turb1Gain.gain.setValueAtTime(0.42, now);
+
+    const turb2Osc = actx.createOscillator();
+    turb2Osc.type = 'sine';
+    turb2Osc.frequency.setValueAtTime(prof.turbineN2[0], now);
+    const turb2Gain = actx.createGain();
+    turb2Gain.gain.setValueAtTime(0.36, now);
+
+    const turb2bOsc = actx.createOscillator();
+    turb2bOsc.type = 'sine';
+    turb2bOsc.frequency.setValueAtTime(prof.turbineN2[0] * 1.013, now);
+    const turb2bGain = actx.createGain();
+    turb2bGain.gain.setValueAtTime(0.26, now);
+
+    const turbBp = actx.createBiquadFilter();
+    turbBp.type = 'bandpass';
+    turbBp.frequency.setValueAtTime(prof.turbineN2[0], now);
+    turbBp.Q.value = 1.65;
+    const turbGain = actx.createGain();
+    turbGain.gain.setValueAtTime(prof.turbineGain, now);
+
+    turb1Osc.connect(turb1Gain);
+    turb2Osc.connect(turb2Gain);
+    turb2bOsc.connect(turb2bGain);
+    turb1Gain.connect(turbBp);
+    turb2Gain.connect(turbBp);
+    turb2bGain.connect(turbBp);
+    turbBp.connect(turbGain);
+    turbGain.connect(abMaster);
+
+    // Layer 5: Organic Non-Rhythmic Exhaust Turbulence LFOs (2.7 Hz & 6.3 Hz incommensurate billow)
+    const lfoSlow = actx.createOscillator();
+    lfoSlow.type = 'sine';
+    lfoSlow.frequency.setValueAtTime(2.7, now);
+    const lfoSlowFiltGain = actx.createGain();
+    lfoSlowFiltGain.gain.setValueAtTime(62, now);
+    const lfoSlowAmpGain = actx.createGain();
+    lfoSlowAmpGain.gain.setValueAtTime(0.012, now);
+    lfoSlow.connect(lfoSlowFiltGain);
+    lfoSlow.connect(lfoSlowAmpGain);
+    try { lfoSlowFiltGain.connect(crackleBp.frequency); } catch (_) {}
+    try { lfoSlowAmpGain.connect(abMaster.gain); } catch (_) {}
+
+    const lfoFast = actx.createOscillator();
+    lfoFast.type = 'sine';
+    lfoFast.frequency.setValueAtTime(6.3, now);
+    const lfoFastCoreGain = actx.createGain();
+    lfoFastCoreGain.gain.setValueAtTime(36, now);
+    lfoFast.connect(lfoFastCoreGain);
+    try { lfoFastCoreGain.connect(coreLp.frequency); } catch (_) {}
+
+    // Start sources at mutually prime offsets for wide, non-repeating turbulence
+    const bufDur = (_bufBrown && _bufBrown.duration) ? _bufBrown.duration : 2.4;
+    coreSrc.start(now, 0.05 % bufDur);
+    crackleSrc.start(now, 0.79 % bufDur);
+    airSrc.start(now, 1.53 % bufDur);
+    turb1Osc.start(now);
+    turb2Osc.start(now);
+    turb2bOsc.start(now);
+    lfoSlow.start(now);
+    lfoFast.start(now);
+
+    abNodes = {
+      profileId: prof.id,
+      abMaster,
+      abWet,
+      shaper,
+      coreLp,
+      coreGain,
+      crackleBp,
+      crackleGain,
+      airGain,
+      turb1Osc,
+      turb2Osc,
+      turb2bOsc,
+      turbBp,
+      turbGain,
+      stopList: [coreSrc, crackleSrc, airSrc, turb1Osc, turb2Osc, turb2bOsc, lfoSlow, lfoFast],
+      disconnectList: [abMaster, abWet, shaper, coreHp, coreLp, coreGain, crackleBp, crackleGain, airHp, airLp, airGain, turb1Gain, turb2Gain, turb2bGain, turbBp, turbGain, lfoSlowFiltGain, lfoSlowAmpGain, lfoFastCoreGain].filter(Boolean)
+    };
+    return abNodes;
+  }
+
+  function startAbWatchdog() {
+    if (abWatchdogTimer || typeof setInterval !== 'function') return;
+    abWatchdogTimer = setInterval(() => {
+      if (!abActive) {
+        clearInterval(abWatchdogTimer);
+        abWatchdogTimer = null;
+        return;
+      }
+      const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      if ((nowMs - abLastPingMs) > 280) {
+        stopAfterburner(false);
+      }
+    }, 160);
+  }
+
+  function stopAfterburner(immediate = false) {
+    abActive = false;
+    abOwner = null;
+    if (abWatchdogTimer) {
+      clearInterval(abWatchdogTimer);
+      abWatchdogTimer = null;
+    }
+    if (!abNodes || !actx) {
+      clearAbTimers();
+      return;
+    }
+    const now = actx.currentTime;
+    const nodes = abNodes;
+    if (immediate) {
+      try { nodes.abMaster.gain.setTargetAtTime(0.0001, now, 0.012); } catch (_) {}
+      if (abTeardownTimer) clearTimeout(abTeardownTimer);
+      if (typeof setTimeout === 'function') {
+        abTeardownTimer = setTimeout(teardownAfterburnerNodes, 75);
+      } else {
+        teardownAfterburnerNodes();
+      }
+      return;
+    }
+
+    // Natural turbine spool-down & exhaust nozzle closing sigh (~0.35s)
+    const prof = AFTERBURNER_AUDIO_PROFILES[nodes.profileId] || AFTERBURNER_AUDIO_PROFILES.fighter;
+    try {
+      nodes.abMaster.gain.setTargetAtTime(0.0001, now, 0.095);
+      nodes.coreLp.frequency.setTargetAtTime(140, now, 0.11);
+      nodes.crackleBp.frequency.setTargetAtTime(480, now, 0.10);
+      nodes.turb1Osc.frequency.setTargetAtTime(prof.turbineN1[0] * 0.72, now, 0.14);
+      nodes.turb2Osc.frequency.setTargetAtTime(prof.turbineN2[0] * 0.72, now, 0.14);
+      nodes.turb2bOsc.frequency.setTargetAtTime(prof.turbineN2[0] * 0.72 * 1.013, now, 0.14);
+      nodes.turbBp.frequency.setTargetAtTime(prof.turbineN2[0] * 0.72, now, 0.14);
+    } catch (_) {}
+
+    if (abTeardownTimer) clearTimeout(abTeardownTimer);
+    if (typeof setTimeout === 'function') {
+      abTeardownTimer = setTimeout(teardownAfterburnerNodes, 480);
+    }
+  }
+
+  function setAfterburner(active, opts = {}) {
+    const owner = (opts && opts.owner) ? String(opts.owner) : 'flight';
+    if (!active || muted) {
+      if (abActive && (!abOwner || abOwner === owner || muted)) {
+        stopAfterburner(Boolean(muted));
+      }
+      return;
+    }
+    const prof = getAfterburnerAudioProfile(opts.aircraftId || 'f14');
+    // Rebuild cleanly if airframe switched mid-session
+    if (abNodes && abNodes.profileId !== prof.id) {
+      teardownAfterburnerNodes();
+    }
+    if (abTeardownTimer) {
+      clearTimeout(abTeardownTimer);
+      abTeardownTimer = null;
+    }
+    const nodes = ensureAfterburnerNodes(prof);
+    if (!nodes || !actx) return;
+
+    const wasActive = abActive;
+    abActive = true;
+    abOwner = owner;
+    abLastPingMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    startAbWatchdog();
+
+    if (!wasActive) {
+      playAfterburnerIgnite(prof);
+    }
+
+    const now = actx.currentTime;
+    const isAngels = opts.plane === 1;
+    const gLoad = Math.max(0, Math.min(1, Number(opts.gLoad) || 0));
+    const speedNorm = Math.max(0, Math.min(1, Number.isFinite(Number(opts.speedNorm)) ? Number(opts.speedNorm) : 0.75));
+    const fuelRatio = Math.max(0, Math.min(1, Number.isFinite(Number(opts.fuelRatio)) ? Number(opts.fuelRatio) : 1.0));
+    const overdrive = Boolean(opts.overdrive);
+
+    const thrust = Math.min(1.15, 0.72 + speedNorm * 0.28 + (overdrive ? 0.12 : 0));
+    const lowFuelScale = fuelRatio < 0.14 ? (0.86 + (fuelRatio / 0.14) * 0.14) : 1.0;
+
+    // Hard Deck = denser low-end sea-level roar; Angels 20 = airier high-Mach slipstream
+    const coreHz = (prof.coreCutoff[0] + (prof.coreCutoff[1] - prof.coreCutoff[0]) * thrust)
+      * (isAngels ? 0.92 : 1.08) + gLoad * 95;
+    const crackleHz = (prof.crackleFreq[0] + (prof.crackleFreq[1] - prof.crackleFreq[0]) * thrust)
+      * (isAngels ? 1.08 : 0.96) + gLoad * 210;
+    const n1Hz = (prof.turbineN1[0] + (prof.turbineN1[1] - prof.turbineN1[0]) * thrust) * lowFuelScale + gLoad * 18;
+    const n2Hz = (prof.turbineN2[0] + (prof.turbineN2[1] - prof.turbineN2[0]) * thrust) * lowFuelScale + gLoad * 65;
+
+    const targetMaster = prof.masterGain * (0.94 + gLoad * 0.08 + (overdrive ? 0.06 : 0)) * lowFuelScale;
+    const targetCoreGain = prof.coreGain * (isAngels ? 0.88 : 1.12);
+    const targetAirGain = prof.airGain * (isAngels ? 1.24 : 0.85) * (0.85 + speedNorm * 0.25);
+
+    const tc = wasActive ? 0.075 : 0.065;
+    try {
+      nodes.abMaster.gain.setTargetAtTime(targetMaster, now, tc);
+      nodes.coreGain.gain.setTargetAtTime(targetCoreGain, now, 0.09);
+      nodes.airGain.gain.setTargetAtTime(targetAirGain, now, 0.09);
+      nodes.coreLp.frequency.setTargetAtTime(Math.max(80, coreHz), now, 0.085);
+      nodes.crackleBp.frequency.setTargetAtTime(Math.max(240, crackleHz), now, 0.085);
+      nodes.turb1Osc.frequency.setTargetAtTime(Math.max(60, n1Hz), now, 0.12);
+      nodes.turb2Osc.frequency.setTargetAtTime(Math.max(180, n2Hz), now, 0.12);
+      nodes.turb2bOsc.frequency.setTargetAtTime(Math.max(180, n2Hz * 1.013), now, 0.12);
+      nodes.turbBp.frequency.setTargetAtTime(Math.max(180, n2Hz), now, 0.12);
+    } catch (_) {}
   }
 
   // ============================================================
@@ -629,9 +1130,18 @@ export function createAudioManager(options = {}) {
       playSweepNoise(0.52, 0.24, 3400, 950, 'bandpass', 1.1, 'sfx', 0.03, 'pink', false, true);
       playTone(130, 560, 0.52, 'sawtooth', 0.14, 'sfx', 1400, 0.04, true);
     },
+    setAfterburner,
+    stopAfterburner,
+    isAfterburnerActive() {
+      return abActive;
+    },
     afterburnerPulse() {
-      playSweepNoise(0.20, 0.20, 460, 190, 'lowpass', 0.8, 'sfx', 0, 'brown', true, false);
-      playSubPunch(74, 48, 0.16, 0.16, 0, false);
+      // Crisp one-shot fighter jet afterburner scramble / flyby whoosh
+      if (muted || !ensureContext()) return;
+      playSoftSubSwell(90, 44, 0.22, 0.18, 0.015, true);
+      playSweepNoise(0.32, 0.19, 440, 1480, 'bandpass', 0.85, 'sfx', 0, 'pink', false, true);
+      playSweepNoise(0.28, 0.15, 580, 210, 'lowpass', 0.85, 'sfx', 0.04, 'brown', false, false);
+      playTone(540, 980, 0.22, 'sine', 0.038, 'sfx', 1800, 0.01, false);
     },
     heliRotor() {
       playSweepNoise(0.09, 0.16, 220, 95, 'lowpass', 1.0, 'sfx', 0, 'brown', false, false);
@@ -1205,6 +1715,7 @@ export function createAudioManager(options = {}) {
       this.playTrack(trackKey || currentTrackKey || 'menu', true);
     },
     pauseMusic(paused) {
+      if (paused) stopAfterburner(false);
       if (!bgmEl) return;
       try {
         if (paused) bgmEl.pause();

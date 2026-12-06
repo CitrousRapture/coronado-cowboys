@@ -288,3 +288,65 @@ test('upgraded explode, sonicBoom, wingCrunch, and rwrLockWarn synthesize expect
     }
   }
 });
+
+test('continuous setAfterburner builds seamless multi-layer voice once, modulates without node spam, and respects owner + mute', () => {
+  const { MockAudioContext, oscillators, filters, bufferSources } = createMockAudioContext();
+  const prevWindow = globalThis.window;
+  globalThis.window = { AudioContext: MockAudioContext };
+
+  try {
+    const audio = createAudioManager({ bgmElement: null });
+    assert.equal(typeof audio.setAfterburner, 'function');
+    assert.equal(typeof audio.stopAfterburner, 'function');
+    assert.equal(audio.isAfterburnerActive(), false);
+
+    // First engage creates continuous jet layers + ignition transient
+    audio.setAfterburner(true, { owner: 'flight', aircraftId: 'f14', plane: 0, gLoad: 0.2, speedNorm: 0.8, fuelRatio: 0.9 });
+    assert.equal(audio.isAfterburnerActive(), true);
+    const oscAfterStart = oscillators.length;
+    const srcAfterStart = bufferSources.length;
+    const filtAfterStart = filters.length;
+    assert.ok(srcAfterStart >= 4, `Expected continuous brown/pink/white + ignition sources, got ${srcAfterStart}`);
+    assert.ok(oscAfterStart >= 5, `Expected twin-spool turbine + turbulence LFO + soft ignition oscillators, got ${oscAfterStart}`);
+    assert.ok(filtAfterStart >= 5, `Expected core/crackle/air/turbine filters, got ${filtAfterStart}`);
+
+    // Holding afterburner for 20 consecutive frames must NOT spawn new oscillators or buffer sources
+    for (let i = 0; i < 20; i++) {
+      audio.setAfterburner(true, {
+        owner: 'flight',
+        aircraftId: 'f14',
+        plane: i % 2,
+        gLoad: (i % 5) * 0.2,
+        speedNorm: 0.9,
+        fuelRatio: 1 - i * 0.04
+      });
+    }
+    assert.equal(oscillators.length, oscAfterStart, 'Continuous burn frames must modulate existing nodes instead of spawning new oscillators');
+    assert.equal(bufferSources.length, srcAfterStart, 'Continuous burn frames must modulate existing nodes instead of spawning new noise bursts');
+
+    // Different owner cannot accidentally turn off flight afterburner
+    audio.setAfterburner(false, { owner: 'pit' });
+    assert.equal(audio.isAfterburnerActive(), true, 'Different owner false call should not cut off active owner');
+
+    // Same owner cleanly spools down afterburner
+    audio.setAfterburner(false, { owner: 'flight' });
+    assert.equal(audio.isAfterburnerActive(), false);
+
+    // Mute immediately kills afterburner and prevents re-engagement
+    audio.setAfterburner(true, { owner: 'pit', aircraftId: 'sr71', plane: 1 });
+    assert.equal(audio.isAfterburnerActive(), true);
+    audio.setMuted(true);
+    assert.equal(audio.isAfterburnerActive(), false);
+    const srcWhileMuted = bufferSources.length;
+    audio.setAfterburner(true, { owner: 'pit', aircraftId: 'sr71', plane: 1 });
+    assert.equal(audio.isAfterburnerActive(), false);
+    assert.equal(bufferSources.length, srcWhileMuted, 'Muted setAfterburner must not create nodes');
+    audio.stopAfterburner(true);
+  } finally {
+    if (prevWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = prevWindow;
+    }
+  }
+});

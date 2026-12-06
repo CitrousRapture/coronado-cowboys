@@ -2657,7 +2657,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         spawnRing,
         spawnExplosion,
         addFloatingText,
-        swapRemove
+        swapRemove,
+        AudioFX
       });
 
       function drawRelicPowers(ctx) {
@@ -3653,6 +3654,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function update(dt) {
         if (!state) return;
+        if (state.mode !== 'playing' && typeof AudioFX.setAfterburner === 'function') {
+          AudioFX.setAfterburner(false, { owner: 'flight' });
+        }
         if (state.mode === 'story_cutscene') { updateStoryCutscene(dt); return; }
         if (state.wind) {
           const w = state.wind;
@@ -4676,13 +4680,23 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.abActive = true;
             if (!_wasAbActive) {
               p._abBurstTimer = 0.65;
-              if (typeof AudioFX.sonicBoom === 'function') AudioFX.sonicBoom();
+              if (_ac.hasSonicWake && p.abFuel >= 30 && typeof AudioFX.sonicBoom === 'function') {
+                AudioFX.sonicBoom();
+              }
             }
             p.abFuel = Math.max(0, p.abFuel - 32 * (_ptMov.abBurnMult || 1.0) * dt); // ~3.1s full continuous burn
-            p.abSoundTimer -= dt;
-            if (p.abSoundTimer <= 0) {
-              p.abSoundTimer = 0.12;
-              AudioFX.afterburnerPulse();
+            if (typeof AudioFX.setAfterburner === 'function') {
+              const _abG = Math.min(1, Math.abs(p.bank || 0) * 1.15);
+              const _abSpdNorm = Math.min(1, Math.max(0.35, (p._moveMult || 1.0) / 2.2));
+              AudioFX.setAfterburner(true, {
+                owner: 'flight',
+                aircraftId: _ac.id,
+                plane: p.plane,
+                gLoad: _abG,
+                speedNorm: _abSpdNorm,
+                fuelRatio: (p.abFuel || 0) / 100,
+                overdrive: Boolean((p.overdriveTimer || 0) > 0 || p.superActive)
+              });
             }
             // Supersonic blue-white afterburner vapor sparks
             if (Math.random() < 0.85) {
@@ -4698,6 +4712,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           } else {
             p.abActive = false;
+            if (typeof AudioFX.setAfterburner === 'function') {
+              AudioFX.setAfterburner(false, { owner: 'flight' });
+            }
             // Recharges slowly over time (~11%/sec, slightly faster with F110 Engines hangar upgrade + cardMods)
             const _cmAb = p.cardMods || null;
             const rechargeRate = (10.5 + profile.upgrades.engines * 1.8) * (1 + (_cmAb ? _cmAb.abChargeBonus : 0));

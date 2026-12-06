@@ -1203,6 +1203,9 @@ export function createPitArenaController({
     if (mobWrap) { mobWrap.classList.add('hidden'); mobWrap.classList.remove('flex'); }
     netSmoother.reset();
     if (activeTransport) { activeTransport.close(); activeTransport = null; }
+    if (audio && typeof audio.setAfterburner === 'function') {
+      try { audio.setAfterburner(false, { owner: 'pit' }); } catch (_) {}
+    }
     if (audio && typeof audio.stopTrack === 'function') {
       try { audio.stopTrack(); } catch (_) {}
     }
@@ -1480,6 +1483,23 @@ export function createPitArenaController({
         } else {
           transport.sendLocalInput(myInput);
           renderState = netSmoother.sampleRenderState(now, dt, localId, myInput, activeMatch);
+        }
+
+        if (audio && typeof audio.setAfterburner === 'function') {
+          const mePit = renderState && renderState.fighters ? renderState.fighters[localId] : null;
+          const pitBurning = Boolean(mePit && mePit.hp > 0 && mePit.abActive && renderState.status === 'active');
+          if (pitBurning) {
+            audio.setAfterburner(true, {
+              owner: 'pit',
+              aircraftId: (mePit.card && mePit.card.aircraftId) || 'f14',
+              plane: mePit.plane || 0,
+              gLoad: Math.min(1, Math.abs(mePit.bank || 0) * 1.1),
+              speedNorm: 0.85,
+              fuelRatio: Math.max(0, Math.min(1, (mePit.abFuel || 0) / 100))
+            });
+          } else {
+            audio.setAfterburner(false, { owner: 'pit' });
+          }
         }
 
         renderArenaCanvas(renderState);
