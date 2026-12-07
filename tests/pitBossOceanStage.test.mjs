@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { computeBoardLayout } from '../src/pitboss/pitBossRenderer.js';
 import {
+  computeTheaterWorldMetrics,
   createOceanStageFx,
   resetOceanStageFx,
   renderPitBossOceanStage
@@ -41,43 +42,40 @@ function createMockCanvasCtx() {
   };
 }
 
-test('computeBoardLayout fits compact docked CIC canvas without clipping 15x11 grid', () => {
-  const compact = computeBoardLayout(420, 210);
+test('computeBoardLayout fits compact corner CIC radar minimap cleanly without clipping 15x11 grid', () => {
+  const compact = computeBoardLayout(236, 134);
   assert.equal(compact.isCompact, true);
-  assert.ok(compact.hexSize >= 9.5 && compact.hexSize <= 18, `compact hexSize=${compact.hexSize}`);
-  assert.ok(compact.boardW <= 420, `boardW=${compact.boardW} should fit inside 420`);
-  assert.ok(compact.boardH <= 210, `boardH=${compact.boardH} should fit inside 210`);
+  assert.ok(compact.hexSize >= 6.0 && compact.hexSize <= 18, `compact hexSize=${compact.hexSize}`);
+  assert.ok(compact.boardW <= 236 && compact.boardH <= 134, 'entire 15x11 grid fits inside corner radar minimap');
 
   const hero = computeBoardLayout(920, 700);
   assert.equal(hero.isCompact, false);
   assert.ok(hero.hexSize > compact.hexSize);
 });
 
-test('renderPitBossOceanStage renders idle plotting, attack choreography, and snaps camera on viewport resize', () => {
+test('renderPitBossOceanStage renders full-scale Level 1 Indian Ocean theater, missiles, flares, brass shells & cinema camera', () => {
   const match = createPitBossMatch({
     format: '2v2',
     p1Cards: getDefaultLoanerSquad('2v2', 'p1'),
     p2Cards: getDefaultLoanerSquad('2v2', 'p2'),
     seed: 1986
   });
+  const metrics = computeTheaterWorldMetrics(match.map.cols, match.map.rows);
+  assert.ok(metrics.worldW > 2000 && metrics.worldH > 1400, 'theater uses spacious real arcade world scale');
+
   const fx = createOceanStageFx();
   const ctx = createMockCanvasCtx();
 
-  // Render on dock size first, then swap to hero size -> camera must snap cleanly to new center
-  const dockLayout = renderPitBossOceanStage(ctx, 420, 210, match, { mode: 'plot', playerSide: 'p1' }, fx, 0.016, 1.0);
-  assert.ok(dockLayout && dockLayout.hexSize > 0);
-  assert.equal(fx.camX, 210);
-  assert.equal(fx.camY, 105);
+  // Render full-screen overview -> camera centers cleanly on the Indian Ocean world
+  const m1 = renderPitBossOceanStage(ctx, 1340, 780, match, { mode: 'plot', playerSide: 'p1' }, fx, 0.016, 1.0);
+  assert.ok(m1 && m1.worldW === metrics.worldW);
+  assert.ok(Math.abs(fx.camX - metrics.worldW * 0.5) < 1);
+  assert.ok(Math.abs(fx.camY - metrics.worldH * 0.5) < 1);
 
-  const heroLayout = renderPitBossOceanStage(ctx, 880, 680, match, { mode: 'plot', playerSide: 'p1' }, fx, 0.016, 1.05);
-  assert.ok(heroLayout && heroLayout.hexSize > dockLayout.hexSize);
-  assert.equal(fx.camX, 440);
-  assert.equal(fx.camY, 340);
-
-  // Trigger a Battle Chess missile + flare replay event and verify FX spawn & reset cleanly
+  // Trigger a Battle Chess missile + decoy flare save event
   const p1 = match.units.find((u) => u.side === 'p1');
   const p2 = match.units.find((u) => u.side === 'p2');
-  renderPitBossOceanStage(ctx, 880, 680, match, {
+  renderPitBossOceanStage(ctx, 1340, 780, match, {
     mode: 'replay',
     playerSide: 'p1',
     replayTurn: 1,
@@ -103,8 +101,34 @@ test('renderPitBossOceanStage renders idle plotting, attack choreography, and sn
   assert.ok(fx.particles.some((p) => p.kind === 'flare'), 'should spawn decoy flare fan on flare save');
   assert.ok(fx.popups.length >= 1, 'should queue floating 2D6 dice popup');
 
+  // Trigger a Vulcan gun attack -> verifies glinting M61 brass shell casings spawn!
+  renderPitBossOceanStage(ctx, 1340, 780, match, {
+    mode: 'replay',
+    playerSide: 'p1',
+    replayTurn: 1,
+    replayEventIdx: 1,
+    activeReplayEvent: {
+      beat: 'BEAT 3B',
+      type: 'attack',
+      attackerId: p1.id,
+      targetId: p2.id,
+      from: { col: p1.col, row: p1.row, altitude: p1.altitude },
+      to: { col: p2.col, row: p2.row, altitude: p2.altitude },
+      weaponKind: 'gun',
+      weaponId: 'vulcan',
+      hit: true,
+      flareSaved: false,
+      roll: { d1: 6, d2: 5, total: 11 },
+      targetTN: 7,
+      damage: 24
+    }
+  }, fx, 0.016, 2.2);
+  assert.ok(fx.tracers.length >= 5, 'should spawn staggered cannon tracer volley');
+  assert.ok(fx.shellCasings.items.length >= 1, 'should eject glinting brass shell casings');
+
   resetOceanStageFx(fx);
   assert.equal(fx.missiles.length, 0);
   assert.equal(fx.particles.length, 0);
+  assert.equal(fx.shellCasings.items.length, 0);
   assert.equal(fx.camInit, false);
 });

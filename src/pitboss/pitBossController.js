@@ -73,21 +73,21 @@ export function createPitBossController({
   onClose = null
 } = {}) {
   let rootEl = null;
-  let canvasEl = null;       // Hero stage canvas (default: Indian Ocean Battle Chess!)
+  let canvasEl = null;        // Full-size 1986 CIC Plotting Table canvas
   let ctx = null;
-  let dockCanvasEl = null;   // Compact docked canvas (default: Simple CIC Plotting Table!)
-  let dockCtx = null;
+  let theaterCanvasEl = null; // Full-screen Level 1 Indian Ocean Visual Theater underneath!
+  let theaterCtx = null;
+  let miniCicCanvasEl = null; // Subtle corner CIC radar minimap during Indian Ocean dip-down
+  let miniCicCtx = null;
   let rafId = null;
-  let lastHeroLayout = null;
-  let lastDockLayout = null;
+  let lastCicLayout = null;
   let animTime = 0;
   let lastFrameTs = 0;
 
-  // Dual-Board Battle Chess Stage controls
-  let heroBoard = 'ocean';          // 'ocean' | 'cic'
-  let savedHeroBeforeReplay = null; // restores player's plotting preference after Battle Chess replay
-  let showOceanGrid = true;
+  // Layered Theater Dip-Down controls
+  let peekOcean = false;
   let camAuto = true;
+  let replayHoldTimer = 0;
   const oceanFx = createOceanStageFx();
 
   // View state: 'lobby' | 'board'
@@ -251,34 +251,45 @@ export function createPitBossController({
     }
   }
 
+  function isDippedIntoTheater() {
+    return view === 'board' && Boolean(replayActive || peekOcean);
+  }
+
   function updateBoardChromeLabels() {
     if (!rootEl) return;
-    const heroLbl = rootEl.querySelector('#pbHeroStageBadge');
-    const dockLbl = rootEl.querySelector('#pbDockStageLabel');
-    const gridBtn = rootEl.querySelector('#pbOceanGridToggleBtn');
-    const camBtn = rootEl.querySelector('#pbOceanCamToggleBtn');
-    const swapBtn = rootEl.querySelector('#pbSwapBoardsBtn');
+    const dipped = isDippedIntoTheater();
+    const cicDeck = rootEl.querySelector('#pitBossCicDeck');
+    const theaterHud = rootEl.querySelector('#pitBossTheaterHud');
+    const theaterBadge = rootEl.querySelector('#pbTheaterBadge');
+    const camBtn = rootEl.querySelector('#pbTheaterCamBtn');
+    const returnBtn = rootEl.querySelector('#pbReturnToCicBtn');
+    const theaterSkipBtn = rootEl.querySelector('#pbTheaterSkipBtn');
+    const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
 
-    if (heroLbl) {
-      heroLbl.textContent = heroBoard === 'ocean'
-        ? (replayActive ? '🎬 INDIAN OCEAN • BATTLE CHESS REPLAY' : '🌊 INDIAN OCEAN • LIVE BATTLE STAGE')
-        : '◈ ENTERPRISE CIC • FULL PLOTTING TABLE';
+    if (cicDeck) {
+      cicDeck.style.transform = dipped ? 'translateY(-104%)' : 'translateY(0)';
+      cicDeck.style.opacity = dipped ? '0' : '1';
+      cicDeck.style.pointerEvents = dipped ? 'none' : 'auto';
     }
-    if (dockLbl) {
-      dockLbl.textContent = heroBoard === 'ocean'
-        ? '◈ CIC PLOTTING TABLE • CLICK TO PLOT'
-        : '🌊 INDIAN OCEAN • LIVE STAGE PREVIEW';
+    if (theaterHud) {
+      theaterHud.classList.toggle('hidden', !dipped);
     }
-    if (gridBtn) {
-      gridBtn.textContent = showOceanGrid ? 'HEX: ON' : 'HEX: OFF';
-      gridBtn.classList.toggle('hidden', heroBoard !== 'ocean');
+    if (theaterBadge) {
+      theaterBadge.textContent = replayActive
+        ? '🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS'
+        : '🌊 INDIAN OCEAN THEATER • SQUADRON HOLDING STATION';
     }
     if (camBtn) {
       camBtn.textContent = camAuto ? 'CAM: AUTO' : 'CAM: WIDE';
-      camBtn.classList.toggle('hidden', heroBoard !== 'ocean');
     }
-    if (swapBtn) {
-      swapBtn.textContent = heroBoard === 'ocean' ? '⇄ FULL CIC' : '⇄ OCEAN STAGE';
+    if (theaterSkipBtn) {
+      theaterSkipBtn.classList.toggle('hidden', !replayActive);
+    }
+    if (returnBtn) {
+      returnBtn.classList.toggle('hidden', replayActive);
+    }
+    if (peekBtn) {
+      peekBtn.classList.toggle('hidden', view !== 'board');
     }
   }
 
@@ -286,25 +297,19 @@ export function createPitBossController({
     if (!replay || !Array.isArray(replay.events) || replay.events.length === 0) {
       replayActive = false;
       initDraftOrdersForTurn();
+      updateBoardChromeLabels();
       renderSidebar();
       return;
     }
-    // Auto-showcase the Indian Ocean Battle Chess stage during turn resolution!
-    if (heroBoard !== 'ocean') {
-      savedHeroBeforeReplay = heroBoard;
-      heroBoard = 'ocean';
-      resetOceanStageFx(oceanFx);
-    } else {
-      savedHeroBeforeReplay = null;
-    }
-
+    peekOcean = false;
     replayActive = true;
+    replayHoldTimer = 0;
     replayData = replay;
     replayBeforeUnits = beforeUnitsSnapshot || matchState.units.map((u) => ({ ...u }));
     lastReplayBeforeUnits = replayBeforeUnits.map((u) => ({ ...u }));
     replayEventIdx = 0;
     replayEventTimer = 0;
-    replayBannerText = `TURN ${replay.turn} • RESOLVING BATTLE CHESS BEATS...`;
+    replayBannerText = `TURN ${replay.turn} • DIPPING INTO INDIAN OCEAN THEATER...`;
     replayPoseNormByUnit = new Map();
     oceanFx.triggeredEventKey = null;
 
@@ -329,14 +334,10 @@ export function createPitBossController({
 
   function finishReplayAnimation() {
     replayActive = false;
+    replayHoldTimer = 0;
     replayData = null;
     replayBannerText = '';
     oceanFx.triggeredEventKey = null;
-    if (savedHeroBeforeReplay) {
-      heroBoard = savedHeroBeforeReplay;
-      savedHeroBeforeReplay = null;
-      resetOceanStageFx(oceanFx);
-    }
     initDraftOrdersForTurn();
     updateBoardChromeLabels();
     renderSidebar();
@@ -345,18 +346,22 @@ export function createPitBossController({
   function getEventDurationSec(ev) {
     if (!ev) return 0.45;
     if (ev.type === 'initiative') return 0.90;
-    if (ev.type === 'move') return Math.max(0.75, Math.min(1.45, ((ev.path && ev.path.length) || 2) * 0.24));
-    if (ev.type === 'ruler_cone' || ev.type === 'ruler_line' || ev.type === 'ruler_circle' || ev.type === 'ruler_blink') return 1.05;
-    if (ev.type === 'attack') return ev.splashed ? 1.42 : 1.12;
-    if (ev.type === 'time_trait') return 0.78;
-    return 0.60;
+    if (ev.type === 'move') return Math.max(0.82, Math.min(1.55, ((ev.path && ev.path.length) || 2) * 0.26));
+    if (ev.type === 'ruler_cone' || ev.type === 'ruler_line' || ev.type === 'ruler_circle' || ev.type === 'ruler_blink') return 1.12;
+    if (ev.type === 'attack') return ev.splashed ? 1.50 : 1.18;
+    if (ev.type === 'time_trait') return 0.80;
+    return 0.62;
   }
 
   function stepReplay(dt) {
     if (!replayActive || !replayData) return;
     const evts = replayData.events;
     if (replayEventIdx >= evts.length) {
-      finishReplayAnimation();
+      // Brief 0.72s dramatic settle hold so the last explosion/2D6 dice callout finishes cleanly before CIC returns!
+      replayHoldTimer += dt;
+      if (replayHoldTimer >= 0.72) {
+        finishReplayAnimation();
+      }
       return;
     }
     const ev = evts[replayEventIdx];
@@ -1241,19 +1246,20 @@ export function createPitBossController({
     const lobbyPanel = rootEl.querySelector('#pitBossLobbyPanel');
     const boardPanel = rootEl.querySelector('#pitBossBoardPanel');
     const backLobbyBtn = rootEl.querySelector('#pbBackToLobbyBtn');
-    const swapBtn = rootEl.querySelector('#pbSwapBoardsBtn');
+    const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
     if (lobbyPanel) lobbyPanel.classList.toggle('hidden', view !== 'lobby');
     if (boardPanel) boardPanel.classList.toggle('hidden', view !== 'board');
     if (backLobbyBtn) backLobbyBtn.classList.toggle('hidden', view !== 'board');
-    if (swapBtn) swapBtn.classList.toggle('hidden', view !== 'board');
+    if (peekBtn) peekBtn.classList.toggle('hidden', view !== 'board');
+    if (view !== 'board') peekOcean = false;
     updateBoardChromeLabels();
   }
 
   function drawCanvasSlot(el, c2d, kind, uiPayload, dt) {
     if (!el || !c2d || !matchState) return null;
     const parent = el.parentElement;
-    const cssW = Math.max(240, parent ? parent.clientWidth : 640);
-    const cssH = Math.max(170, parent ? parent.clientHeight : 360);
+    const cssW = Math.max(200, parent ? parent.clientWidth : window.innerWidth);
+    const cssH = Math.max(130, parent ? parent.clientHeight : window.innerHeight);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (el.width !== Math.round(cssW * dpr) || el.height !== Math.round(cssH * dpr)) {
       el.width = Math.round(cssW * dpr);
@@ -1286,6 +1292,7 @@ export function createPitBossController({
       const activeEvt = replayActive && replayData ? replayData.events[replayEventIdx] : null;
       const activeDur = activeEvt ? getEventDurationSec(activeEvt) : 1;
       const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
+      const dipped = isDippedIntoTheater();
 
       const sharedUi = {
         mode: replayActive ? 'replay' : 'plot',
@@ -1301,13 +1308,20 @@ export function createPitBossController({
         replayEventIdx,
         replayTurn: replayData ? replayData.turn : matchState.turn,
         replayEventProgress: activeEvt ? Math.min(1, replayEventTimer / activeDur) : 0,
-        showOceanGrid,
+        peekMode: peekOcean,
         camAuto
       };
 
-      const dockKind = heroBoard === 'ocean' ? 'cic' : 'ocean';
-      lastHeroLayout = drawCanvasSlot(canvasEl, ctx, heroBoard, sharedUi, dt);
-      lastDockLayout = drawCanvasSlot(dockCanvasEl, dockCtx, dockKind, sharedUi, dt);
+      // Always render the living real Indian Ocean theater right underneath!
+      drawCanvasSlot(theaterCanvasEl, theaterCtx, 'ocean', sharedUi, dt);
+
+      if (dipped) {
+        // While dipped into full-screen Indian Ocean glory, sync the sleek corner CIC radar minimap!
+        drawCanvasSlot(miniCicCanvasEl, miniCicCtx, 'cic', sharedUi, dt);
+      } else {
+        // While plotting on the crisp 1986 CIC Plotting Table on top!
+        lastCicLayout = drawCanvasSlot(canvasEl, ctx, 'cic', sharedUi, dt);
+      }
 
       const tickerEl = rootEl.querySelector('#pbReplayTicker');
       if (tickerEl) {
@@ -1335,6 +1349,11 @@ export function createPitBossController({
 
   function handleKeyDown(e) {
     if (!rootEl || rootEl.classList.contains('hidden') || view !== 'board') return;
+    if (e.key === 'Escape' && peekOcean) {
+      peekOcean = false;
+      updateBoardChromeLabels();
+      return;
+    }
     if (e.key === 'q' || e.key === 'Q') cycleSelectedFacing(-1);
     else if (e.key === 'e' || e.key === 'E') cycleSelectedFacing(1);
     else if (e.key === 'Escape' && rulerAimMode) {
@@ -1344,64 +1363,67 @@ export function createPitBossController({
     }
   }
 
-  function toggleHeroBoard() {
-    heroBoard = heroBoard === 'ocean' ? 'cic' : 'ocean';
-    savedHeroBeforeReplay = null;
-    resetOceanStageFx(oceanFx);
-    updateBoardChromeLabels();
-    if (audio && audio.uiClick) audio.uiClick();
-  }
-
   function ensureDomMounted() {
     if (rootEl) return;
     rootEl = document.createElement('div');
     rootEl.id = 'pitBossOverlay';
     rootEl.style.backgroundColor = '#040a14';
-    rootEl.className = 'fixed inset-0 z-50 hidden flex-col p-3 sm:p-4 select-none overflow-hidden';
+    rootEl.className = 'fixed inset-0 z-50 hidden select-none overflow-hidden';
     rootEl.innerHTML = `
-      <div class="max-w-[1480px] w-full h-full mx-auto flex flex-col gap-2.5">
-        <div class="flex items-center justify-between gap-2 pb-2 border-b border-amber-500/35 shrink-0 min-w-0">
-          <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap shrink-0">◈ CIC // PIT BOSS</span>
-            <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">INDIAN OCEAN WARGAME</h2>
-            <span id="pbHeaderMeta" class="font-arcade text-[9px] text-sky-300/90 tracking-wider truncate min-w-0">SECRET TABLETOP PROTOTYPE</span>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button id="pbSwapBoardsBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/70 font-arcade text-[9px] font-black text-emerald-200 cursor-pointer whitespace-nowrap">⇄ FULL CIC</button>
-            <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-950/90 hover:bg-amber-900 border border-amber-400/70 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
-            <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
-            <button id="pbBackToLobbyBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-slate-200 cursor-pointer whitespace-nowrap">◈ SETUP</button>
-            <button id="pbCloseBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/60 font-arcade text-[9.5px] font-black text-rose-200 cursor-pointer whitespace-nowrap">◀ EXIT TO PIT</button>
+      <!-- LAYER 0 (UNDERNEATH): Full-Screen Real Level 1 Indian Ocean Visual Theater -->
+      <div class="absolute inset-0 z-0 overflow-hidden">
+        <canvas id="pitBossTheaterCanvas" class="block w-full h-full"></canvas>
+      </div>
+
+      <!-- LAYER 2 (THEATER CINEMA HUD): Shown ONLY when dipped down into the Indian Ocean! -->
+      <div id="pitBossTheaterHud" class="hidden absolute inset-0 z-20 pointer-events-none p-3 sm:p-4 flex flex-col justify-between">
+        <div class="flex items-start justify-between gap-2">
+          <span id="pbTheaterBadge" class="px-3 py-1.5 rounded-lg bg-slate-950/82 border border-sky-400/55 font-arcade text-[9px] font-black tracking-widest text-sky-200 shadow-lg backdrop-blur-sm whitespace-nowrap">🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS</span>
+
+          <div id="pbReplayTicker" class="hidden max-w-[54%] px-4 py-1.5 rounded-full bg-slate-950/90 border border-amber-400/80 font-arcade text-[10px] font-black text-amber-200 shadow-2xl truncate text-center"></div>
+
+          <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
+            <button id="pbTheaterCamBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-950/85 hover:bg-slate-900 border border-amber-400/60 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap shadow-lg">CAM: AUTO</button>
+            <button id="pbTheaterSkipBtn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-sky-950/92 hover:bg-sky-900 border border-sky-300/80 font-arcade text-[9.5px] font-black text-sky-100 cursor-pointer whitespace-nowrap shadow-lg">SKIP TO CIC ▶▶</button>
+            <button id="pbReturnToCicBtn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-amber-950/92 hover:bg-amber-900 border border-amber-300/80 font-arcade text-[9.5px] font-black text-amber-100 cursor-pointer whitespace-nowrap shadow-lg">▲ RETURN TO CIC</button>
           </div>
         </div>
 
-        <div id="pitBossLobbyPanel" class="flex-1 min-h-0"></div>
+        <div class="flex items-end justify-end">
+          <div class="w-[236px] h-[152px] rounded-xl overflow-hidden border border-amber-400/50 bg-slate-950/82 shadow-2xl backdrop-blur-sm flex flex-col">
+            <div class="px-2 py-0.5 bg-slate-900/90 border-b border-amber-500/30 font-arcade text-[7px] font-black tracking-widest text-amber-300">◈ CIC RADAR SYNC</div>
+            <div class="relative flex-1 w-full">
+              <canvas id="pitBossMiniCicCanvas" class="block w-full h-full"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
 
-        <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div class="lg:col-span-8 xl:col-span-8 relative rounded-xl overflow-hidden border border-sky-400/45 bg-slate-950 min-h-[340px] shadow-2xl">
-            <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
-            <div id="pbReplayTicker" class="hidden absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] px-3.5 py-1.5 rounded-full bg-slate-950/92 border border-amber-400/80 font-arcade text-[9.5px] font-black text-amber-200 shadow-xl truncate pointer-events-none"></div>
-            <div class="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-              <span id="pbHeroStageBadge" class="px-2.5 py-1 rounded-md bg-slate-950/80 border border-sky-400/50 font-arcade text-[8.5px] font-black tracking-wider text-sky-200 backdrop-blur-sm">🌊 INDIAN OCEAN • LIVE BATTLE STAGE</span>
-              <div class="flex items-center gap-1.5 pointer-events-auto">
-                <button id="pbOceanGridToggleBtn" type="button" class="px-2 py-1 rounded-md bg-slate-950/85 hover:bg-slate-900 border border-sky-400/50 font-arcade text-[8px] font-black text-sky-200 cursor-pointer">HEX: ON</button>
-                <button id="pbOceanCamToggleBtn" type="button" class="px-2 py-1 rounded-md bg-slate-950/85 hover:bg-slate-900 border border-amber-400/55 font-arcade text-[8px] font-black text-amber-200 cursor-pointer">CAM: AUTO</button>
-              </div>
+      <!-- LAYER 1 (TOP): Clean 1986 USS Enterprise CIC Plotting Deck (retracts up to dip into Indian Ocean!) -->
+      <div id="pitBossCicDeck" style="background: rgba(4, 10, 20, 0.90); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-3 sm:p-4 backdrop-blur-[2px]">
+        <div class="max-w-[1440px] w-full h-full mx-auto flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-amber-500/35 shrink-0 min-w-0">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap shrink-0">◈ CIC // PIT BOSS</span>
+              <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">ENTERPRISE TACTICAL TABLE</h2>
+              <span id="pbHeaderMeta" class="font-arcade text-[9px] text-sky-300/90 tracking-wider truncate min-w-0">SECRET TABLETOP PROTOTYPE</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="pbPeekOceanBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">👁 PEEK OCEAN</button>
+              <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-950/90 hover:bg-amber-900 border border-amber-400/70 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
+              <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
+              <button id="pbBackToLobbyBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-slate-200 cursor-pointer whitespace-nowrap">◈ SETUP</button>
+              <button id="pbCloseBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/60 font-arcade text-[9.5px] font-black text-rose-200 cursor-pointer whitespace-nowrap">◀ EXIT TO PIT</button>
             </div>
           </div>
 
-          <div class="lg:col-span-4 xl:col-span-4 flex flex-col gap-2 min-h-0 overflow-hidden">
-            <div class="shrink-0 rounded-xl overflow-hidden border border-amber-500/45 bg-slate-950 flex flex-col">
-              <div class="flex items-center justify-between gap-2 px-2.5 py-1 bg-slate-900/95 border-b border-amber-500/30">
-                <span id="pbDockStageLabel" class="font-arcade text-[8px] font-black tracking-wider text-amber-300 truncate">◈ CIC PLOTTING TABLE • CLICK TO PLOT</span>
-                <button id="pbDockSwapBtn" type="button" title="Swap CIC Table and Indian Ocean Stage" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-amber-400/50 font-arcade text-[7.5px] font-black text-amber-200 cursor-pointer whitespace-nowrap">⤢ SWAP</button>
-              </div>
-              <div class="relative h-[196px] xl:h-[218px] w-full bg-slate-950">
-                <canvas id="pitBossDockCanvas" class="block w-full h-full cursor-crosshair"></canvas>
-              </div>
-            </div>
+          <div id="pitBossLobbyPanel" class="flex-1 min-h-0"></div>
 
-            <div id="pitBossSidebar" class="flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
+          <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <div class="lg:col-span-8 xl:col-span-9 relative rounded-xl overflow-hidden border border-sky-500/40 bg-slate-950/95 min-h-[340px] shadow-2xl">
+              <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+            </div>
+            <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
           </div>
         </div>
       </div>
@@ -1411,30 +1433,34 @@ export function createPitBossController({
     canvasEl = rootEl.querySelector('#pitBossCanvas');
     ctx = canvasEl ? canvasEl.getContext('2d') : null;
     if (canvasEl) {
-      canvasEl.addEventListener('pointermove', (e) => handleBoardPointerMove(e, canvasEl, lastHeroLayout));
-      canvasEl.addEventListener('click', (e) => handleBoardClick(e, canvasEl, lastHeroLayout));
+      canvasEl.addEventListener('pointermove', (e) => handleBoardPointerMove(e, canvasEl, lastCicLayout));
+      canvasEl.addEventListener('click', (e) => handleBoardClick(e, canvasEl, lastCicLayout));
     }
 
-    dockCanvasEl = rootEl.querySelector('#pitBossDockCanvas');
-    dockCtx = dockCanvasEl ? dockCanvasEl.getContext('2d') : null;
-    if (dockCanvasEl) {
-      dockCanvasEl.addEventListener('pointermove', (e) => handleBoardPointerMove(e, dockCanvasEl, lastDockLayout));
-      dockCanvasEl.addEventListener('click', (e) => handleBoardClick(e, dockCanvasEl, lastDockLayout));
-    }
+    theaterCanvasEl = rootEl.querySelector('#pitBossTheaterCanvas');
+    theaterCtx = theaterCanvasEl ? theaterCanvasEl.getContext('2d') : null;
+    miniCicCanvasEl = rootEl.querySelector('#pitBossMiniCicCanvas');
+    miniCicCtx = miniCicCanvasEl ? miniCicCanvasEl.getContext('2d') : null;
 
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
-    rootEl.querySelector('#pbSwapBoardsBtn').addEventListener('click', toggleHeroBoard);
-    rootEl.querySelector('#pbDockSwapBtn').addEventListener('click', toggleHeroBoard);
-    rootEl.querySelector('#pbOceanGridToggleBtn').addEventListener('click', () => {
-      showOceanGrid = !showOceanGrid;
+    rootEl.querySelector('#pbPeekOceanBtn').addEventListener('click', () => {
+      peekOcean = true;
       updateBoardChromeLabels();
+      if (audio && audio.uiClick) audio.uiClick();
     });
-    rootEl.querySelector('#pbOceanCamToggleBtn').addEventListener('click', () => {
+    rootEl.querySelector('#pbReturnToCicBtn').addEventListener('click', () => {
+      peekOcean = false;
+      updateBoardChromeLabels();
+      if (audio && audio.uiClick) audio.uiClick();
+    });
+    rootEl.querySelector('#pbTheaterCamBtn').addEventListener('click', () => {
       camAuto = !camAuto;
       updateBoardChromeLabels();
     });
+    rootEl.querySelector('#pbTheaterSkipBtn').addEventListener('click', finishReplayAnimation);
     rootEl.querySelector('#pbBackToLobbyBtn').addEventListener('click', () => {
       replayActive = false;
+      peekOcean = false;
       view = 'lobby';
       updateShellVisibility();
       refreshAsyncMatchList();
@@ -1454,8 +1480,8 @@ export function createPitBossController({
   function open() {
     ensureDomMounted();
     rootEl.classList.remove('hidden');
-    rootEl.classList.add('flex');
     view = 'lobby';
+    peekOcean = false;
     statusNotice = '';
     updateShellVisibility();
     renderLobby();
@@ -1464,9 +1490,9 @@ export function createPitBossController({
 
   function close() {
     stopLoop();
+    peekOcean = false;
     if (rootEl) {
       rootEl.classList.add('hidden');
-      rootEl.classList.remove('flex');
     }
     if (typeof onClose === 'function') onClose();
   }
@@ -1475,6 +1501,6 @@ export function createPitBossController({
     open,
     close,
     launchSoloAiMatch,
-    getState: () => ({ view, heroBoard, matchState, selectedUnitId, rulerAimMode, replayActive })
+    getState: () => ({ view, peekOcean, dipped: isDippedIntoTheater(), matchState, selectedUnitId, rulerAimMode, replayActive })
   };
 }

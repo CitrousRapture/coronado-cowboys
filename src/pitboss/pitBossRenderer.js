@@ -44,16 +44,16 @@ function getCachedSprite(path) {
  */
 export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
   const isCompact = W < 540 || H < 330;
-  const padX = isCompact ? Math.max(10, W * 0.025) : Math.max(26, Math.min(48, W * 0.04));
-  const padY = isCompact ? Math.max(14, H * 0.05) : Math.max(22, Math.min(40, H * 0.045));
-  const availW = Math.max(140, W - padX * 2);
-  const availH = Math.max(110, H - padY * 2);
+  const padX = isCompact ? Math.max(8, W * 0.025) : Math.max(26, Math.min(48, W * 0.04));
+  const padY = isCompact ? Math.max(8, H * 0.04) : Math.max(22, Math.min(40, H * 0.045));
+  const availW = Math.max(100, W - padX * 2);
+  const availH = Math.max(80, H - padY * 2);
 
   // Total board width = (cols + 0.5) * sqrt(3) * hexSize
   // Total board height = (rows * 1.5 + 0.5) * hexSize
   const sizeByW = availW / ((cols + 0.5) * SQRT3);
   const sizeByH = availH / (rows * 1.5 + 0.5);
-  const hexSize = Math.max(9.5, Math.min(40, Math.min(sizeByW, sizeByH)));
+  const hexSize = Math.max(6.0, Math.min(40, Math.min(sizeByW, sizeByH)));
 
   const spacing = SQRT3 * hexSize;
   const boardW = (cols - 0.5) * spacing + spacing;
@@ -531,8 +531,8 @@ function drawFreeRulerOverlay(ctx, layout, state, rulerSpec, time, isLivePreview
     ctx.setLineDash([]);
   }
 
-  // 3. Brass readout badge floating near tip showing NM + intersected hex count
-  if (isLivePreview) {
+  // 3. Brass readout badge floating near tip showing NM + intersected hex count (hidden in tiny corner radar minimap)
+  if (isLivePreview && r >= 12) {
     const badgeD = kind === 'circle' || kind === 'blink'
       ? Math.min(rangeUnits || 4.5, Math.max(0.8, distUnits || 3.0))
       : (rangeUnits || 4.5) * 0.62;
