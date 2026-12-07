@@ -23,6 +23,7 @@ import { getAliveBearTurrets } from './bearBossSystem.js';
 import { getAliveSokolTurrets } from './sokolBossSystem.js';
 import { getAliveVlastitelSubsystems } from './vlastitelBossSystem.js';
 import { getAliveZubrSubsystems } from './zubrBossSystem.js';
+import { getPlayerGlassCannonSpeedDmgMult } from './speedDamageScaling.js';
 import { getAliveEkranoplanSubsystems } from './ekranoplanBossSystem.js';
 import { getAliveZone4Subsystems } from './zone4BossSystem.js';
 import { createHormuzPlatformWreck } from './hormuzBossSystem.js';
@@ -246,8 +247,10 @@ export function createDamageAndLootSystem(deps) {
     }
     const roleMult = (isSurf ? (ac.groundDmgMult || 1) : (ac.airDmgMult || 1)) * synMult * ptRoleMult * bossMult * openerMult * _relSurfDmg * _sonarMarkMult * _ambushMult;
     const _phaseDamp = (e.type === 'boss' && (e.phaseShieldTimer || 0) > 0) ? 0.25 : 1.0;
-    const _sr71Kin = (ac.hasSonicWake && state && state.player) ? (1 + (state.player.abActive || state.player.superActive ? 0.55 : 0.24)) : 1.0;
-    const finalDmg = amount * (isSplash ? 1 : roleMult) * critMult * _phaseDamp * _sr71Kin;
+    const _gcSpdMult = (hitKind !== 'echo' && state && state.player)
+      ? getPlayerGlassCannonSpeedDmgMult(ac, state.player)
+      : 1.0;
+    const finalDmg = amount * (isSplash ? 1 : roleMult) * critMult * _phaseDamp * _gcSpdMult;
     // EA-6B Prowler ALQ-99 Chain-Arc EMP lightning on non-splash hits!
     if (!isSplash && ac.hasEwJammer && finalDmg >= 6 && Math.random() < 0.35) {
       for (const other of state.enemies) {
@@ -255,7 +258,7 @@ export function createDamageAndLootSystem(deps) {
           const _cdx = other.x - e.x, _cdy = other.y - e.y;
           if (_cdx * _cdx + _cdy * _cdy < 36100) {
             state.tracers.push({ x1: e.x, y1: e.y, x2: other.x, y2: other.y, plane: other.plane, color: '#a78bfa', life: 0.14, maxLife: 0.14 });
-            damageEnemy(other, finalDmg * 0.45, true, 'gun');
+            damageEnemy(other, finalDmg * 0.45, true, 'echo');
             break;
           }
         }
@@ -301,7 +304,7 @@ export function createDamageAndLootSystem(deps) {
       spawnRing(e.x, e.y, '#fb923c', 6, spRad, 0);
       for (const other of state.enemies) {
         if (other !== e && other.hp > 0 && (other.plane === 0 || other.isSurface) && Math.hypot(other.x - e.x, other.y - e.y) < spRad + 4) {
-          damageEnemy(other, finalDmg * 0.35, true);
+          damageEnemy(other, finalDmg * 0.35, true, 'echo');
         }
       }
     }

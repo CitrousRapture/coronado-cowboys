@@ -36,6 +36,10 @@ import {
   resolveHormuzBossHit
 } from './hormuzBossSystem.js';
 import { resolveHormuzPropHit } from './hormuzCombatSystem.js';
+import {
+  getPlayerGlassCannonSpeedDmgMult,
+  formatSpeedDmgBadge
+} from './speedDamageScaling.js';
 
 export function createArsenalSystem({
   getState,
@@ -204,9 +208,11 @@ export function createArsenalSystem({
     gunDmgMult *= _tgTrophyDmg; mslDmgMult *= _tgTrophyDmg;
     const dmgMult = Math.max(gunDmgMult, mslDmgMult);
 
+    const _gcSpdMult = getPlayerGlassCannonSpeedDmgMult(_curAc, p);
     if (abFill && abPct) {
       setHudWidth(abFill, p.abFuel.toFixed(1) + '%');
-      setHudText(abPct, p.abActive ? 'ENGAGED!' : (p.abFuel >= 99 ? '100% READY' : `${Math.floor(p.abFuel)}% RECHARGE`));
+      const _kinTag = (_gcSpdMult >= 1.15) ? ` • ${formatSpeedDmgBadge(_gcSpdMult)} DMG` : '';
+      setHudText(abPct, p.abActive ? `ENGAGED!${_kinTag}` : (p.abFuel >= 99 ? `100% READY${_kinTag}` : `${Math.floor(p.abFuel)}% RECHARGE`));
       if (afterburnerBtn) {
         setHudShadow(afterburnerBtn, p.abActive ? '0 0 18px rgba(56,189,248,0.9)' : 'none');
       }
@@ -1033,7 +1039,7 @@ export function createArsenalSystem({
                   hitX: tgt.prop.x,
                   hitY: tgt.prop.y,
                   hitRadius: (tgt.prop.r || 48) + 8,
-                  dmg: totalShotDmg,
+                  dmg: totalShotDmg * _gcSpdMult,
                   plane: p.plane,
                   hitsAllPlanes: !!p.superActive
                 });
@@ -1057,7 +1063,7 @@ export function createArsenalSystem({
                 hitX,
                 hitY,
                 hitRadius: aimedSub ? 32 : 20,
-                dmg: totalShotDmg,
+                dmg: glintTurretInstakill ? totalShotDmg : totalShotDmg * _gcSpdMult,
                 playerPlane: p.plane,
                 explicitSubsystem: glintSub,
                 instakillSubsystem: glintTurretInstakill

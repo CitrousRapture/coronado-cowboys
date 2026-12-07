@@ -323,6 +323,10 @@ import {
   stepHormuzCanyonEnemyAI
 } from "../engine/hormuzCombatSystem.js";
 import {
+  computeGlassCannonSpeedDmgMult,
+  getPlayerGlassCannonSpeedDmgMult
+} from "../engine/speedDamageScaling.js";
+import {
   COLLISION_PHYSICS_CFG,
   stepCollisionKnockback,
   resolveAirframeContact,
@@ -4854,6 +4858,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
 
           const _inCorridorRun = Boolean(_corFlight && !state._hormuzBreakoutUnlocked);
+          const _preMoveX = p.x;
+          const _preMoveY = p.y;
 
           if (_sbRes.overrideControl) {
             // Soft Pit-style boundary: hidden high-G autopilot banks the jet cleanly back inbounds with short lockout!
@@ -5011,6 +5017,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.bank *= Math.pow(0.04, dt);
             p._moveMult = p.abActive ? (2.15 * (_ac.abFuelMult || 1.0)) : (0.42 * (_ac.abFuelMult || 1.0));
           }
+          // True actual move speed (px/s) drives across-the-board glass-cannon kinetic damage scaling
+          const _instMoveSpeed = dt > 1e-4 ? Math.hypot(p.x - _preMoveX, p.y - _preMoveY) / dt : 0;
+          p.actualSpeed = Number.isFinite(p.actualSpeed)
+            ? p.actualSpeed + (_instMoveSpeed - p.actualSpeed) * Math.min(1, dt * 16)
+            : _instMoveSpeed;
+          p.speedDmgMult = computeGlassCannonSpeedDmgMult(_ac, p.actualSpeed, p);
           // Damped deflection impulse from small-boss wing clips & wake shoves
           stepCollisionKnockback(p, dt, COLLISION_PHYSICS_CFG.playerKnockDamping);
           if (state.roeWarnCd > 0) state.roeWarnCd = Math.max(0, state.roeWarnCd - dt);
@@ -7096,11 +7108,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const _hitKind = (b.kind === 'phoenix' || b.kind === 'superPhoenix') ? 'heavyMissile' : (b.isMissile || b.kind === 'sidewinder' || b.kind === 'sparrow' ? 'missile' : 'gun');
               const det = getSecondaryDetonationProfile(b);
               if (e.isHormuzBoss && e.hzSys) {
+                const _hzSpdMult = getPlayerGlassCannonSpeedDmgMult(getSelectedAircraftCfg(), p);
                 const hzRes = resolveHormuzBossHit(e, {
                   hitX: b.x,
                   hitY: b.y,
                   hitRadius: b.r + (det ? det.blastR * 0.5 : 20),
-                  dmg: b.dmg * mslGndMult,
+                  dmg: b.dmg * mslGndMult * _hzSpdMult,
                   playerPlane: p.plane
                 });
                 if (hzRes.destroyedSubsystem) {
@@ -7256,7 +7269,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               hitX: b.x,
               hitY: b.y,
               hitRadius: (b.r || 8) + 8,
-              dmg: b.dmg,
+              dmg: b.dmg * getPlayerGlassCannonSpeedDmgMult(getSelectedAircraftCfg(), p),
               plane: b.plane,
               hitsAllPlanes: !!b.hitsAllPlanes
             });
@@ -8586,11 +8599,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToZone4BossAt(tgt, subDmg, hitX, hitY, 32, 'gun', sub); }
                 else applyDamageToZone4BossAt(tgt, glintPop.originDmg, hitX, hitY, 22, 'gun', null);
               } else if (tgt.isHormuzBoss && tgt.hzSys) {
+                const hzSpdMult = gSub ? 1.0 : getPlayerGlassCannonSpeedDmgMult(getSelectedAircraftCfg(), p);
                 const hzRes = resolveHormuzBossHit(tgt, {
                   hitX,
                   hitY,
                   hitRadius: gSub ? 32 : 22,
-                  dmg: glintPop.originDmg,
+                  dmg: glintPop.originDmg * hzSpdMult,
                   playerPlane: p.plane,
                   explicitSubsystem: gSub,
                   instakillSubsystem: Boolean(gSub)

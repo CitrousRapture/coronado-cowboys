@@ -3544,6 +3544,7 @@ export function createWorldRenderer(deps) {
         const _hudThr = _hudCor ? getCorridorThreatInfo(_hudCor, p.x, p.y) : null;
         const _hudSpdMult = (_hudThr && _hudThr.speedMult) ? _hudThr.speedMult : 1.0;
         const _hudMach = (p.superActive ? 2.15 : (p.abActive ? 1.48 : 0.86)) * _hudSpdMult;
+        const _hudAcCfg = getSelectedAircraftCfg();
         drawCockpitEdgeHud(ctx, {
           W,
           H,
@@ -3554,7 +3555,9 @@ export function createWorldRenderer(deps) {
           superActive: Boolean(p.superActive),
           abActive: Boolean(p.abActive),
           opticsMode: (_rtCfg && _rtCfg.shaderOptics) || 'panavision',
-          isNight: Boolean(state.isNightOps)
+          isNight: Boolean(state.isNightOps),
+          isGlassCannon: Boolean(_hudAcCfg && _hudAcCfg.isGlassCannon),
+          speedDmgMult: Number.isFinite(p.speedDmgMult) ? p.speedDmgMult : 1.0
         });
       }
     }

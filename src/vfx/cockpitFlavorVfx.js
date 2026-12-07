@@ -258,7 +258,9 @@ export function drawCockpitEdgeHud(ctx, {
   superActive = false,
   abActive = false,
   opticsMode = 'panavision',
-  isNight = false
+  isNight = false,
+  isGlassCannon = false,
+  speedDmgMult = 1.0
 } = {}) {
   if (!ctx || W < 540 || H < 360) return;
   const modeKey = typeof opticsMode === 'string' ? opticsMode.toLowerCase() : 'panavision';
@@ -315,6 +317,17 @@ export function drawCockpitEdgeHud(ctx, {
     : (displayG >= 3.5 ? '251, 191, 36' : baseColor);
   ctx.fillStyle = `rgba(${gColor}, ${(railAlpha + (displayG >= 3.5 ? 0.34 : 0.14)).toFixed(3)})`;
   ctx.fillText(`${clamp(displayG, 1.0, 9.9).toFixed(1)}G`, lx + 3, midY + railHalfH + 14);
+
+  // Live Glass-Cannon Velocity Kinetic Damage Multiplier readout
+  if (isGlassCannon || speedDmgMult > 1.04) {
+    const kVal = Math.max(1.0, Number(speedDmgMult) || 1.0);
+    const kinColor = kVal >= 2.2
+      ? '244, 114, 182'
+      : (kVal >= 1.5 ? '251, 191, 36' : (isFlir ? '110, 255, 205' : '56, 189, 248'));
+    const kinAlpha = Math.min(0.94, railAlpha + (kVal >= 1.5 ? 0.44 : 0.22));
+    ctx.fillStyle = `rgba(${kinColor}, ${kinAlpha.toFixed(3)})`;
+    ctx.fillText(`KIN ${kVal.toFixed(1)}×`, lx + 3, midY + railHalfH + 27);
+  }
 
   // Right Rail: Altitude Tape (DECK 0.2K <-> ANGELS 20.0K)
   const rx = W - marginX;

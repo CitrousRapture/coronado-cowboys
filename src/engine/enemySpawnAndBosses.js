@@ -69,6 +69,7 @@ import {
   resolveZone4Hit,
   computeZone4DeathPose
 } from './zone4BossSystem.js';
+import { getPlayerGlassCannonSpeedDmgMult } from './speedDamageScaling.js';
 
 export function createEnemySpawnAndBossSystem(deps = {}) {
   const {
@@ -100,6 +101,14 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
     playTheaterBgm,
     SAFE_ZONE_PX = DEFAULT_SAFE_ZONE_PX
   } = deps;
+
+  function scalePhase1TurretDmg(dmg, bossSys) {
+    if (bossSys && bossSys.enraged) return dmg;
+    const state = getState();
+    const ac = typeof getSelectedAircraftCfg === 'function' ? getSelectedAircraftCfg() : null;
+    if (!state || !state.player || !ac) return dmg;
+    return dmg * getPlayerGlassCannonSpeedDmgMult(ac, state.player);
+  }
 
   function readSessionUnlocks() {
     if (typeof getSessionUnlocks === 'function') return getSessionUnlocks();
@@ -246,7 +255,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       damageEnemy(bear, dmg, false, hitKind);
       return { ricochet: false };
     }
-    const res = resolveBearHit(bear, { hitX, hitY, hitRadius, dmg, explicitTurret });
+    const res = resolveBearHit(bear, { hitX, hitY, hitRadius, dmg: scalePhase1TurretDmg(dmg, bear.bearSys), explicitTurret });
     if (res.ricochet) {
       AudioFX.ricochet();
       const rx = hitX !== null && hitX !== undefined ? hitX : bear.x;
@@ -472,7 +481,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       damageEnemy(sokol, dmg, false, hitKind);
       return { ricochet: false };
     }
-    const res = resolveSokolHit(sokol, { hitX, hitY, hitRadius, dmg, explicitTurret });
+    const res = resolveSokolHit(sokol, { hitX, hitY, hitRadius, dmg: scalePhase1TurretDmg(dmg, sokol.sokolSys), explicitTurret });
     if (res.ricochet) {
       AudioFX.ricochet();
       const rx = hitX !== null && hitX !== undefined ? hitX : sokol.x;
@@ -654,7 +663,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       damageEnemy(vlastitel, dmg, false, hitKind);
       return { ricochet: false };
     }
-    const res = resolveVlastitelHit(vlastitel, { hitX, hitY, hitRadius, dmg, explicitSubsystem });
+    const res = resolveVlastitelHit(vlastitel, { hitX, hitY, hitRadius, dmg: scalePhase1TurretDmg(dmg, vlastitel.vlastitelSys), explicitSubsystem });
     if (res.ricochet) {
       AudioFX.ricochet();
       const rx = hitX !== null && hitX !== undefined ? hitX : vlastitel.x;
@@ -849,7 +858,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       damageEnemy(zubr, dmg, false, hitKind);
       return { ricochet: false };
     }
-    const res = resolveZubrHit(zubr, { hitX, hitY, hitRadius, dmg, explicitSubsystem });
+    const res = resolveZubrHit(zubr, { hitX, hitY, hitRadius, dmg: scalePhase1TurretDmg(dmg, zubr.zubrSys), explicitSubsystem });
     if (res.ricochet) {
       AudioFX.ricochet();
       const rx = hitX !== null && hitX !== undefined ? hitX : zubr.x;
@@ -1035,7 +1044,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       damageEnemy(boss, dmg, false, hitKind);
       return { ricochet: false };
     }
-    const res = resolveEkranoplanHit(boss, { hitX, hitY, hitRadius, dmg, explicitSubsystem });
+    const res = resolveEkranoplanHit(boss, { hitX, hitY, hitRadius, dmg: scalePhase1TurretDmg(dmg, boss.ekSys), explicitSubsystem });
     if (res.ricochet) {
       AudioFX.ricochet();
       const rx = hitX !== null && hitX !== undefined ? hitX : boss.x;
@@ -1212,7 +1221,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       damageEnemy(boss, dmg, false, hitKind);
       return;
     }
-    const res = resolveZone4Hit(boss, { hitX, hitY, hitRadius, dmg, explicitSubsystem });
+    const res = resolveZone4Hit(boss, { hitX, hitY, hitRadius, dmg: scalePhase1TurretDmg(dmg, boss.z4Sys), explicitSubsystem });
     if (res.ricochet) {
       const z4Sys = boss.z4Sys;
       if (z4Sys && z4Sys.ricochetCueCd <= 0) {
