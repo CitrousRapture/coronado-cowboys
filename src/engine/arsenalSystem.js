@@ -882,24 +882,29 @@ export function createArsenalSystem({
                 })
               : null;
             const totalShotDmg = glintPop ? (shotDmg + glintPop.originDmg) : shotDmg;
+            const glintTurretInstakill = Boolean(glintPop && glintPop.instakillTurret && glintPop.subsystem);
+            const glintSub = glintTurretInstakill ? glintPop.subsystem : null;
+            const bossSubDmg = glintTurretInstakill ? glintPop.turretKillDmg : totalShotDmg;
             if (tgt.isMultiPartBear && tgt.bearSys && !tgt.bearSys.enraged) {
-              let aimedTurret = null;
-              if (isManualFire) {
-                if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
-                  // Directional cone: lock closest living turret to player
-                  aimedTurret = findClosestLivingBearTurret(tgt, p.x, p.y, Infinity);
+              let aimedTurret = glintSub;
+              if (!aimedTurret) {
+                if (isManualFire) {
+                  if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                    // Directional cone: lock closest living turret to player
+                    aimedTurret = findClosestLivingBearTurret(tgt, p.x, p.y, Infinity);
+                  } else {
+                    // Mouse / Cracked Drone pipper: hit turret under pipper, or ricochet if aiming at armored hull
+                    aimedTurret = findClosestLivingBearTurret(tgt, _aimW.worldX, _aimW.worldY, 44);
+                  }
                 } else {
-                  // Mouse / Cracked Drone pipper: hit turret under pipper, or ricochet if aiming at armored hull
-                  aimedTurret = findClosestLivingBearTurret(tgt, _aimW.worldX, _aimW.worldY, 44);
+                  // Auto-guns: target closest living turret
+                  aimedTurret = findClosestLivingBearTurret(tgt, p.x, p.y, gunR + 60);
                 }
-              } else {
-                // Auto-guns: target closest living turret
-                aimedTurret = findClosestLivingBearTurret(tgt, p.x, p.y, gunR + 60);
               }
               if (aimedTurret) {
                 endX = aimedTurret.wx + jx * 0.45;
                 endY = aimedTurret.wy + jy * 0.45;
-                applyDamageToBearAt(tgt, totalShotDmg, endX, endY, 22, 'gun', aimedTurret);
+                applyDamageToBearAt(tgt, bossSubDmg, endX, endY, 22, 'gun', aimedTurret);
               } else {
                 const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                 const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
@@ -907,20 +912,22 @@ export function createArsenalSystem({
                 applyDamageToBearAt(tgt, totalShotDmg, rx, ry, 10, 'gun', null);
               }
             } else if (tgt.isMultiPartSokol && tgt.sokolSys && !tgt.sokolSys.enraged) {
-              let aimedTurret = null;
-              if (isManualFire) {
-                if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
-                  aimedTurret = findNearestAliveSokolTurret(tgt, p.x, p.y, Infinity);
+              let aimedTurret = glintSub;
+              if (!aimedTurret) {
+                if (isManualFire) {
+                  if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                    aimedTurret = findNearestAliveSokolTurret(tgt, p.x, p.y, Infinity);
+                  } else {
+                    aimedTurret = findNearestAliveSokolTurret(tgt, _aimW.worldX, _aimW.worldY, 44);
+                  }
                 } else {
-                  aimedTurret = findNearestAliveSokolTurret(tgt, _aimW.worldX, _aimW.worldY, 44);
+                  aimedTurret = findNearestAliveSokolTurret(tgt, p.x, p.y, gunR + 70);
                 }
-              } else {
-                aimedTurret = findNearestAliveSokolTurret(tgt, p.x, p.y, gunR + 70);
               }
               if (aimedTurret) {
                 endX = aimedTurret.wx + jx * 0.45;
                 endY = aimedTurret.wy + jy * 0.45;
-                applyDamageToSokolAt(tgt, totalShotDmg, endX, endY, 22, 'gun', aimedTurret);
+                applyDamageToSokolAt(tgt, bossSubDmg, endX, endY, 22, 'gun', aimedTurret);
               } else {
                 const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                 const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
@@ -928,20 +935,22 @@ export function createArsenalSystem({
                 applyDamageToSokolAt(tgt, totalShotDmg, rx, ry, 10, 'gun', null);
               }
             } else if (tgt.isMultiPartVlastitel && tgt.vlastitelSys && !tgt.vlastitelSys.enraged) {
-              let aimedSub = null;
-              if (isManualFire) {
-                if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
-                  aimedSub = findNearestAliveVlastitelSubsystem(tgt, p.x, p.y, Infinity);
+              let aimedSub = glintSub;
+              if (!aimedSub) {
+                if (isManualFire) {
+                  if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                    aimedSub = findNearestAliveVlastitelSubsystem(tgt, p.x, p.y, Infinity);
+                  } else {
+                    aimedSub = findNearestAliveVlastitelSubsystem(tgt, _aimW.worldX, _aimW.worldY, 52);
+                  }
                 } else {
-                  aimedSub = findNearestAliveVlastitelSubsystem(tgt, _aimW.worldX, _aimW.worldY, 52);
+                  aimedSub = findNearestAliveVlastitelSubsystem(tgt, p.x, p.y, gunR + 90);
                 }
-              } else {
-                aimedSub = findNearestAliveVlastitelSubsystem(tgt, p.x, p.y, gunR + 90);
               }
               if (aimedSub) {
                 endX = aimedSub.wx + jx * 0.45;
                 endY = aimedSub.wy + jy * 0.45;
-                applyDamageToVlastitelAt(tgt, totalShotDmg, endX, endY, 24, 'gun', aimedSub);
+                applyDamageToVlastitelAt(tgt, bossSubDmg, endX, endY, 24, 'gun', aimedSub);
               } else {
                 const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                 const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
@@ -949,20 +958,22 @@ export function createArsenalSystem({
                 applyDamageToVlastitelAt(tgt, totalShotDmg, rx, ry, 12, 'gun', null);
               }
             } else if (tgt.isMultiPartZubr && tgt.zubrSys && !tgt.zubrSys.enraged) {
-              let aimedSub = null;
-              if (isManualFire) {
-                if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
-                  aimedSub = findNearestAliveZubrSubsystem(tgt, p.x, p.y, Infinity);
+              let aimedSub = glintSub;
+              if (!aimedSub) {
+                if (isManualFire) {
+                  if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                    aimedSub = findNearestAliveZubrSubsystem(tgt, p.x, p.y, Infinity);
+                  } else {
+                    aimedSub = findNearestAliveZubrSubsystem(tgt, _aimW.worldX, _aimW.worldY, 56);
+                  }
                 } else {
-                  aimedSub = findNearestAliveZubrSubsystem(tgt, _aimW.worldX, _aimW.worldY, 56);
+                  aimedSub = findNearestAliveZubrSubsystem(tgt, p.x, p.y, gunR + 95);
                 }
-              } else {
-                aimedSub = findNearestAliveZubrSubsystem(tgt, p.x, p.y, gunR + 95);
               }
               if (aimedSub) {
                 endX = aimedSub.wx + jx * 0.45;
                 endY = aimedSub.wy + jy * 0.45;
-                applyDamageToZubrAt(tgt, totalShotDmg, endX, endY, 26, 'gun', aimedSub);
+                applyDamageToZubrAt(tgt, bossSubDmg, endX, endY, 26, 'gun', aimedSub);
               } else {
                 const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                 const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
@@ -970,20 +981,22 @@ export function createArsenalSystem({
                 applyDamageToZubrAt(tgt, totalShotDmg, rx, ry, 12, 'gun', null);
               }
             } else if (tgt.isMultiPartEkranoplan && tgt.ekSys && !tgt.ekSys.enraged) {
-              let aimedSub = null;
-              if (isManualFire) {
-                if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
-                  aimedSub = findNearestAliveEkranoplanSubsystem(tgt, p.x, p.y, Infinity);
+              let aimedSub = glintSub;
+              if (!aimedSub) {
+                if (isManualFire) {
+                  if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                    aimedSub = findNearestAliveEkranoplanSubsystem(tgt, p.x, p.y, Infinity);
+                  } else {
+                    aimedSub = findNearestAliveEkranoplanSubsystem(tgt, _aimW.worldX, _aimW.worldY, 64);
+                  }
                 } else {
-                  aimedSub = findNearestAliveEkranoplanSubsystem(tgt, _aimW.worldX, _aimW.worldY, 64);
+                  aimedSub = findNearestAliveEkranoplanSubsystem(tgt, p.x, p.y, gunR + 115);
                 }
-              } else {
-                aimedSub = findNearestAliveEkranoplanSubsystem(tgt, p.x, p.y, gunR + 115);
               }
               if (aimedSub) {
                 endX = aimedSub.wx + jx * 0.45;
                 endY = aimedSub.wy + jy * 0.45;
-                applyDamageToEkranoplanAt(tgt, totalShotDmg, endX, endY, 28, 'gun', aimedSub);
+                applyDamageToEkranoplanAt(tgt, bossSubDmg, endX, endY, 28, 'gun', aimedSub);
               } else {
                 const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                 const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
@@ -991,20 +1004,22 @@ export function createArsenalSystem({
                 applyDamageToEkranoplanAt(tgt, totalShotDmg, rx, ry, 14, 'gun', null);
               }
             } else if (tgt.isMultiPartZone4 && tgt.z4Sys && !tgt.z4Sys.enraged) {
-              let aimedSub = null;
-              if (isManualFire) {
-                if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
-                  aimedSub = findNearestAliveZone4Subsystem(tgt, p.x, p.y, Infinity);
+              let aimedSub = glintSub;
+              if (!aimedSub) {
+                if (isManualFire) {
+                  if (_aimW.aimStyle === 'directional' || _aimW.source === 'gamepad' || _aimW.source === 'touchpad') {
+                    aimedSub = findNearestAliveZone4Subsystem(tgt, p.x, p.y, Infinity);
+                  } else {
+                    aimedSub = findNearestAliveZone4Subsystem(tgt, _aimW.worldX, _aimW.worldY, 68);
+                  }
                 } else {
-                  aimedSub = findNearestAliveZone4Subsystem(tgt, _aimW.worldX, _aimW.worldY, 68);
+                  aimedSub = findNearestAliveZone4Subsystem(tgt, p.x, p.y, gunR + 130);
                 }
-              } else {
-                aimedSub = findNearestAliveZone4Subsystem(tgt, p.x, p.y, gunR + 130);
               }
               if (aimedSub) {
                 endX = aimedSub.wx + jx * 0.45;
                 endY = aimedSub.wy + jy * 0.45;
-                applyDamageToZone4BossAt(tgt, totalShotDmg, endX, endY, 30, 'gun', aimedSub);
+                applyDamageToZone4BossAt(tgt, bossSubDmg, endX, endY, 30, 'gun', aimedSub);
               } else {
                 const rx = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX;
                 const ry = isManualFire && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY;
@@ -1026,11 +1041,13 @@ export function createArsenalSystem({
                 tgt.hp = tgt.prop.alive === false ? 0 : (tgt.prop.hp || 0);
               }
             } else if (tgt.isHormuzBoss && tgt.hzSys) {
-              let aimedSub = null;
-              if (isManualFire && _aimW && _aimW.aimStyle === 'pipper') {
-                aimedSub = findHormuzSubsystemAt(tgt, _aimW.worldX, _aimW.worldY, 64, p.plane);
-              } else {
-                aimedSub = findHormuzSubsystemAt(tgt, p.x, p.y, gunR + 180, p.plane);
+              let aimedSub = glintSub;
+              if (!aimedSub) {
+                if (isManualFire && _aimW && _aimW.aimStyle === 'pipper') {
+                  aimedSub = findHormuzSubsystemAt(tgt, _aimW.worldX, _aimW.worldY, 64, p.plane);
+                } else {
+                  aimedSub = findHormuzSubsystemAt(tgt, p.x, p.y, gunR + 180, p.plane);
+                }
               }
               const hitX = aimedSub ? (aimedSub.wx + jx * 0.4) : (isManualFire && _aimW && _aimW.aimStyle === 'pipper' ? _aimW.worldX : endX);
               const hitY = aimedSub ? (aimedSub.wy + jy * 0.4) : (isManualFire && _aimW && _aimW.aimStyle === 'pipper' ? _aimW.worldY : endY);
@@ -1041,7 +1058,9 @@ export function createArsenalSystem({
                 hitY,
                 hitRadius: aimedSub ? 32 : 20,
                 dmg: totalShotDmg,
-                playerPlane: p.plane
+                playerPlane: p.plane,
+                explicitSubsystem: glintSub,
+                instakillSubsystem: glintTurretInstakill
               });
               if (hzRes.destroyedSubsystem) {
                 spawnExplosion(hzRes.destroyedSubsystem.wx, hzRes.destroyedSubsystem.wy, 0, '#f97316', 24, true);
@@ -1129,9 +1148,9 @@ export function createArsenalSystem({
             }
             if (glintPop) {
               AudioFX.glintDetonate(0, glintPop.pan);
-              state.screenShake = Math.max(state.screenShake, 11);
-              spawnRing(glintPop.originX, glintPop.originY, '#fef08a', 10, 125, glintPop.plane);
-              addFloatingText(glintPop.originX, glintPop.originY - 26, '★ GLINT CRIT! ★', '#fef08a', 13);
+              state.screenShake = Math.max(state.screenShake, glintTurretInstakill ? 15 : 11);
+              spawnRing(glintPop.originX, glintPop.originY, '#fef08a', 10, glintTurretInstakill ? 155 : 125, glintPop.plane);
+              addFloatingText(glintPop.originX, glintPop.originY - 26, glintTurretInstakill ? '★ TURRET INSTAKILL! ★' : '★ GLINT CRIT! ★', '#fef08a', 13);
               for (let gp = 0; gp < 14; gp++) {
                 const ga = (Math.PI * 2 * gp) / 14 + Math.random() * 0.25;
                 const gs = 140 + Math.random() * 210;
@@ -1143,7 +1162,7 @@ export function createArsenalSystem({
                 });
               }
               if (hasPixi()) {
-                pixiVfx.spawnBurst({ kind: 'flash', x: glintPop.originX, y: glintPop.originY, plane: glintPop.plane, color: '#fef08a', radius: 95, life: 0.30 });
+                pixiVfx.spawnBurst({ kind: 'flash', x: glintPop.originX, y: glintPop.originY, plane: glintPop.plane, color: '#fef08a', radius: glintTurretInstakill ? 120 : 95, life: 0.30 });
               }
             }
             if (preHp > 0 && tgt.hp <= 0 && _tb.hasGunOverclock) {

@@ -163,14 +163,20 @@ export function resolveManualGunTargets({
     let bestMatch = mainRes.matchScore;
     let bestMismatch = mainRes.mismatchScore;
 
-    // Wide Hormuz bosses expose distant weakpoint subsystems (e.g. Silkworm cliff-rim bogies)
-    if (e.isHormuzBoss && e.hzSys && Array.isArray(e.hzSys.subsystems)) {
-      const subs = e.hzSys.subsystems;
-      for (let si = 0; si < subs.length; si++) {
-        const sub = subs[si];
-        if (!sub || !sub.alive || sub.hp <= 0) continue;
+    // Multi-part bosses expose outer turrets/subsystems (Bear, Sokol, Vlastitel, Zubr, Ekranoplan, Zone 4, Hormuz)
+    const subList = (e.isHormuzBoss && e.hzSys && Array.isArray(e.hzSys.subsystems)) ? e.hzSys.subsystems
+      : (e.isMultiPartBear && e.bearSys && !e.bearSys.enraged ? e.bearSys.turrets
+      : (e.isMultiPartSokol && e.sokolSys && !e.sokolSys.enraged ? e.sokolSys.turrets
+      : (e.isMultiPartVlastitel && e.vlastitelSys && !e.vlastitelSys.enraged ? e.vlastitelSys.subsystems
+      : (e.isMultiPartZubr && e.zubrSys && !e.zubrSys.enraged ? e.zubrSys.subsystems
+      : (e.isMultiPartEkranoplan && e.ekSys && !e.ekSys.enraged ? e.ekSys.subsystems
+      : (e.isMultiPartZone4 && e.z4Sys && !e.z4Sys.enraged ? e.z4Sys.subsystems : null))))));
+    if (Array.isArray(subList)) {
+      for (let si = 0; si < subList.length; si++) {
+        const sub = subList[si];
+        if (!sub || sub.destroyed || sub.alive === false || sub.hp <= 0) continue;
         if (!Number.isFinite(sub.wx) || !Number.isFinite(sub.wy)) continue;
-        const subRes = scoreCircle(sub.wx, sub.wy, sub.r || 42, planeMatches);
+        const subRes = scoreCircle(sub.wx, sub.wy, sub.r || sub.radius || 32, planeMatches);
         if (subRes.matchScore < bestMatch) bestMatch = subRes.matchScore;
         if (subRes.mismatchScore < bestMismatch) bestMismatch = subRes.mismatchScore;
       }

@@ -167,3 +167,136 @@ test('evaluateWeakspotGlintTouchTap pops on mobile taps within generous hit radi
   assert.equal(evaluateWeakspotGlintTouchTap(st, { tapWorldX: 520, tapWorldY: -140, camZoom: 1, angelsVis: 1 }), false, 'far away tap does not trigger glint');
   assert.equal(evaluateWeakspotGlintTouchTap(st, { tapWorldX: 320, tapWorldY: -140, camZoom: 1, angelsVis: 0 }), false, 'occluded Angels 20 glint cannot be tapped from Hard Deck');
 });
+
+test('boss Phase 1 glint anchors randomly on a living turret and popping it flags single-turret instakill', async () => {
+  const { resolveWeakspotGlintAnchor, drawWeakspotGlintWorld } = await import('../src/engine/weakspotGlint.js');
+  const t1 = { id: 'nose_gun', wx: 180, wy: -120, hp: 420, maxHp: 420, r: 22, destroyed: false };
+  const t2 = { id: 'port_wing', wx: 120, wy: -80, hp: 420, maxHp: 420, r: 22, destroyed: false };
+  const t3 = { id: 'stbd_wing', wx: 240, wy: -80, hp: 420, maxHp: 420, r: 22, destroyed: false };
+  const bearBoss = {
+    id: 'bear',
+    type: 'boss',
+    x: 180,
+    y: -80,
+    r: 84,
+    hp: 1260,
+    plane: 1,
+    angle: -Math.PI * 0.5,
+    isMultiPartBear: true,
+    bearSys: { enraged: false, turrets: [t1, t2, t3] }
+  };
+
+  const pickedIds = new Set();
+  const seq = [0.05, 0.55, 0.92];
+  for (let i = 0; i < seq.length; i++) {
+    const a = resolveWeakspotGlintAnchor(bearBoss, { rng: () => seq[i], playerPlane: 1 });
+    assert.equal(a.anchorKind, 'turret');
+    assert.ok(a.subsystem && a.subsystemId);
+    assert.equal(a.x, a.subsystem.wx);
+    assert.equal(a.y, a.subsystem.wy);
+    pickedIds.add(a.subsystemId);
+  }
+  assert.equal(pickedIds.size, 3, 'Phase 1 glint distributes across living turrets');
+
+  // Spawn via stepWeakspotGlintState and verify hitting THAT turret pops with instakillTurret=true
+  const st = createWeakspotGlintState();
+  st.cooldown = 0;
+  stepWeakspotGlintState(st, 0.016, {
+    enemies: [bearBoss],
+    playerX: 180,
+    playerY: 160,
+    playerPlane: 1,
+    camX: 180,
+    camY: 0,
+    viewW: 1280,
+    viewH: 720,
+    rng: () => 0.4 // picks t2 (port_wing at 120, -80)
+  });
+  assert.ok(st.active && st.active.anchorKind === 'turret');
+  assert.equal(st.active.subsystem, t2);
+  st.active.elapsed = WEAKSPOT_GLINT_CFG.windupSec + 0.1;
+
+  // Aiming at wrong far side of boss does NOT pop turret glint; aiming on t2 DOES pop it!
+  assert.equal(evaluateWeakspotGlintShot(st, { target: bearBoss, isManualFire: true, aimStyle: 'pipper', aimWorldX: 280, aimWorldY: -80 }), false);
+  assert.equal(evaluateWeakspotGlintShot(st, { target: bearBoss, isManualFire: true, aimStyle: 'pipper', aimWorldX: t2.wx + 8, aimWorldY: t2.wy - 6 }), true);
+
+  const pop = triggerWeakspotGlintPop(st, [bearBoss], { baseCritDmg: 240, camX: 180, viewW: 1280 });
+  assert.equal(pop.instakillTurret, true);
+  assert.equal(pop.subsystem, t2);
+  assert.ok(pop.turretKillDmg >= t2.hp, 'turretKillDmg guarantees instakill of that single turret');
+  assert.equal(pop.originX, t2.wx);
+  assert.equal(pop.originY, t2.wy);
+
+  // Verify optical spark renderer draws zero icon badge text or rotating square reticle
+  let strokeRects = 0;
+  let fillTexts = 0;
+  const mockGrad = { addColorStop() {} };
+  const mockCtx = {
+    save() {}, restore() {}, translate() {}, rotate() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {},
+    strokeRect() { strokeRects++; },
+    fillText() { fillTexts++; },
+    strokeText() { fillTexts++; },
+    createRadialGradient() { return mockGrad; },
+    createLinearGradient() { return mockGrad; }
+  };
+  st.active = {
+    target: bearBoss, plane: 1, anchorKind: 'turret', subsystem: t1, subsystemId: t1.id,
+    localFwd: 0, localRight: 0, elapsed: 0.25, windupSec: 0.13, peakSec: 0.78, graceAfterSec: 0.18,
+    totalSec: 1.09, pan: 0, x: t1.wx, y: t1.wy, sparkSeed: 12
+  };
+  drawWeakspotGlintWorld(mockCtx, st, 1.5, 1.0);
+  assert.equal(strokeRects, 0, 'optical glint spark must not draw a rotating square icon reticle');
+  assert.equal(fillTexts, 0, 'optical glint spark must not draw a CRIT text icon badge');
+});
+
+test('boss Phase 2 glint randomizes across the boss sprite silhouette and formation glints randomize plane canopies', async () => {
+  const { resolveWeakspotGlintAnchor } = await import('../src/engine/weakspotGlint.js');
+  const enragedBoss = {
+    id: 'bear_p2',
+    type: 'boss',
+    x: 200,
+    y: -100,
+    r: 86,
+    hp: 3400,
+    plane: 1,
+    angle: -Math.PI * 0.5,
+    isMultiPartBear: true,
+    bearSys: { enraged: true, turrets: [] }
+  };
+
+  const offsets = [];
+  const seeds = [0.1, 0.3, 0.45, 0.7, 0.85, 0.2];
+  let idx = 0;
+  const rng = () => seeds[idx++ % seeds.length];
+  for (let i = 0; i < 3; i++) {
+    const a = resolveWeakspotGlintAnchor(enragedBoss, { rng, playerPlane: 1 });
+    assert.equal(a.anchorKind, 'boss_hull');
+    const distFromCenter = Math.hypot(a.x - enragedBoss.x, a.y - enragedBoss.y);
+    assert.ok(distFromCenter > 10 && distFromCenter <= enragedBoss.r * 0.82, `Phase 2 glint must land off-center inside boss sprite (got ${distFromCenter})`);
+    offsets.push(`${Math.round(a.x)},${Math.round(a.y)}`);
+  }
+  assert.ok(new Set(offsets).size >= 2, 'Phase 2 boss glint varies across different spots on the sprite');
+
+  // Formation: 4 planes sharing formation id -> randomizes which plane is chosen and anchors on its canopy
+  const form = [
+    { id: 'f0', x: 260, y: -120, r: 18, hp: 60, plane: 1, angle: Math.PI * 0.5, formation: { id: 7 } },
+    { id: 'f1', x: 310, y: -155, r: 18, hp: 60, plane: 1, angle: Math.PI * 0.5, formation: { id: 7 } },
+    { id: 'f2', x: 210, y: -155, r: 18, hp: 60, plane: 1, angle: Math.PI * 0.5, formation: { id: 7 } },
+    { id: 'f3', x: 360, y: -190, r: 18, hp: 60, plane: 1, angle: Math.PI * 0.5, formation: { id: 7 } }
+  ];
+  const chosenPlanes = new Set();
+  for (const rVal of [0.05, 0.35, 0.65, 0.92]) {
+    const picked = selectWeakspotGlintTarget(form, {
+      playerX: 260, playerY: 140, playerPlane: 1, camX: 260, camY: 0, viewW: 1280, viewH: 720, rng: () => rVal
+    });
+    assert.ok(picked, 'formation yields a valid plane target');
+    chosenPlanes.add(picked.id);
+    const anc = resolveWeakspotGlintAnchor(picked, { playerPlane: 1 });
+    assert.equal(anc.anchorKind, 'canopy');
+    // Canopy offset sits forward along plane heading (angle = +PI/2 -> +y), strictly on the plane sprite!
+    assert.ok(anc.y > picked.y && anc.y - picked.y < picked.r * 0.5, 'formation glint sits directly on chosen plane canopy');
+    assert.ok(Math.abs(anc.x - picked.x) < 1e-6);
+  }
+  assert.ok(chosenPlanes.size >= 3, `formation glint randomizes across planes in the formation (got ${chosenPlanes.size})`);
+});

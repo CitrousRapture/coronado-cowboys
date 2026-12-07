@@ -21,7 +21,7 @@ export const TRAIL_MODES = Object.freeze({
 
 export const TRAIL_LIMITS = Object.freeze({
   maxRibbons: 4,
-  maxPointsPerRibbon: 44
+  maxPointsPerRibbon: 56
 });
 
 /**
@@ -34,114 +34,114 @@ export const TRAIL_PROFILES = Object.freeze({
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.32,
+    maxAge: 1.82,
     sampleStepPx: 7.5,
-    baseWidth: 7.2,
-    endWidth: 21.0,
+    baseWidth: 9.4,
+    endWidth: 29.0,
     shockFreq: 0.24,
     turbScale: 0.055,
     helixSpeed: 10.0,
-    opacity: 0.90,
-    dissolvePower: 1.55,
+    opacity: 0.98,
+    dissolvePower: 1.16,
     cruiseIntensity: 0,
-    coreCol: [0.99, 0.96, 0.80, 1.00], // White-gold Mach core
-    midCol:  [0.22, 0.76, 0.99, 0.95], // Electric Tomcat cyan-blue
-    tailCol: [0.96, 0.52, 0.18, 0.55]  // Warm fading aftershock ember mist
+    coreCol: [1.00, 0.97, 0.84, 1.00], // Blazing white-gold Mach core
+    midCol:  [0.24, 0.80, 1.00, 0.98], // Electric Tomcat cyan-blue
+    tailCol: [0.98, 0.56, 0.20, 0.68]  // Rich warm aftershock ember mist
   }),
   hornet_mach: Object.freeze({
     id: 'hornet_mach',
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.22,
+    maxAge: 1.72,
     sampleStepPx: 7.5,
-    baseWidth: 6.4,
-    endWidth: 18.5,
+    baseWidth: 8.6,
+    endWidth: 26.0,
     shockFreq: 0.26,
     turbScale: 0.058,
     helixSpeed: 10.5,
-    opacity: 0.88,
-    dissolvePower: 1.6,
+    opacity: 0.97,
+    dissolvePower: 1.20,
     cruiseIntensity: 0,
-    coreCol: [1.00, 0.95, 0.72, 1.00],
-    midCol:  [0.24, 0.78, 0.98, 0.94],
-    tailCol: [0.98, 0.62, 0.22, 0.52]
+    coreCol: [1.00, 0.96, 0.76, 1.00],
+    midCol:  [0.26, 0.82, 1.00, 0.98],
+    tailCol: [0.98, 0.64, 0.24, 0.65]
   }),
   lightning_mach: Object.freeze({
     id: 'lightning_mach',
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.35,
+    maxAge: 1.82,
     sampleStepPx: 7.5,
-    baseWidth: 10.0,
-    endWidth: 26.0,
+    baseWidth: 12.2,
+    endWidth: 34.0,
     shockFreq: 0.22,
     turbScale: 0.052,
     helixSpeed: 11.0,
-    opacity: 0.92,
-    dissolvePower: 1.5,
+    opacity: 0.98,
+    dissolvePower: 1.15,
     cruiseIntensity: 0,
-    coreCol: [0.92, 0.99, 1.00, 1.00],
-    midCol:  [0.18, 0.82, 0.96, 0.96],
-    tailCol: [0.58, 0.34, 0.96, 0.56]
+    coreCol: [0.94, 1.00, 1.00, 1.00],
+    midCol:  [0.20, 0.86, 0.99, 0.98],
+    tailCol: [0.62, 0.38, 0.98, 0.68]
   }),
   raptor_plasma: Object.freeze({
     id: 'raptor_plasma',
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.38,
+    maxAge: 1.85,
     sampleStepPx: 7.5,
-    baseWidth: 7.2,
-    endWidth: 21.5,
+    baseWidth: 9.4,
+    endWidth: 29.5,
     shockFreq: 0.27,
     turbScale: 0.056,
     helixSpeed: 12.0,
-    opacity: 0.92,
-    dissolvePower: 1.5,
+    opacity: 0.98,
+    dissolvePower: 1.15,
     cruiseIntensity: 0,
-    coreCol: [0.99, 0.92, 1.00, 1.00],
-    midCol:  [0.88, 0.44, 0.98, 0.95],
-    tailCol: [0.22, 0.74, 0.98, 0.58]
+    coreCol: [1.00, 0.94, 1.00, 1.00],
+    midCol:  [0.92, 0.48, 1.00, 0.98],
+    tailCol: [0.24, 0.78, 1.00, 0.68]
   }),
   blackbird_ramjet: Object.freeze({
     id: 'blackbird_ramjet',
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.60,
+    maxAge: 1.95,
     sampleStepPx: 8.0,
-    baseWidth: 8.6,
-    endWidth: 24.5,
+    baseWidth: 10.8,
+    endWidth: 32.5,
     shockFreq: 0.29,
     turbScale: 0.048,
     helixSpeed: 13.0,
-    opacity: 0.94,
-    dissolvePower: 1.45,
+    opacity: 0.99,
+    dissolvePower: 1.12,
     cruiseIntensity: 0,
-    coreCol: [0.94, 0.98, 1.00, 1.00],
-    midCol:  [0.08, 0.66, 0.96, 0.96],
-    tailCol: [0.46, 0.56, 0.98, 0.58]
+    coreCol: [0.96, 0.99, 1.00, 1.00],
+    midCol:  [0.10, 0.70, 0.99, 0.98],
+    tailCol: [0.50, 0.60, 1.00, 0.70]
   }),
   x29_drift: Object.freeze({
     id: 'x29_drift',
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.30,
+    maxAge: 1.78,
     sampleStepPx: 7.0,
-    baseWidth: 9.2,
-    endWidth: 23.0,
+    baseWidth: 11.2,
+    endWidth: 30.5,
     shockFreq: 0.25,
     turbScale: 0.062,
     helixSpeed: 12.5,
-    opacity: 0.92,
-    dissolvePower: 1.5,
+    opacity: 0.98,
+    dissolvePower: 1.15,
     cruiseIntensity: 0,
-    coreCol: [1.00, 0.94, 0.86, 1.00],
-    midCol:  [0.98, 0.42, 0.54, 0.94],
-    tailCol: [0.24, 0.74, 0.98, 0.55]
+    coreCol: [1.00, 0.96, 0.88, 1.00],
+    midCol:  [1.00, 0.46, 0.58, 0.97],
+    tailCol: [0.26, 0.78, 1.00, 0.66]
   }),
   // Turboprop Helical Corkscrew Air Turbulence (NON-glowing translucent slipstream vortices)
   turboprop_vortex: Object.freeze({
@@ -149,38 +149,38 @@ export const TRAIL_PROFILES = Object.freeze({
     kind: 'propwash',
     mode: TRAIL_MODES.propwash,
     blend: 'normal',
-    maxAge: 1.50,
+    maxAge: 1.78,
     sampleStepPx: 6.5,
-    baseWidth: 9.6,
-    endWidth: 32.0,
+    baseWidth: 11.2,
+    endWidth: 38.0,
     shockFreq: 0.095,
     turbScale: 0.070,
     helixSpeed: 9.2,
-    opacity: 0.64,
-    dissolvePower: 1.30,
-    cruiseIntensity: 0.36, // Subtle prop-tip air vortices even during high-G cruise turns
-    coreCol: [0.92, 0.96, 1.00, 0.94], // Crisp condensation vortex filament highlight
-    midCol:  [0.68, 0.78, 0.88, 0.56], // Swirling turbulent air-shear mist
-    tailCol: [0.36, 0.43, 0.52, 0.38]  // Soft shadowed air eddy / faint exhaust tint
+    opacity: 0.72,
+    dissolvePower: 1.15,
+    cruiseIntensity: 0.40, // Subtle prop-tip air vortices even during high-G cruise turns
+    coreCol: [0.94, 0.97, 1.00, 0.96], // Crisp condensation vortex filament highlight
+    midCol:  [0.70, 0.80, 0.90, 0.62], // Swirling turbulent air-shear mist
+    tailCol: [0.36, 0.43, 0.52, 0.42]  // Soft shadowed air eddy / faint exhaust tint
   }),
   gunship_propwash: Object.freeze({
     id: 'gunship_propwash',
     kind: 'propwash',
     mode: TRAIL_MODES.propwash,
     blend: 'normal',
-    maxAge: 1.60,
+    maxAge: 1.85,
     sampleStepPx: 7.0,
-    baseWidth: 8.4,
-    endWidth: 28.0,
+    baseWidth: 9.8,
+    endWidth: 34.0,
     shockFreq: 0.088,
     turbScale: 0.066,
     helixSpeed: 8.4,
-    opacity: 0.58,
-    dissolvePower: 1.30,
-    cruiseIntensity: 0.32,
-    coreCol: [0.90, 0.95, 0.99, 0.90],
-    midCol:  [0.64, 0.72, 0.80, 0.54],
-    tailCol: [0.32, 0.36, 0.42, 0.40]  // Subtle heavy C-130 JP-5 turbine soot edge
+    opacity: 0.66,
+    dissolvePower: 1.15,
+    cruiseIntensity: 0.36,
+    coreCol: [0.92, 0.96, 1.00, 0.94],
+    midCol:  [0.66, 0.74, 0.82, 0.60],
+    tailCol: [0.32, 0.36, 0.42, 0.44]  // Subtle heavy C-130 JP-5 turbine soot edge
   }),
   // Subsonic Turbojets & High-Bypass Turbofans (Warm nozzle heat rolling into smoky air-shear turbulence)
   intruder_wash: Object.freeze({
@@ -188,57 +188,57 @@ export const TRAIL_PROFILES = Object.freeze({
     kind: 'subsonic',
     mode: TRAIL_MODES.subsonic,
     blend: 'normal',
-    maxAge: 1.35,
+    maxAge: 1.72,
     sampleStepPx: 7.0,
-    baseWidth: 7.0,
-    endWidth: 23.0,
+    baseWidth: 8.6,
+    endWidth: 29.0,
     shockFreq: 0.14,
     turbScale: 0.068,
     helixSpeed: 7.2,
-    opacity: 0.62,
-    dissolvePower: 1.4,
-    cruiseIntensity: 0.14,
-    coreCol: [0.99, 0.66, 0.24, 0.92], // Warm J52 exhaust heat near tailpipe
-    midCol:  [0.66, 0.62, 0.58, 0.56], // Turbulent kerosene exhaust haze
-    tailCol: [0.28, 0.32, 0.38, 0.42]  // Dark smoky dispersion tail
+    opacity: 0.72,
+    dissolvePower: 1.20,
+    cruiseIntensity: 0.18,
+    coreCol: [1.00, 0.70, 0.28, 0.95], // Warm J52 exhaust heat near tailpipe
+    midCol:  [0.68, 0.64, 0.60, 0.62], // Turbulent kerosene exhaust haze
+    tailCol: [0.28, 0.32, 0.38, 0.46]  // Dark smoky dispersion tail
   }),
   prowler_ew: Object.freeze({
     id: 'prowler_ew',
     kind: 'subsonic',
     mode: TRAIL_MODES.subsonic,
     blend: 'normal',
-    maxAge: 1.38,
+    maxAge: 1.74,
     sampleStepPx: 7.0,
-    baseWidth: 7.0,
-    endWidth: 23.5,
+    baseWidth: 8.6,
+    endWidth: 29.5,
     shockFreq: 0.16,
     turbScale: 0.072,
     helixSpeed: 8.0,
-    opacity: 0.60,
-    dissolvePower: 1.4,
-    cruiseIntensity: 0.14,
-    coreCol: [0.96, 0.64, 0.30, 0.88],
-    midCol:  [0.64, 0.54, 0.88, 0.58], // Faint ALQ-99 ionized violet EW shimmer
-    tailCol: [0.30, 0.34, 0.46, 0.40]
+    opacity: 0.70,
+    dissolvePower: 1.20,
+    cruiseIntensity: 0.18,
+    coreCol: [0.98, 0.68, 0.32, 0.92],
+    midCol:  [0.68, 0.58, 0.92, 0.64], // Faint ALQ-99 ionized violet EW shimmer
+    tailCol: [0.30, 0.34, 0.46, 0.44]
   }),
   viking_bypass: Object.freeze({
     id: 'viking_bypass',
     kind: 'subsonic',
     mode: TRAIL_MODES.subsonic,
     blend: 'normal',
-    maxAge: 1.38,
+    maxAge: 1.74,
     sampleStepPx: 7.0,
-    baseWidth: 7.5,
-    endWidth: 24.0,
+    baseWidth: 9.0,
+    endWidth: 30.0,
     shockFreq: 0.12,
     turbScale: 0.064,
     helixSpeed: 7.8,
-    opacity: 0.54,
-    dissolvePower: 1.4,
-    cruiseIntensity: 0.20,
-    coreCol: [0.95, 0.78, 0.48, 0.82],
-    midCol:  [0.78, 0.86, 0.94, 0.54], // Cool high-bypass turbofan condensation wash
-    tailCol: [0.42, 0.50, 0.60, 0.38]
+    opacity: 0.64,
+    dissolvePower: 1.20,
+    cruiseIntensity: 0.24,
+    coreCol: [0.97, 0.80, 0.52, 0.88],
+    midCol:  [0.80, 0.88, 0.96, 0.60], // Cool high-bypass turbofan condensation wash
+    tailCol: [0.42, 0.50, 0.60, 0.42]
   }),
   // Area 51 S-4 Element-115 Gravitic Wake
   element115_wake: Object.freeze({
@@ -246,19 +246,19 @@ export const TRAIL_PROFILES = Object.freeze({
     kind: 'gravitic',
     mode: TRAIL_MODES.gravitic,
     blend: 'add',
-    maxAge: 1.45,
+    maxAge: 1.85,
     sampleStepPx: 7.5,
-    baseWidth: 13.0,
-    endWidth: 32.0,
+    baseWidth: 15.5,
+    endWidth: 39.0,
     shockFreq: 0.16,
     turbScale: 0.048,
     helixSpeed: 9.5,
-    opacity: 0.84,
-    dissolvePower: 1.45,
-    cruiseIntensity: 0.24,
-    coreCol: [0.68, 1.00, 0.86, 0.96],
-    midCol:  [0.20, 0.84, 0.62, 0.90],
-    tailCol: [0.68, 0.34, 0.98, 0.56]
+    opacity: 0.94,
+    dissolvePower: 1.18,
+    cruiseIntensity: 0.28,
+    coreCol: [0.72, 1.00, 0.88, 0.98],
+    midCol:  [0.24, 0.88, 0.66, 0.94],
+    tailCol: [0.72, 0.38, 1.00, 0.66]
   }),
   // Relic & Super State Overrides (extensible hooks!)
   super_gold: Object.freeze({
@@ -266,38 +266,38 @@ export const TRAIL_PROFILES = Object.freeze({
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.50,
+    maxAge: 1.92,
     sampleStepPx: 7.5,
-    baseWidth: 9.2,
-    endWidth: 26.0,
+    baseWidth: 11.6,
+    endWidth: 34.0,
     shockFreq: 0.26,
     turbScale: 0.058,
     helixSpeed: 12.0,
-    opacity: 0.96,
-    dissolvePower: 1.45,
+    opacity: 1.00,
+    dissolvePower: 1.12,
     cruiseIntensity: 0,
-    coreCol: [1.00, 0.99, 0.90, 1.00],
-    midCol:  [0.99, 0.78, 0.18, 0.96],
-    tailCol: [0.96, 0.38, 0.12, 0.60]
+    coreCol: [1.00, 0.99, 0.92, 1.00],
+    midCol:  [1.00, 0.82, 0.22, 0.98],
+    tailCol: [0.98, 0.42, 0.14, 0.72]
   }),
   napalm_fire: Object.freeze({
     id: 'napalm_fire',
     kind: 'afterburner',
     mode: TRAIL_MODES.afterburner,
     blend: 'add',
-    maxAge: 1.55,
+    maxAge: 1.95,
     sampleStepPx: 7.5,
-    baseWidth: 9.5,
-    endWidth: 27.0,
+    baseWidth: 11.8,
+    endWidth: 35.0,
     shockFreq: 0.19,
     turbScale: 0.072,
     helixSpeed: 9.0,
-    opacity: 0.94,
-    dissolvePower: 1.40,
+    opacity: 0.99,
+    dissolvePower: 1.10,
     cruiseIntensity: 0,
-    coreCol: [1.00, 0.94, 0.66, 1.00],
-    midCol:  [0.99, 0.44, 0.10, 0.95],
-    tailCol: [0.76, 0.14, 0.08, 0.58]
+    coreCol: [1.00, 0.95, 0.70, 1.00],
+    midCol:  [1.00, 0.48, 0.12, 0.98],
+    tailCol: [0.82, 0.18, 0.10, 0.70]
   })
 });
 
@@ -834,27 +834,27 @@ void main() {
 
   if (mode < 0.5) {
     // ---- MODE 0: SUPERSONIC MACH-DIAMOND AFTERBURNER WAKE ----
-    float billowEdge = edgeDist + (turb - 0.5) * (0.18 + age * 0.52);
-    float coreProfile = smoothstep(0.95, 0.04, billowEdge);
-    float innerPinch = smoothstep(0.54, 0.0, billowEdge + age * 0.25);
+    float billowEdge = edgeDist + (turb - 0.5) * (0.16 + age * 0.46);
+    float coreProfile = smoothstep(0.99, 0.06, billowEdge);
+    float innerPinch = smoothstep(0.62, 0.0, billowEdge + age * 0.22);
 
     // Standing Mach shock diamonds pulsing right behind the nozzle
-    float diamondZone = 1.0 - smoothstep(0.04, 0.36, age);
-    float diamondWave = pow(max(0.0, cos(arc * shockFreq - time * 20.0)), 3.0);
-    float diamonds = diamondZone * diamondWave * smoothstep(0.46, 0.0, edgeDist);
+    float diamondZone = 1.0 - smoothstep(0.05, 0.44, age);
+    float diamondWave = pow(max(0.0, cos(arc * shockFreq - time * 20.0)), 2.6);
+    float diamonds = diamondZone * diamondWave * smoothstep(0.54, 0.0, edgeDist);
 
-    // Smooth noise-eroded hanging dissolve toward the tail
+    // Smooth noise-eroded hanging dissolve toward the tail (stays vivid further down the wake)
     float lifeFade = pow(max(0.0, 1.0 - age), dissolvePow);
-    float erosion = smoothstep(age * 0.85 - 0.22, age * 0.85 + 0.32, turb + (1.0 - edgeDist) * 0.48);
-    float entryFeather = smoothstep(0.0, 0.035, age);
+    float erosion = smoothstep(age * 0.80 - 0.28, age * 0.80 + 0.30, turb + (1.0 - edgeDist) * 0.54);
+    float entryFeather = smoothstep(0.0, 0.025, age);
 
-    vec3 col = mix(uCoreCol.rgb, uMidCol.rgb, smoothstep(0.04, 0.34, age));
-    col = mix(col, uTailCol.rgb, smoothstep(0.38, 0.92, age));
-    col = mix(col, uCoreCol.rgb * 1.25, clamp(innerPinch * (1.0 - age * 0.72) + diamonds * 0.95, 0.0, 1.0));
+    vec3 col = mix(uCoreCol.rgb, uMidCol.rgb, smoothstep(0.05, 0.38, age));
+    col = mix(col, uTailCol.rgb, smoothstep(0.44, 0.94, age));
+    col = mix(col, uCoreCol.rgb * 1.32, clamp(innerPinch * (1.0 - age * 0.62) + diamonds * 1.05, 0.0, 1.0));
 
-    float alpha = coreProfile * lifeFade * mix(1.0, erosion, smoothstep(0.18, 0.85, age));
-    alpha = clamp((alpha * 0.85 + diamonds * 0.65) * entryFeather * intensity * opacity, 0.0, 1.0);
-    finalColor = vec4(col * alpha, alpha);
+    float alpha = coreProfile * lifeFade * mix(1.0, erosion, smoothstep(0.30, 0.90, age));
+    alpha = clamp((alpha * 1.08 + diamonds * 0.78) * entryFeather * intensity * opacity, 0.0, 1.0);
+    finalColor = vec4(col * (alpha * 1.15), alpha);
     return;
   }
 
@@ -1953,38 +1953,38 @@ export function drawHangingTrail2D(ctx, trailState, profile, {
       const capInt = isFrontCapB ? 0.32 : (isTailCapA ? 0.45 : 1.0);
       const capWid = isFrontCapB ? 0.52 : (isTailCapA ? 0.72 : 1.0);
 
-      const entry = Math.min(1, (u + 0.03) / 0.075);
-      const lifeFade = Math.pow(Math.max(0, 1 - u), profile.dissolvePower * 0.90);
+      const entry = Math.min(1, (u + 0.03) / 0.065);
+      const lifeFade = Math.pow(Math.max(0, 1 - u), profile.dissolvePower * 0.85);
       const segInt = 0.5 * (a.intensity + b.intensity) * capInt;
       const baseA = lifeFade * entry * segInt * profile.opacity * effAlpha;
       if (baseA <= 0.012) continue;
 
       const scMid = 0.5 * (a.widthScale + b.widthScale) * wMul * capWid;
-      const segW = (profile.baseWidth + (profile.endWidth - profile.baseWidth) * Math.pow(u, 0.72) * 0.50) * scMid;
+      const segW = (profile.baseWidth + (profile.endWidth - profile.baseWidth) * Math.pow(u, 0.72) * 0.56) * scMid;
 
       // Pass 1: Wide outer plasma halo (midCol -> tailCol)
-      ctx.strokeStyle = mixProfileRgba(profile.midCol, profile.tailCol, Math.min(1, u * 1.15), baseA * 0.34);
-      ctx.lineWidth = Math.max(2.2, segW * (1.32 + u * 0.28));
+      ctx.strokeStyle = mixProfileRgba(profile.midCol, profile.tailCol, Math.min(1, u * 1.12), Math.min(1, baseA * 0.48));
+      ctx.lineWidth = Math.max(2.6, segW * (1.42 + u * 0.30));
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
       // Pass 2: Vibrant Mach plasma ribbon body (coreCol -> midCol)
-      ctx.strokeStyle = mixProfileRgba(profile.coreCol, profile.midCol, Math.min(1, u * 1.8), baseA * 0.78);
-      ctx.lineWidth = Math.max(1.4, segW * (0.66 - u * 0.22));
+      ctx.strokeStyle = mixProfileRgba(profile.coreCol, profile.midCol, Math.min(1, u * 1.65), Math.min(1, baseA * 0.90));
+      ctx.lineWidth = Math.max(1.8, segW * (0.74 - u * 0.20));
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
       // Pass 3: White-gold core filament + pulsing Mach shock diamonds near nozzle
-      if (u < 0.46) {
-        const coreRatio = 1 - u / 0.46;
+      if (u < 0.54) {
+        const coreRatio = 1 - u / 0.54;
         const diamondPulse = Math.max(0, Math.cos(a.arcLen * profile.shockFreq - time * 20.0));
-        const dBoost = (u < 0.34 && diamondPulse > 0.62) ? 1.45 : 1.0;
-        ctx.strokeStyle = rgbaFromProfile(profile.coreCol, baseA * coreRatio * 0.90);
-        ctx.lineWidth = Math.max(1.0, segW * 0.26 * coreRatio * dBoost + 0.6);
+        const dBoost = (u < 0.40 && diamondPulse > 0.58) ? 1.55 : 1.0;
+        ctx.strokeStyle = rgbaFromProfile(profile.coreCol, Math.min(1, baseA * coreRatio * 0.96));
+        ctx.lineWidth = Math.max(1.2, segW * 0.30 * coreRatio * dBoost + 0.7);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);

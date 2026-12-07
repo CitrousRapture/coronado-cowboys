@@ -532,18 +532,18 @@ void main() {
   vec2 shockDisp = sw0.xy + sw1.xy + sw2.xy;
   float shockCaustic = clamp(sw0.z + sw1.z + sw2.z, 0.0, 1.6);
 
-  // 2. Localized afterburner exhaust heat shimmer behind jet
+  // 2. Localized afterburner exhaust heat shimmer strictly aft of the nozzles (never wobbles the jet)
   vec2 hazeDisp = vec2(0.0);
   float jetHazeEnv = 0.0;
   if (heatHaze > 0.01) {
     vec2 jetDelta = screenUv - jetUv;
     float jetDist = length(vec2(jetDelta.x * aspect, jetDelta.y));
-    float jNorm = jetDist / 0.14;
-    jetHazeEnv = exp(-(jNorm * jNorm)) * smoothstep(0.008, 0.036, jetDist);
+    float jNorm = jetDist / 0.075;
+    jetHazeEnv = exp(-(jNorm * jNorm)) * smoothstep(0.008, 0.030, jetDist);
     if (jetHazeEnv > 0.004) {
-      float rippleX = sin(screenUv.y * 86.0 - time * 26.0 + screenUv.x * 19.0);
-      float rippleY = cos(screenUv.x * 78.0 + time * 22.0 - screenUv.y * 21.0);
-      hazeDisp = vec2(rippleX, rippleY) * jetHazeEnv * heatHaze * 0.0052;
+      float rippleX = sin(screenUv.y * 130.0 - time * 30.0 + screenUv.x * 29.0);
+      float rippleY = cos(screenUv.x * 118.0 + time * 26.0 - screenUv.y * 31.0);
+      hazeDisp = vec2(rippleX, rippleY) * jetHazeEnv * heatHaze * 0.0020;
     }
   }
 

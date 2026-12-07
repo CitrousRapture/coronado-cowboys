@@ -476,6 +476,8 @@ export function resolveHormuzBossHit(bossObj, {
   hitRadius = 24,
   dmg = 10,
   playerPlane = 1,
+  explicitSubsystem = null,
+  instakillSubsystem = false,
   onPhaseChange = null,
   onShockwave = null
 } = {}) {
@@ -496,22 +498,31 @@ export function resolveHormuzBossHit(bossObj, {
   const hx = hitX !== null && hitX !== undefined ? hitX : bossObj.x;
   const hy = hitY !== null && hitY !== undefined ? hitY : bossObj.y;
 
-  // Find closest alive subsystem within hit reach
+  // Find explicit or closest alive subsystem within hit reach
   let targetSub = null;
-  let bestDist = Infinity;
-  for (let i = 0; i < sys.subsystems.length; i++) {
-    const sub = sys.subsystems[i];
-    if (!sub.alive || sub.hp <= 0) continue;
-    const d = Math.hypot(hx - sub.wx, hy - sub.wy);
-    if (d <= sub.r + hitRadius + 18 && d < bestDist) {
-      bestDist = d;
-      targetSub = sub;
+  let targetConduit = null;
+  if (explicitSubsystem && explicitSubsystem.alive !== false && explicitSubsystem.hp > 0) {
+    if (Array.isArray(sys.subsystems) && sys.subsystems.includes(explicitSubsystem)) {
+      targetSub = explicitSubsystem;
+    } else if (Array.isArray(sys.conduits) && sys.conduits.includes(explicitSubsystem) && explicitSubsystem.exposed) {
+      targetConduit = explicitSubsystem;
+    }
+  }
+  if (!targetSub && !targetConduit) {
+    let bestDist = Infinity;
+    for (let i = 0; i < sys.subsystems.length; i++) {
+      const sub = sys.subsystems[i];
+      if (!sub.alive || sub.hp <= 0) continue;
+      const d = Math.hypot(hx - sub.wx, hy - sub.wy);
+      if (d <= sub.r + hitRadius + 18 && d < bestDist) {
+        bestDist = d;
+        targetSub = sub;
+      }
     }
   }
 
   // In Island Zero Phase 2+, also check exposed inner Manifold / Power-Core Conduits
-  let targetConduit = null;
-  if (!targetSub && sys.kind === 'hormuz_leviathan' && sys.phase >= 2 && Array.isArray(sys.conduits)) {
+  if (!targetSub && !targetConduit && sys.kind === 'hormuz_leviathan' && sys.phase >= 2 && Array.isArray(sys.conduits)) {
     let bestCDist = Infinity;
     for (let i = 0; i < sys.conduits.length; i++) {
       const c = sys.conduits[i];
@@ -527,38 +538,59 @@ export function resolveHormuzBossHit(bossObj, {
   // Compute damage multiplier (altitude synergy + shield/armor protection)
   let mult = 1.0;
   if (targetSub) {
-    if (targetSub.prefPlane !== null && playerPlane === targetSub.prefPlane) {
-      mult = 1.25; // Bonus damage for engaging subsystem on its tactical altitude!
-    }
-    if (sys.kind === 'hormuz_sahand' && targetSub.id === 'core') {
-      const pylonsAlive = sys.subsystems.filter(s => s.alive && (s.id === 'port_pylon' || s.id === 'stbd_pylon')).length;
-      if (pylonsAlive >= 2) {
-        mult *= 0.35;
-        out.armored = true;
-      }
-    }
-    const subDmg = Math.max(1, Math.round(dmg * mult));
-    targetSub.hp = Math.max(0, targetSub.hp - subDmg);
-    targetSub.hitFlash = 0.16;
-    out.hitSubsystem = targetSub;
-    if (targetSub.hp <= 0) {
+    const prevSubHp = targetSub.hp;
+    if (instakillSubsystem) {
+      targetSub.hp = 0;
+      targetSub.hitFlash = 0.22;
       targetSub.alive = false;
+      out.hitSubsystem = targetSub;
       out.destroyedSubsystem = targetSub;
+      out.appliedDmg = Math.max(1, Math.round(prevSubHp));
+    } else {
+      if (targetSub.prefPlane !== null && playerPlane === targetSub.prefPlane) {
+        mult = 1.25; // Bonus damage for engaging subsystem on its tactical altitude!
+      }
+      if (sys.kind === 'hormuz_sahand' && targetSub.id === 'core') {
+        const pylonsAlive = sys.subsystems.filter(s => s.alive && (s.id === 'port_pylon' || s.id === 'stbd_pylon')).length;
+        if (pylonsAlive >= 2) {
+          mult *= 0.35;
+          out.armored = true;
+        }
+      }
+      const subDmg = Math.max(1, Math.round(dmg * mult));
+      targetSub.hp = Math.max(0, targetSub.hp - subDmg);
+      targetSub.hitFlash = 0.16;
+      out.hitSubsystem = targetSub;
+      if (targetSub.hp <= 0) {
+        targetSub.alive = false;
+        out.destroyedSubsystem = targetSub;
+      }
+      out.appliedDmg = subDmg;
     }
-    out.appliedDmg = subDmg;
   } else if (targetConduit) {
     // Phase 2/3 exposed inner Manifold / Power-Core Conduit weakpoint hit!
-    mult = sys.phase >= 3 ? 1.25 : 1.20;
-    const cDmg = Math.max(1, Math.round(dmg * mult));
-    targetConduit.hp = Math.max(0, targetConduit.hp - cDmg);
-    targetConduit.hitFlash = 0.18;
-    out.hitSubsystem = targetConduit;
-    out.hitConduit = targetConduit;
-    if (targetConduit.hp <= 0) {
+    const prevConduitHp = targetConduit.hp;
+    if (instakillSubsystem) {
+      targetConduit.hp = 0;
+      targetConduit.hitFlash = 0.24;
       targetConduit.alive = false;
+      out.hitSubsystem = targetConduit;
+      out.hitConduit = targetConduit;
       out.destroyedSubsystem = targetConduit;
+      out.appliedDmg = Math.max(1, Math.round(prevConduitHp));
+    } else {
+      mult = sys.phase >= 3 ? 1.25 : 1.20;
+      const cDmg = Math.max(1, Math.round(dmg * mult));
+      targetConduit.hp = Math.max(0, targetConduit.hp - cDmg);
+      targetConduit.hitFlash = 0.18;
+      out.hitSubsystem = targetConduit;
+      out.hitConduit = targetConduit;
+      if (targetConduit.hp <= 0) {
+        targetConduit.alive = false;
+        out.destroyedSubsystem = targetConduit;
+      }
+      out.appliedDmg = cDmg;
     }
-    out.appliedDmg = cDmg;
   } else {
     // Direct hull / central superstructure / exposed reactor core hit
     const aliveSubs = getAliveHormuzSubsystems(bossObj);

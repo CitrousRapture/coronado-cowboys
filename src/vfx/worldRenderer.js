@@ -438,8 +438,7 @@ export function createWorldRenderer(deps) {
           ctx.beginPath(); ctx.arc(0, 0, sh * 0.62, 0, Math.PI * 2); ctx.stroke();
           ctx.setLineDash([]);
         } else {
-          // Actual F-14A Belly/Underside (4x AIM-54 Phoenix tunnel!) with subtle 4G stunt wing-rock + fast golden halo
-          ctx.rotate(Math.sin(state.time * 7.0) * 0.12);
+          // Actual F-14A Belly/Underside (4x AIM-54 Phoenix tunnel!) flying dead straight with golden halo
           ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
           ctx.beginPath(); ctx.arc(0, 0, sh * 0.56, 0, Math.PI * 2); ctx.fill();
         }
@@ -3584,8 +3583,8 @@ export function createWorldRenderer(deps) {
         ? (_isPropwash ? 0.42 : 0.85)
         : ((p && p.abActive) ? (_isPropwash ? 0.26 : 0.72) : (_pfMachSpd > 1.08 ? 0.34 : (_isPropwash ? 0.08 : 0.14)));
 
-      // Anchor heat-haze ripple strictly aft behind the calibrated tailpipe / prop-wash wake, never mid-fuselage
-      const _hazeDist = (_nozInfo.exhaustY + (_isPropwash ? 42 : 30)) * _curPlayerSc;
+      // Anchor heat-haze ripple strictly aft behind the calibrated tailpipe / prop-wash wake, never overlapping the jet
+      const _hazeDist = (_nozInfo.exhaustY + (_isPropwash ? 50 : 48)) * _curPlayerSc;
       const _hazeX = p ? (p.x - Math.cos(p.heading) * _hazeDist) : state.camX;
       const _hazeY = p ? (p.y - Math.sin(p.heading) * _hazeDist) : state.camY;
       const _pfJetU = p ? ((_hazeX - state.camX + _shakeX) / Math.max(1, W) + 0.5) : 0.5;

@@ -8559,38 +8559,62 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               const muzY = p.y + Math.sin(p.heading) * 22;
               let hitX = glintPop.originX;
               let hitY = glintPop.originY;
+              const gSub = glintPop.instakillTurret && glintPop.subsystem ? glintPop.subsystem : null;
+              const subDmg = gSub ? glintPop.turretKillDmg : glintPop.originDmg;
               if (tgt.isMultiPartBear && tgt.bearSys && !tgt.bearSys.enraged) {
-                const tur = findClosestLivingBearTurret(tgt, tapWorldX, tapWorldY, Infinity);
-                if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToBearAt(tgt, glintPop.originDmg, hitX, hitY, 24, 'gun', tur); }
+                const tur = gSub || findClosestLivingBearTurret(tgt, tapWorldX, tapWorldY, Infinity);
+                if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToBearAt(tgt, subDmg, hitX, hitY, 24, 'gun', tur); }
                 else applyDamageToBearAt(tgt, glintPop.originDmg, hitX, hitY, 16, 'gun', null);
               } else if (tgt.isMultiPartSokol && tgt.sokolSys && !tgt.sokolSys.enraged) {
-                const tur = findNearestAliveSokolTurret(tgt, tapWorldX, tapWorldY, Infinity);
-                if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToSokolAt(tgt, glintPop.originDmg, hitX, hitY, 24, 'gun', tur); }
+                const tur = gSub || findNearestAliveSokolTurret(tgt, tapWorldX, tapWorldY, Infinity);
+                if (tur) { hitX = tur.wx; hitY = tur.wy; applyDamageToSokolAt(tgt, subDmg, hitX, hitY, 24, 'gun', tur); }
                 else applyDamageToSokolAt(tgt, glintPop.originDmg, hitX, hitY, 16, 'gun', null);
               } else if (tgt.isMultiPartVlastitel && tgt.vlastitelSys && !tgt.vlastitelSys.enraged) {
-                const sub = findNearestAliveVlastitelSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
-                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToVlastitelAt(tgt, glintPop.originDmg, hitX, hitY, 28, 'gun', sub); }
+                const sub = gSub || findNearestAliveVlastitelSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
+                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToVlastitelAt(tgt, subDmg, hitX, hitY, 28, 'gun', sub); }
                 else applyDamageToVlastitelAt(tgt, glintPop.originDmg, hitX, hitY, 18, 'gun', null);
               } else if (tgt.isMultiPartZubr && tgt.zubrSys && !tgt.zubrSys.enraged) {
-                const sub = findNearestAliveZubrSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
-                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToZubrAt(tgt, glintPop.originDmg, hitX, hitY, 28, 'gun', sub); }
+                const sub = gSub || findNearestAliveZubrSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
+                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToZubrAt(tgt, subDmg, hitX, hitY, 28, 'gun', sub); }
                 else applyDamageToZubrAt(tgt, glintPop.originDmg, hitX, hitY, 18, 'gun', null);
               } else if (tgt.isMultiPartEkranoplan && tgt.ekSys && !tgt.ekSys.enraged) {
-                const sub = findNearestAliveEkranoplanSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
-                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToEkranoplanAt(tgt, glintPop.originDmg, hitX, hitY, 30, 'gun', sub); }
+                const sub = gSub || findNearestAliveEkranoplanSubsystem(tgt, tapWorldX, tapWorldY, Infinity);
+                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToEkranoplanAt(tgt, subDmg, hitX, hitY, 30, 'gun', sub); }
                 else applyDamageToEkranoplanAt(tgt, glintPop.originDmg, hitX, hitY, 20, 'gun', null);
               } else if (tgt.isMultiPartZone4 && tgt.z4Sys && !tgt.z4Sys.enraged) {
-                const sub = findNearestAliveZone4Subsystem(tgt, tapWorldX, tapWorldY, Infinity);
-                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToZone4BossAt(tgt, glintPop.originDmg, hitX, hitY, 32, 'gun', sub); }
+                const sub = gSub || findNearestAliveZone4Subsystem(tgt, tapWorldX, tapWorldY, Infinity);
+                if (sub) { hitX = sub.wx; hitY = sub.wy; applyDamageToZone4BossAt(tgt, subDmg, hitX, hitY, 32, 'gun', sub); }
                 else applyDamageToZone4BossAt(tgt, glintPop.originDmg, hitX, hitY, 22, 'gun', null);
+              } else if (tgt.isHormuzBoss && tgt.hzSys) {
+                const hzRes = resolveHormuzBossHit(tgt, {
+                  hitX,
+                  hitY,
+                  hitRadius: gSub ? 32 : 22,
+                  dmg: glintPop.originDmg,
+                  playerPlane: p.plane,
+                  explicitSubsystem: gSub,
+                  instakillSubsystem: Boolean(gSub)
+                });
+                if (hzRes.destroyedSubsystem) {
+                  hitX = hzRes.destroyedSubsystem.wx;
+                  hitY = hzRes.destroyedSubsystem.wy;
+                  spawnExplosion(hitX, hitY, 0, '#f97316', 24, true);
+                  spawnRing(hitX, hitY, '#fde047', 14, 150, 0);
+                  AudioFX.explode(true);
+                  addFloatingText(hitX, hitY - 26, `★ ${hzRes.destroyedSubsystem.label} DESTROYED!`, '#fde047', 12);
+                }
+                if (tgt.hp <= 0) {
+                  tgt.hp = 1;
+                  damageEnemy(tgt, 2, false, 'gun');
+                }
               } else {
                 damageEnemy(tgt, glintPop.originDmg);
               }
               pushTracer({ x1: muzX, y1: muzY, x2: hitX, y2: hitY, plane: glintPop.plane, color: '#fef08a', width: 3.4, glow: 0.85, life: 0.14, maxLife: 0.14, vfxStyle: 'vulcan_crit' });
               AudioFX.glintDetonate(0, glintPop.pan);
-              state.screenShake = Math.max(state.screenShake, 11);
-              spawnRing(hitX, hitY, '#fef08a', 10, 125, glintPop.plane);
-              addFloatingText(hitX, hitY - 26, '★ GLINT CRIT! ★', '#fef08a', 13);
+              state.screenShake = Math.max(state.screenShake, gSub ? 15 : 11);
+              spawnRing(hitX, hitY, '#fef08a', 10, gSub ? 155 : 125, glintPop.plane);
+              addFloatingText(hitX, hitY - 26, gSub ? '★ TURRET INSTAKILL! ★' : '★ GLINT CRIT! ★', '#fef08a', 13);
               for (let gp = 0; gp < 14; gp++) {
                 const ga = (Math.PI * 2 * gp) / 14 + Math.random() * 0.25;
                 const gs = 140 + Math.random() * 210;
@@ -8602,7 +8626,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 });
               }
               if (hasPixi()) {
-                pixiVfx.spawnBurst({ kind: 'flash', x: hitX, y: hitY, plane: glintPop.plane, color: '#fef08a', radius: 95, life: 0.30 });
+                pixiVfx.spawnBurst({ kind: 'flash', x: hitX, y: hitY, plane: glintPop.plane, color: '#fef08a', radius: gSub ? 120 : 95, life: 0.30 });
               }
             }
             // Return cleanly without disturbing left-thumb virtual flight stick!
@@ -9733,6 +9757,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         applyDamageToVlastitelAt: (v, dmg, hx, hy, hr, hk, sub) => applyDamageToVlastitelAt(v, dmg, hx, hy, hr, hk, sub),
         getCameraZoom: () => ({ camZoom, baseCamZoom, altCam: { ...altCam }, W, H, viewW, viewH }),
         getEngageCueState: () => engageCue,
+        getWeakspotGlint: () => weakspotGlint,
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),
