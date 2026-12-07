@@ -9,14 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-q9Tmq6Ta.js"></script>
+  <script type="module" crossorigin src="./bundle/index-DDZrRBZX.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/vendor-C2yrdNsM.js">
-  <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-BZFwUS0n.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-data-CIGnwg2Y.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-Cw6JTg6O.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-B7G105Qg.js">
+  <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-JTPyqiaV.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-data-CZPj-kh-.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-CQbUBqXH.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-Dy8Aa9qI.js">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-C7mqWfCo.css">
-  <link rel="stylesheet" crossorigin href="./bundle/index-DiqkzAnU.css">
+  <link rel="stylesheet" crossorigin href="./bundle/index-V6GC3gyL.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
   <canvas id="gameCanvas"></canvas>
@@ -645,7 +645,13 @@
       <div id="pitTabPanel_binder">
         <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-4">
           <div class="lg:col-span-1 rounded-xl p-3.5 bg-slate-950/80 border border-emerald-500/45 flex flex-col gap-2">
-            <div class="font-arcade text-[9.5px] font-black text-emerald-300 tracking-widest">★ ACTIVE STAKED CARD</div>
+            <div class="flex items-center justify-between gap-1.5">
+              <div class="font-arcade text-[9.5px] font-black text-emerald-300 tracking-widest">★ ACTIVE STAKED CARD</div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button id="pitBinderPrevCardBtn" type="button" title="Previous Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">◀</button>
+                <button id="pitBinderNextCardBtn" type="button" title="Next Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">▶</button>
+              </div>
+            </div>
             <div id="pitActiveCardPreview"></div>
           </div>
           <div class="lg:col-span-3 flex flex-col gap-3">
@@ -656,7 +662,7 @@
                 <button type="button" data-filter="minted">MINTED BUILDS</button>
                 <button type="button" data-filter="high">CLASSIFIED+</button>
               </div>
-              <span class="text-[11px] text-slate-400">Click <strong class="text-rose-300">CRUSH</strong> twice to convert unwanted pulls into Card Dust.</span>
+              <span class="text-[11px] text-slate-400">Click any card to <strong class="text-emerald-300">SET ACTIVE</strong> • Click <strong class="text-rose-300">CRUSH</strong> twice for Dust.</span>
             </div>
             <div id="pitBinderGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[460px] overflow-y-auto pr-1"></div>
           </div>
@@ -708,8 +714,16 @@
       <!-- TAB 3: ARENA DECK & MULTI-MODE LAUNCHER -->
       <div id="pitTabPanel_arena" class="hidden">
         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-          <div class="md:col-span-5">
-            <div class="font-arcade text-[10px] font-black text-emerald-300 tracking-widest mb-2">★ YOUR STAKED ARENA JET</div>
+          <div class="md:col-span-5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-arcade text-[10px] font-black text-emerald-300 tracking-widest">★ YOUR STAKED ARENA JET</div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="pitArenaPrevCardBtn" type="button" title="Previous Card" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9.5px] font-black text-sky-200 cursor-pointer">◀</button>
+                <span id="pitArenaCardCounter" class="font-arcade text-[9px] font-bold text-slate-300 tabular-nums min-w-[44px] text-center">1 / 2</span>
+                <button id="pitArenaNextCardBtn" type="button" title="Next Card" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9.5px] font-black text-sky-200 cursor-pointer">▶</button>
+              </div>
+            </div>
+            <select id="pitArenaCardSelect" aria-label="Change active staked card" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/95 border border-emerald-400/55 focus:border-amber-400 outline-none font-arcade text-[9.5px] font-bold text-emerald-200 cursor-pointer"></select>
             <div id="pitArenaStakedCard"></div>
           </div>
           <div class="md:col-span-7 space-y-3 text-left">
@@ -983,6 +997,10 @@
         <div id="pitMintRemintHint" class="text-[10px] text-slate-400 text-center mb-2.5">
           Each extra mint costs more Card Dust and cranks up Tower Buzz shockwave turbulence.
         </div>
+
+        <button id="pitMintEquipBtn" type="button" class="w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10.5px] font-black tracking-wider bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/80 text-emerald-200 transition cursor-pointer">
+          ★ SET AS ACTIVE PIT CARD
+        </button>
 
         <div class="flex items-center gap-2">
           <button id="pitMintOpenBinderBtn" type="button" class="btn-catapult flex-1 py-2.5 rounded-xl font-arcade text-[10.5px] font-black tracking-wider cursor-pointer">
