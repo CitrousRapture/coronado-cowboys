@@ -559,6 +559,266 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
     4: { triggerY: Math.round(breakoutEntryY - 820), holdY: null }
   };
 
+  // Derived deterministic sub-RNG for architectural canyon set-pieces so existing
+  // spine, braided islands, oilRigs, and rimRadars remain 100% identical per seed.
+  const setPieceRng = mulberry32(((seed >>> 0) ^ 0x9E3779B9) >>> 0);
+
+  // ------------------------------------------------------------
+  // A. OVERHEAD OIL-PIPELINE SPANS (Zones 1-3 narrow canyon reaches)
+  // ------------------------------------------------------------
+  const pipelineSpans = [];
+  const pipeUs = [0.078, 0.168, 0.286, 0.372, 0.486, 0.588, 0.694];
+  for (let p = 0; p < pipeUs.length; p++) {
+    const jitter = (setPieceRng() - 0.5) * 0.012;
+    const targetY = -clamp(pipeUs[p] + jitter, 0.05, 0.74) * (-endY);
+    const idx = clamp(Math.round((startY - targetY) / stepY), 0, spine.length - 1);
+    const nd = spine[idx];
+    const spanWidth = nd.rightX - nd.leftX;
+    const anchorPad = 108;
+    const beaconSpacing = clamp(Math.round(spanWidth / 6), 125, 195);
+    pipelineSpans.push({
+      id: `hormuz_pipeline_${p + 1}`,
+      y: nd.y,
+      u: nd.u,
+      cx: nd.cx,
+      leftX: nd.leftX,
+      rightX: nd.rightX,
+      anchorLeftX: nd.leftX - anchorPad,
+      anchorRightX: nd.rightX + anchorPad,
+      spanWidth,
+      sectorIdx: nd.sectorIdx,
+      pipeCount: nd.sectorIdx >= 2 ? 3 : 2,
+      trussDepthPx: nd.sectorIdx >= 3 ? 44 : 38,
+      beaconSpacing,
+      hasPumpHouse: p % 2 === 0,
+      pumpSide: p % 4 === 0 ? -1 : 1,
+      phase: setPieceRng() * Math.PI * 2,
+      obstructsWater: false
+    });
+  }
+
+  // ------------------------------------------------------------
+  // B. DUAL-CHANNEL RIVER ISLAND SPLITS & MESA AA/TURRET VANTAGES
+  // ------------------------------------------------------------
+  const islandMetaMap = new Map();
+  for (let i = 0; i < spine.length; i++) {
+    const nd = spine[i];
+    const rowIsls = nd.islands || [];
+    for (let k = 0; k < rowIsls.length; k++) {
+      const isl = rowIsls[k];
+      if (!islandMetaMap.has(isl.id)) {
+        islandMetaMap.set(isl.id, {
+          id: isl.id,
+          sectorIdx: nd.sectorIdx,
+          startY: nd.y,
+          endY: nd.y,
+          prowX: isl.x,
+          sternX: isl.x,
+          peakY: nd.y,
+          peakX: isl.x,
+          peakHalfW: isl.halfW,
+          maxLaneCount: rowIsls.length + 1,
+          rows: []
+        });
+      }
+      const meta = islandMetaMap.get(isl.id);
+      meta.endY = nd.y;
+      meta.sternX = isl.x;
+      if (rowIsls.length + 1 > meta.maxLaneCount) meta.maxLaneCount = rowIsls.length + 1;
+      if (isl.halfW > meta.peakHalfW) {
+        meta.peakHalfW = isl.halfW;
+        meta.peakY = nd.y;
+        meta.peakX = isl.x;
+      }
+      meta.rows.push({ x: isl.x, y: nd.y, halfW: isl.halfW });
+    }
+  }
+
+  const islandSplits = [];
+  const islandFortifications = [];
+  let fortSeq = 0;
+  for (const meta of islandMetaMap.values()) {
+    const rowCount = meta.rows.length;
+    const fortFracs = rowCount >= 28 ? [0.30, 0.55, 0.78] : [0.38, 0.68];
+    const fortIds = [];
+    for (let f = 0; f < fortFracs.length; f++) {
+      const rIdx = clamp(Math.floor(rowCount * fortFracs[f]), 1, Math.max(1, rowCount - 2));
+      const row = meta.rows[rIdx];
+      if (!row || row.halfW < 42) continue;
+      fortSeq++;
+      const fortId = `hormuz_island_aa_${fortSeq}`;
+      fortIds.push(fortId);
+      islandFortifications.push({
+        id: fortId,
+        islandId: meta.id,
+        kind: f % 2 === 0 ? 'aa_turret' : 'radar_vantage',
+        x: row.x,
+        y: row.y,
+        mesaHalfW: row.halfW,
+        sectorIdx: meta.sectorIdx,
+        hp: 160,
+        maxHp: 160,
+        alive: true,
+        plane: 1,
+        r: 34,
+        hitFlash: 0,
+        turretAngle: (setPieceRng() - 0.5) * Math.PI * 2,
+        phase: setPieceRng() * Math.PI * 2
+      });
+    }
+    islandSplits.push({
+      id: meta.id,
+      sectorIdx: meta.sectorIdx,
+      startY: meta.startY,
+      endY: meta.endY,
+      prowX: meta.prowX,
+      sternX: meta.sternX,
+      peakY: meta.peakY,
+      peakX: meta.peakX,
+      peakHalfW: meta.peakHalfW,
+      laneCount: meta.maxLaneCount,
+      breakerRadius: clamp(Math.round(meta.peakHalfW * 0.42), 28, 58),
+      fortificationIds: fortIds
+    });
+  }
+
+  // ------------------------------------------------------------
+  // C. TERRACED ZAGROS CLIFF OVERHANGS (Layered High-Rim Buttresses)
+  // ------------------------------------------------------------
+  const cliffOverhangs = [];
+  const overhangUs = [
+    0.06, 0.125, 0.195,
+    0.275, 0.335, 0.405, 0.465,
+    0.545, 0.598, 0.648, 0.702, 0.748,
+    0.835, 0.915
+  ];
+  for (let o = 0; o < overhangUs.length; o++) {
+    const jitter = (setPieceRng() - 0.5) * 0.01;
+    const targetY = -clamp(overhangUs[o] + jitter, 0.04, 0.95) * (-endY);
+    const idx = clamp(Math.round((startY - targetY) / stepY), 0, spine.length - 1);
+    const nd = spine[idx];
+    const side = o % 2 === 0 ? -1 : 1;
+    const anchorX = side < 0 ? nd.leftX : nd.rightX;
+    const isZagros = nd.sectorIdx >= 3;
+    cliffOverhangs.push({
+      id: `hormuz_overhang_${o + 1}`,
+      side,
+      y: nd.y,
+      u: nd.u,
+      anchorX,
+      protrudePx: Math.round((isZagros ? 74 : 52) + setPieceRng() * (isZagros ? 34 : 24)),
+      lengthY: Math.round((isZagros ? 360 : 270) + setPieceRng() * 110),
+      tiers: isZagros ? 3 : 2,
+      sectorIdx: nd.sectorIdx,
+      seedPhase: setPieceRng() * Math.PI * 2,
+      obstructsWater: false
+    });
+  }
+
+  // ------------------------------------------------------------
+  // D. SEARCHLIGHT & RADAR GANTRIES (Yellow/Cyan Sweeping Cones)
+  // ------------------------------------------------------------
+  const searchlightGantries = [];
+  const gantryUs = [
+    0.095, 0.185,
+    0.295, 0.365, 0.445, 0.505,
+    0.555, 0.605, 0.655, 0.705, 0.745, 0.772,
+    0.815, 0.865, 0.915, 0.955
+  ];
+  for (let g = 0; g < gantryUs.length; g++) {
+    const targetY = -gantryUs[g] * (-endY);
+    const idx = clamp(Math.round((startY - targetY) / stepY), 0, spine.length - 1);
+    const nd = spine[idx];
+    const side = g % 2 === 0 ? -1 : 1;
+    const rimPad = 36;
+    const gx = side < 0 ? (nd.leftX - rimPad) : (nd.rightX + rimPad);
+    const isHighThreat = nd.sectorIdx >= 3;
+    const beamColor = (g % 3 === 0) ? 'cyan' : 'amber';
+    searchlightGantries.push({
+      id: `hormuz_gantry_${g + 1}`,
+      x: gx,
+      y: nd.y,
+      side,
+      sectorIdx: nd.sectorIdx,
+      beamColor,
+      baseAngle: side < 0 ? 0.12 : Math.PI - 0.12,
+      sweepArc: isHighThreat ? 0.72 : 0.56,
+      sweepSpeed: (isHighThreat ? 0.95 : 0.68) + setPieceRng() * 0.32,
+      sweepPhase: setPieceRng() * Math.PI * 2,
+      beamLength: Math.round((isHighThreat ? 490 : 390) + setPieceRng() * 90),
+      beamWidthRad: isHighThreat ? 0.24 : 0.20,
+      hasRadarDish: g % 2 === 1
+    });
+  }
+
+  // ------------------------------------------------------------
+  // E. BREAKOUT BASIN APPROACH & PERIMETER OFFSHORE FLARE TOWERS
+  // ------------------------------------------------------------
+  const flareTowers = [];
+  const approachUs = [0.752, 0.774, 0.794, 0.812];
+  for (let f = 0; f < approachUs.length; f++) {
+    const targetY = -approachUs[f] * (-endY);
+    const idx = clamp(Math.round((startY - targetY) / stepY), 0, spine.length - 1);
+    const nd = spine[idx];
+    const inset = nd.sectorIdx >= 4 ? 195 : 108;
+    for (const side of [-1, 1]) {
+      const fx = side < 0 ? (nd.leftX + inset) : (nd.rightX - inset);
+      flareTowers.push({
+        id: `hormuz_flare_gate_${f + 1}_${side < 0 ? 'w' : 'e'}`,
+        x: fx,
+        y: nd.y,
+        side,
+        sectorIdx: nd.sectorIdx,
+        towerHeight: 54 + (f % 2) * 10,
+        flameColor: f % 2 === 0 ? 'amber' : 'orange',
+        isApproachGate: true,
+        phase: setPieceRng() * Math.PI * 2
+      });
+    }
+  }
+
+  // Ring of glowing offshore flare towers framing the Zone 4 Breakout Basin perimeter
+  // (guaranteed in navigable water AND >= 760px clear of Mega Platform center!)
+  const basinRingCount = 6;
+  for (let b = 0; b < basinRingCount; b++) {
+    const ang = (b / basinRingCount) * Math.PI * 2 + Math.PI / 6;
+    const ringR = 960;
+    const fy = Math.round(breakoutCenterY + Math.sin(ang) * ringR);
+    const idx = clamp(Math.round((startY - fy) / stepY), 0, spine.length - 1);
+    const nd = spine[idx];
+    const desiredX = breakoutMouthCx + Math.cos(ang) * ringR;
+    const safeMinX = nd.leftX + 135;
+    const safeMaxX = nd.rightX - 135;
+    if (safeMaxX <= safeMinX) continue;
+    const fx = clamp(desiredX, safeMinX, safeMaxX);
+    if (Math.hypot(fx - breakoutMouthCx, fy - breakoutCenterY) < 740) continue;
+    flareTowers.push({
+      id: `hormuz_flare_basin_${b + 1}`,
+      x: fx,
+      y: nd.y,
+      side: fx >= breakoutMouthCx ? 1 : -1,
+      sectorIdx: 4,
+      towerHeight: 62,
+      flameColor: b % 2 === 0 ? 'orange' : 'amber',
+      isApproachGate: false,
+      phase: setPieceRng() * Math.PI * 2
+    });
+  }
+
+  // ------------------------------------------------------------
+  // F. SEAMLESS STREAMING SECTOR METADATA (Zones 0..4)
+  // ------------------------------------------------------------
+  const sectors = buildCorridorSectorMetadata({
+    spine,
+    pipelineSpans,
+    islandSplits,
+    cliffOverhangs,
+    searchlightGantries,
+    flareTowers,
+    oilRigs,
+    rimRadars
+  });
+
   return {
     seed,
     theme: 'hormuz',
@@ -571,18 +831,217 @@ export function generateLinearCorridor(seed = DEFAULT_HORMUZ_SEED, options = {})
     breakoutCenterX: breakoutMouthCx,
     breakoutCenterY,
     breakoutRadius,
+    breakoutManeuverRadius: 720,
     angelsRimAllowancePx: 290,
     angelsSoftBufferPx: 140,
     hardDeckStrikeDmgRatio: 0.30, // ~3-4 solid wall strikes = wraps
     hardDeckScrapeCdSec: 0.82,
     spine,
     oilRigs,
-    rimRadars
+    rimRadars,
+    pipelineSpans,
+    islandSplits,
+    islandFortifications,
+    cliffOverhangs,
+    searchlightGantries,
+    flareTowers,
+    sectors
+  };
+}
+
+function buildCorridorSectorMetadata({
+  spine,
+  pipelineSpans = [],
+  islandSplits = [],
+  cliffOverhangs = [],
+  searchlightGantries = [],
+  flareTowers = [],
+  oilRigs = [],
+  rimRadars = []
+}) {
+  const sectors = [];
+  for (let sIdx = 0; sIdx <= 4; sIdx++) {
+    let spineStartIdx = -1;
+    let spineEndIdx = -1;
+    for (let i = 0; i < spine.length; i++) {
+      if (spine[i].sectorIdx === sIdx) {
+        if (spineStartIdx === -1) spineStartIdx = i;
+        spineEndIdx = i;
+      }
+    }
+    const spec = HORMUZ_ZONE_SPECS[sIdx] || HORMUZ_ZONE_SPECS[0];
+    sectors.push({
+      sectorIdx: sIdx,
+      name: spec.name,
+      short: spec.short,
+      startY: spineStartIdx >= 0 ? spine[spineStartIdx].y : 0,
+      endY: spineEndIdx >= 0 ? spine[spineEndIdx].y : 0,
+      spineStartIdx,
+      spineEndIdx,
+      isBreakout: sIdx >= 4,
+      loaded: spineStartIdx >= 0,
+      setPieceCounts: {
+        pipelineSpans: pipelineSpans.filter((p) => p.sectorIdx === sIdx).length,
+        islandSplits: islandSplits.filter((p) => p.sectorIdx === sIdx).length,
+        cliffOverhangs: cliffOverhangs.filter((p) => p.sectorIdx === sIdx).length,
+        searchlightGantries: searchlightGantries.filter((p) => p.sectorIdx === sIdx).length,
+        flareTowers: flareTowers.filter((p) => p.sectorIdx === sIdx).length,
+        oilRigs: oilRigs.filter((p) => p.sectorIdx === sIdx).length,
+        rimRadars: rimRadars.filter((p) => p.sectorIdx === sIdx).length
+      }
+    });
+  }
+  return sectors;
+}
+
+/**
+ * Streams the active spine slice and canyon set-pieces around a camera/player latitude `focusY`.
+ * Keeps high-speed scrolling and Zone 4 Breakout Basin rendering fast and deterministic.
+ */
+export function getCorridorStreamingWindow(
+  corridor,
+  focusY,
+  { lookAheadPx = 4200, lookBehindPx = 2400 } = {}
+) {
+  if (!corridor || !Array.isArray(corridor.spine) || corridor.spine.length === 0) {
+    return {
+      iStart: 0,
+      iEnd: 0,
+      minY: focusY - lookAheadPx,
+      maxY: focusY + lookBehindPx,
+      activeSectors: [],
+      pipelineSpans: [],
+      islandSplits: [],
+      islandFortifications: [],
+      cliffOverhangs: [],
+      searchlightGantries: [],
+      flareTowers: [],
+      oilRigs: [],
+      rimRadars: []
+    };
+  }
+  const minY = focusY - Math.max(200, lookAheadPx);
+  const maxY = focusY + Math.max(200, lookBehindPx);
+  const spine = corridor.spine;
+  const iStart = clamp(Math.floor((corridor.startY - maxY) / Math.max(1, corridor.stepY)) - 1, 0, spine.length - 1);
+  const iEnd = clamp(Math.ceil((corridor.startY - minY) / Math.max(1, corridor.stepY)) + 1, 0, spine.length - 1);
+  const inYBand = (y, pad = 260) => y >= minY - pad && y <= maxY + pad;
+
+  const activeSectorSet = new Set();
+  for (let i = iStart; i <= iEnd; i++) activeSectorSet.add(spine[i].sectorIdx);
+
+  return {
+    iStart,
+    iEnd,
+    minY,
+    maxY,
+    activeSectors: Array.from(activeSectorSet).sort((a, b) => a - b),
+    pipelineSpans: (corridor.pipelineSpans || []).filter((p) => inYBand(p.y, 240)),
+    islandSplits: (corridor.islandSplits || []).filter((s) => s.endY <= maxY + 320 && s.startY >= minY - 320),
+    islandFortifications: (corridor.islandFortifications || []).filter((f) => inYBand(f.y, 200)),
+    cliffOverhangs: (corridor.cliffOverhangs || []).filter((o) => inYBand(o.y, o.lengthY || 360)),
+    searchlightGantries: (corridor.searchlightGantries || []).filter((g) => inYBand(g.y, g.beamLength || 520)),
+    flareTowers: (corridor.flareTowers || []).filter((t) => inYBand(t.y, 280)),
+    oilRigs: (corridor.oilRigs || []).filter((r) => inYBand(r.y, 240)),
+    rimRadars: (corridor.rimRadars || []).filter((r) => inYBand(r.y, 240))
   };
 }
 
 /**
- * Restores all destructible oil rigs and canyon-rim SAM radars to full HP and alive state at mission start.
+ * Seamlessly extends the Zone 4 Breakout Basin northward by `extraNorthPx` while preserving
+ * all earlier spine nodes, clear open-water maneuvering room, and deterministic perimeter props.
+ */
+export function extendCorridorBreakoutBasin(corridor, extraNorthPx = 2400) {
+  if (!corridor || !Array.isArray(corridor.spine) || corridor.spine.length < 2) return corridor;
+  const stepY = Math.max(20, corridor.stepY || 80);
+  const addSteps = Math.max(1, Math.round(Math.max(stepY, extraNorthPx) / stepY));
+  const prevEndIdx = corridor.spine.length - 1;
+  const tail = corridor.spine[prevEndIdx];
+  const extSeed = (((corridor.seed || DEFAULT_HORMUZ_SEED) >>> 0) ^ ((prevEndIdx * 2654435761) >>> 0)) >>> 0;
+  const extRng = mulberry32(extSeed);
+
+  const prevEndY = corridor.endY;
+  const newEndY = prevEndY - addSteps * stepY;
+  const cx = corridor.breakoutCenterX !== undefined ? corridor.breakoutCenterX : tail.cx;
+  const baseHalfW = Math.max(corridor.breakoutRadius || 1360, tail.halfWidth || 1200);
+
+  for (let s = 1; s <= addSteps; s++) {
+    const y = tail.y - s * stepY;
+    const t = s / addSteps;
+    const northTaper = 1 - smoothstep(0.75, 1.0, t) * 0.18;
+    const halfWidth = baseHalfW * northTaper;
+    const i = prevEndIdx + s;
+    const cragL = Math.sin(i * 0.72) * 10 + Math.cos(i * 1.55) * 6;
+    const cragR = Math.cos(i * 0.68) * 10 + Math.sin(i * 1.48) * 6;
+    corridor.spine.push({
+      y,
+      u: clamp(-y / Math.max(1, -newEndY), 0, 1),
+      cx,
+      halfWidth,
+      leftX: cx - halfWidth - cragL,
+      rightX: cx + halfWidth + cragR,
+      sectorIdx: 4,
+      islands: [],
+      islandHalfW: 0,
+      islandX: cx
+    });
+  }
+
+  corridor.endY = newEndY;
+  if (!Array.isArray(corridor.searchlightGantries)) corridor.searchlightGantries = [];
+  if (!Array.isArray(corridor.flareTowers)) corridor.flareTowers = [];
+
+  // Add perimeter searchlight gantries and offshore flare towers in the extended northern sector
+  const midExtIdx = prevEndIdx + Math.max(1, Math.floor(addSteps * 0.5));
+  const midNode = corridor.spine[midExtIdx];
+  if (midNode) {
+    const extTag = corridor.searchlightGantries.length + 1;
+    for (const side of [-1, 1]) {
+      corridor.searchlightGantries.push({
+        id: `hormuz_gantry_ext_${extTag}_${side < 0 ? 'w' : 'e'}`,
+        x: side < 0 ? (midNode.leftX - 36) : (midNode.rightX + 36),
+        y: midNode.y,
+        side,
+        sectorIdx: 4,
+        beamColor: side < 0 ? 'cyan' : 'amber',
+        baseAngle: side < 0 ? 0.12 : Math.PI - 0.12,
+        sweepArc: 0.74,
+        sweepSpeed: 0.92 + extRng() * 0.25,
+        sweepPhase: extRng() * Math.PI * 2,
+        beamLength: 520,
+        beamWidthRad: 0.24,
+        hasRadarDish: side > 0
+      });
+      corridor.flareTowers.push({
+        id: `hormuz_flare_ext_${corridor.flareTowers.length + 1}`,
+        x: side < 0 ? (midNode.leftX + 185) : (midNode.rightX - 185),
+        y: midNode.y,
+        side,
+        sectorIdx: 4,
+        towerHeight: 62,
+        flameColor: side < 0 ? 'amber' : 'orange',
+        isApproachGate: false,
+        phase: extRng() * Math.PI * 2
+      });
+    }
+  }
+
+  corridor.sectors = buildCorridorSectorMetadata({
+    spine: corridor.spine,
+    pipelineSpans: corridor.pipelineSpans,
+    islandSplits: corridor.islandSplits,
+    cliffOverhangs: corridor.cliffOverhangs,
+    searchlightGantries: corridor.searchlightGantries,
+    flareTowers: corridor.flareTowers,
+    oilRigs: corridor.oilRigs,
+    rimRadars: corridor.rimRadars
+  });
+
+  return corridor;
+}
+
+/**
+ * Restores all destructible oil rigs, canyon-rim SAM radars, and island AA turrets to full HP and alive state at mission start.
  */
 export function resetCorridorProps(corridor) {
   if (!corridor) return corridor;
@@ -610,6 +1069,19 @@ export function resetCorridorProps(corridor) {
       rad.r = Number.isFinite(rad.r) && rad.r > 0 ? rad.r : 44;
       rad.hitFlash = 0;
       rad.lockTimer = 0;
+    }
+  }
+  if (Array.isArray(corridor.islandFortifications)) {
+    for (let i = 0; i < corridor.islandFortifications.length; i++) {
+      const fort = corridor.islandFortifications[i];
+      if (!fort) continue;
+      const maxHp = Number.isFinite(fort.maxHp) && fort.maxHp > 0 ? fort.maxHp : 160;
+      fort.maxHp = maxHp;
+      fort.hp = maxHp;
+      fort.alive = true;
+      fort.plane = 1;
+      fort.r = Number.isFinite(fort.r) && fort.r > 0 ? fort.r : 34;
+      fort.hitFlash = 0;
     }
   }
   return corridor;

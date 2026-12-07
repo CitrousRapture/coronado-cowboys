@@ -25,6 +25,7 @@ import { getAliveVlastitelSubsystems } from './vlastitelBossSystem.js';
 import { getAliveZubrSubsystems } from './zubrBossSystem.js';
 import { getAliveEkranoplanSubsystems } from './ekranoplanBossSystem.js';
 import { getAliveZone4Subsystems } from './zone4BossSystem.js';
+import { createHormuzPlatformWreck } from './hormuzBossSystem.js';
 
 function getRelicOptCfg(relicId, optKey) {
   const rel = BOSS_RELICS[relicId];
@@ -433,6 +434,13 @@ export function createDamageAndLootSystem(deps) {
         queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Zone 3 cleared! One last sector, push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
       } else if (!e.isSurface && e.bossStageLvl === 3) {
         queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Buran-X neutralized. Drop to Hard Deck and sink Zone 3's battlecruiser to open Black-Ops airspace."`, 'ZONE 3 OBJECTIVE: SINK HARD DECK BOSS');
+      }
+      if (e.hormuzKind === 'hormuz_leviathan' && Array.isArray(state.worldLandmarks)) {
+        if (!state.worldLandmarks.some((lm) => lm.kind === 'hormuz_platform_wreck')) {
+          state.worldLandmarks.push(createHormuzPlatformWreck(e));
+        }
+        spawnExplosion(e.x - 110, e.y - 70, 0, '#fb923c', 26, true);
+        spawnExplosion(e.x + 115, e.y + 65, 0, '#38bdf8', 26, true);
       }
       // Check if ALL theater bosses are now cleared (4 solo bosses on Hormuz, 8 paired bosses on L1/other)!
       const clearedCount = _soloBoss

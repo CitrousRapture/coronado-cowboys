@@ -310,7 +310,8 @@ import {
   initHormuzBossState,
   findHormuzSubsystemAt,
   resolveHormuzBossHit,
-  stepHormuzBossBehavior
+  stepHormuzBossBehavior,
+  getHormuzBossHudState
 } from "../engine/hormuzBossSystem.js";
 import { drawHormuzBossVisuals, drawHormuzOrdnance } from "../vfx/hormuzBossRenderer.js";
 import {
@@ -382,12 +383,20 @@ import { createWorldRenderer } from "../vfx/worldRenderer.js";
 import { createNinjaMiniGame } from "../story/miniGameNinja.js";
 import { createVolleyballMiniGame } from "../story/miniGameVolleyball.js";
 import { createOClubMiniGame } from "../story/miniGameOClub.js";
+import {
+  collectTrailSegmentHits,
+  createAfterburnerTrailState,
+  hasActiveTrailSegments,
+  resetAfterburnerTrails,
+  stepAfterburnerTrails
+} from "../vfx/AfterburnerTrailSystem.js";
 
 export function startCoronadoGame(pixiVfx, services = {}) {
   const saveService = services.saveService || createSaveService();
   const platformBridge = services.platformBridge || createPlatformBridge();
   let runtimeSettings = saveService.loadSettings();
   const hasPixi = () => Boolean(pixiVfx && pixiVfx.ready);
+  const _napalmFallbackTrail = createAfterburnerTrailState();
   let _lastRenderDt = 1 / 60;
 
       // ============================================================
@@ -728,7 +737,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           timers: {
             decoy: 4.5, orbital: 3.0, overPulse: 0.4, sonar: 2.5, droneShot: 0.9,
             ciws: 0.25, nukeTick: 0.2, flak: 1.2, empChaff: 2.5, gravWell: 3.5,
-            repulsor: 2.0, astralNova: 4.0, omegaCd: 2.5, napalmDrop: 0.1,
+            repulsor: 2.0, astralNova: 4.0, omegaCd: 2.5, napalmDrop: 0.1, napalmTrailTick: 0.08,
             abMissileCd: 0, machBoomCd: 0, echoShot: 0.45, mirrorTick: 0.15
           },
           decoys: [], firePools: [], wells: [], chaff: [], arcs: [], beams: [],
@@ -4996,11 +5005,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
         }
 
-        // 🔥 PROGRESSIVE BATTLE DAMAGE SMOKE & ENGINE SPARKS (Player F-14 only)
+        // 🔥 PROGRESSIVE BATTLE DAMAGE SMOKE & ENGINE SPARKS (moderate wisps here; heavy > 0.62 uses calibrated starboard smoke ribbon)
         const dmgRatio = Math.max(0, Math.min(1, 1 - p.hp / Math.max(1, p.maxHp)));
-        if (dmgRatio > 0.32 && !p.superActive) {
-          const smokeChance = dmgRatio > 0.65 ? 0.85 : 0.38;
-          if (Math.random() < smokeChance) {
+        p.damageRatio = dmgRatio;
+        if (dmgRatio > 0.32 && dmgRatio <= 0.62 && !p.superActive) {
+          if (Math.random() < 0.38) {
             const perp = p.heading + Math.PI / 2;
             const ex = p.x - Math.cos(p.heading) * 18 + Math.cos(perp) * 7;
             const ey = p.y - Math.sin(p.heading) * 18 + Math.sin(perp) * 7;
@@ -5009,18 +5018,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               vx: -Math.cos(p.heading) * 45 + (Math.random() - 0.5) * 24,
               vy: -Math.sin(p.heading) * 45 + (Math.random() - 0.5) * 24,
               life: 0.48, maxLife: 0.48,
-              size: dmgRatio > 0.65 ? (5 + Math.random() * 4) : (3 + Math.random() * 2.5),
-              color: dmgRatio > 0.65 ? 'rgba(51, 65, 85, 0.85)' : 'rgba(148, 163, 184, 0.62)'
+              size: 3 + Math.random() * 2.5,
+              color: 'rgba(148, 163, 184, 0.62)'
             });
-            if (dmgRatio > 0.65 && Math.random() < 0.45) {
-              pushParticle({
-                x: ex, y: ey, plane: p.plane,
-                vx: -Math.cos(p.heading) * 70 + (Math.random() - 0.5) * 35,
-                vy: -Math.sin(p.heading) * 70 + (Math.random() - 0.5) * 35,
-                life: 0.24, maxLife: 0.24, size: 2.8 + Math.random() * 2,
-                color: Math.random() < 0.5 ? '#f97316' : '#fde047'
-              });
-            }
           }
         }
 
@@ -6212,6 +6212,27 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   spawnRing(e.x, e.y, '#f97316', 24, 240, 0);
                   showBanner(hCfg.enrageBanner, 'border-rose-400 text-amber-200');
                 },
+                onPhaseChange: (_b, phase, hCfg) => {
+                  if (phase === 3) {
+                    AudioFX.explode(true);
+                    state.screenShake = Math.max(state.screenShake || 0, 22);
+                    spawnRing(e.x, e.y, '#38bdf8', 26, 360, 0);
+                    showBanner(hCfg.phase3Banner, 'border-cyan-300 text-amber-200');
+                  }
+                },
+                onShockwave: (sw) => {
+                  if (hasPixi() && typeof pixiVfx.triggerShockwave === 'function') {
+                    pixiVfx.triggerShockwave({
+                      worldX: sw.x,
+                      worldY: sw.y,
+                      strength: sw.strength,
+                      maxRadius: sw.maxRadius,
+                      speed: sw.speed
+                    });
+                  }
+                  spawnRing(sw.x, sw.y, '#38bdf8', 22, 420, 0);
+                  state.screenShake = Math.max(state.screenShake || 0, 20);
+                },
                 onHazardDamage: (hz) => {
                   damagePlayer(hz.hazardDmg);
                   AudioFX.explode(false);
@@ -7058,8 +7079,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                   spawnRing(e.x, e.y, '#f97316', 24, 240, 0);
                   showBanner(e.hzSys.cfg.enrageBanner, 'border-rose-400 text-amber-200');
                 }
+                if (hzRes.triggeredPhase3) {
+                  AudioFX.explode(true);
+                  state.screenShake = Math.max(state.screenShake || 0, 22);
+                  spawnRing(e.x, e.y, '#38bdf8', 26, 360, 0);
+                  showBanner(e.hzSys.cfg.phase3Banner, 'border-cyan-300 text-amber-200');
+                }
+                if (hzRes.shockwave && hasPixi() && typeof pixiVfx.triggerShockwave === 'function') {
+                  pixiVfx.triggerShockwave({
+                    worldX: hzRes.shockwave.x,
+                    worldY: hzRes.shockwave.y,
+                    strength: hzRes.shockwave.strength,
+                    maxRadius: hzRes.shockwave.maxRadius,
+                    speed: hzRes.shockwave.speed
+                  });
+                }
                 if (e.hp <= 0) {
-                  damageEnemy(e, 1, false, _hitKind);
+                  e.hp = 1;
+                  damageEnemy(e, 2, false, _hitKind);
                 }
               } else if (e.isMultiPartBear) {
                 const bearHitR = b.r + (det ? det.blastR * 0.55 : 18);
@@ -7341,6 +7378,68 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
 
         updateRelicPowers(dt);
+
+        // Active Napalm Wake burning trail combat damage (persists while fire ribbon hangs after cutting throttle)
+        if (hasRelicOpt('napalm_wake') && state.relicFx) {
+          if (!hasPixi()) {
+            const _napSc = computePlayerAltitudeScale(p.visualPlane, altCam.camAlt, p.superActive, altCam.deckWeight);
+            stepAfterburnerTrails(_napalmFallbackTrail, {
+              dt,
+              player: p,
+              aircraftCfg: _ac,
+              playerScale: _napSc,
+              bankScaleX: 1 - Math.abs(p.bank || 0) * 0.14,
+              wind: state.wind || null,
+              hasNapalmWake: true,
+              active: state.mode === 'playing'
+            });
+          } else if (hasActiveTrailSegments(_napalmFallbackTrail)) {
+            resetAfterburnerTrails(_napalmFallbackTrail);
+          }
+          const _ntm = state.relicFx.timers;
+          _ntm.napalmTrailTick = (_ntm.napalmTrailTick ?? 0) - dt;
+          if (_ntm.napalmTrailTick <= 0) {
+            _ntm.napalmTrailTick = 0.14;
+            const _napOpts = {
+              playerPlane: p.plane,
+              superActive: Boolean(p.superActive),
+              hitRadius: 30,
+              maxAgeRatio: 0.88
+            };
+            const _napHits = (hasPixi() && typeof pixiVfx.queryNapalmTrailHits === 'function')
+              ? pixiVfx.queryNapalmTrailHits(state.enemies, _napOpts)
+              : collectTrailSegmentHits(_napalmFallbackTrail, state.enemies, _napOpts);
+            for (let hi = 0; hi < _napHits.length; hi++) {
+              const hit = _napHits[hi];
+              const en = hit.enemy;
+              if (!en || en.hp <= 0) continue;
+              const burnDmg = Math.max(14, Math.round((20 + Math.min(14, p.level || 1)) * (1.10 - hit.ageRatio * 0.30)));
+              damageEnemy(en, burnDmg, true, 'relic');
+              for (let si = 0; si < 2; si++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 52 + Math.random() * 88;
+                pushParticle({
+                  kind: hasPixi() ? 'spark' : undefined,
+                  x: (en.x + hit.x) * 0.5 + (Math.random() - 0.5) * 10,
+                  y: (en.y + hit.y) * 0.5 + (Math.random() - 0.5) * 10,
+                  plane: en.plane,
+                  vx: Math.cos(ang) * spd,
+                  vy: Math.sin(ang) * spd,
+                  life: 0.22 + Math.random() * 0.12,
+                  maxLife: 0.34,
+                  size: 2.6 + Math.random() * 1.8,
+                  color: si === 0 ? '#fb923c' : '#fde047'
+                });
+              }
+              if (!en._napalmTrailCueAt || (state.time - en._napalmTrailCueAt) >= 0.68) {
+                en._napalmTrailCueAt = state.time;
+                addFloatingText(en.x, en.y - 18, `🔥 -${burnDmg}`, '#fb923c', 10);
+              }
+            }
+          }
+        } else if (hasActiveTrailSegments(_napalmFallbackTrail)) {
+          resetAfterburnerTrails(_napalmFallbackTrail);
+        }
 
         // Update Hitscan Tracers & FX
         for (let i = state.tracers.length - 1; i >= 0; i--) {
@@ -7796,13 +7895,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
             }
           } else if (activeBoss.isHormuzBoss && activeBoss.hzSys) {
-            const hzSys = activeBoss.hzSys;
-            const totalS = hzSys.subsystems.length;
-            const aliveS = hzSys.subsystems.filter((s) => s.alive).length;
-            const hzLabel = hzSys.enraged
-              ? `☢ ${hzSys.cfg.shortName} • ${hzSys.cfg.enrageTitle}!`
-              : `⚠ ${hzSys.cfg.shortName} • SYSTEMS: ${aliveS}/${totalS}`;
-            setHudText(bossNameLabel, hzLabel);
+            const hzHud = getHormuzBossHudState(activeBoss);
+            setHudText(bossNameLabel, hzHud ? hzHud.label : activeBoss.bossCfg.shortName);
             setHudWidth(bossHpFill, Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100).toFixed(1) + '%');
           } else {
             const _bp = activeBoss.bossPhase || 1;
@@ -9593,6 +9687,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         triggerShockwave: (opts = {}) => (pixiVfx && typeof pixiVfx.triggerShockwave === 'function' ? pixiVfx.triggerShockwave(opts) : false),
         triggerSplashFlare: (opts = {}) => (pixiVfx && typeof pixiVfx.triggerSplashFlare === 'function' ? pixiVfx.triggerSplashFlare(opts) : 0),
         triggerDamageFlash: (intensity = 0.85) => (pixiVfx && typeof pixiVfx.triggerDamageFlash === 'function' ? pixiVfx.triggerDamageFlash(intensity) : 0),
+        getAfterburnerTrailState: () => (hasPixi() && typeof pixiVfx.getAfterburnerTrailState === 'function' ? pixiVfx.getAfterburnerTrailState() : _napalmFallbackTrail),
+        queryNapalmTrailHits: (enemies = state && state.enemies, opts = {}) => (hasPixi() && typeof pixiVfx.queryNapalmTrailHits === 'function' ? pixiVfx.queryNapalmTrailHits(enemies, opts) : collectTrailSegmentHits(_napalmFallbackTrail, enemies, opts)),
         getSessionUnlocks: () => ({ ...sessionUnlocks }),
         applyDamageToBearAt: (bear, dmg, hx, hy, hr, hk, tur) => applyDamageToBearAt(bear, dmg, hx, hy, hr, hk, tur),
         applyDamageToSokolAt: (sokol, dmg, hx, hy, hr, hk, tur) => applyDamageToSokolAt(sokol, dmg, hx, hy, hr, hk, tur),

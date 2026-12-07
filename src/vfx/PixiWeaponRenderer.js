@@ -29,7 +29,10 @@ import {
 import {
   AFTERBURNER_TRAIL_FRAG,
   AFTERBURNER_TRAIL_VERT,
+  DAMAGE_SMOKE_CONFIG,
   TRAIL_LIMITS,
+  collectTrailSegmentHits,
+  computeStarboardDamageNozzleWorld,
   computeWorldNozzlePositions,
   createAfterburnerTrailState,
   resetAfterburnerTrails,
@@ -461,6 +464,20 @@ export class PixiWeaponRenderer {
   }
 
   /**
+   * Returns the live world-space hanging afterburner/prop-wash ribbon state.
+   */
+  getAfterburnerTrailState() {
+    return this.abTrailState;
+  }
+
+  /**
+   * Queries alive enemies intersecting active hanging Napalm Wake trail segments.
+   */
+  queryNapalmTrailHits(enemies, opts = {}) {
+    return collectTrailSegmentHits(this.abTrailState, enemies, opts);
+  }
+
+  /**
    * Queues a transient GPU burst (explosion bloom, flak petals, muzzle flash, chaff glints, orbital slam).
    */
   spawnBurst(opts) {
@@ -814,6 +831,13 @@ export class PixiWeaponRenderer {
     const perpX = -sin;
     const perpY = cos;
 
+    const damageRatio = Number.isFinite(frame && frame.damageRatio)
+      ? Math.max(0, Math.min(1, frame.damageRatio))
+      : (Number.isFinite(p && p.damageRatio)
+        ? Math.max(0, Math.min(1, p.damageRatio))
+        : ((p && p.maxHp > 0 && Number.isFinite(p.hp)) ? Math.max(0, Math.min(1, 1 - p.hp / p.maxHp)) : 0));
+    const heavyStarboardDamage = Boolean(!isSuper && damageRatio > DAMAGE_SMOKE_CONFIG.threshold);
+
     // Step and render world-space hanging GPU ribbon trails (Mach plasma / helical prop-wash / subsonic / gravitic)
     this._syncHangingTrailMesh(p, acCfg, sc, bankScaleX, dt, time, frame);
 
@@ -849,6 +873,7 @@ export class PixiWeaponRenderer {
     }
 
     const flicker = 0.88 + Math.sin(time * 48) * 0.12;
+    const sputterWave = 0.5 + 0.5 * Math.sin(time * 31.0 + Math.sin(time * 13.0) * 2.2);
 
     if (kind === 'gravitic') {
       // Element-115 glowing anti-gravity ring under the S-4 saucer
@@ -886,7 +911,10 @@ export class PixiWeaponRenderer {
       // Non-afterburning turbojets & high-bypass turbofans (A-6E, EA-6B, S-3B):
       // Compact warm aft nozzle flare strictly behind the calibrated exhaust port.
       for (const noz of nozInfo.nozzles) {
-        const plumeLen = (isBurner ? 26 : 12) * sc * flicker;
+        const stbdSputter = heavyStarboardDamage && noz.sx > 0;
+        if (stbdSputter && sputterWave < 0.28) continue;
+        const dmgScale = stbdSputter ? (0.58 + sputterWave * 0.25) : 1.0;
+        const plumeLen = (isBurner ? 26 : 12) * sc * flicker * dmgScale;
         const plumeW = (isBurner ? 0.42 : 0.24) * sc;
         const px = noz.x - cos * (plumeLen * 0.62);
         const py = noz.y - sin * (plumeLen * 0.62);
@@ -897,12 +925,12 @@ export class PixiWeaponRenderer {
         spr.rotation = p.heading;
         spr.scale.set(plumeLen / 96, plumeW);
         spr.tint = outerCol;
-        spr.alpha = isBurner ? 0.46 : 0.20;
+        spr.alpha = (isBurner ? 0.46 : 0.20) * dmgScale;
 
         if (isBurner) {
           const lipX = noz.x - cos * (7 * sc);
           const lipY = noz.y - sin * (7 * sc);
-          this._placeGlow(lipX, lipY, 16 * sc * flicker, outerCol, 0.32);
+          this._placeGlow(lipX, lipY, 16 * sc * flicker, outerCol, 0.32 * dmgScale);
         }
       }
       if (isSuper) {
@@ -917,7 +945,10 @@ export class PixiWeaponRenderer {
       const singleEngine = nozInfo.nozzles.length === 1;
       const wScale = singleEngine ? 1.18 : 0.92;
       for (const noz of nozInfo.nozzles) {
-        const plumeLen = (isBurner ? 76 : 26) * sc * flicker;
+        const stbdSputter = heavyStarboardDamage && noz.sx > 0;
+        if (stbdSputter && sputterWave < 0.26) continue;
+        const dmgScale = stbdSputter ? (0.60 + sputterWave * 0.28) : 1.0;
+        const plumeLen = (isBurner ? 76 : 26) * sc * flicker * dmgScale;
         const plumeW = (isBurner ? 0.96 : 0.42) * sc * wScale;
         // Center shifted 54% aft so the base never intrudes into the fuselage sprite
         const px = noz.x - cos * (plumeLen * 0.54);
@@ -929,7 +960,7 @@ export class PixiWeaponRenderer {
         spr.rotation = p.heading;
         spr.scale.set(plumeLen / 96, plumeW);
         spr.tint = outerCol;
-        spr.alpha = isBurner ? 0.90 : 0.42;
+        spr.alpha = (isBurner ? 0.90 : 0.42) * dmgScale;
 
         if (isBurner) {
           const coreSpr = this._acquireBloom(this.textures.plume);
@@ -938,12 +969,12 @@ export class PixiWeaponRenderer {
           coreSpr.rotation = p.heading;
           coreSpr.scale.set((plumeLen * 0.58) / 96, plumeW * 0.52);
           coreSpr.tint = innerCol;
-          coreSpr.alpha = 0.96;
+          coreSpr.alpha = 0.96 * dmgScale;
 
           // Tight aft nozzle lip bloom (shifted 6px aft so tail stays razor-sharp)
           const lipX = noz.x - cos * (6 * sc);
           const lipY = noz.y - sin * (6 * sc);
-          this._placeGlow(lipX, lipY, 26 * sc * flicker, outerCol, 0.56);
+          this._placeGlow(lipX, lipY, 26 * sc * flicker, outerCol, 0.56 * dmgScale);
         }
       }
 
@@ -991,6 +1022,29 @@ export class PixiWeaponRenderer {
           this._placeGlow(p.x, p.y, 138 * sc, outerCol, 0.38);
           this._placeGlow(noseX, noseY, 56 * sc, 0xffffff, 0.58, this.textures.star, p.heading);
         }
+      }
+    }
+
+    // Battle-damaged starboard nozzle sputtering amber-orange spark streaks (strictly aft of calibrated tailpipe)
+    if (heavyStarboardDamage) {
+      const sev = Math.min(1, (damageRatio - DAMAGE_SMOKE_CONFIG.threshold) / (1 - DAMAGE_SMOKE_CONFIG.threshold));
+      const dmgNoz = computeStarboardDamageNozzleWorld(p, acCfg, sc, bankScaleX, p.wingSweep || 0, 5.5);
+      const emberPulse = Math.max(0, Math.sin(time * 27.0 + Math.sin(time * 9.5) * 3.1));
+      if (emberPulse > 0.32) {
+        this._placeGlow(dmgNoz.x, dmgNoz.y, (13 + sev * 7) * sc * emberPulse, 0xf97316, (0.28 + sev * 0.24) * emberPulse);
+      }
+      // Intermittent hot orange-gold spark needles shooting aft behind the smoking starboard engine
+      for (let si = 0; si < 2; si++) {
+        const ph = (time * (4.6 + si * 2.1) + si * 0.47) % 1;
+        if (ph > 0.46) continue;
+        const t = ph / 0.46;
+        const backD = (6 + t * (28 + sev * 18)) * sc;
+        const latOff = Math.sin(time * 19.0 + si * 5.2) * (2.0 + t * 5.5) * sc;
+        const sx = dmgNoz.x - cos * backD + perpX * latOff;
+        const sy = dmgNoz.y - sin * backD + perpY * latOff;
+        const svx = -cos * 145 + perpX * latOff * 3.2;
+        const svy = -sin * 145 + perpY * latOff * 3.2;
+        this._placeSpark(sx, sy, svx, svy, (1.8 + sev * 0.9) * sc, si === 0 ? 0xf97316 : 0xfde047, (1 - t) * (0.62 + sev * 0.30));
       }
     }
   }

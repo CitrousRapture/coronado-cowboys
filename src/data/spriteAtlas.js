@@ -58,6 +58,7 @@ export const SPRITE_URLS = {
   hormuzSahand: "assets/sprite_hormuz_sahand.png",
   hormuzSilkworm: "assets/sprite_hormuz_silkworm.png",
   hormuzLeviathan: "assets/sprite_hormuz_leviathan.png",
+  hormuzLeviathanWreck: "assets/sprite_hormuz_leviathan_wreck.png",
   foxbat: "assets/sprite_foxbat.png",
   buran: "assets/sprite_buran.png",
   kosmos: "assets/sprite_kosmos.png",

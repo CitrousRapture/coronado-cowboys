@@ -97,7 +97,7 @@ import {
   getCorridorThreatInfo,
   isCorridorWaterAt
 } from '../engine/corridorMapGen.js';
-import { drawCorridorWorld } from './corridorMapRenderer.js';
+import { drawCorridorWorld, drawCorridorOverheadSpans } from './corridorMapRenderer.js';
 import {
   drawOceanSwellsAndCaustics,
   drawPacificCloudShadows,
@@ -115,8 +115,22 @@ import {
   drawCockpitEdgeHud
 } from './cockpitFlavorVfx.js';
 import { resolveTheaterGradeMode } from './PixiPostShaders.js';
-import { resolveAircraftNozzles } from './AfterburnerTrailSystem.js';
-import { drawHormuzBossVisuals, drawHormuzOrdnance } from './hormuzBossRenderer.js';
+import {
+  createAfterburnerTrailState,
+  createDamageSmokeState,
+  drawDamageSmokeRibbon2D,
+  drawHangingTrail2D,
+  resetAfterburnerTrails,
+  resetDamageSmokeState,
+  resolveAircraftNozzles,
+  stepAfterburnerTrails,
+  stepDamageSmokeRibbon
+} from './AfterburnerTrailSystem.js';
+import {
+  drawHormuzBossVisuals,
+  drawHormuzOrdnance,
+  drawHormuzPlatformWreckLandmark
+} from './hormuzBossRenderer.js';
 import { computeHormuzActiveBossHoldY } from '../engine/hormuzCombatSystem.js';
 import { BOSS_RELICS } from '../data/bosses.js';
 import { AIRCRAFT } from '../data/aircraft.js';
@@ -177,12 +191,26 @@ export function createWorldRenderer(deps) {
 
   const wingtipVortices = createWingtipVortexBuffer(24);
   const shellCasings = createShellCasingPool(40);
+  const damageSmokeState = createDamageSmokeState();
+  const fallbackTrailState = createAfterburnerTrailState();
   let _flavorPrevHeading = null;
   let _flavorTurnRate = 0;
   let _flavorGLoad = { displayG: 1.0, norm: 0 };
   let _flavorFrameDt = 0.016;
   let _flavorFrameId = 0;
   let _flavorShellsSteppedId = -1;
+  let _damageSmokeSteppedId = -1;
+  let _fallbackTrailSteppedId = -1;
+
+  function computePlayerBankScaleX(p) {
+    if (!p) return 1;
+    let rollScaleX = 1;
+    if (p.rollTimer > 0) {
+      rollScaleX = Math.cos((p.rollTimer / 0.36) * Math.PI * 2);
+      if (Math.abs(rollScaleX) < 0.25) rollScaleX = 0.25 * Math.sign(rollScaleX || 1);
+    }
+    return computeBankTransform25D(p.superActive ? 0 : (Number(p.bank) || 0)).scaleX * rollScaleX;
+  }
 
   function emitShellCasing(opts) {
     const q = typeof getActiveQualityPreset === 'function' ? getActiveQualityPreset() : null;
@@ -193,6 +221,8 @@ export function createWorldRenderer(deps) {
   function resetFlavorVfx() {
     clearWingtipVortexBuffer(wingtipVortices);
     shellCasings.items.length = 0;
+    resetDamageSmokeState(damageSmokeState);
+    resetAfterburnerTrails(fallbackTrailState);
     _flavorPrevHeading = null;
     _flavorTurnRate = 0;
     _flavorGLoad = { displayG: 1.0, norm: 0 };
@@ -1071,7 +1101,8 @@ export function createWorldRenderer(deps) {
           playerY: p.y,
           activeHoldY: computeHormuzActiveBossHoldY(cor, state.enemies),
           oilRigImg: SPRITES.hormuzOilRig,
-          radarImg: SPRITES.hormuzRadar
+          radarImg: SPRITES.hormuzRadar,
+          deferOverhead: true
         });
       } else {
         drawHormuzWorld(ctx, state.camX, state.camY, W, H, hormuzLandPat, state.time, isNightH);
@@ -2273,6 +2304,48 @@ export function createWorldRenderer(deps) {
       }
     }
     const _curAcDraw = getSelectedAircraftCfg();
+    if (state.mode === 'playing') {
+      const _drawBankScaleX = computePlayerBankScaleX(p);
+      if (!hasPixi()) {
+        if (_fallbackTrailSteppedId !== _flavorFrameId) {
+          _fallbackTrailSteppedId = _flavorFrameId;
+          stepAfterburnerTrails(fallbackTrailState, {
+            dt: _flavorFrameDt,
+            player: p,
+            aircraftCfg: _curAcDraw,
+            playerScale: sc,
+            bankScaleX: _drawBankScaleX,
+            gNorm: _flavorGLoad.norm,
+            wind: state.wind || null,
+            hasNapalmWake: Boolean(state.relicOptSet && state.relicOptSet.napalm_wake),
+            active: true
+          });
+        }
+        drawHangingTrail2D(ctx, fallbackTrailState, fallbackTrailState.activeProfile, {
+          time: state.time,
+          alphaScale: 1.0
+        });
+      } else if (fallbackTrailState.ribbons.some((r) => r.count > 0)) {
+        resetAfterburnerTrails(fallbackTrailState);
+      }
+      if (_damageSmokeSteppedId !== _flavorFrameId) {
+        _damageSmokeSteppedId = _flavorFrameId;
+        stepDamageSmokeRibbon(damageSmokeState, {
+          dt: _flavorFrameDt,
+          player: p,
+          aircraftCfg: _curAcDraw,
+          damageRatio: pDmgRatio,
+          playerScale: sc,
+          bankScaleX: _drawBankScaleX,
+          wind: state.wind || null,
+          active: true
+        });
+      }
+      drawDamageSmokeRibbon2D(ctx, damageSmokeState, {
+        isNightOps: Boolean(state.isNightOps),
+        alphaScale: 1.0
+      });
+    }
     drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, _curAcDraw);
     if (state.mode === 'playing' && (_curAcDraw.exhaustKind !== 'propwash' || p.superActive)) {
       drawMachVaporCone(ctx, {
@@ -2806,6 +2879,8 @@ export function createWorldRenderer(deps) {
     }
     let { W, H, viewW, viewH, camZoom, baseCamZoom, DPR } = getViewport();
     if (!state || state.mode !== 'playing') {
+      resetDamageSmokeState(damageSmokeState);
+      resetAfterburnerTrails(fallbackTrailState);
       if (canvas.classList.contains('manual-aim-cursor')) {
         canvas.classList.remove('manual-aim-cursor');
       }
@@ -3001,11 +3076,27 @@ export function createWorldRenderer(deps) {
           ctx.globalAlpha = lmAlpha;
           drawZone4WreckLandmark(ctx, lm, SPRITES, state.time);
           ctx.restore();
+        } else if (lm.kind === 'hormuz_platform_wreck') {
+          ctx.save();
+          ctx.globalAlpha = lmAlpha;
+          drawHormuzPlatformWreckLandmark(ctx, lm, SPRITES, state.time, !!(state && state.isNightOps && !p.superActive));
+          ctx.restore();
         }
       }
     }
     // PLANE 1: HARD DECK
     renderCombatPlaneWorld(0);
+
+    // Overhead Hormuz canyon oil-pipeline trusses layered above Hard Deck (plane 0) and below Angels 20 (plane 1)
+    if (getCurrentMap().theme === 'hormuz') {
+      const _ovCor = getActiveCorridor();
+      if (_ovCor) {
+        drawCorridorOverheadSpans(ctx, _ovCor, state.camX, state.camY, W, H, state.time, {
+          isNight: !!(state && state.isNightOps && !p.superActive),
+          playerPlane: p.plane
+        });
+      }
+    }
 
     // Parallax Volumetric Cloud Deck separating Hard Deck (500 FT) & Angels 20 (20,000 FT)!
     // Visual Altitude Cue:
@@ -3466,14 +3557,10 @@ export function createWorldRenderer(deps) {
       const _curPlayerSc = p
         ? computePlayerAltitudeScale(p.visualPlane, altCam.camAlt, p.superActive, altCam.deckWeight)
         : 1;
-      let _curRollScaleX = 1;
-      if (p && p.rollTimer > 0) {
-        _curRollScaleX = Math.cos((p.rollTimer / 0.36) * Math.PI * 2);
-        if (Math.abs(_curRollScaleX) < 0.25) _curRollScaleX = 0.25 * Math.sign(_curRollScaleX || 1);
-      }
-      const _curBankScaleX = p
-        ? computeBankTransform25D(p.superActive ? 0 : (Number(p.bank) || 0)).scaleX * _curRollScaleX
-        : 1;
+      const _curBankScaleX = computePlayerBankScaleX(p);
+      const _curDmgRatio = p
+        ? Math.max(0, Math.min(1, 1 - p.hp / Math.max(1, p.maxHp)))
+        : 0;
       const _nozInfo = resolveAircraftNozzles(_curAcCfg, p ? (p.wingSweep || 0) : 0);
       const _isPropwash = _nozInfo.exhaustKind === 'propwash';
 
@@ -3510,6 +3597,7 @@ export function createWorldRenderer(deps) {
         aircraftCfg: _curAcCfg,
         playerScale: _curPlayerSc,
         bankScaleX: _curBankScaleX,
+        damageRatio: _curDmgRatio,
         gForce: _flavorGLoad.norm,
         wind: state.wind || null,
         hasNapalmWake: Boolean(state.relicOptSet && state.relicOptSet.napalm_wake),

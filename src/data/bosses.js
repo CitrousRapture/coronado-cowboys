@@ -812,21 +812,22 @@ export const STAGE_BOSSES_HORMUZ = {
   },
   4: {
     key: 'hormuz_leviathan',
-    name: 'ISLAND ZERO • NUCLEAR SEA-BASE LEVIATHAN',
+    name: 'ISLAND ZERO • MEGA OIL PLATFORM FORTRESS',
     shortName: 'ISLAND ZERO',
     sprite: 'hormuzLeviathan',
+    wreckSprite: 'hormuzLeviathanWreck',
     killsNeeded: 26,
-    hp: 6800,
+    hp: 7600,
     speed: 140,
-    r: 230,
-    score: 11000,
-    xp: 820,
-    crDrop: 1200,
-    fireRate: 1.10,
+    r: 240,
+    score: 12500,
+    xp: 900,
+    crDrop: 1350,
+    fireRate: 1.05,
     color: '#f43f5e',
     relicId: 'kosmos_reactor',
     bossMusic: 'boss_air4',
-    banner: '☢ FINAL BOSS: ISLAND ZERO SEA-FORTRESS IN THE BREAKOUT BASIN! 360° ALL-OUT ASSAULT! ☢'
+    banner: '☢ FINAL BOSS: ISLAND ZERO MEGA OIL PLATFORM FORTRESS! KNOCK OUT ALL 4 CORNER TURRETS! ☢'
   }
 };
 

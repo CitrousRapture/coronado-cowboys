@@ -90,6 +90,20 @@ export function stepHormuzAltitudeTactics(
       }
     }
   }
+  if (Array.isArray(corridor.islandFortifications)) {
+    for (let i = 0; i < corridor.islandFortifications.length; i++) {
+      const fort = corridor.islandFortifications[i];
+      if (!fort) continue;
+      if (fort.hitFlash > 0) {
+        fort.hitFlash = Math.max(0, fort.hitFlash - safeDt);
+      }
+      if (fort.alive !== false && Math.hypot(player.x - fort.x, player.y - fort.y) < 1200) {
+        const desired = Math.atan2(player.y - fort.y, player.x - fort.x);
+        const cur = Number.isFinite(fort.turretAngle) ? fort.turretAngle : desired;
+        fort.turretAngle = cur + clamp(normalizeAngle(desired - cur), -2.4 * safeDt, 2.4 * safeDt);
+      }
+    }
+  }
 
   if (player.plane === 0) {
     // Hard Deck (500 FT): Canyon walls mask SAM radar lock and activate Trench Run bonus
@@ -283,6 +297,42 @@ export function resolveHormuzPropHit(
           destroyed: false,
           kind: 'rimRadar',
           prop: rad
+        };
+      }
+    }
+  }
+
+  if ((plane === 1 || hitsAllPlanes) && Array.isArray(corridor.islandFortifications)) {
+    for (let i = 0; i < corridor.islandFortifications.length; i++) {
+      const fort = corridor.islandFortifications[i];
+      if (!fort || fort.alive === false) continue;
+      const curHp = Number.isFinite(fort.hp) ? fort.hp : 160;
+      if (curHp <= 0) continue;
+      const rSum = (fort.r || 34) + radPad;
+      const dx = hitX - fort.x;
+      const dy = hitY - fort.y;
+      if (dx * dx + dy * dy <= rSum * rSum) {
+        fort.hp = Math.max(0, curHp - damage);
+        fort.hitFlash = 0.16;
+        if (fort.hp <= 0) {
+          fort.alive = false;
+          return {
+            hit: true,
+            destroyed: true,
+            kind: 'islandTurret',
+            prop: fort,
+            blastRadius: 110,
+            blastDmg: 45,
+            fuelReward: 0,
+            creditReward: 75,
+            xpReward: 50
+          };
+        }
+        return {
+          hit: true,
+          destroyed: false,
+          kind: 'islandTurret',
+          prop: fort
         };
       }
     }

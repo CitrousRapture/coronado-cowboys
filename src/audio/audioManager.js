@@ -134,6 +134,30 @@ export const AFTERBURNER_AUDIO_PROFILES = Object.freeze({
     igniteHz: [76, 36],
     driveAmount: 5
   }),
+  turboprop: Object.freeze({
+    id: 'turboprop',
+    label: 'Allison T56 Turboprop Overboost',
+    isProp: true,
+    bladePassHz: [68, 112],
+    bladeHarmonic2Ratio: 2.0,
+    propFilterCutoff: [260, 460],
+    coreCutoff: [145, 310],
+    crackleFreq: [280, 600],
+    crackleQ: 0.62,
+    turbineN1: [275, 420],
+    turbineN2: [540, 840],
+    turbineWave: 'triangle',
+    turbineGain: 0.062,
+    propGain: 0.115,
+    coreGain: 0.16,
+    crackleGain: 0.18,
+    airGain: 0.042,
+    airHpHz: 680,
+    airLpHz: 1850,
+    masterGain: 0.31,
+    igniteHz: [62, 96],
+    driveAmount: 3
+  }),
   gravitic: Object.freeze({
     id: 'gravitic',
     label: 'Element-115 Gravitic Drive',
@@ -153,10 +177,42 @@ export const AFTERBURNER_AUDIO_PROFILES = Object.freeze({
   })
 });
 
+const TURBOPROP_ENGINE_CONFIGS = Object.freeze({
+  e2c: Object.freeze({
+    engineCount: 2,
+    bpfRange: [74, 112],
+    engines: Object.freeze([
+      Object.freeze({ ratio: 1.000, fundGain: 0.58, harm2Gain: 0.34, phaseOffsetSec: 0.0 }),
+      Object.freeze({ ratio: 1.018, fundGain: 0.36, harm2Gain: 0.22, phaseOffsetSec: 0.0038 })
+    ]),
+    lfoSlowHz: 2.3,
+    lfoFastHz: 6.8,
+    gearDetune: 1.014,
+    coreWeight: 0.96
+  }),
+  ac130: Object.freeze({
+    engineCount: 4,
+    bpfRange: [68, 104],
+    engines: Object.freeze([
+      Object.freeze({ ratio: 0.986, fundGain: 0.30, harm2Gain: 0.18, phaseOffsetSec: 0.0029 }),
+      Object.freeze({ ratio: 1.000, fundGain: 0.48, harm2Gain: 0.28, phaseOffsetSec: 0.0 }),
+      Object.freeze({ ratio: 1.015, fundGain: 0.26, harm2Gain: 0.16, phaseOffsetSec: 0.0061 }),
+      Object.freeze({ ratio: 1.033, fundGain: 0.21, harm2Gain: 0.13, phaseOffsetSec: 0.0094 })
+    ]),
+    lfoSlowHz: 1.85,
+    lfoFastHz: 5.1,
+    gearDetune: 1.009,
+    coreWeight: 1.08
+  })
+});
+
 export function getAfterburnerAudioProfile(aircraftId = 'f14') {
   if (aircraftId === 'sr71') return AFTERBURNER_AUDIO_PROFILES.ramjet;
   if (aircraftId === 's4') return AFTERBURNER_AUDIO_PROFILES.gravitic;
-  if (aircraftId === 'a6' || aircraftId === 'ea6b' || aircraftId === 'e2c' || aircraftId === 's3b' || aircraftId === 'ac130') {
+  if (aircraftId === 'e2c' || aircraftId === 'ac130') {
+    return AFTERBURNER_AUDIO_PROFILES.turboprop;
+  }
+  if (aircraftId === 'a6' || aircraftId === 'ea6b' || aircraftId === 's3b') {
     return AFTERBURNER_AUDIO_PROFILES.heavy;
   }
   return AFTERBURNER_AUDIO_PROFILES.fighter;
@@ -310,6 +366,7 @@ export function createAudioManager(options = {}) {
       rawBrown[i] = Math.max(-1, Math.min(1, lastB * 3.4));
     }
     // Equal-power loop seam crossfade so continuous looping jet roar has zero periodic pops
+    let pinkSum = 0;
     let brownSum = 0;
     for (let i = 0; i < len; i++) {
       if (i < fadeLen) {
@@ -322,11 +379,14 @@ export function createAudioManager(options = {}) {
         dp[i] = rawPink[i];
         db[i] = rawBrown[i];
       }
+      pinkSum += dp[i];
       brownSum += db[i];
     }
-    // Strip DC offset from brown noise so looping low-frequency filters stay centered and click-free
+    // Strip DC offset from pink & brown noise so looping low-frequency filters stay centered and click-free
+    const pinkMean = pinkSum / Math.max(1, len);
     const brownMean = brownSum / Math.max(1, len);
     for (let i = 0; i < len; i++) {
+      dp[i] = Math.max(-1, Math.min(1, dp[i] - pinkMean));
       db[i] = Math.max(-1, Math.min(1, db[i] - brownMean));
     }
   }
@@ -590,11 +650,52 @@ export function createAudioManager(options = {}) {
     osc.stop(now + dur + 0.025);
   }
 
-  function playAfterburnerIgnite(prof) {
+  function playAfterburnerIgnite(prof, aircraftId = 'f14') {
     if (muted || !ensureContext()) return;
     const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     if ((nowMs - abLastIgniteMs) < 380) return;
     abLastIgniteMs = nowMs;
+
+    if (prof && (prof.isProp || prof.id === 'turboprop')) {
+      const isQuad = aircraftId === 'ac130';
+      const [igLo, igHi] = prof.igniteHz || [62, 96];
+      const now = actx.currentTime;
+      // 1. Smooth upward pitch-governor blade-bite torque swell (no supersonic Zone-5 boom)
+      const biteOsc = actx.createOscillator();
+      const biteGain = actx.createGain();
+      biteOsc.type = 'sine';
+      biteOsc.frequency.setValueAtTime(isQuad ? igLo * 0.92 : igLo, now);
+      biteOsc.frequency.exponentialRampToValueAtTime(isQuad ? igHi * 0.92 : igHi, now + 0.24);
+      biteGain.gain.setValueAtTime(0.0005, now);
+      biteGain.gain.linearRampToValueAtTime(0.036, now + 0.055);
+      biteGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+      biteOsc.connect(biteGain);
+      biteGain.connect(sfxBus);
+      biteOsc.start(now);
+      biteOsc.stop(now + 0.30);
+
+      // 2. Warm low-mid prop-wash airflow surge handing off into the continuous blade-pass bed
+      bakeNoiseBuffers();
+      const washDur = 0.30;
+      const washSrc = actx.createBufferSource();
+      washSrc.buffer = _bufPink || _bufWhite;
+      washSrc.loop = true;
+      const washBp = actx.createBiquadFilter();
+      washBp.type = 'bandpass';
+      washBp.Q.value = 0.78;
+      washBp.frequency.setValueAtTime(175, now);
+      washBp.frequency.exponentialRampToValueAtTime(420, now + washDur);
+      const washGain = actx.createGain();
+      washGain.gain.setValueAtTime(0.0005, now);
+      washGain.gain.linearRampToValueAtTime(0.048, now + 0.06);
+      washGain.gain.exponentialRampToValueAtTime(0.0008, now + washDur);
+      washSrc.connect(washBp);
+      washBp.connect(washGain);
+      washGain.connect(sfxBus);
+      washSrc.start(now, Math.random() * 0.8);
+      washSrc.stop(now + washDur + 0.03);
+      return;
+    }
 
     // 1. Soft-attack pressurized Zone-5 fuel light-off "FOOMP" (no harsh kick-drum click)
     const [igHi, igLo] = prof.igniteHz || [88, 40];
@@ -646,9 +747,12 @@ export function createAudioManager(options = {}) {
     if (!abNodes) return;
     const nodes = abNodes;
     abNodes = null;
+    const isClosed = Boolean(actx && actx.state === 'closed');
     const stopNow = actx ? actx.currentTime + 0.01 : 0;
     for (const s of nodes.stopList) {
-      try { s.stop(stopNow); } catch (_) {}
+      if (!isClosed) {
+        try { s.stop(stopNow); } catch (_) {}
+      }
       try { if (s.disconnect) s.disconnect(); } catch (_) {}
     }
     for (const n of nodes.disconnectList) {
@@ -656,11 +760,13 @@ export function createAudioManager(options = {}) {
     }
   }
 
-  function ensureAfterburnerNodes(prof) {
+  function ensureAfterburnerNodes(prof, aircraftId = 'f14') {
     if (abNodes) return abNodes;
     if (!ensureContext() || !actx || !sfxBus) return null;
     bakeNoiseBuffers();
     const now = actx.currentTime;
+    const isProp = Boolean(prof && (prof.isProp || prof.id === 'turboprop'));
+    const propCfg = isProp ? (TURBOPROP_ENGINE_CONFIGS[aircraftId] || TURBOPROP_ENGINE_CONFIGS.e2c) : null;
 
     const abMaster = actx.createGain();
     abMaster.gain.setValueAtTime(0.0001, now);
@@ -669,35 +775,46 @@ export function createAudioManager(options = {}) {
     let abWet = null;
     if (sfxReverb) {
       abWet = actx.createGain();
-      abWet.gain.value = 0.11;
+      abWet.gain.value = isProp ? 0.08 : 0.11;
       abMaster.connect(abWet);
       abWet.connect(sfxReverb);
     }
 
     let abDrive = abMaster;
     let shaper = null;
+    let propDcHp = null;
     try {
       shaper = actx.createWaveShaper();
       shaper.curve = makeDistortionCurve(prof.driveAmount || 7);
       shaper.oversample = '2x';
-      shaper.connect(abMaster);
+      if (isProp) {
+        // Post-shaper 30Hz DC blocker keeps even-harmonic prop beating strictly centered at 0.0000 DC
+        propDcHp = actx.createBiquadFilter();
+        propDcHp.type = 'highpass';
+        propDcHp.frequency.setValueAtTime(30, now);
+        propDcHp.Q.value = 0.7;
+        shaper.connect(propDcHp);
+        propDcHp.connect(abMaster);
+      } else {
+        shaper.connect(abMaster);
+      }
       abDrive = shaper;
     } catch (_) {
       abDrive = abMaster;
     }
 
-    // Layer 1: Deep Nozzle Thrust Core (seamless brown noise -> 42Hz highpass -> warm lowpass)
+    // Layer 1: Deep Nozzle Thrust / Prop-Wash Exhaust Core (seamless DC-free brown noise)
     const coreSrc = actx.createBufferSource();
     coreSrc.buffer = _bufBrown || _bufWhite;
     coreSrc.loop = true;
     const coreHp = actx.createBiquadFilter();
     coreHp.type = 'highpass';
-    coreHp.frequency.setValueAtTime(42, now);
+    coreHp.frequency.setValueAtTime(isProp ? 38 : 42, now);
     coreHp.Q.value = 0.7;
     const coreLp = actx.createBiquadFilter();
     coreLp.type = 'lowpass';
     coreLp.frequency.setValueAtTime(prof.coreCutoff[0], now);
-    coreLp.Q.value = 0.82;
+    coreLp.Q.value = isProp ? 0.78 : 0.82;
     const coreGain = actx.createGain();
     coreGain.gain.setValueAtTime(prof.coreGain, now);
     coreSrc.connect(coreHp);
@@ -705,7 +822,7 @@ export function createAudioManager(options = {}) {
     coreLp.connect(coreGain);
     coreGain.connect(abDrive);
 
-    // Layer 2: Supersonic Shock-Diamond Crackle (decorrelated seamless pink noise -> wide bandpass)
+    // Layer 2: Supersonic Shock-Diamond Crackle (jets) OR Smooth Turbulent Prop-Wash Rush (turboprop)
     const crackleSrc = actx.createBufferSource();
     crackleSrc.buffer = _bufPink || _bufWhite;
     crackleSrc.loop = true;
@@ -717,19 +834,19 @@ export function createAudioManager(options = {}) {
     crackleGain.gain.setValueAtTime(prof.crackleGain, now);
     crackleSrc.connect(crackleBp);
     crackleBp.connect(crackleGain);
-    crackleGain.connect(abDrive);
+    crackleGain.connect(isProp ? abMaster : abDrive);
 
-    // Layer 3: High-Mach Air Slipstream Sheen (band-limited 2.1-7.2 kHz white noise)
+    // Layer 3: Air Slipstream (high-Mach 2.1-7.2 kHz sheen for jets; smooth 680-1950 Hz prop wash for turboprops)
     const airSrc = actx.createBufferSource();
     airSrc.buffer = _bufWhite;
     airSrc.loop = true;
     const airHp = actx.createBiquadFilter();
     airHp.type = 'highpass';
-    airHp.frequency.setValueAtTime(2100, now);
+    airHp.frequency.setValueAtTime(prof.airHpHz || 2100, now);
     airHp.Q.value = 0.65;
     const airLp = actx.createBiquadFilter();
     airLp.type = 'lowpass';
-    airLp.frequency.setValueAtTime(7200, now);
+    airLp.frequency.setValueAtTime(prof.airLpHz || 7200, now);
     airLp.Q.value = 0.7;
     const airGain = actx.createGain();
     airGain.gain.setValueAtTime(prof.airGain, now);
@@ -738,29 +855,30 @@ export function createAudioManager(options = {}) {
     airLp.connect(airGain);
     airGain.connect(abMaster);
 
-    // Layer 4: Twin-Spool Turbine Harmonic Whine (silky N1 fan + detuned twin N2 compressor)
+    // Layer 4: Twin-Spool Turbine Whine (jets) OR Warm Low-Mid Allison T56 Gearbox Hum (turboprop)
     const turb1Osc = actx.createOscillator();
     turb1Osc.type = prof.turbineWave || 'triangle';
-    turb1Osc.frequency.setValueAtTime(prof.turbineN1[0], now);
+    turb1Osc.frequency.setValueAtTime(isProp ? prof.turbineN1[0] * 0.86 : prof.turbineN1[0], now);
     const turb1Gain = actx.createGain();
-    turb1Gain.gain.setValueAtTime(0.42, now);
+    turb1Gain.gain.setValueAtTime(isProp ? 0.56 : 0.42, now);
 
     const turb2Osc = actx.createOscillator();
     turb2Osc.type = 'sine';
-    turb2Osc.frequency.setValueAtTime(prof.turbineN2[0], now);
+    turb2Osc.frequency.setValueAtTime(isProp ? prof.turbineN2[0] * 0.86 : prof.turbineN2[0], now);
     const turb2Gain = actx.createGain();
-    turb2Gain.gain.setValueAtTime(0.36, now);
+    turb2Gain.gain.setValueAtTime(isProp ? 0.26 : 0.36, now);
 
     const turb2bOsc = actx.createOscillator();
     turb2bOsc.type = 'sine';
-    turb2bOsc.frequency.setValueAtTime(prof.turbineN2[0] * 1.013, now);
+    const gearDetune = isProp ? (propCfg.gearDetune || 1.012) : 1.013;
+    turb2bOsc.frequency.setValueAtTime((isProp ? prof.turbineN2[0] * 0.86 : prof.turbineN2[0]) * gearDetune, now);
     const turb2bGain = actx.createGain();
-    turb2bGain.gain.setValueAtTime(0.26, now);
+    turb2bGain.gain.setValueAtTime(isProp ? 0.18 : 0.26, now);
 
     const turbBp = actx.createBiquadFilter();
-    turbBp.type = 'bandpass';
-    turbBp.frequency.setValueAtTime(prof.turbineN2[0], now);
-    turbBp.Q.value = 1.65;
+    turbBp.type = isProp ? 'lowpass' : 'bandpass';
+    turbBp.frequency.setValueAtTime(isProp ? prof.turbineN2[0] * 1.15 : prof.turbineN2[0], now);
+    turbBp.Q.value = isProp ? 0.72 : 1.65;
     const turbGain = actx.createGain();
     turbGain.gain.setValueAtTime(prof.turbineGain, now);
 
@@ -773,24 +891,92 @@ export function createAudioManager(options = {}) {
     turbBp.connect(turbGain);
     turbGain.connect(abMaster);
 
-    // Layer 5: Organic Non-Rhythmic Exhaust Turbulence LFOs (2.7 Hz & 6.3 Hz incommensurate billow)
+    // Layer 4b (Turboprop Only): Staggered Twin (E-2C) or Quad (AC-130) Blade-Pass Harmonic Thrum
+    let propBus = null;
+    let propHp = null;
+    let propLp = null;
+    let propGain = null;
+    const propVoices = [];
+    const propStopList = [];
+    const propDisconnectList = [];
+
+    if (isProp && propCfg) {
+      propBus = actx.createGain();
+      propBus.gain.setValueAtTime(1.0, now);
+      propHp = actx.createBiquadFilter();
+      propHp.type = 'highpass';
+      propHp.frequency.setValueAtTime(42, now);
+      propHp.Q.value = 0.7;
+      propLp = actx.createBiquadFilter();
+      propLp.type = 'lowpass';
+      propLp.frequency.setValueAtTime((prof.propFilterCutoff && prof.propFilterCutoff[0]) || 250, now);
+      propLp.Q.value = 1.05;
+      propGain = actx.createGain();
+      propGain.gain.setValueAtTime(prof.propGain || 0.22, now);
+
+      propBus.connect(propHp);
+      propHp.connect(propLp);
+      propLp.connect(propGain);
+      propGain.connect(abDrive);
+      propDisconnectList.push(propBus, propHp, propLp, propGain);
+
+      const startBpf = ((propCfg.bpfRange && propCfg.bpfRange[0]) || 68) * 0.82;
+      const harm2Mult = prof.bladeHarmonic2Ratio || 2.0;
+      for (const eng of propCfg.engines) {
+        const fundOsc = actx.createOscillator();
+        fundOsc.type = 'triangle';
+        fundOsc.frequency.setValueAtTime(startBpf * eng.ratio, now);
+        const fGain = actx.createGain();
+        fGain.gain.setValueAtTime(eng.fundGain, now);
+        fundOsc.connect(fGain);
+        fGain.connect(propBus);
+
+        const harm2Osc = actx.createOscillator();
+        harm2Osc.type = 'sine';
+        harm2Osc.frequency.setValueAtTime(startBpf * harm2Mult * eng.ratio, now);
+        const h2Gain = actx.createGain();
+        h2Gain.gain.setValueAtTime(eng.harm2Gain, now);
+        harm2Osc.connect(h2Gain);
+        h2Gain.connect(propBus);
+
+        const startAt = now + (eng.phaseOffsetSec || 0);
+        fundOsc.start(startAt);
+        harm2Osc.start(startAt);
+        propVoices.push({ ratio: eng.ratio, fundOsc, harm2Osc });
+        propStopList.push(fundOsc, harm2Osc);
+        propDisconnectList.push(fGain, h2Gain);
+      }
+    }
+
+    // Layer 5: Organic Non-Rhythmic Exhaust / Prop-Wash Turbulence LFOs
     const lfoSlow = actx.createOscillator();
     lfoSlow.type = 'sine';
-    lfoSlow.frequency.setValueAtTime(2.7, now);
+    lfoSlow.frequency.setValueAtTime(isProp ? propCfg.lfoSlowHz : 2.7, now);
     const lfoSlowFiltGain = actx.createGain();
-    lfoSlowFiltGain.gain.setValueAtTime(62, now);
-    const lfoSlowAmpGain = actx.createGain();
-    lfoSlowAmpGain.gain.setValueAtTime(0.012, now);
+    lfoSlowFiltGain.gain.setValueAtTime(isProp ? 38 : 62, now);
     lfoSlow.connect(lfoSlowFiltGain);
-    lfoSlow.connect(lfoSlowAmpGain);
     try { lfoSlowFiltGain.connect(crackleBp.frequency); } catch (_) {}
-    try { lfoSlowAmpGain.connect(abMaster.gain); } catch (_) {}
+
+    let lfoSlowAmpGain = null;
+    let lfoSlowCoreGain = null;
+    if (isProp) {
+      // Modulate pre-master prop-wash core gain so abMaster fades cleanly to dead silence on release
+      lfoSlowCoreGain = actx.createGain();
+      lfoSlowCoreGain.gain.setValueAtTime(0.014, now);
+      lfoSlow.connect(lfoSlowCoreGain);
+      try { lfoSlowCoreGain.connect(coreGain.gain); } catch (_) {}
+    } else {
+      lfoSlowAmpGain = actx.createGain();
+      lfoSlowAmpGain.gain.setValueAtTime(0.012, now);
+      lfoSlow.connect(lfoSlowAmpGain);
+      try { lfoSlowAmpGain.connect(abMaster.gain); } catch (_) {}
+    }
 
     const lfoFast = actx.createOscillator();
     lfoFast.type = 'sine';
-    lfoFast.frequency.setValueAtTime(6.3, now);
+    lfoFast.frequency.setValueAtTime(isProp ? propCfg.lfoFastHz : 6.3, now);
     const lfoFastCoreGain = actx.createGain();
-    lfoFastCoreGain.gain.setValueAtTime(36, now);
+    lfoFastCoreGain.gain.setValueAtTime(isProp ? 24 : 36, now);
     lfoFast.connect(lfoFastCoreGain);
     try { lfoFastCoreGain.connect(coreLp.frequency); } catch (_) {}
 
@@ -807,9 +993,16 @@ export function createAudioManager(options = {}) {
 
     abNodes = {
       profileId: prof.id,
+      isProp,
+      propEngineCount: propCfg ? propCfg.engineCount : 0,
+      propCfg,
       abMaster,
       abWet,
       shaper,
+      propDcHp,
+      propLp,
+      propGain,
+      propVoices,
       coreLp,
       coreGain,
       crackleBp,
@@ -820,8 +1013,17 @@ export function createAudioManager(options = {}) {
       turb2bOsc,
       turbBp,
       turbGain,
-      stopList: [coreSrc, crackleSrc, airSrc, turb1Osc, turb2Osc, turb2bOsc, lfoSlow, lfoFast],
-      disconnectList: [abMaster, abWet, shaper, coreHp, coreLp, coreGain, crackleBp, crackleGain, airHp, airLp, airGain, turb1Gain, turb2Gain, turb2bGain, turbBp, turbGain, lfoSlowFiltGain, lfoSlowAmpGain, lfoFastCoreGain].filter(Boolean)
+      lfoSlowAmpGain,
+      stopList: [coreSrc, crackleSrc, airSrc, turb1Osc, turb2Osc, turb2bOsc, lfoSlow, lfoFast, ...propStopList],
+      disconnectList: [
+        abMaster, abWet, shaper, propDcHp,
+        coreHp, coreLp, coreGain,
+        crackleBp, crackleGain,
+        airHp, airLp, airGain,
+        turb1Gain, turb2Gain, turb2bGain, turbBp, turbGain,
+        lfoSlowFiltGain, lfoSlowAmpGain, lfoSlowCoreGain, lfoFastCoreGain,
+        ...propDisconnectList
+      ].filter(Boolean)
     };
     return abNodes;
   }
@@ -848,14 +1050,18 @@ export function createAudioManager(options = {}) {
       clearInterval(abWatchdogTimer);
       abWatchdogTimer = null;
     }
-    if (!abNodes || !actx) {
+    if (!abNodes || !actx || actx.state === 'closed') {
       clearAbTimers();
+      abNodes = null;
       return;
     }
     const now = actx.currentTime;
     const nodes = abNodes;
     if (immediate) {
-      try { nodes.abMaster.gain.setTargetAtTime(0.0001, now, 0.012); } catch (_) {}
+      try {
+        nodes.abMaster.gain.setTargetAtTime(0.0001, now, 0.012);
+        if (nodes.lfoSlowAmpGain) nodes.lfoSlowAmpGain.gain.setTargetAtTime(0, now, 0.008);
+      } catch (_) {}
       if (abTeardownTimer) clearTimeout(abTeardownTimer);
       if (typeof setTimeout === 'function') {
         abTeardownTimer = setTimeout(teardownAfterburnerNodes, 75);
@@ -865,10 +1071,40 @@ export function createAudioManager(options = {}) {
       return;
     }
 
-    // Natural turbine spool-down & exhaust nozzle closing sigh (~0.35s)
     const prof = AFTERBURNER_AUDIO_PROFILES[nodes.profileId] || AFTERBURNER_AUDIO_PROFILES.fighter;
+    if (nodes.isProp) {
+      // Realistic prop-governor blade feathering & T56 torque spool-down (~0.35-0.45s)
+      const propCfg = nodes.propCfg || TURBOPROP_ENGINE_CONFIGS.e2c;
+      const baseBpf = (propCfg.bpfRange && propCfg.bpfRange[0]) || 68;
+      const harm2Mult = prof.bladeHarmonic2Ratio || 2.0;
+      try {
+        nodes.abMaster.gain.setTargetAtTime(0.0001, now, 0.095);
+        nodes.coreLp.frequency.setTargetAtTime(95, now, 0.11);
+        nodes.crackleBp.frequency.setTargetAtTime(210, now, 0.10);
+        if (nodes.propLp) nodes.propLp.frequency.setTargetAtTime(135, now, 0.11);
+        nodes.turb1Osc.frequency.setTargetAtTime(prof.turbineN1[0] * 0.68, now, 0.15);
+        nodes.turb2Osc.frequency.setTargetAtTime(prof.turbineN2[0] * 0.68, now, 0.15);
+        nodes.turb2bOsc.frequency.setTargetAtTime(prof.turbineN2[0] * 0.68 * (propCfg.gearDetune || 1.012), now, 0.15);
+        nodes.turbBp.frequency.setTargetAtTime(prof.turbineN2[0] * 0.72, now, 0.14);
+        if (nodes.propVoices) {
+          for (const v of nodes.propVoices) {
+            v.fundOsc.frequency.setTargetAtTime(Math.max(40, baseBpf * 0.62 * v.ratio), now, 0.145);
+            v.harm2Osc.frequency.setTargetAtTime(Math.max(80, baseBpf * 0.62 * harm2Mult * v.ratio), now, 0.145);
+          }
+        }
+      } catch (_) {}
+
+      if (abTeardownTimer) clearTimeout(abTeardownTimer);
+      if (typeof setTimeout === 'function') {
+        abTeardownTimer = setTimeout(teardownAfterburnerNodes, 540);
+      }
+      return;
+    }
+
+    // Natural turbine spool-down & exhaust nozzle closing sigh (~0.35s)
     try {
       nodes.abMaster.gain.setTargetAtTime(0.0001, now, 0.095);
+      if (nodes.lfoSlowAmpGain) nodes.lfoSlowAmpGain.gain.setTargetAtTime(0, now, 0.045);
       nodes.coreLp.frequency.setTargetAtTime(140, now, 0.11);
       nodes.crackleBp.frequency.setTargetAtTime(480, now, 0.10);
       nodes.turb1Osc.frequency.setTargetAtTime(prof.turbineN1[0] * 0.72, now, 0.14);
@@ -891,16 +1127,18 @@ export function createAudioManager(options = {}) {
       }
       return;
     }
-    const prof = getAfterburnerAudioProfile(opts.aircraftId || 'f14');
-    // Rebuild cleanly if airframe switched mid-session
-    if (abNodes && abNodes.profileId !== prof.id) {
+    const aircraftId = opts.aircraftId || 'f14';
+    const prof = getAfterburnerAudioProfile(aircraftId);
+    const propEngineCount = (prof.isProp || prof.id === 'turboprop') ? (aircraftId === 'ac130' ? 4 : 2) : 0;
+    // Rebuild cleanly if airframe propulsion profile or twin/quad prop layout switched mid-session
+    if (abNodes && (abNodes.profileId !== prof.id || abNodes.propEngineCount !== propEngineCount)) {
       teardownAfterburnerNodes();
     }
     if (abTeardownTimer) {
       clearTimeout(abTeardownTimer);
       abTeardownTimer = null;
     }
-    const nodes = ensureAfterburnerNodes(prof);
+    const nodes = ensureAfterburnerNodes(prof, aircraftId);
     if (!nodes || !actx) return;
 
     const wasActive = abActive;
@@ -910,7 +1148,7 @@ export function createAudioManager(options = {}) {
     startAbWatchdog();
 
     if (!wasActive) {
-      playAfterburnerIgnite(prof);
+      playAfterburnerIgnite(prof, aircraftId);
     }
 
     const now = actx.currentTime;
@@ -919,9 +1157,54 @@ export function createAudioManager(options = {}) {
     const speedNorm = Math.max(0, Math.min(1, Number.isFinite(Number(opts.speedNorm)) ? Number(opts.speedNorm) : 0.75));
     const fuelRatio = Math.max(0, Math.min(1, Number.isFinite(Number(opts.fuelRatio)) ? Number(opts.fuelRatio) : 1.0));
     const overdrive = Boolean(opts.overdrive);
+    const lowFuelScale = fuelRatio < 0.14 ? (0.86 + (fuelRatio / 0.14) * 0.14) : 1.0;
+
+    if (nodes.isProp) {
+      const propCfg = nodes.propCfg || TURBOPROP_ENGINE_CONFIGS.e2c;
+      const [bpfLo, bpfHi] = propCfg.bpfRange || prof.bladePassHz || [68, 112];
+      const propLoad = Math.max(0, Math.min(1, speedNorm * 0.62 + gLoad * 0.22 + (overdrive ? 0.18 : 0)));
+      const bpf = (bpfLo + (bpfHi - bpfLo) * propLoad) * lowFuelScale;
+      const harm2Mult = prof.bladeHarmonic2Ratio || 2.0;
+
+      const [pFiltLo, pFiltHi] = prof.propFilterCutoff || [250, 440];
+      const propFiltHz = (pFiltLo + (pFiltHi - pFiltLo) * propLoad) * (isAngels ? 0.94 : 1.05) + gLoad * 36;
+      const coreHz = (prof.coreCutoff[0] + (prof.coreCutoff[1] - prof.coreCutoff[0]) * propLoad)
+        * (isAngels ? 0.92 : 1.06) + gLoad * 32;
+      const washHz = (prof.crackleFreq[0] + (prof.crackleFreq[1] - prof.crackleFreq[0]) * propLoad)
+        * (isAngels ? 1.05 : 0.96) + gLoad * 55;
+      const n1Hz = (prof.turbineN1[0] + (prof.turbineN1[1] - prof.turbineN1[0]) * propLoad) * lowFuelScale + gLoad * 14;
+      const n2Hz = (prof.turbineN2[0] + (prof.turbineN2[1] - prof.turbineN2[0]) * propLoad) * lowFuelScale + gLoad * 24;
+
+      const targetMaster = prof.masterGain * (0.94 + gLoad * 0.07 + (overdrive ? 0.06 : 0)) * lowFuelScale;
+      const targetPropGain = (prof.propGain || 0.22) * (isAngels ? 0.95 : 1.05) * (0.92 + propLoad * 0.14);
+      const targetCoreGain = prof.coreGain * (propCfg.coreWeight || 1.0) * (isAngels ? 0.88 : 1.10);
+      const targetAirGain = prof.airGain * (isAngels ? 1.22 : 0.88) * (0.85 + speedNorm * 0.28);
+
+      const masterTc = wasActive ? 0.08 : 0.11;
+      const pitchTc = wasActive ? 0.095 : 0.125;
+      try {
+        nodes.abMaster.gain.setTargetAtTime(targetMaster, now, masterTc);
+        if (nodes.propGain) nodes.propGain.gain.setTargetAtTime(targetPropGain, now, 0.09);
+        if (nodes.propLp) nodes.propLp.frequency.setTargetAtTime(Math.max(140, propFiltHz), now, 0.09);
+        nodes.coreGain.gain.setTargetAtTime(targetCoreGain, now, 0.09);
+        nodes.airGain.gain.setTargetAtTime(targetAirGain, now, 0.09);
+        nodes.coreLp.frequency.setTargetAtTime(Math.max(80, coreHz), now, 0.09);
+        nodes.crackleBp.frequency.setTargetAtTime(Math.max(180, washHz), now, 0.09);
+        nodes.turb1Osc.frequency.setTargetAtTime(Math.max(180, n1Hz), now, 0.12);
+        nodes.turb2Osc.frequency.setTargetAtTime(Math.max(320, n2Hz), now, 0.12);
+        nodes.turb2bOsc.frequency.setTargetAtTime(Math.max(320, n2Hz * (propCfg.gearDetune || 1.012)), now, 0.12);
+        nodes.turbBp.frequency.setTargetAtTime(Math.max(440, n2Hz * 1.15), now, 0.12);
+        if (nodes.propVoices) {
+          for (const v of nodes.propVoices) {
+            v.fundOsc.frequency.setTargetAtTime(Math.max(48, bpf * v.ratio), now, pitchTc);
+            v.harm2Osc.frequency.setTargetAtTime(Math.max(96, bpf * harm2Mult * v.ratio), now, pitchTc);
+          }
+        }
+      } catch (_) {}
+      return;
+    }
 
     const thrust = Math.min(1.15, 0.72 + speedNorm * 0.28 + (overdrive ? 0.12 : 0));
-    const lowFuelScale = fuelRatio < 0.14 ? (0.86 + (fuelRatio / 0.14) * 0.14) : 1.0;
 
     // Hard Deck = denser low-end sea-level roar; Angels 20 = airier high-Mach slipstream
     const coreHz = (prof.coreCutoff[0] + (prof.coreCutoff[1] - prof.coreCutoff[0]) * thrust)
@@ -938,6 +1221,7 @@ export function createAudioManager(options = {}) {
     const tc = wasActive ? 0.075 : 0.065;
     try {
       nodes.abMaster.gain.setTargetAtTime(targetMaster, now, tc);
+      if (nodes.lfoSlowAmpGain) nodes.lfoSlowAmpGain.gain.setTargetAtTime(0.012, now, 0.06);
       nodes.coreGain.gain.setTargetAtTime(targetCoreGain, now, 0.09);
       nodes.airGain.gain.setTargetAtTime(targetAirGain, now, 0.09);
       nodes.coreLp.frequency.setTargetAtTime(Math.max(80, coreHz), now, 0.085);

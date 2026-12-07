@@ -7,6 +7,7 @@ function createMockAudioContext() {
   const oscillators = [];
   const filters = [];
   const bufferSources = [];
+  const waveShapers = [];
 
   function makeParam(initial = 0) {
     const events = [];
@@ -67,7 +68,9 @@ function createMockAudioContext() {
       return makeConnectable({ gain: makeParam(1) });
     }
     createWaveShaper() {
-      return makeConnectable({ curve: null, oversample: 'none' });
+      const ws = makeConnectable({ curve: null, oversample: 'none' });
+      waveShapers.push(ws);
+      return ws;
     }
     createConvolver() {
       return makeConnectable({ buffer: null });
@@ -117,7 +120,7 @@ function createMockAudioContext() {
     }
   }
 
-  return { MockAudioContext, oscillators, filters, bufferSources };
+  return { MockAudioContext, oscillators, filters, bufferSources, waveShapers };
 }
 
 test('createAudioManager exposes combat audio synth contract and runs safely headless in Node', () => {
@@ -342,6 +345,162 @@ test('continuous setAfterburner builds seamless multi-layer voice once, modulate
     assert.equal(audio.isAfterburnerActive(), false);
     assert.equal(bufferSources.length, srcWhileMuted, 'Muted setAfterburner must not create nodes');
     audio.stopAfterburner(true);
+  } finally {
+    if (prevWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = prevWindow;
+    }
+  }
+});
+
+test('turboprop setAfterburner synthesizes twin (e2c) and quad (ac130) Allison T56 blade-pass thrum with clean lifecycle and zero-DC shaper', () => {
+  const { MockAudioContext, oscillators, filters, bufferSources, waveShapers } = createMockAudioContext();
+  const prevWindow = globalThis.window;
+  globalThis.window = { AudioContext: MockAudioContext };
+
+  try {
+    const audio = createAudioManager({ bgmElement: null });
+
+    // 1. E-2C Twin Allison T56 engage
+    audio.setAfterburner(true, {
+      owner: 'flight',
+      aircraftId: 'e2c',
+      plane: 0,
+      gLoad: 0.1,
+      speedNorm: 0.5,
+      fuelRatio: 1.0,
+      overdrive: false
+    });
+    assert.equal(audio.isAfterburnerActive(), true);
+
+    const e2cOscStart = oscillators.length;
+    const e2cSrcStart = bufferSources.length;
+
+    // Twin engine: 2 staggered fundamental triangle oscillators + 2 2nd-harmonic sine oscillators
+    const e2cFundOscs = oscillators.filter((o) =>
+      o.type === 'triangle' &&
+      o.frequency.events.some((e) => e.op === 'target' && e.v >= 65 && e.v <= 118)
+    );
+    const e2cHarm2Oscs = oscillators.filter((o) =>
+      o.type === 'sine' &&
+      o.frequency.events.some((e) => e.op === 'target' && e.v >= 130 && e.v <= 235)
+    );
+    assert.equal(e2cFundOscs.length, 2, `Expected 2 twin-engine blade-pass fundamental oscillators on e2c, got ${e2cFundOscs.length}`);
+    assert.equal(e2cHarm2Oscs.length, 2, `Expected 2 twin-engine 2nd-harmonic oscillators on e2c, got ${e2cHarm2Oscs.length}`);
+    assert.notEqual(
+      e2cFundOscs[0].frequency.value,
+      e2cFundOscs[1].frequency.value,
+      'Twin e2c prop voices should be staggered/detuned for realistic synchrophaser beating'
+    );
+
+    // Engage transient should be an upward governor torque swell (not downward Zone-5 boom)
+    const upwardBite = oscillators.find((o) =>
+      o.type === 'sine' &&
+      o.stoppedAt !== null &&
+      o.frequency.events.some((e) => e.op === 'set' && e.v >= 50 && e.v <= 72) &&
+      o.frequency.events.some((e) => e.op === 'exp' && e.v >= 80 && e.v <= 110)
+    );
+    assert.ok(upwardBite, 'Turboprop engage should play an upward pitch-governor blade-bite swell');
+
+    // Verify smooth low-pass T56 gearbox filter and smooth <2.2kHz slipstream air filter
+    assert.ok(
+      filters.some((f) => f.type === 'lowpass' && f.frequency.value <= 2000 && f.frequency.value >= 1500),
+      'Turboprop slipstream air should be smoothly lowpass-filtered below 2kHz'
+    );
+    assert.ok(
+      filters.some((f) => f.type === 'highpass' && f.frequency.value === 30),
+      'Turboprop shaper path should include a 30Hz post-shaper DC blocker'
+    );
+
+    // WaveShaper distortion curves must have odd length and exact 0.0 center (zero DC offset)
+    assert.ok(waveShapers.length >= 2, 'Expected sfxDrive and afterburner WaveShaper nodes');
+    for (const ws of waveShapers) {
+      assert.ok(ws.curve && ws.curve.length % 2 === 1, 'WaveShaper curve must have odd sample count');
+      const mid = (ws.curve.length - 1) / 2;
+      assert.equal(ws.curve[mid], 0, 'WaveShaper center sample must map 0.0 -> exact 0.0');
+    }
+
+    // 2. Continuous modulation frames (speedNorm/gLoad/overdrive) must NOT spawn new nodes and must raise BPF
+    const e2cBaseBpf = e2cFundOscs[0].frequency.value;
+    for (let i = 0; i < 15; i++) {
+      audio.setAfterburner(true, {
+        owner: 'flight',
+        aircraftId: 'e2c',
+        plane: i % 2,
+        gLoad: 0.85,
+        speedNorm: 1.0,
+        fuelRatio: 0.8,
+        overdrive: true
+      });
+    }
+    assert.equal(oscillators.length, e2cOscStart, 'Continuous turboprop frames must modulate existing oscillators without spawning');
+    assert.equal(bufferSources.length, e2cSrcStart, 'Continuous turboprop frames must not spawn new noise buffers');
+    assert.ok(
+      e2cFundOscs[0].frequency.value > e2cBaseBpf + 10,
+      `Expected overdrive/high-speed BPF (${e2cFundOscs[0].frequency.value}Hz) to rise above cruise (${e2cBaseBpf}Hz)`
+    );
+
+    // 3. Smooth prop-governor feather / spool-down on release drops blade-pass pitch cleanly
+    audio.setAfterburner(false, { owner: 'flight' });
+    assert.equal(audio.isAfterburnerActive(), false);
+    assert.ok(
+      e2cFundOscs[0].frequency.value < 60,
+      `Expected prop-governor feather release to drop BPF below 60Hz, got ${e2cFundOscs[0].frequency.value}`
+    );
+
+    // 4. Switch to AC-130 Quad Allison T56: rebuilds with 4 staggered engine pairs and stops old e2c voices
+    const oscBeforeAc130 = oscillators.length;
+    audio.setAfterburner(true, {
+      owner: 'flight',
+      aircraftId: 'ac130',
+      plane: 0,
+      gLoad: 0.2,
+      speedNorm: 0.7,
+      fuelRatio: 1.0,
+      overdrive: false
+    });
+    assert.equal(audio.isAfterburnerActive(), true);
+    assert.ok(e2cFundOscs.every((o) => o.stoppedAt !== null), 'Switching e2c -> ac130 must stop previous twin prop oscillators');
+
+    const ac130Oscs = oscillators.slice(oscBeforeAc130);
+    const ac130FundOscs = ac130Oscs.filter((o) =>
+      o.type === 'triangle' &&
+      o.frequency.events.some((e) => e.op === 'target' && e.v >= 65 && e.v <= 112)
+    );
+    const ac130Harm2Oscs = ac130Oscs.filter((o) =>
+      o.type === 'sine' &&
+      o.frequency.events.some((e) => e.op === 'target' && e.v >= 130 && e.v <= 225)
+    );
+    assert.equal(ac130FundOscs.length, 4, `Expected 4 quad-engine blade-pass fundamental oscillators on ac130, got ${ac130FundOscs.length}`);
+    assert.equal(ac130Harm2Oscs.length, 4, `Expected 4 quad-engine 2nd-harmonic oscillators on ac130, got ${ac130Harm2Oscs.length}`);
+    const uniqueQuadFreqs = new Set(ac130FundOscs.map((o) => Number(o.frequency.value.toFixed(3))));
+    assert.equal(uniqueQuadFreqs.size, 4, 'All 4 ac130 engines should have distinct detuned blade-pass frequencies');
+
+    // Continuous frames on ac130 spawn zero new nodes
+    const ac130OscAfter = oscillators.length;
+    const ac130SrcAfter = bufferSources.length;
+    for (let i = 0; i < 12; i++) {
+      audio.setAfterburner(true, {
+        owner: 'flight',
+        aircraftId: 'ac130',
+        plane: i % 2,
+        gLoad: 0.5,
+        speedNorm: 0.9,
+        fuelRatio: 0.7,
+        overdrive: true
+      });
+    }
+    assert.equal(oscillators.length, ac130OscAfter, 'Continuous ac130 burn frames must not spawn oscillators');
+    assert.equal(bufferSources.length, ac130SrcAfter, 'Continuous ac130 burn frames must not spawn buffer sources');
+
+    // 5. Mid-session switch ac130 -> f14 cleanly stops quad prop voices and activates fighter jet profile
+    audio.setAfterburner(true, { owner: 'flight', aircraftId: 'f14', plane: 0, gLoad: 0.3, speedNorm: 0.85 });
+    assert.ok(ac130FundOscs.every((o) => o.stoppedAt !== null), 'Switching ac130 -> f14 must tear down quad prop oscillators');
+    assert.equal(audio.isAfterburnerActive(), true);
+
+    audio.stopAfterburner(true);
+    assert.equal(audio.isAfterburnerActive(), false);
   } finally {
     if (prevWindow === undefined) {
       delete globalThis.window;

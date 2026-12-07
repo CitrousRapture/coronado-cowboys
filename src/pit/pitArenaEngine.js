@@ -32,9 +32,43 @@ import {
   drawBankedAircraftSprite
 } from '../vfx/spriteBankShadow.js';
 import { AIRCRAFT } from '../data/aircraft.js';
-import { resolveAircraftNozzles } from '../vfx/AfterburnerTrailSystem.js';
+import {
+  createJetTrailRegistry,
+  drawHangingTrail2D,
+  getJetTrailEntry,
+  getTrailProfile,
+  resetJetTrailRegistry,
+  resolveAircraftNozzles,
+  resolveStarboardDamageNozzle,
+  stepJetTrailRegistry
+} from '../vfx/AfterburnerTrailSystem.js';
 
 const PIT_AIRCRAFT_BY_ID = Object.fromEntries(AIRCRAFT.map((a) => [a.id, a]));
+const PIT_AMBIENT_WIND = Object.freeze({ vx: 24, vy: -10 });
+
+function resolvePitAircraftCfg(jet) {
+  const raw = (jet && jet.aircraftId) || 'f14';
+  const norm = raw === 'fa18' ? 'f18' : raw;
+  return PIT_AIRCRAFT_BY_ID[norm] || PIT_AIRCRAFT_BY_ID.f14;
+}
+
+function pitTrailScaleForJet(jet) {
+  const altScale = (jet && jet.plane === 1) ? 1.06 : 0.90;
+  return altScale * (56 / 68);
+}
+
+function pitTrailBankScaleForJet(jet) {
+  const rollScaleX = (jet && jet.rollTimer > 0) ? Math.cos((jet.rollTimer / 0.38) * Math.PI * 2) : 1;
+  return Math.max(0.24, Math.abs(rollScaleX)) * (1 - Math.abs((jet && jet.bank) || 0) * 0.12);
+}
+
+function rgbArrayToCss(col, fallback) {
+  if (!Array.isArray(col) || col.length < 3) return fallback;
+  const r = Math.round(Math.max(0, Math.min(1, col[0])) * 255);
+  const g = Math.round(Math.max(0, Math.min(1, col[1])) * 255);
+  const b = Math.round(Math.max(0, Math.min(1, col[2])) * 255);
+  return `rgb(${r},${g},${b})`;
+}
 
 export { createPitMatchState, stepPitMatch };
 
@@ -321,12 +355,14 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
   }
 
   // Calibrated per-aircraft exhaust plumes / prop-wash streaks
+  const acCfg = resolvePitAircraftCfg(jet);
+  const pitScale = 56 / 68;
+  const bankShrink = 1 - Math.abs(jet.bank || 0) * 0.12;
+  const wingSweep = jet.abActive ? 1.0 : 0.0;
   if (jet.abActive && !isGhost) {
-    const acCfg = PIT_AIRCRAFT_BY_ID[jet.aircraftId] || PIT_AIRCRAFT_BY_ID.f14;
-    const pitScale = 56 / 68;
-    const nozInfo = resolveAircraftNozzles(acCfg, jet.abActive ? 1.0 : 0.0);
+    const nozInfo = resolveAircraftNozzles(acCfg, wingSweep);
+    const trailProf = getTrailProfile(acCfg);
     const exY = nozInfo.exhaustY * pitScale;
-    const bankShrink = 1 - Math.abs(jet.bank || 0) * 0.12;
     if (nozInfo.exhaustKind === 'propwash') {
       ctx.save();
       const washL = 22 + Math.sin(elapsed * 24 + jet.x * 0.04) * 3.5;
@@ -345,7 +381,9 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
       const isSubsonic = nozInfo.exhaustKind === 'subsonic';
       const fl = (isSubsonic ? 14 : 22) + Math.sin(elapsed * 52 + jet.x * 0.05) * (isSubsonic ? 3.5 : 6);
       const halfW = isSubsonic ? 2.4 : 3.2;
-      ctx.fillStyle = isSubsonic ? '#fb923c' : '#38bdf8';
+      ctx.fillStyle = isSubsonic
+        ? rgbArrayToCss(trailProf.coreCol, '#fb923c')
+        : rgbArrayToCss(trailProf.midCol, '#38bdf8');
       ctx.beginPath();
       for (const sxRaw of nozInfo.exhausts) {
         const nx = sxRaw * pitScale * bankShrink;
@@ -354,7 +392,7 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
         ctx.lineTo(nx + halfW, exY);
       }
       ctx.fill();
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = rgbArrayToCss(trailProf.coreCol, '#fef08a');
       ctx.beginPath();
       for (const sxRaw of nozInfo.exhausts) {
         const nx = sxRaw * pitScale * bankShrink;
@@ -397,13 +435,16 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
     ctx.stroke();
   }
 
-  // Low-HP damage smoke puffs trailing behind fuselage
+  // Low-HP damage smoke puffs trailing aft from the calibrated starboard nozzle
   if (!isGhost && jet.hp / Math.max(1, jet.maxHp) < 0.45) {
+    const stbd = resolveStarboardDamageNozzle(acCfg, wingSweep);
+    const sx = stbd.sx * pitScale * bankShrink;
+    const sy = (stbd.exhaustY + 3) * pitScale;
     const smokeOff = (elapsed * 42) % 14;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
     ctx.beginPath();
-    ctx.arc(0, 22 + smokeOff, 5.5, 0, Math.PI * 2);
-    ctx.arc(Math.sin(elapsed * 8) * 3, 30 + smokeOff, 4, 0, Math.PI * 2);
+    ctx.arc(sx, sy + smokeOff, 5.2, 0, Math.PI * 2);
+    ctx.arc(sx + Math.sin(elapsed * 8) * 3, sy + 8 + smokeOff, 3.8, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -471,6 +512,7 @@ export function createPitArenaController({
   let localDefeatApplied = false;
   let lastOnlineRoom = null;
   const netSmoother = createPitNetSmoother({ interpDelayMs: 46 });
+  const pitTrailRegistry = createJetTrailRegistry();
   const keys = {};
   const edgeFlags = { swap: false, flare: false };
 
@@ -791,7 +833,26 @@ export function createPitArenaController({
     }
   }
 
-  function renderArenaCanvas(match) {
+  function drawPitPlaneTrails(ctx, match, camTarget, planeIdx, camX, camY, W, H) {
+    const isPlaneGhost = planeIdx !== camTarget.plane;
+    const cullX = W * 0.65 + 520;
+    const cullY = H * 0.65 + 520;
+    for (const pid of match.playerOrder) {
+      const f = match.fighters[pid];
+      if (!f || f.hp <= 0) continue;
+      const entry = getJetTrailEntry(pitTrailRegistry, pid);
+      if (!entry || !entry.trailState || !entry.profile) continue;
+      if (Math.abs(f.x - camX) > cullX || Math.abs(f.y - camY) > cullY) continue;
+      drawHangingTrail2D(ctx, entry.trailState, entry.profile, {
+        time: match.elapsed,
+        isGhost: isPlaneGhost,
+        alphaScale: 1.0,
+        planeFilter: planeIdx
+      });
+    }
+  }
+
+  function renderArenaCanvas(match, dt = 1 / 60) {
     const canvas = getEl('pitArenaCanvas');
     if (!canvas) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -804,6 +865,17 @@ export function createPitArenaController({
     const ctx = canvas.getContext('2d');
     ctx.save();
     ctx.scale(dpr, dpr);
+
+    // Step world-space hanging trails for ALL active Pit fighters (local + AI/multiplayer)
+    const rosterJets = match.playerOrder.map((pid) => match.fighters[pid]).filter(Boolean);
+    stepJetTrailRegistry(pitTrailRegistry, rosterJets, {
+      dt,
+      aircraftById: PIT_AIRCRAFT_BY_ID,
+      getAircraftCfg: resolvePitAircraftCfg,
+      wind: PIT_AMBIENT_WIND,
+      scaleForJet: pitTrailScaleForJet,
+      bankScaleForJet: pitTrailBankScaleForJet
+    });
 
     const me = match.fighters[localId] || match.fighters[match.playerOrder[0]];
     const camTarget = getCameraTarget(match);
@@ -863,7 +935,8 @@ export function createPitArenaController({
       ctx.restore();
     }
 
-    // Hard Deck (Plane 0) Fighters render BELOW the mid-altitude cloud layer
+    // Hard Deck (Plane 0) Hanging Trails & Fighters render BELOW the mid-altitude cloud layer
+    drawPitPlaneTrails(ctx, match, camTarget, 0, camX, camY, W, H);
     for (const pid of match.playerOrder) {
       const f = match.fighters[pid];
       if (!f || f.hp <= 0 || f.plane !== 0 || pid === localId) continue;
@@ -916,7 +989,8 @@ export function createPitArenaController({
       }
     }
 
-    // Angels 20 (Plane 1) Fighters render ABOVE the mid-altitude cloud layer
+    // Angels 20 (Plane 1) Hanging Trails & Fighters render ABOVE the mid-altitude cloud layer
+    drawPitPlaneTrails(ctx, match, camTarget, 1, camX, camY, W, H);
     for (const pid of match.playerOrder) {
       const f = match.fighters[pid];
       if (!f || f.hp <= 0 || f.plane !== 1 || pid === localId) continue;
@@ -1237,6 +1311,7 @@ export function createPitArenaController({
     const mobWrap = getEl('pitMobileControls');
     if (mobWrap) { mobWrap.classList.add('hidden'); mobWrap.classList.remove('flex'); }
     netSmoother.reset();
+    resetJetTrailRegistry(pitTrailRegistry);
     if (activeTransport) { activeTransport.close(); activeTransport = null; }
     if (audio && typeof audio.setAfterburner === 'function') {
       try { audio.setAfterburner(false, { owner: 'pit' }); } catch (_) {}
@@ -1416,6 +1491,7 @@ export function createPitArenaController({
       if (waitBanner) waitBanner.classList.add('hidden');
       activeMatch = createPitMatchState({ modeId, entries });
       netSmoother.reset();
+      resetJetTrailRegistry(pitTrailRegistry);
       resetTouchControls();
       touchMode = detectTouchDevice() || touchMode;
       setPitDiagMeta({ localId, modeId, inputKind: touchMode ? 'touch' : 'keyboard' });
@@ -1537,7 +1613,7 @@ export function createPitArenaController({
           }
         }
 
-        renderArenaCanvas(renderState);
+        renderArenaCanvas(renderState, dt);
         syncArenaHud(renderState);
         rafId = requestAnimationFrame(tick);
       };

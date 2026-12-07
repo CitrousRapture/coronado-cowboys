@@ -1064,8 +1064,31 @@ export function createArsenalSystem({
                 }
                 showBanner(tgt.hzSys.cfg.enrageBanner, 'border-rose-400 text-amber-200');
               }
+              if (hzRes.triggeredPhase3) {
+                AudioFX.explode(true);
+                state.screenShake = Math.max(state.screenShake || 0, 22);
+                spawnRing(tgt.x, tgt.y, '#38bdf8', 26, 360, 0);
+                if (hasPixi()) {
+                  if (typeof pixiVfx.triggerShockwave === 'function') {
+                    pixiVfx.triggerShockwave({ worldX: tgt.x, worldY: tgt.y, strength: 1.25, maxRadius: 0.64, speed: 1.35 });
+                  }
+                  if (typeof pixiVfx.triggerSplashFlare === 'function') {
+                    pixiVfx.triggerSplashFlare({ worldX: tgt.x, worldY: tgt.y, intensity: 1.0 });
+                  }
+                }
+                showBanner(tgt.hzSys.cfg.phase3Banner, 'border-cyan-300 text-amber-200');
+              } else if (hzRes.shockwave && hasPixi() && typeof pixiVfx.triggerShockwave === 'function') {
+                pixiVfx.triggerShockwave({
+                  worldX: hzRes.shockwave.x,
+                  worldY: hzRes.shockwave.y,
+                  strength: hzRes.shockwave.strength,
+                  maxRadius: hzRes.shockwave.maxRadius,
+                  speed: hzRes.shockwave.speed
+                });
+              }
               if (tgt.hp <= 0) {
-                damageEnemy(tgt, 1, false, 'gun');
+                tgt.hp = 1;
+                damageEnemy(tgt, 2, false, 'gun');
               }
             } else {
               let hitMine = null;

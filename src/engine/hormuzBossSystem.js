@@ -27,6 +27,13 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
+function normalizeAngle(rad) {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 export const HORMUZ_BOSS_CONFIGS = Object.freeze({
   hormuz_behemoth: Object.freeze({
     kind: 'hormuz_behemoth',
@@ -40,7 +47,7 @@ export const HORMUZ_BOSS_CONFIGS = Object.freeze({
     leadAheadPx: 235,
     enrageHpRatio: 0.50,
     enrageTitle: 'CRUDE INFERNO',
-    enrageBanner: '🔥 GULF BEHEMOTH ENRAGED — CRUDE OIL INFERNO! POP ANGELS 20 OR WEAVE THE SLICKS! 🔥',
+    enrageBanner: '🔥 GULF BEHEMOTH ENRAGED: CRUDE OIL INFERNO! POP ANGELS 20 OR WEAVE THE SLICKS! 🔥',
     subsystems: [
       { id: 'bridge',   label: 'RADAR BRIDGE CIWS',   ox: 0,  oy: 108, r: 44, hpRatio: 0.24, prefPlane: null },
       { id: 'manifold', label: 'CRUDE OIL MANIFOLD',  ox: 0,  oy: -12, r: 48, hpRatio: 0.26, prefPlane: 0 },
@@ -59,7 +66,7 @@ export const HORMUZ_BOSS_CONFIGS = Object.freeze({
     leadAheadPx: 245,
     enrageHpRatio: 0.50,
     enrageTitle: 'NARROWS OVERLOAD',
-    enrageBanner: '⚡ SAHAND BARRICADE OVERLOAD — CLIFF TETHERS SURGING! SWAP ALTITUDE TO EVADE! ⚡',
+    enrageBanner: '⚡ SAHAND BARRICADE OVERLOAD: CLIFF TETHERS SURGING! SWAP ALTITUDE TO EVADE! ⚡',
     subsystems: [
       { id: 'port_pylon', label: 'PORT TETHER PYLON',   ox: -195, oy: 45,  r: 46, hpRatio: 0.26, prefPlane: null },
       { id: 'stbd_pylon', label: 'STBD TETHER PYLON',   ox:  195, oy: 45,  r: 46, hpRatio: 0.26, prefPlane: null },
@@ -78,7 +85,7 @@ export const HORMUZ_BOSS_CONFIGS = Object.freeze({
     leadAheadPx: 255,
     enrageHpRatio: 0.50,
     enrageTitle: 'ZAGROS BARRAGE',
-    enrageBanner: '🚀 SILKWORM SPAN OVERDRIVE — CLIFF RAILS RED-HOT! FLANK THE RIM AT ANGELS 20! 🚀',
+    enrageBanner: '🚀 SILKWORM SPAN OVERDRIVE: CLIFF RAILS RED-HOT! FLANK THE RIM AT ANGELS 20! 🚀',
     subsystems: [
       { id: 'west_bogie',     label: 'WEST CLIFF-RAIL BOGIE', ox: -360, oy: 0,  r: 56, hpRatio: 0.28, prefPlane: 1 },
       { id: 'east_bogie',     label: 'EAST CLIFF-RAIL BOGIE', ox:  360, oy: 0,  r: 56, hpRatio: 0.28, prefPlane: 1 },
@@ -88,21 +95,36 @@ export const HORMUZ_BOSS_CONFIGS = Object.freeze({
   hormuz_leviathan: Object.freeze({
     kind: 'hormuz_leviathan',
     stageLvl: 4,
-    name: 'ISLAND ZERO • NUCLEAR SEA-BASE LEVIATHAN',
+    name: 'ISLAND ZERO • MEGA OIL PLATFORM FORTRESS',
     shortName: 'ISLAND ZERO',
     spriteKey: 'hormuzLeviathan',
-    hullW: 580,
-    hullH: 580,
-    drawSize: 620,
+    wreckSpriteKey: 'hormuzLeviathanWreck',
+    hullW: 600,
+    hullH: 600,
+    drawSize: 640,
     leadAheadPx: 0,
-    enrageHpRatio: 0.52,
-    enrageTitle: 'GULF APOCALYPSE',
-    enrageBanner: '☢ ISLAND ZERO CRITICAL — FLAMING CRUDE RINGS IGNITED! 360° FINAL ASSAULT! ☢',
+    enrageHpRatio: 0.65,
+    phase2HpRatio: 0.65,
+    phase3HpRatio: 0.32,
+    enrageTitle: 'DECK RUPTURE',
+    phase2Title: 'DECK RUPTURE & CRUDE INFERNO',
+    phase3Title: 'CORE MELTDOWN OVERDRIVE',
+    enrageBanner: '🔥 PHASE 2: DECK RUPTURE! CRUDE GEYSERS & SWEEP LASERS ONLINE! STRIKE THE EXPOSED MANIFOLDS! 🔥',
+    phase2Banner: '🔥 PHASE 2: DECK RUPTURE! CRUDE GEYSERS & SWEEP LASERS ONLINE! STRIKE THE EXPOSED MANIFOLDS! 🔥',
+    phase3Banner: '☢ PHASE 3: CORE MELTDOWN OVERDRIVE! REACTOR EXPOSED ON ALL ALTITUDES! WATCH THE SHOCKWAVE! ☢',
     subsystems: [
-      { id: 'nw_silkworm', label: 'NW SILKWORM SILOS',  ox: -158, oy: -152, r: 52, hpRatio: 0.19, prefPlane: null },
-      { id: 'ne_flak',     label: 'NE COMMAND FLAK',    ox:  158, oy: -152, r: 52, hpRatio: 0.19, prefPlane: null },
-      { id: 'sw_crane_aa', label: 'SW CRANE BATTERY',   ox: -158, oy:  152, r: 52, hpRatio: 0.19, prefPlane: null },
-      { id: 'se_hangar',   label: 'SE JET LAUNCH DECK', ox:  158, oy:  152, r: 52, hpRatio: 0.19, prefPlane: null }
+      { id: 'nw_ciws', label: 'NW CIWS DERRICK TURRET',  ox: -162, oy: -154, r: 54, hpRatio: 0.088, prefPlane: 0, turretKind: 'ciws' },
+      { id: 'ne_sam',  label: 'NE SAM DERRICK BATTERY',  ox:  162, oy: -154, r: 54, hpRatio: 0.088, prefPlane: 1, turretKind: 'sam' },
+      { id: 'sw_sam',  label: 'SW SAM DERRICK BATTERY',  ox: -162, oy:  154, r: 54, hpRatio: 0.088, prefPlane: 1, turretKind: 'sam' },
+      { id: 'se_ciws', label: 'SE CIWS HELIPAD TURRET',  ox:  162, oy:  154, r: 54, hpRatio: 0.088, prefPlane: 0, turretKind: 'ciws' }
+    ],
+    conduits: [
+      { id: 'west_manifold', label: 'WEST CRUDE MANIFOLD', ox: -98, oy: 0, r: 44, hpRatio: 0.14, prefPlane: null },
+      { id: 'east_manifold', label: 'EAST POWER CONDUIT',  ox:  98, oy: 0, r: 44, hpRatio: 0.14, prefPlane: null }
+    ],
+    flareStacks: [
+      { id: 'west_flare', ox: -258, oy: -52 },
+      { id: 'east_flare', ox:  258, oy: -52 }
     ]
   })
 });
@@ -125,6 +147,7 @@ export function initHormuzBossState(bossObj, kind, corridor = null) {
   bossObj.isNaval = cfg.kind === 'hormuz_behemoth' || cfg.kind === 'hormuz_sahand';
   bossObj.r = Math.max(bossObj.r || 95, Math.round(Math.min(cfg.hullW, cfg.hullH) * 0.42));
   bossObj.angle = -Math.PI * 0.5;
+  bossObj.bossPhase = 1;
 
   const subsystems = cfg.subsystems.map((s) => {
     const subHp = Math.max(90, Math.round(maxHp * s.hpRatio));
@@ -135,6 +158,8 @@ export function initHormuzBossState(bossObj, kind, corridor = null) {
       oy: s.oy,
       r: s.r,
       prefPlane: s.prefPlane,
+      turretKind: s.turretKind || null,
+      turretAimAngle: Math.PI * 0.5,
       hp: subHp,
       maxHp: subHp,
       alive: true,
@@ -143,6 +168,42 @@ export function initHormuzBossState(bossObj, kind, corridor = null) {
       wy: bossObj.y + s.oy
     };
   });
+
+  const conduits = (cfg.conduits || []).map((c) => {
+    const cHp = Math.max(120, Math.round(maxHp * c.hpRatio));
+    return {
+      id: c.id,
+      label: c.label,
+      ox: c.ox,
+      oy: c.oy,
+      r: c.r,
+      prefPlane: c.prefPlane,
+      hp: cHp,
+      maxHp: cHp,
+      alive: true,
+      exposed: false,
+      hitFlash: 0,
+      wx: bossObj.x + c.ox,
+      wy: bossObj.y + c.oy
+    };
+  });
+
+  const flareStacks = (cfg.flareStacks || []).map((fl) => ({
+    id: fl.id,
+    ox: fl.ox,
+    oy: fl.oy,
+    wx: bossObj.x + fl.ox,
+    wy: bossObj.y + fl.oy
+  }));
+
+  const flameGeysers = cfg.kind === 'hormuz_leviathan'
+    ? [
+        { id: 'geyser_nw', ox: -68, oy: -68, phaseOff: 0.0, active: false, intensity: 0, wx: bossObj.x - 68, wy: bossObj.y - 68 },
+        { id: 'geyser_ne', ox:  68, oy: -68, phaseOff: 1.5, active: false, intensity: 0, wx: bossObj.x + 68, wy: bossObj.y - 68 },
+        { id: 'geyser_sw', ox: -68, oy:  68, phaseOff: 3.0, active: false, intensity: 0, wx: bossObj.x - 68, wy: bossObj.y + 68 },
+        { id: 'geyser_se', ox:  68, oy:  68, phaseOff: 4.5, active: false, intensity: 0, wx: bossObj.x + 68, wy: bossObj.y + 68 }
+      ]
+    : [];
 
   bossObj.hzSys = {
     kind: cfg.kind,
@@ -156,6 +217,8 @@ export function initHormuzBossState(bossObj, kind, corridor = null) {
     escortTimer: 4.5,
     slickTimer: 0.85,
     hazardDamageCd: 0,
+    shieldHitFlash: 0,
+    phaseTransitionFlash: 0,
     // Dynamic canyon span bounds (used by Sahand plasma tethers & Silkworm cliff-rail bogies!)
     leftWallX: bossObj.x - 420,
     rightWallX: bossObj.x + 420,
@@ -167,7 +230,44 @@ export function initHormuzBossState(bossObj, kind, corridor = null) {
     gorgeBeamAngle: 0,     // Zone 3 Silkworm sweeping Hard Deck gorge laser beam
     gorgeBeamActive: false,
     gorgeBeamTimer: 0,
-    apocalypseRingAngle: 0, // Zone 4 Island Zero rotating 4-sector flaming crude rings
+    // Zone 4 Mega Oil Platform Fortress 3-phase systems:
+    apocalypseRingAngle: 0,
+    deckRuptured: false,
+    coreExposed: false,
+    flareBlowout: false,
+    flareStacks,
+    conduits,
+    flameGeysers,
+    oilRings: [],          // Phase 2/3 expanding drifting burning oil-slick rings
+    oilRingTimer: 2.2,
+    sweepBeams: {
+      state: 'idle',       // 'idle' | 'charging' | 'sweeping'
+      timer: 0,
+      cooldownDuration: 1.35,
+      chargeDuration: 1.20,
+      sweepDuration: 2.65,
+      chargeProgress: 0,
+      angle: 0.35,
+      sweepDir: 1,
+      range: 860,
+      beams: [
+        { offsetRad: 0, plane: 0, color: '#fb923c' },
+        { offsetRad: Math.PI, plane: 1, color: '#38bdf8' }
+      ]
+    },
+    meltdownPulse: {
+      state: 'idle',       // 'idle' | 'charging' | 'expanding'
+      timer: 0,
+      cooldownDuration: 1.65,
+      chargeDuration: 1.25,
+      expandDuration: 1.45,
+      chargeProgress: 0,
+      radius: 110,
+      maxRadius: 960,
+      pulseCount: 0
+    },
+    lastShockwave: null,
+    pendingShockwaves: [],
     subsystems
   };
 
@@ -180,19 +280,26 @@ export function getAliveHormuzSubsystems(bossObj) {
   return bossObj.hzSys.subsystems.filter((s) => s.alive && s.hp > 0);
 }
 
+export function getExposedHormuzConduits(bossObj) {
+  if (!bossObj || !bossObj.hzSys || !Array.isArray(bossObj.hzSys.conduits)) return [];
+  return bossObj.hzSys.conduits.filter((c) => c.exposed && c.alive && c.hp > 0);
+}
+
 /**
- * Finds the closest alive Hormuz boss subsystem within `sub.r + maxDist` of `(x, y)`,
+ * Finds the closest alive Hormuz boss subsystem (or Phase 2 exposed conduit) within `sub.r + maxDist` of `(x, y)`,
  * applying a slight tiebreak bonus when `sub.prefPlane === preferredPlane`.
  */
 export function findHormuzSubsystemAt(bossObj, x, y, maxDist = Infinity, preferredPlane = null) {
   if (!bossObj || !bossObj.hzSys || !Array.isArray(bossObj.hzSys.subsystems)) return null;
   const subs = bossObj.hzSys.subsystems;
+  const conduits = getExposedHormuzConduits(bossObj);
+  const candidates = conduits.length > 0 ? subs.concat(conduits) : subs;
   const limitPad = Number.isFinite(maxDist) ? maxDist : Infinity;
   let best = null;
   let bestScore = Infinity;
 
-  for (let i = 0; i < subs.length; i++) {
-    const sub = subs[i];
+  for (let i = 0; i < candidates.length; i++) {
+    const sub = candidates[i];
     if (!sub || !sub.alive || sub.hp <= 0) continue;
     const dist = Math.hypot(x - sub.wx, y - sub.wy);
     if (!Number.isFinite(dist)) continue;
@@ -237,6 +344,120 @@ export function syncHormuzSubsystems(bossObj, corridor = null) {
     sub.wx = bossObj.x + sub.ox;
     sub.wy = bossObj.y + sub.oy;
   }
+  if (Array.isArray(sys.conduits)) {
+    for (let i = 0; i < sys.conduits.length; i++) {
+      const c = sys.conduits[i];
+      c.wx = bossObj.x + c.ox;
+      c.wy = bossObj.y + c.oy;
+    }
+  }
+  if (Array.isArray(sys.flareStacks)) {
+    for (let i = 0; i < sys.flareStacks.length; i++) {
+      const fl = sys.flareStacks[i];
+      fl.wx = bossObj.x + fl.ox;
+      fl.wy = bossObj.y + fl.oy;
+    }
+  }
+  if (Array.isArray(sys.flameGeysers)) {
+    for (let i = 0; i < sys.flameGeysers.length; i++) {
+      const g = sys.flameGeysers[i];
+      g.wx = bossObj.x + g.ox;
+      g.wy = bossObj.y + g.oy;
+    }
+  }
+}
+
+function emitLeviathanShockwave(bossObj, sys, payload, onShockwave = null) {
+  const sw = {
+    x: bossObj.x,
+    y: bossObj.y,
+    worldX: bossObj.x,
+    worldY: bossObj.y,
+    strength: payload.strength || 1.0,
+    maxRadius: payload.maxRadius || 0.72,
+    speed: payload.speed || 1.18,
+    kind: payload.kind || 'meltdown_pulse'
+  };
+  sys.lastShockwave = sw;
+  if (Array.isArray(sys.pendingShockwaves)) {
+    sys.pendingShockwaves.push(sw);
+    if (sys.pendingShockwaves.length > 6) sys.pendingShockwaves.splice(0, sys.pendingShockwaves.length - 6);
+  }
+  if (typeof onShockwave === 'function') {
+    onShockwave(sw);
+  }
+  return sw;
+}
+
+function syncLeviathanPhase(bossObj, { onEnrage = null, onPhaseChange = null, onShockwave = null } = {}) {
+  const res = { triggeredEnrage: false, triggeredPhase: null, triggeredPhase3: false, shockwave: null };
+  if (!bossObj || !bossObj.hzSys || bossObj.hp <= 0) return res;
+  const sys = bossObj.hzSys;
+  if (sys.kind !== 'hormuz_leviathan') return res;
+
+  const hpRatio = bossObj.hp / Math.max(1, bossObj.maxHp);
+  const aliveTurrets = getAliveHormuzSubsystems(bossObj).length;
+  const p2Ratio = sys.cfg.phase2HpRatio || 0.65;
+  const p3Ratio = sys.cfg.phase3HpRatio || 0.32;
+
+  // Phase 1 -> Phase 2: Deck Rupture & Crude Inferno (all 4 corner turrets down OR hull <= 65%)
+  if (sys.phase < 2 && (aliveTurrets === 0 || hpRatio <= p2Ratio)) {
+    sys.phase = 2;
+    sys.enraged = true;
+    bossObj.bossPhase = 2;
+    sys.deckRuptured = true;
+    sys.phaseTransitionFlash = 1.0;
+    if (Array.isArray(sys.conduits)) {
+      for (let i = 0; i < sys.conduits.length; i++) {
+        sys.conduits[i].exposed = true;
+      }
+    }
+    if (sys.sweepBeams && sys.sweepBeams.state === 'idle') {
+      sys.sweepBeams.state = 'charging';
+      sys.sweepBeams.timer = 0;
+      sys.sweepBeams.chargeProgress = 0;
+    }
+    res.triggeredEnrage = true;
+    res.triggeredPhase = 2;
+    res.shockwave = emitLeviathanShockwave(
+      bossObj,
+      sys,
+      { strength: 0.72, maxRadius: 0.52, speed: 1.24, kind: 'deck_rupture' },
+      onShockwave
+    );
+    if (typeof onEnrage === 'function') onEnrage(bossObj, sys.cfg);
+    if (typeof onPhaseChange === 'function') onPhaseChange(bossObj, 2, sys.cfg);
+  }
+
+  // Phase 2 -> Phase 3: Core Meltdown Overdrive (hull <= 32%)
+  if (sys.phase < 3 && hpRatio <= p3Ratio) {
+    sys.phase = 3;
+    sys.enraged = true;
+    bossObj.bossPhase = 3;
+    bossObj.dualPlaneTarget = true; // Explicitly vulnerable on BOTH Angels 20 & Hard Deck!
+    sys.deckRuptured = true;
+    sys.coreExposed = true;
+    sys.flareBlowout = true;
+    sys.phaseTransitionFlash = 1.0;
+    if (sys.meltdownPulse) {
+      sys.meltdownPulse.state = 'expanding';
+      sys.meltdownPulse.timer = 0;
+      sys.meltdownPulse.chargeProgress = 1;
+      sys.meltdownPulse.radius = 115;
+      sys.meltdownPulse.pulseCount = (sys.meltdownPulse.pulseCount || 0) + 1;
+    }
+    res.triggeredPhase = 3;
+    res.triggeredPhase3 = true;
+    res.shockwave = emitLeviathanShockwave(
+      bossObj,
+      sys,
+      { strength: 1.08, maxRadius: 0.78, speed: 1.15, kind: 'meltdown_ignition' },
+      onShockwave
+    );
+    if (typeof onPhaseChange === 'function') onPhaseChange(bossObj, 3, sys.cfg);
+  }
+
+  return res;
 }
 
 /**
@@ -244,21 +465,31 @@ export function syncHormuzSubsystems(bossObj, corridor = null) {
  * - Hits matching an alive subsystem damage both that subsystem AND the boss hull.
  * - Altitude synergy bonuses reward using the right altitude for each canyon boss!
  * - Sahand central core takes reduced armor damage while BOTH outer pylons still stand.
- * - Island Zero central reactor takes reduced armor damage while corner bastions still stand.
+ * - Island Zero Mega Oil Platform Fortress:
+ *     Phase 1: Central superstructure heavily armored (0.25x + deflect sparks) while corner derrick turrets stand.
+ *     Phase 2: Deck ruptured! Cracked central deck takes full 1.0x damage; exposed inner conduits take 1.20x weakpoint damage.
+ *     Phase 3: Core Meltdown! Reactor core wide open on BOTH Hard Deck and Angels 20 (1.15x critical damage, unarmored).
  */
 export function resolveHormuzBossHit(bossObj, {
   hitX = null,
   hitY = null,
   hitRadius = 24,
   dmg = 10,
-  playerPlane = 1
+  playerPlane = 1,
+  onPhaseChange = null,
+  onShockwave = null
 } = {}) {
   const out = {
     hitSubsystem: null,
     destroyedSubsystem: null,
+    hitConduit: null,
     appliedDmg: 0,
     armored: false,
-    triggeredEnrage: false
+    deflectSparks: false,
+    triggeredEnrage: false,
+    triggeredPhase: null,
+    triggeredPhase3: false,
+    shockwave: null
   };
   if (!bossObj || !bossObj.hzSys || bossObj.hp <= 0) return out;
   const sys = bossObj.hzSys;
@@ -278,7 +509,22 @@ export function resolveHormuzBossHit(bossObj, {
     }
   }
 
-  // Compute damage multiplier (altitude synergy + shield protection)
+  // In Island Zero Phase 2+, also check exposed inner Manifold / Power-Core Conduits
+  let targetConduit = null;
+  if (!targetSub && sys.kind === 'hormuz_leviathan' && sys.phase >= 2 && Array.isArray(sys.conduits)) {
+    let bestCDist = Infinity;
+    for (let i = 0; i < sys.conduits.length; i++) {
+      const c = sys.conduits[i];
+      if (!c.exposed || !c.alive || c.hp <= 0) continue;
+      const d = Math.hypot(hx - c.wx, hy - c.wy);
+      if (d <= c.r + hitRadius + 14 && d < bestCDist) {
+        bestCDist = d;
+        targetConduit = c;
+      }
+    }
+  }
+
+  // Compute damage multiplier (altitude synergy + shield/armor protection)
   let mult = 1.0;
   if (targetSub) {
     if (targetSub.prefPlane !== null && playerPlane === targetSub.prefPlane) {
@@ -300,13 +546,36 @@ export function resolveHormuzBossHit(bossObj, {
       out.destroyedSubsystem = targetSub;
     }
     out.appliedDmg = subDmg;
+  } else if (targetConduit) {
+    // Phase 2/3 exposed inner Manifold / Power-Core Conduit weakpoint hit!
+    mult = sys.phase >= 3 ? 1.25 : 1.20;
+    const cDmg = Math.max(1, Math.round(dmg * mult));
+    targetConduit.hp = Math.max(0, targetConduit.hp - cDmg);
+    targetConduit.hitFlash = 0.18;
+    out.hitSubsystem = targetConduit;
+    out.hitConduit = targetConduit;
+    if (targetConduit.hp <= 0) {
+      targetConduit.alive = false;
+      out.destroyedSubsystem = targetConduit;
+    }
+    out.appliedDmg = cDmg;
   } else {
-    // Direct hull / core hit
+    // Direct hull / central superstructure / exposed reactor core hit
     const aliveSubs = getAliveHormuzSubsystems(bossObj);
-    if (sys.kind === 'hormuz_leviathan' && aliveSubs.length > 0) {
-      // Corner bastions shield Island Zero's central nuclear derrick until knocked down
-      mult = 0.42;
-      out.armored = true;
+    if (sys.kind === 'hormuz_leviathan') {
+      if (sys.phase === 1 && aliveSubs.length > 0) {
+        // Phase 1 heavy perimeter armor: deflect sparks & reduced chip damage until outer turrets fall!
+        mult = 0.25;
+        out.armored = true;
+        out.deflectSparks = true;
+        sys.shieldHitFlash = 0.24;
+      } else if (sys.phase === 2) {
+        // Phase 2 ruptured central deck hatch takes full 1.0x damage
+        mult = 1.0;
+      } else {
+        // Phase 3 Core Meltdown Overdrive: exposed core takes critical damage on BOTH Hard Deck & Angels 20!
+        mult = 1.15;
+      }
     } else if (sys.kind === 'hormuz_sahand') {
       const pylonsAlive = aliveSubs.filter(s => s.id === 'port_pylon' || s.id === 'stbd_pylon').length;
       if (pylonsAlive >= 2) {
@@ -322,13 +591,22 @@ export function resolveHormuzBossHit(bossObj, {
   bossObj.hp = Math.max(0, bossObj.hp - out.appliedDmg);
   bossObj.hitFlash = 0.12;
 
-  // Trigger Phase 2 Enrage at HP threshold or once all subsystems are blown out!
-  const aliveAfter = getAliveHormuzSubsystems(bossObj);
-  if (!sys.enraged && bossObj.hp > 0 && (bossObj.hp <= bossObj.maxHp * sys.cfg.enrageHpRatio || aliveAfter.length === 0)) {
-    sys.enraged = true;
-    sys.phase = 2;
-    bossObj.bossPhase = 2;
-    out.triggeredEnrage = true;
+  if (sys.kind === 'hormuz_leviathan') {
+    const pRes = syncLeviathanPhase(bossObj, { onPhaseChange, onShockwave });
+    out.triggeredEnrage = pRes.triggeredEnrage;
+    out.triggeredPhase = pRes.triggeredPhase;
+    out.triggeredPhase3 = pRes.triggeredPhase3;
+    out.shockwave = pRes.shockwave;
+  } else {
+    // Trigger Phase 2 Enrage at HP threshold or once all subsystems are blown out!
+    const aliveAfter = getAliveHormuzSubsystems(bossObj);
+    if (!sys.enraged && bossObj.hp > 0 && (bossObj.hp <= bossObj.maxHp * sys.cfg.enrageHpRatio || aliveAfter.length === 0)) {
+      sys.enraged = true;
+      sys.phase = 2;
+      bossObj.bossPhase = 2;
+      out.triggeredEnrage = true;
+      out.triggeredPhase = 2;
+    }
   }
 
   return out;
@@ -362,27 +640,49 @@ export function stepHormuzBossBehavior(bossObj, {
   enemyBullets = [],
   onSpawnEscort = null,
   onEnrage = null,
-  onHazardDamage = null
+  onHazardDamage = null,
+  onShockwave = null,
+  onPhaseChange = null
 } = {}) {
-  const out = { hazardHit: false, hazardLabel: null, hazardDmg: 0 };
+  const out = {
+    hazardHit: false,
+    hazardLabel: null,
+    hazardDmg: 0,
+    shockwave: null,
+    triggeredPhase: null
+  };
   if (!bossObj || !bossObj.hzSys || bossObj.hp <= 0 || !player) return out;
   const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
   const sys = bossObj.hzSys;
   sys.time += safeDt;
-  sys.swayPhase += safeDt * (sys.enraged ? 1.45 : 0.95);
+  sys.swayPhase += safeDt * (sys.phase >= 3 ? 1.85 : (sys.enraged ? 1.45 : 0.95));
   if (sys.hazardDamageCd > 0) sys.hazardDamageCd = Math.max(0, sys.hazardDamageCd - safeDt);
+  if (sys.shieldHitFlash > 0) sys.shieldHitFlash = Math.max(0, sys.shieldHitFlash - safeDt);
+  if (sys.phaseTransitionFlash > 0) sys.phaseTransitionFlash = Math.max(0, sys.phaseTransitionFlash - safeDt * 1.4);
 
   for (let i = 0; i < sys.subsystems.length; i++) {
     if (sys.subsystems[i].hitFlash > 0) {
       sys.subsystems[i].hitFlash = Math.max(0, sys.subsystems[i].hitFlash - safeDt);
     }
   }
+  if (Array.isArray(sys.conduits)) {
+    for (let i = 0; i < sys.conduits.length; i++) {
+      if (sys.conduits[i].hitFlash > 0) {
+        sys.conduits[i].hitFlash = Math.max(0, sys.conduits[i].hitFlash - safeDt);
+      }
+    }
+  }
 
-  // Trigger enrage callback if crossed via external DoT/AoE
-  if (!sys.enraged && bossObj.hp <= bossObj.maxHp * sys.cfg.enrageHpRatio) {
+  // Trigger phase transitions if crossed via external DoT/AoE or damage
+  if (sys.kind === 'hormuz_leviathan') {
+    const pRes = syncLeviathanPhase(bossObj, { onEnrage, onPhaseChange, onShockwave });
+    if (pRes.triggeredPhase) out.triggeredPhase = pRes.triggeredPhase;
+    if (pRes.shockwave) out.shockwave = pRes.shockwave;
+  } else if (!sys.enraged && bossObj.hp <= bossObj.maxHp * sys.cfg.enrageHpRatio) {
     sys.enraged = true;
     sys.phase = 2;
     bossObj.bossPhase = 2;
+    out.triggeredPhase = 2;
     if (typeof onEnrage === 'function') onEnrage(bossObj, sys.cfg);
   }
 
@@ -673,51 +973,275 @@ export function stepHormuzBossBehavior(bossObj, {
       }
     }
   } else if (sys.kind === 'hormuz_leviathan') {
-    // ZONE 4: Island Zero Nuclear Mobile Sea-Base — 360-degree Breakout Basin finale!
-    sys.apocalypseRingAngle += safeDt * (sys.enraged ? 0.85 : 0.42);
+    // ZONE 4: ISLAND ZERO • MEGA OIL PLATFORM FORTRESS (3-Phase 360-degree Breakout Basin Finale!)
+    sys.apocalypseRingAngle += safeDt * (sys.phase >= 3 ? 1.15 : (sys.phase >= 2 ? 0.80 : 0.36));
 
-    // Phase 2 Rotating Flaming Crude-Oil Spokes across the Breakout Basin water (Hard Deck hazard!)
-    if (sys.enraged && player.plane === 0 && sys.hazardDamageCd <= 0) {
-      const dx = player.x - bossObj.x;
-      const dy = player.y - bossObj.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 250 && dist < 880) {
-        const pAng = Math.atan2(dy, dx);
-        for (let sp = 0; sp < 4; sp++) {
-          const spokeAng = sys.apocalypseRingAngle + sp * (Math.PI * 0.5);
-          let diff = pAng - spokeAng;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          if (Math.abs(diff) < 0.14) {
-            sys.hazardDamageCd = 0.65;
-            out.hazardHit = true;
-            out.hazardLabel = '🔥 CRUDE RING INFERNO!';
-            out.hazardDmg = 18;
-            if (typeof onHazardDamage === 'function') onHazardDamage(out);
-            break;
+    // Smoothly track player angle on all living corner derrick turrets
+    for (let si = 0; si < sys.subsystems.length; si++) {
+      const sub = sys.subsystems[si];
+      if (!sub || !sub.alive) continue;
+      const desired = Math.atan2(player.y - sub.wy, player.x - sub.wx);
+      const cur = Number.isFinite(sub.turretAimAngle) ? sub.turretAimAngle : desired;
+      sub.turretAimAngle = cur + clamp(normalizeAngle(desired - cur), -3.2 * safeDt, 3.2 * safeDt);
+    }
+
+    // ----------------------------------------------------------
+    // PHASE 2 & 3: DECK RUPTURE FLAME GEYSERS, SWEEP LASERS & BURNING OIL RINGS
+    // ----------------------------------------------------------
+    if (sys.phase >= 2) {
+      // 1) Roaring superheated crude flame geysers cycling along ruptured deck cracks
+      if (Array.isArray(sys.flameGeysers)) {
+        const speed = sys.phase >= 3 ? 1.8 : 1.25;
+        for (let gi = 0; gi < sys.flameGeysers.length; gi++) {
+          const g = sys.flameGeysers[gi];
+          const wave = Math.sin(sys.time * speed + g.phaseOff);
+          g.active = wave > 0.15;
+          g.intensity = clamp((wave + 0.35) / 1.35, 0, 1);
+          if (g.active && player.plane === 0 && sys.hazardDamageCd <= 0) {
+            if (Math.hypot(player.x - g.wx, player.y - g.wy) < 58) {
+              sys.hazardDamageCd = 0.65;
+              out.hazardHit = true;
+              out.hazardLabel = '🔥 CRUDE FLAME GEYSER!';
+              out.hazardDmg = 15;
+              if (typeof onHazardDamage === 'function') onHazardDamage(out);
+            }
+          }
+        }
+      }
+
+      // 2) Rotating dual-altitude sweep laser / plasma beams with telegraphed charge lines!
+      const sb = sys.sweepBeams;
+      if (sb) {
+        const cdDur = sys.phase >= 3 ? 0.90 : sb.cooldownDuration;
+        const chDur = sys.phase >= 3 ? 0.95 : sb.chargeDuration;
+        const swDur = sys.phase >= 3 ? 2.95 : sb.sweepDuration;
+        const rotRate = sys.phase >= 3 ? 1.05 : 0.72;
+        sb.timer += safeDt;
+
+        if (sb.state === 'idle') {
+          sb.chargeProgress = 0;
+          if (sb.timer >= cdDur) {
+            sb.state = 'charging';
+            sb.timer = 0;
+            // Anchor starting telegraph angle slightly offset from player so they have clean reaction time!
+            sb.angle = Math.atan2(player.y - bossObj.y, player.x - bossObj.x) - sb.sweepDir * 0.68;
+          }
+        } else if (sb.state === 'charging') {
+          sb.chargeProgress = clamp(sb.timer / Math.max(0.1, chDur), 0, 1);
+          if (sb.timer >= chDur) {
+            sb.state = 'sweeping';
+            sb.timer = 0;
+            sb.chargeProgress = 1;
+          }
+        } else if (sb.state === 'sweeping') {
+          sb.angle = normalizeAngle(sb.angle + sb.sweepDir * rotRate * safeDt);
+          // Check both dual-altitude sweep beams (Beam 0 -> Hard Deck, Beam 1 -> Angels 20)
+          if (sys.hazardDamageCd <= 0) {
+            const dx = player.x - bossObj.x;
+            const dy = player.y - bossObj.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 70 && dist < sb.range) {
+              const pAng = Math.atan2(dy, dx);
+              for (let bi = 0; bi < sb.beams.length; bi++) {
+                const bm = sb.beams[bi];
+                if (player.plane !== bm.plane && player.plane !== 2) continue;
+                const bAng = normalizeAngle(sb.angle + bm.offsetRad);
+                const diff = Math.abs(normalizeAngle(pAng - bAng));
+                const perpDist = Math.sin(Math.min(Math.PI * 0.5, diff)) * dist;
+                if (diff < 0.25 && perpDist < 26) {
+                  sys.hazardDamageCd = 0.68;
+                  out.hazardHit = true;
+                  out.hazardLabel = bm.plane === 0 ? '🔥 DECK PLASMA SWEEP!' : '⚡ HIGH-ALT SWEEP LASER!';
+                  out.hazardDmg = 18;
+                  if (typeof onHazardDamage === 'function') onHazardDamage(out);
+                  break;
+                }
+              }
+            }
+          }
+          if (sb.timer >= swDur) {
+            sb.state = 'idle';
+            sb.timer = 0;
+            sb.chargeProgress = 0;
+            sb.sweepDir *= -1;
+          }
+        }
+      }
+
+      // 3) Expanding drifting burning oil-slick rings across the Breakout Basin water (Hard Deck hazard!)
+      sys.oilRingTimer -= safeDt;
+      if (sys.oilRingTimer <= 0) {
+        sys.oilRingTimer = sys.phase >= 3 ? 2.6 : 3.4;
+        const gapAng = Math.atan2(player.y - bossObj.y, player.x - bossObj.x) + (sys.attackSeq % 2 === 0 ? 0.55 : -0.55);
+        sys.oilRings.push({
+          x: bossObj.x,
+          y: bossObj.y,
+          r: 245,
+          maxR: 960,
+          speed: sys.phase >= 3 ? 158 : 128,
+          gapAngle: normalizeAngle(gapAng),
+          gapHalfWidth: 0.54,
+          life: 1.0
+        });
+        if (sys.oilRings.length > 4) sys.oilRings.splice(0, sys.oilRings.length - 4);
+      }
+
+      for (let ri = sys.oilRings.length - 1; ri >= 0; ri--) {
+        const ring = sys.oilRings[ri];
+        ring.r += ring.speed * safeDt;
+        ring.life = clamp(1 - (ring.r - 245) / Math.max(1, ring.maxR - 245), 0, 1);
+        if (ring.r >= ring.maxR) {
+          sys.oilRings.splice(ri, 1);
+          continue;
+        }
+        if (player.plane === 0 && sys.hazardDamageCd <= 0) {
+          const dx = player.x - ring.x;
+          const dy = player.y - ring.y;
+          const dist = Math.hypot(dx, dy);
+          if (Math.abs(dist - ring.r) < 30) {
+            const pAng = Math.atan2(dy, dx);
+            const gap1 = Math.abs(normalizeAngle(pAng - ring.gapAngle));
+            const gap2 = Math.abs(normalizeAngle(pAng - normalizeAngle(ring.gapAngle + Math.PI)));
+            if (gap1 > ring.gapHalfWidth && gap2 > ring.gapHalfWidth) {
+              sys.hazardDamageCd = 0.65;
+              out.hazardHit = true;
+              out.hazardLabel = '🔥 BURNING CRUDE RING!';
+              out.hazardDmg = 16;
+              if (typeof onHazardDamage === 'function') onHazardDamage(out);
+            }
+          }
+        }
+      }
+
+      // 4) Rotating 4-spoke flaming crude inferno on basin water (Hard Deck hazard)
+      if (player.plane === 0 && sys.hazardDamageCd <= 0) {
+        const dx = player.x - bossObj.x;
+        const dy = player.y - bossObj.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 260 && dist < 880) {
+          const pAng = Math.atan2(dy, dx);
+          for (let sp = 0; sp < 4; sp++) {
+            const spokeAng = sys.apocalypseRingAngle + sp * (Math.PI * 0.5);
+            if (Math.abs(normalizeAngle(pAng - spokeAng)) < 0.13) {
+              sys.hazardDamageCd = 0.65;
+              out.hazardHit = true;
+              out.hazardLabel = '🔥 CRUDE RING INFERNO!';
+              out.hazardDmg = 18;
+              if (typeof onHazardDamage === 'function') onHazardDamage(out);
+              break;
+            }
           }
         }
       }
     }
 
-    // 360-degree Bastion & Spiral Silkworm Barrages
+    // ----------------------------------------------------------
+    // PHASE 3: CORE MELTDOWN OVERDRIVE RADIAL SHOCKWAVE PULSES
+    // ----------------------------------------------------------
+    if (sys.phase >= 3 && sys.meltdownPulse) {
+      const mp = sys.meltdownPulse;
+      mp.timer += safeDt;
+      if (mp.state === 'idle') {
+        mp.chargeProgress = 0;
+        if (mp.timer >= mp.cooldownDuration) {
+          mp.state = 'charging';
+          mp.timer = 0;
+          mp.radius = 110;
+        }
+      } else if (mp.state === 'charging') {
+        mp.chargeProgress = clamp(mp.timer / Math.max(0.1, mp.chargeDuration), 0, 1);
+        if (mp.timer >= mp.chargeDuration) {
+          mp.state = 'expanding';
+          mp.timer = 0;
+          mp.chargeProgress = 1;
+          mp.radius = 115;
+          mp.pulseCount = (mp.pulseCount || 0) + 1;
+          out.shockwave = emitLeviathanShockwave(
+            bossObj,
+            sys,
+            { strength: 1.05, maxRadius: 0.74, speed: 1.18, kind: 'meltdown_pulse' },
+            onShockwave
+          );
+        }
+      } else if (mp.state === 'expanding') {
+        const u = clamp(mp.timer / Math.max(0.1, mp.expandDuration), 0, 1);
+        mp.radius = lerp(115, mp.maxRadius, u);
+        if (sys.hazardDamageCd <= 0 && !player.superActive) {
+          const dist = Math.hypot(player.x - bossObj.x, player.y - bossObj.y);
+          if (Math.abs(dist - mp.radius) < 38) {
+            sys.hazardDamageCd = 0.78;
+            out.hazardHit = true;
+            out.hazardLabel = '☢ MELTDOWN SHOCKWAVE!';
+            out.hazardDmg = 18;
+            if (typeof onHazardDamage === 'function') onHazardDamage(out);
+          }
+        }
+        if (mp.timer >= mp.expandDuration) {
+          mp.state = 'idle';
+          mp.timer = 0;
+          mp.chargeProgress = 0;
+        }
+      }
+    }
+
+    // ----------------------------------------------------------
+    // WEAPON SALVOS ACROSS PHASES 1 -> 2 -> 3
+    // ----------------------------------------------------------
     sys.attackTimer -= safeDt;
     if (sys.attackTimer <= 0) {
-      sys.attackTimer = sys.enraged ? 0.88 : 1.32;
+      sys.attackTimer = sys.phase >= 3 ? 0.74 : (sys.phase === 2 ? 0.92 : 1.28);
       sys.attackSeq++;
       const aliveSubs = getAliveHormuzSubsystems(bossObj);
-      if (sys.attackSeq % 2 === 0 || aliveSubs.length === 0) {
-        // 360-degree spiral ring from central nuclear derrick reactor!
-        const spokes = sys.enraged ? 12 : 8;
-        const baseRot = sys.time * 0.9;
+
+      if (sys.phase >= 3) {
+        // Phase 3 Desperate Twin-Spiral Flak & Silkworm Overdrive Waves!
+        const spokes = 10;
+        const rotA = sys.time * 1.35;
+        const rotB = -sys.time * 1.15 + Math.PI / spokes;
+        for (let k = 0; k < spokes; k++) {
+          const a1 = rotA + (Math.PI * 2 * k) / spokes;
+          const pl1 = k % 2;
+          pushBossBullet(
+            enemyBullets,
+            bossObj.x + Math.cos(a1) * 92,
+            bossObj.y + Math.sin(a1) * 92,
+            Math.cos(a1) * 295,
+            Math.sin(a1) * 295,
+            pl1,
+            pl1 === 0 ? '#fb923c' : '#fde047',
+            6.2,
+            12,
+            'flak'
+          );
+          if (k % 2 === 0) {
+            const a2 = rotB + (Math.PI * 2 * k) / spokes;
+            const pl2 = (k / 2) % 2;
+            pushBossBullet(
+              enemyBullets,
+              bossObj.x + Math.cos(a2) * 112,
+              bossObj.y + Math.sin(a2) * 112,
+              Math.cos(a2) * 270,
+              Math.sin(a2) * 270,
+              pl2,
+              pl2 === 0 ? '#f97316' : '#f43f5e',
+              6.6,
+              12,
+              'silkworm'
+            );
+          }
+        }
+      } else if (sys.attackSeq % 2 === 0 || aliveSubs.length === 0) {
+        // 360-degree spiral ring from central derrick silos (Phase 1 & 2)
+        const spokes = sys.phase === 2 ? 12 : 8;
+        const baseRot = sys.time * 0.92;
         for (let k = 0; k < spokes; k++) {
           const a = baseRot + (Math.PI * 2 * k) / spokes;
-          const spd = sys.enraged ? 285 : 235;
+          const spd = sys.phase === 2 ? 280 : 235;
           const pl = k % 2;
           pushBossBullet(
             enemyBullets,
-            bossObj.x + Math.cos(a) * 90,
-            bossObj.y + Math.sin(a) * 90,
+            bossObj.x + Math.cos(a) * 95,
+            bossObj.y + Math.sin(a) * 95,
             Math.cos(a) * spd,
             Math.sin(a) * spd,
             pl,
@@ -728,43 +1252,150 @@ export function stepHormuzBossBehavior(bossObj, {
           );
         }
       } else {
-        // Each living bastion quadrant fires an aimed burst at the player
+        // Phase 1 / surviving corner derrick turrets fire CIWS plasma & SAM volleys!
         for (let si = 0; si < aliveSubs.length; si++) {
           const sub = aliveSubs[si];
           const a = Math.atan2(player.y - sub.wy, player.x - sub.wx);
-          const pl = (si % 2 === 0) ? 1 : 0;
-          for (let j = -1; j <= 1; j++) {
-            const ang = a + j * 0.16;
+          const isSam = sub.turretKind === 'sam';
+          const pl = isSam ? 1 : 0;
+          const spreadCount = isSam ? 1 : 3;
+          for (let j = 0; j < spreadCount; j++) {
+            const offset = spreadCount === 1 ? 0 : (j - 1) * 0.16;
+            const ang = a + offset;
+            const spd = isSam ? 295 : 265;
             pushBossBullet(
               enemyBullets,
               sub.wx,
               sub.wy,
-              Math.cos(ang) * 260,
-              Math.sin(ang) * 260,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd,
               pl,
-              pl === 0 ? '#fde047' : '#38bdf8',
-              5.8,
+              isSam ? '#f43f5e' : '#38bdf8',
+              isSam ? 6.4 : 5.8,
               11,
-              'plasma'
+              isSam ? 'silkworm' : 'plasma'
             );
           }
         }
       }
     }
 
-    // SE Jet Launch Deck scrambles supersonic interceptors inside the Breakout Basin!
-    const hangar = subById('se_hangar');
-    if (hangar && hangar.alive && typeof onSpawnEscort === 'function') {
-      sys.escortTimer -= safeDt;
-      if (sys.escortTimer <= 0) {
-        sys.escortTimer = sys.enraged ? 5.5 : 8.2;
-        const activeEscorts = enemies.filter((en) => en.type !== 'boss' && en.hp > 0).length;
-        if (activeEscorts < 7) {
-          onSpawnEscort({ x: hangar.wx, y: hangar.wy, plane: 1, type: 'mig' });
+    // Helipad Interceptor / Drone Launches from SE Launch Deck (Phase 1 & 2)
+    if (sys.phase <= 2 && typeof onSpawnEscort === 'function') {
+      const seTurret = subById('se_ciws');
+      const launchReady = sys.phase === 1 ? Boolean(seTurret && seTurret.alive) : true;
+      if (launchReady) {
+        sys.escortTimer -= safeDt;
+        if (sys.escortTimer <= 0) {
+          sys.escortTimer = sys.phase === 2 ? 6.2 : 8.0;
+          const activeEscorts = enemies.filter((en) => en.type !== 'boss' && en.hp > 0).length;
+          if (activeEscorts < 7) {
+            const launchX = bossObj.x + 158;
+            const launchY = bossObj.y + 156;
+            const escortType = (sys.attackSeq % 2 === 0) ? 'mig' : 'hind';
+            onSpawnEscort({ x: launchX, y: launchY, plane: 1, type: escortType });
+          }
         }
       }
     }
   }
 
   return out;
+}
+
+/**
+ * Returns clean HUD status metadata for any Hormuz boss (supports all 3 Mega Oil Platform phases!).
+ */
+export function getHormuzBossHudState(bossObj) {
+  if (!bossObj || !bossObj.hzSys) {
+    return { label: '', phase: 1, phaseTitle: '', aliveSubsystems: 0, totalSubsystems: 0, isCritical: false };
+  }
+  const sys = bossObj.hzSys;
+  const totalS = sys.subsystems.length;
+  const aliveS = sys.subsystems.filter((s) => s.alive).length;
+
+  if (sys.kind === 'hormuz_leviathan') {
+    if (sys.phase >= 3) {
+      return {
+        label: `☢ ${sys.cfg.shortName} • PHASE 3/3: ${sys.cfg.phase3Title}!`,
+        phase: 3,
+        phaseTitle: sys.cfg.phase3Title,
+        aliveSubsystems: 0,
+        totalSubsystems: totalS,
+        isCritical: true
+      };
+    }
+    if (sys.phase === 2) {
+      const aliveC = getExposedHormuzConduits(bossObj).length;
+      return {
+        label: `🔥 ${sys.cfg.shortName} • PHASE 2/3: ${sys.cfg.enrageTitle} [MANIFOLDS: ${aliveC}/2]`,
+        phase: 2,
+        phaseTitle: sys.cfg.phase2Title,
+        aliveSubsystems: aliveC,
+        totalSubsystems: 2,
+        isCritical: false
+      };
+    }
+    return {
+      label: `⚠ ${sys.cfg.shortName} • PHASE 1/3: CORNER TURRETS ${aliveS}/${totalS}`,
+      phase: 1,
+      phaseTitle: 'OUTER PERIMETER DEFENSE',
+      aliveSubsystems: aliveS,
+      totalSubsystems: totalS,
+      isCritical: false
+    };
+  }
+
+  const label = sys.enraged
+    ? `☢ ${sys.cfg.shortName} • ${sys.cfg.enrageTitle}!`
+    : `⚠ ${sys.cfg.shortName} • SYSTEMS: ${aliveS}/${totalS}`;
+  return {
+    label,
+    phase: sys.phase || 1,
+    phaseTitle: sys.enraged ? sys.cfg.enrageTitle : 'ACTIVE',
+    aliveSubsystems: aliveS,
+    totalSubsystems: totalS,
+    isCritical: Boolean(sys.enraged)
+  };
+}
+
+/**
+ * Creates a persistent sunken/tilted smoking Mega Oil Platform wreck landmark
+ * in the Zone 4 Breakout Basin after Island Zero collapses, so USS Nimitz can
+ * glide in past the smoldering ruin for Tower Buzz & Extraction.
+ */
+export function createHormuzPlatformWreck(boss) {
+  const bx = boss && Number.isFinite(boss.x) ? boss.x : 0;
+  const by = boss && Number.isFinite(boss.y) ? boss.y : 0;
+  const angle = boss && Number.isFinite(boss.angle) ? boss.angle : -Math.PI * 0.5;
+  const cfg = HORMUZ_BOSS_CONFIGS.hormuz_leviathan;
+  return {
+    kind: 'hormuz_platform_wreck',
+    bossKey: 'hormuz_leviathan',
+    label: 'ISLAND ZERO RUIN',
+    x: bx,
+    y: by,
+    angle,
+    tiltRad: 0.11,
+    drawSize: cfg.drawSize,
+    r: 240,
+    proximityRadius: 430,
+    spriteKey: cfg.wreckSpriteKey || 'hormuzLeviathanWreck',
+    createdAt: boss && boss.hzSys ? boss.hzSys.time : 0,
+    nearPlayer: false,
+    slickOffsets: [
+      { ox: -165, oy: -120, r: 78, phase: 0.4 },
+      { ox:  175, oy:  -95, r: 72, phase: 1.9 },
+      { ox: -140, oy:  145, r: 84, phase: 3.2 },
+      { ox:  155, oy:  160, r: 74, phase: 4.8 },
+      { ox:    8, oy:   12, r: 96, phase: 2.5 }
+    ],
+    smokeVents: [
+      { ox:    0, oy:  -10, scale: 1.35, phase: 0.1 },
+      { ox: -155, oy: -142, scale: 0.92, phase: 0.37 },
+      { ox:  158, oy: -135, scale: 0.96, phase: 0.62 },
+      { ox: -148, oy:  148, scale: 0.88, phase: 0.81 },
+      { ox:  142, oy:  150, scale: 0.90, phase: 0.19 }
+    ]
+  };
 }

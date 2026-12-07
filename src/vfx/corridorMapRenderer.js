@@ -1142,6 +1142,624 @@ function drawFieryCanyonEmbers(ctx, spine, iStart, iEnd, time, speedMult, isNigh
   ctx.restore();
 }
 
+function drawPipelineSpanShadow(ctx, span, playerPlane, isNight) {
+  if (!span) return;
+  const offX = playerPlane === 0 ? 18 : 10;
+  const offY = playerPlane === 0 ? 40 : 22;
+  const shH = (span.trussDepthPx || 38) * (playerPlane === 0 ? 1.15 : 0.92);
+  const lx = span.leftX;
+  const rx = span.rightX;
+  if (rx <= lx + 20) return;
+
+  ctx.save();
+  ctx.fillStyle = isNight ? 'rgba(2, 6, 23, 0.56)' : (playerPlane === 0 ? 'rgba(2, 16, 32, 0.46)' : 'rgba(2, 16, 32, 0.30)');
+  ctx.fillRect(lx + offX, span.y + offY - shH * 0.5, rx - lx, shH);
+
+  // Subtle cross-truss shadow bars on water surface
+  ctx.strokeStyle = isNight ? 'rgba(2, 6, 23, 0.40)' : 'rgba(1, 10, 24, 0.28)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  const bays = Math.max(4, Math.round((rx - lx) / 68));
+  const bayW = (rx - lx) / bays;
+  for (let b = 0; b < bays; b++) {
+    const x0 = lx + offX + b * bayW;
+    const x1 = x0 + bayW;
+    ctx.moveTo(x0, span.y + offY - shH * 0.45);
+    ctx.lineTo(x1, span.y + offY + shH * 0.45);
+    ctx.moveTo(x1, span.y + offY - shH * 0.45);
+    ctx.lineTo(x0, span.y + offY + shH * 0.45);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPipelineSpanStructure(ctx, span, time, isNight, playerPlane, camX, camY, parallaxScale) {
+  if (!span) return;
+  const pxShift = 0.055 * parallaxScale;
+  const pyShift = 0.036 * parallaxScale;
+  const baseY = span.y;
+  const drawY = baseY + (baseY - camY) * pyShift;
+  const lx = span.anchorLeftX + (span.anchorLeftX - camX) * pxShift;
+  const rx = span.anchorRightX + (span.anchorRightX - camX) * pxShift;
+  const waterL = span.leftX + (span.leftX - camX) * pxShift;
+  const waterR = span.rightX + (span.rightX - camX) * pxShift;
+  const depth = (span.trussDepthPx || 38) * (playerPlane === 0 ? 1.08 : 0.94);
+  const halfD = depth * 0.5;
+  const spanLen = rx - lx;
+  if (spanLen < 40) return;
+
+  ctx.save();
+
+  // 1. Reinforced concrete & yellow-hazard-striped cliff-rim anchor abutments
+  for (const side of [-1, 1]) {
+    const ax = side < 0 ? lx : rx - 58;
+    ctx.fillStyle = isNight ? '#1e293b' : '#334155';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(ax, drawY - halfD - 14, 58, depth + 28);
+    ctx.strokeRect(ax, drawY - halfD - 14, 58, depth + 28);
+
+    // Industrial yellow-black hazard chevron edge facing the gorge
+    const edgeX = side < 0 ? (ax + 48) : ax;
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(edgeX, drawY - halfD - 11, 10, depth + 22);
+    ctx.fillStyle = '#0f172a';
+    for (let hy = drawY - halfD - 8; hy < drawY + halfD + 8; hy += 12) {
+      ctx.fillRect(edgeX, hy, 10, 5);
+    }
+
+    // Optional pumping manifold station on one rim abutment
+    if (span.hasPumpHouse && span.pumpSide === side) {
+      const px = side < 0 ? (ax - 38) : (ax + 54);
+      ctx.fillStyle = isNight ? '#0f172a' : '#475569';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(px, drawY - 26, 42, 52);
+      ctx.strokeRect(px, drawY - 26, 42, 52);
+      // Cylindrical pressure tank domes
+      ctx.fillStyle = isNight ? '#334155' : '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(px + 21, drawY - 11, 9, 0, Math.PI * 2);
+      ctx.arc(px + 21, drawY + 11, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 2. Industrial dark-steel lattice truss walkway bed
+  ctx.fillStyle = isNight ? 'rgba(15, 23, 42, 0.88)' : 'rgba(30, 41, 59, 0.84)';
+  ctx.fillRect(lx + 42, drawY - halfD, spanLen - 84, depth);
+
+  // Diagonal lattice truss cross-bracing girders
+  const bays = Math.max(6, Math.round((spanLen - 84) / 52));
+  const bayW = (spanLen - 84) / bays;
+  ctx.strokeStyle = isNight ? '#475569' : '#64748b';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let b = 0; b < bays; b++) {
+    const x0 = lx + 42 + b * bayW;
+    const x1 = x0 + bayW;
+    ctx.moveTo(x0, drawY - halfD);
+    ctx.lineTo(x1, drawY + halfD);
+    ctx.moveTo(x1, drawY - halfD);
+    ctx.lineTo(x0, drawY + halfD);
+    ctx.moveTo(x0, drawY - halfD);
+    ctx.lineTo(x0, drawY + halfD);
+  }
+  ctx.stroke();
+
+  // Heavy top & bottom steel truss chords
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 5.5;
+  ctx.beginPath();
+  ctx.moveTo(lx + 40, drawY - halfD);
+  ctx.lineTo(rx - 40, drawY - halfD);
+  ctx.moveTo(lx + 40, drawY + halfD);
+  ctx.lineTo(rx - 40, drawY + halfD);
+  ctx.stroke();
+
+  ctx.strokeStyle = isNight ? '#64748b' : '#cbd5e1';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(lx + 40, drawY - halfD);
+  ctx.lineTo(rx - 40, drawY - halfD);
+  ctx.moveTo(lx + 40, drawY + halfD);
+  ctx.lineTo(rx - 40, drawY + halfD);
+  ctx.stroke();
+
+  // 3. Parallel thick metallic crude-oil pipelines with specular ridge & bolted flange joints
+  const pipeCount = span.pipeCount || 2;
+  const pipeSpread = pipeCount === 3 ? [-10, 0, 10] : [-7, 7];
+  for (let p = 0; p < pipeSpread.length; p++) {
+    const py = drawY + pipeSpread[p];
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 8.4;
+    ctx.beginPath();
+    ctx.moveTo(lx + 24, py);
+    ctx.lineTo(rx - 24, py);
+    ctx.stroke();
+
+    ctx.strokeStyle = isNight ? '#334155' : (p === 1 ? '#78716c' : '#64748b');
+    ctx.lineWidth = 5.8;
+    ctx.beginPath();
+    ctx.moveTo(lx + 24, py);
+    ctx.lineTo(rx - 24, py);
+    ctx.stroke();
+
+    // Specular pipe top highlight
+    ctx.strokeStyle = isNight ? 'rgba(148, 163, 184, 0.35)' : 'rgba(241, 245, 249, 0.56)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(lx + 26, py - 1.5);
+    ctx.lineTo(rx - 26, py - 1.5);
+    ctx.stroke();
+  }
+
+  // Bolted steel pipe collar clamps & subtle drifting pressure steam puffs
+  const clampStep = 110;
+  for (let cxPos = waterL + 55; cxPos < waterR - 55; cxPos += clampStep) {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(cxPos - 3, drawY - halfD + 3, 6, depth - 6);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(cxPos - 1.5, drawY - halfD + 5, 3, depth - 10);
+  }
+
+  // Subtle pressure-valve steam puff drifting off center span
+  const steamPhase = (time * 0.45 + (span.phase || 0)) % 1;
+  const steamX = (waterL + waterR) * 0.5 - steamPhase * 34;
+  const steamY = drawY - halfD + 4 + steamPhase * 22;
+  const steamA = Math.sin(steamPhase * Math.PI) * (isNight ? 0.16 : 0.24);
+  if (steamA > 0.02) {
+    ctx.fillStyle = `rgba(226, 232, 240, ${steamA.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(steamX, steamY, 8 + steamPhase * 16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Glowing Amber-Yellow Aviation Hazard Beacons spaced along the pipeline span
+  const bSpace = Math.max(115, span.beaconSpacing || 160);
+  const bCount = Math.max(2, Math.floor((waterR - waterL) / bSpace));
+  for (let bi = 0; bi <= bCount; bi++) {
+    const bx = waterL + ((waterR - waterL) * bi) / bCount;
+    const strobe = 0.55 + 0.45 * Math.sin(time * 6.8 + bi * 1.15 + (span.phase || 0));
+    const glowR = (isNight ? 28 : 20) * (0.78 + 0.32 * strobe);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const bg = ctx.createRadialGradient(bx, drawY, 1.5, bx, drawY, glowR);
+    bg.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+    bg.addColorStop(0.32, `rgba(253, 224, 71, ${(0.78 * strobe).toFixed(3)})`);
+    bg.addColorStop(0.68, `rgba(245, 158, 11, ${(0.38 * strobe).toFixed(3)})`);
+    bg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(bx, drawY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(bx, drawY, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Subtle Hard Deck tactical clearance cue when skimming low toward a span
+  if (playerPlane === 0 && span.sectorIdx >= 1) {
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.22)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([12, 12]);
+    ctx.beginPath();
+    ctx.moveTo(waterL + 16, drawY + halfD + 6);
+    ctx.lineTo(waterR - 16, drawY + halfD + 6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Optional overhead pass for rendering Hormuz pipeline truss spans above Hard Deck entities
+ * (used when `drawCorridorWorld` is called with `deferOverhead: true`).
+ */
+export function drawCorridorOverheadSpans(ctx, corridor, camX, camY, viewW, viewH, time = 0, {
+  isNight = false,
+  playerPlane = 1
+} = {}) {
+  if (!ctx || !corridor || !Array.isArray(corridor.pipelineSpans) || corridor.pipelineSpans.length === 0) return;
+  const viewHalfH = viewH * 0.72 + 520;
+  const minY = camY - viewHalfH;
+  const maxY = camY + viewHalfH;
+  const parallaxScale = playerPlane === 0 ? 1.0 : 0.42;
+
+  for (let i = 0; i < corridor.pipelineSpans.length; i++) {
+    const span = corridor.pipelineSpans[i];
+    if (!span || span.y < minY - 220 || span.y > maxY + 220) continue;
+    drawPipelineSpanStructure(ctx, span, time, isNight, playerPlane, camX, camY, parallaxScale);
+  }
+}
+
+function drawCliffOverhang(ctx, ov, pal, landPat, isNight, playerPlane, camX, camY, parallaxScale) {
+  if (!ov) return;
+  const side = ov.side < 0 ? -1 : 1;
+  const inward = -side;
+  const halfLen = (ov.lengthY || 300) * 0.5;
+  const prot = ov.protrudePx || 64;
+  const tiers = ov.tiers || 2;
+
+  // 1. Cast deep directional shadow beneath the overhanging rock shelf onto water
+  ctx.save();
+  ctx.fillStyle = isNight ? 'rgba(2, 6, 23, 0.48)' : (playerPlane === 0 ? 'rgba(4, 16, 34, 0.38)' : 'rgba(4, 16, 34, 0.24)');
+  ctx.beginPath();
+  ctx.moveTo(ov.anchorX - inward * 12, ov.y - halfLen * 0.88 + 26);
+  ctx.quadraticCurveTo(ov.anchorX + inward * (prot * 1.24), ov.y + 34, ov.anchorX - inward * 12, ov.y + halfLen * 0.88 + 26);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. Stepped Zagros terraced geological overhang ledges with 2.5D parallax
+  for (let t = 0; t < tiers; t++) {
+    const frac = t / Math.max(1, tiers - 1);
+    const pFactorX = (0.042 + frac * 0.044) * parallaxScale;
+    const pFactorY = (0.028 + frac * 0.028) * parallaxScale;
+    const ax = ov.anchorX + (ov.anchorX - camX) * pFactorX;
+    const ay = ov.y + (ov.y - camY) * pFactorY;
+    const tierProt = prot * (1.0 - t * 0.22);
+    const tierHalfL = halfLen * (1.0 - t * 0.16);
+
+    ctx.beginPath();
+    ctx.moveTo(ax - inward * 36, ay - tierHalfL);
+    ctx.lineTo(ax + inward * (tierProt * 0.45), ay - tierHalfL * 0.62);
+    ctx.lineTo(ax + inward * tierProt, ay - tierHalfL * 0.18);
+    ctx.lineTo(ax + inward * (tierProt * 0.92), ay + tierHalfL * 0.26);
+    ctx.lineTo(ax + inward * (tierProt * 0.38), ay + tierHalfL * 0.68);
+    ctx.lineTo(ax - inward * 36, ay + tierHalfL);
+    ctx.closePath();
+
+    ctx.fillStyle = t === tiers - 1 ? (landPat || pal.cliffMid) : (t === 0 ? pal.cliffLower : pal.cliffMid);
+    ctx.fill();
+    if (t === tiers - 1) {
+      ctx.fillStyle = pal.mesaTint;
+      ctx.fill();
+    }
+    ctx.strokeStyle = t === tiers - 1 ? pal.cliffRimHl : pal.cliffMidHl;
+    ctx.lineWidth = t === tiers - 1 ? 2.4 : 1.8;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawIslandSplitBreakers(ctx, split, time, isNight) {
+  if (!split) return;
+  const br = split.breakerRadius || 40;
+  const wave = (time * 1.15) % 1;
+
+  ctx.save();
+  // Southern prow white-teal V-breakers splitting the gorge current into port & starboard lanes
+  for (let k = 0; k < 2; k++) {
+    const ph = (wave + k * 0.5) % 1;
+    const a = Math.sin(ph * Math.PI) * (isNight ? 0.34 : 0.56);
+    const spread = br * (0.65 + ph * 0.85);
+    const py = split.startY + 12 + ph * 26;
+    ctx.strokeStyle = isNight
+      ? `rgba(125, 211, 252, ${a.toFixed(3)})`
+      : `rgba(240, 253, 250, ${a.toFixed(3)})`;
+    ctx.lineWidth = 3.2 - ph * 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(split.prowX - spread, py - 24);
+    ctx.quadraticCurveTo(split.prowX, py + 12, split.prowX + spread, py - 24);
+    ctx.stroke();
+  }
+
+  // Northern stern foaming wake convergence
+  const sternA = isNight ? 0.24 : 0.40;
+  ctx.strokeStyle = isNight
+    ? `rgba(56, 189, 248, ${sternA.toFixed(2)})`
+    : `rgba(224, 242, 254, ${sternA.toFixed(2)})`;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(split.sternX - br * 0.7, split.endY + 10);
+  ctx.quadraticCurveTo(split.sternX, split.endY - 26, split.sternX + br * 0.7, split.endY + 10);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawIslandFortificationProp(ctx, fort, time, isNight, playerPlane, camX, camY, parallaxScale) {
+  if (!fort) return;
+  const topPx = 0.064 * parallaxScale;
+  const topPy = 0.040 * parallaxScale;
+  const fx = fort.x + (fort.x - camX) * topPx;
+  const fy = fort.y + (fort.y - camY) * topPy;
+
+  ctx.save();
+  ctx.translate(fx, fy);
+
+  if (fort.alive === false) {
+    // Smoldering blown-out AA bunker crater on the island mesa
+    const cg = ctx.createRadialGradient(0, 0, 4, 0, 0, 34);
+    cg.addColorStop(0, 'rgba(2, 6, 23, 0.90)');
+    cg.addColorStop(0.55, 'rgba(234, 88, 12, 0.36)');
+    cg.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    const fl = 0.6 + 0.4 * Math.sin(time * 14 + (fort.phase || 0));
+    ctx.fillStyle = `rgba(251, 146, 60, ${(0.55 * fl).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7 * fl, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const hitFlash = fort.hitFlash > 0 ? Math.min(1, fort.hitFlash * 6.5) : 0;
+
+  // Sandbag revetment ring & octagonal concrete emplacement pad
+  ctx.fillStyle = isNight ? '#1e293b' : '#475569';
+  ctx.strokeStyle = isNight ? '#334155' : '#94a3b8';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const rx = Math.cos(a) * 24;
+    const ry = Math.sin(a) * 24;
+    if (i === 0) ctx.moveTo(rx, ry);
+    else ctx.lineTo(rx, ry);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Sandbag bunker crest segments
+  ctx.strokeStyle = isNight ? '#57534e' : '#d6d3d1';
+  ctx.lineWidth = 3.2;
+  ctx.setLineDash([8, 5]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 27, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Rotating turret house or radar vantage dome
+  const ang = Number.isFinite(fort.turretAngle) ? fort.turretAngle : (time * 0.9 + (fort.phase || 0));
+  ctx.save();
+  ctx.rotate(ang);
+  ctx.fillStyle = hitFlash > 0 ? '#ffffff' : (isNight ? '#334155' : '#64748b');
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.6;
+  ctx.fillRect(-11, -10, 22, 20);
+  ctx.strokeRect(-11, -10, 22, 20);
+
+  if (fort.kind === 'radar_vantage') {
+    // Tactical spotter dish & amber optics glint
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(4, 0, 9, -0.9, 0.9);
+    ctx.stroke();
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Twin heavy AA autocannon barrels
+    ctx.strokeStyle = hitFlash > 0 ? '#fef08a' : '#e2e8f0';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(8, -4.5);
+    ctx.lineTo(25, -4.5);
+    ctx.moveTo(8, 4.5);
+    ctx.lineTo(25, 4.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Subtle tactical targeting brackets when player is at Angels 20
+  if (playerPlane === 1) {
+    const pulse = 0.55 + 0.35 * Math.sin(time * 5.2 + (fort.phase || 0));
+    drawTargetBrackets(ctx, 32, 32, 8, hitFlash > 0 ? '#ffffff' : '#fb923c', 1.7, pulse);
+  }
+  if (fort.hp < fort.maxHp) {
+    drawCompactHpBar(ctx, 0, 34, 44, 5, fort.hp / Math.max(1, fort.maxHp), '#fb923c', 'rgba(251, 146, 60, 0.55)');
+  }
+  ctx.restore();
+}
+
+function drawSearchlightGantry(ctx, gantry, time, isNight, camX, camY, parallaxScale) {
+  if (!gantry) return;
+  const pX = 0.068 * parallaxScale;
+  const pY = 0.042 * parallaxScale;
+  const gx = gantry.x + (gantry.x - camX) * pX;
+  const gy = gantry.y + (gantry.y - camY) * pY;
+  const side = gantry.side < 0 ? -1 : 1;
+  const inward = -side;
+  const isCyan = gantry.beamColor === 'cyan';
+  const highZoneBoost = gantry.sectorIdx >= 3 ? 1.25 : 0.92;
+  const nightBoost = isNight ? 1.55 : 0.88;
+  const intensity = Math.min(1.45, highZoneBoost * nightBoost);
+
+  const sweepAng = gantry.baseAngle + Math.sin(time * (gantry.sweepSpeed || 0.85) + (gantry.sweepPhase || 0)) * (gantry.sweepArc || 0.62);
+  const beamLen = gantry.beamLength || 460;
+  const halfCone = (gantry.beamWidthRad || 0.22) * 0.5;
+  const endX = gx + Math.cos(sweepAng) * beamLen;
+  const endY = gy + Math.sin(sweepAng) * beamLen;
+
+  ctx.save();
+
+  // 1. Volumetric additive tactical searchlight cone slicing across the canyon water
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const coneG = ctx.createLinearGradient(gx, gy, endX, endY);
+  if (isCyan) {
+    coneG.addColorStop(0, `rgba(224, 242, 254, ${(0.44 * intensity).toFixed(3)})`);
+    coneG.addColorStop(0.32, `rgba(56, 189, 248, ${(0.26 * intensity).toFixed(3)})`);
+    coneG.addColorStop(0.75, `rgba(14, 165, 233, ${(0.11 * intensity).toFixed(3)})`);
+    coneG.addColorStop(1, 'rgba(14, 165, 233, 0)');
+  } else {
+    coneG.addColorStop(0, `rgba(254, 249, 195, ${(0.46 * intensity).toFixed(3)})`);
+    coneG.addColorStop(0.32, `rgba(250, 204, 21, ${(0.28 * intensity).toFixed(3)})`);
+    coneG.addColorStop(0.75, `rgba(245, 158, 11, ${(0.12 * intensity).toFixed(3)})`);
+    coneG.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  }
+  ctx.fillStyle = coneG;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy);
+  ctx.arc(gx, gy, beamLen, sweepAng - halfCone, sweepAng + halfCone);
+  ctx.closePath();
+  ctx.fill();
+
+  // Luminous oval spotlight water reflection pool near outer reach of beam
+  const poolX = gx + Math.cos(sweepAng) * (beamLen * 0.72);
+  const poolY = gy + Math.sin(sweepAng) * (beamLen * 0.72);
+  const poolR = 54 + (gantry.sectorIdx >= 3 ? 16 : 0);
+  const pg = ctx.createRadialGradient(poolX, poolY, 4, poolX, poolY, poolR);
+  pg.addColorStop(0, isCyan
+    ? `rgba(186, 230, 253, ${(0.26 * intensity).toFixed(3)})`
+    : `rgba(254, 240, 138, ${(0.28 * intensity).toFixed(3)})`);
+  pg.addColorStop(0.55, isCyan
+    ? `rgba(56, 189, 248, ${(0.12 * intensity).toFixed(3)})`
+    : `rgba(250, 204, 21, ${(0.12 * intensity).toFixed(3)})`);
+  pg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = pg;
+  ctx.beginPath();
+  ctx.ellipse(poolX, poolY, poolR * 1.15, poolR * 0.72, sweepAng, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Cantilevered steel cliff-edge gantry catwalk structure
+  ctx.translate(gx, gy);
+  ctx.fillStyle = isNight ? '#1e293b' : '#334155';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2.0;
+  ctx.fillRect(inward > 0 ? -38 : -10, -14, 48, 28);
+  ctx.strokeRect(inward > 0 ? -38 : -10, -14, 48, 28);
+
+  // Diagonal truss rail stripes
+  ctx.strokeStyle = isCyan ? '#38bdf8' : '#facc15';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(inward > 0 ? -34 : -6, -10);
+  ctx.lineTo(inward > 0 ? 6 : 34, -10);
+  ctx.moveTo(inward > 0 ? -34 : -6, 10);
+  ctx.lineTo(inward > 0 ? 6 : 34, 10);
+  ctx.stroke();
+
+  // Searchlight emitter turret head
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = isCyan ? '#e0f2fe' : '#fef08a';
+  ctx.beginPath();
+  ctx.arc(Math.cos(sweepAng) * 4, Math.sin(sweepAng) * 4, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Optional spinning mini radar dish on rear gantry mast
+  if (gantry.hasRadarDish) {
+    ctx.save();
+    ctx.translate(-inward * 24, 0);
+    ctx.rotate(time * 2.4 + (gantry.sweepPhase || 0));
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-7, -4);
+    ctx.lineTo(7, -4);
+    ctx.moveTo(0, -4);
+    ctx.lineTo(0, 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawFlareTowerProp(ctx, tower, time, isNight, camX, camY, parallaxScale) {
+  if (!tower) return;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 2.6 + (tower.phase || 0));
+  const flicker = 0.78 + 0.22 * Math.sin(time * 22 + tower.y * 0.03 + (tower.phase || 0));
+
+  ctx.save();
+  ctx.translate(tower.x, tower.y);
+
+  // 1. Water surf collar & dancing orange fire shimmer reflection on the dark Breakout Basin water
+  ctx.strokeStyle = isNight
+    ? `rgba(125, 211, 252, ${(0.16 + 0.08 * pulse).toFixed(2)})`
+    : `rgba(224, 242, 254, ${(0.24 + 0.10 * pulse).toFixed(2)})`;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 32 + pulse * 4, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Fire reflection glow rippling on water around the tripod jacket
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const refR = (isNight ? 88 : 64) * flicker;
+  const rg = ctx.createRadialGradient(0, 12, 6, 0, 12, refR);
+  rg.addColorStop(0, `rgba(251, 146, 60, ${(isNight ? 0.34 : 0.22).toFixed(3)})`);
+  rg.addColorStop(0.55, `rgba(234, 88, 12, ${(isNight ? 0.16 : 0.10).toFixed(3)})`);
+  rg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  ctx.fillStyle = rg;
+  ctx.beginPath();
+  ctx.ellipse(0, 14, refR * 1.15, refR * 0.72, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Steel offshore jacket tripod base
+  ctx.fillStyle = isNight ? '#1e293b' : '#334155';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Lattice derrick boom rising in subtle 2.5D parallax toward camera offset
+  const tipOffX = Math.max(-28, Math.min(28, (tower.x - camX) * 0.045 * parallaxScale));
+  const tipOffY = Math.max(-28, Math.min(28, (tower.y - camY) * 0.045 * parallaxScale)) - 14;
+  ctx.strokeStyle = isNight ? '#64748b' : '#94a3b8';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-14, -10);
+  ctx.lineTo(tipOffX, tipOffY);
+  ctx.moveTo(14, -10);
+  ctx.lineTo(tipOffX, tipOffY);
+  ctx.moveTo(0, 16);
+  ctx.lineTo(tipOffX, tipOffY);
+  ctx.stroke();
+
+  // 3. Diagonal windblown soot puff from the flare tip
+  const puffPhase = (time * 0.34 + (tower.phase || 0)) % 1;
+  const smX = tipOffX - puffPhase * 52;
+  const smY = tipOffY + puffPhase * 38;
+  const smA = Math.sin(puffPhase * Math.PI) * (isNight ? 0.32 : 0.38);
+  if (smA > 0.02) {
+    ctx.fillStyle = `rgba(30, 41, 59, ${smA.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(smX, smY, 9 + puffPhase * 18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Blazing additive gas-flare flame torch at derrick crown
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const flareR = (isNight ? 46 : 34) * flicker * (tower.isApproachGate ? 1.15 : 1.05);
+  const fg = ctx.createRadialGradient(tipOffX, tipOffY, 2, tipOffX, tipOffY, flareR);
+  fg.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+  fg.addColorStop(0.28, tower.flameColor === 'amber' ? 'rgba(254, 240, 138, 0.92)' : 'rgba(253, 186, 116, 0.92)');
+  fg.addColorStop(0.64, 'rgba(249, 115, 22, 0.56)');
+  fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.arc(tipOffX, tipOffY, flareR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
 export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landPat, time = 0, {
   isNight = false,
   playerPlane = 1,
@@ -1154,7 +1772,8 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
   tactics = null,
   playerX = camX,
   playerY = camY,
-  activeHoldY = null
+  activeHoldY = null,
+  deferOverhead = false
 } = {}) {
   if (!ctx || !corridor || !corridor.spine || corridor.spine.length < 2) return;
   const spine = corridor.spine;
@@ -1320,6 +1939,15 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
   // 1b. Directional Sun-Cast Shadow from Eastern Mesa Wall onto Gorge Water
   drawEasternGorgeSunShadow(ctx, spine, iStart, iEnd, playerPlane, isNight);
 
+  // 1c. Under-Span Oil-Pipeline Water Shadows (cast onto water prior to walls & trusses)
+  if (Array.isArray(corridor.pipelineSpans)) {
+    for (let i = 0; i < corridor.pipelineSpans.length; i++) {
+      const span = corridor.pipelineSpans[i];
+      if (!span || span.y < minY - 220 || span.y > maxY + 220) continue;
+      drawPipelineSpanShadow(ctx, span, playerPlane, isNight);
+    }
+  }
+
   // 2. Left & Right Terraced Sandstone / Ochre / Terracotta / Basalt Canyon Cliff Walls with 2.5D Parallax!
   const midParallaxX = 0.032 * parallaxScale;
   const midParallaxY = 0.022 * parallaxScale;
@@ -1420,7 +2048,23 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     ctx.restore();
   }
 
-  // 3. Multi-Path Braided Snaking Rock Islands with 2.5D Monolith Crown Parallax
+  // 2b. Terraced Zagros Cliff Overhang Buttresses jutting high above the canyon gorge
+  if (Array.isArray(corridor.cliffOverhangs)) {
+    for (let i = 0; i < corridor.cliffOverhangs.length; i++) {
+      const ov = corridor.cliffOverhangs[i];
+      if (!ov || ov.y < minY - 380 || ov.y > maxY + 380) continue;
+      drawCliffOverhang(ctx, ov, pal, landPat, isNight, playerPlane, camX, camY, parallaxScale);
+    }
+  }
+
+  // 3. Multi-Path Braided Snaking Rock Islands with Coastal Split Breakers & Fortified Mesa AA Vantages
+  if (Array.isArray(corridor.islandSplits)) {
+    for (let i = 0; i < corridor.islandSplits.length; i++) {
+      const split = corridor.islandSplits[i];
+      if (!split || split.endY > maxY + 320 || split.startY < minY - 320) continue;
+      drawIslandSplitBreakers(ctx, split, time, isNight);
+    }
+  }
   const islandsById = new Map();
   for (let i = iStart; i <= iEnd; i++) {
     const n = spine[i];
@@ -1435,6 +2079,13 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
   for (const ptsList of islandsById.values()) {
     drawBraidedIsland(ctx, ptsList, landPat, pal, surfPulse, playerPlane, isNearWall, time, camX, camY, parallaxScale, playerX, playerY);
   }
+  if (Array.isArray(corridor.islandFortifications)) {
+    for (let i = 0; i < corridor.islandFortifications.length; i++) {
+      const fort = corridor.islandFortifications[i];
+      if (!fort || fort.y < minY - 200 || fort.y > maxY + 200) continue;
+      drawIslandFortificationProp(ctx, fort, time, isNight, playerPlane, camX, camY, parallaxScale);
+    }
+  }
 
   // 4. Active Sector Boss Hold Gate (when a sector lockdown holds the canyon mouth)
   if (activeHoldY !== null && activeHoldY !== undefined && Number.isFinite(activeHoldY)) {
@@ -1443,9 +2094,16 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     }
   }
 
-  // 5. Custom Sprite-Rendered Destructible Offshore Oil Platforms & Cliff-Top Rim Radars
+  // 5. Custom Sprite-Rendered Offshore Oil Platforms, Breakout Flare Towers, Rim Radars & Searchlight Gantries
   const viewDiag = Math.hypot(viewW, viewH) * 0.72 + 320;
   const lockedRadarId = tactics && tactics.samLockProgress > 0.04 ? tactics.lockedRadarId : null;
+  if (Array.isArray(corridor.flareTowers)) {
+    for (let i = 0; i < corridor.flareTowers.length; i++) {
+      const tower = corridor.flareTowers[i];
+      if (!tower || Math.hypot(tower.x - camX, tower.y - camY) > viewDiag + 120) continue;
+      drawFlareTowerProp(ctx, tower, time, isNight, camX, camY, parallaxScale);
+    }
+  }
   for (let i = 0; i < corridor.oilRigs.length; i++) {
     const rig = corridor.oilRigs[i];
     if (Math.hypot(rig.x - camX, rig.y - camY) > viewDiag) continue;
@@ -1455,6 +2113,22 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
     const rad = corridor.rimRadars[i];
     if (Math.hypot(rad.x - camX, rad.y - camY) > viewDiag) continue;
     drawRimRadarProp(ctx, rad, time, isNight, radarImg, playerPlane, lockedRadarId !== null && rad.id === lockedRadarId);
+  }
+  if (Array.isArray(corridor.searchlightGantries)) {
+    for (let i = 0; i < corridor.searchlightGantries.length; i++) {
+      const gantry = corridor.searchlightGantries[i];
+      if (!gantry || gantry.y < minY - 520 || gantry.y > maxY + 520) continue;
+      drawSearchlightGantry(ctx, gantry, time, isNight, camX, camY, parallaxScale);
+    }
+  }
+
+  // 5a. Overhead Industrial Oil-Pipeline Truss Spans (rendered here unless caller uses drawCorridorOverheadSpans)
+  if (!deferOverhead && Array.isArray(corridor.pipelineSpans)) {
+    for (let i = 0; i < corridor.pipelineSpans.length; i++) {
+      const span = corridor.pipelineSpans[i];
+      if (!span || span.y < minY - 220 || span.y > maxY + 220) continue;
+      drawPipelineSpanStructure(ctx, span, time, isNight, playerPlane, camX, camY, parallaxScale);
+    }
   }
 
   // 5b. Drifting Fiery Desert Canyon Embers whipping southward across Zones 2, 3 & 4 Breakout
