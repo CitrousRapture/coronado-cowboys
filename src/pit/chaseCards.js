@@ -5,6 +5,7 @@
 // unbuildable arena legends hand-tuned to be genuine threats in 1v1 duels.
 
 import { computeCardPowerScore, generatePitCardId } from './cardSchema.js';
+import { rollHexEdgesForRarity } from '../pitboss/pitBossFormations.js';
 
 export const CHASE_CARD_BLUEPRINTS = Object.freeze([
   // ---------------- BONEYARD TRASH (Common comedic pulls) ----------------
@@ -369,6 +370,7 @@ export function instantiateBlueprintCard(blueprint, origin = 'dust_roll') {
     favorite: false
   };
   card.powerScore = computeCardPowerScore(card);
+  card.hexEdges = rollHexEdgesForRarity(blueprint.rarity);
   return card;
 }
 

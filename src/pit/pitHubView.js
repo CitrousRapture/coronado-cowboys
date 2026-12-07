@@ -58,6 +58,7 @@ import {
   syncPitVaultToServer,
   fetchPitPilotRoster
 } from './pitAccountClient.js';
+import { renderHexKeyBadgeHtml, installHexKeyHoverPopover } from '../pitboss/pitBossHexKeyUi.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -159,7 +160,10 @@ export function renderPitTradingCardHtml(card, {
       <div>
         <div class="flex items-center justify-between gap-1.5 mb-2">
           <span class="font-arcade text-[8px] font-black px-2 py-0.5 rounded tracking-wider whitespace-nowrap" style="background:${tier.badgeBg};border:1px solid ${tier.border};color:${tier.color}">${tier.label}</span>
-          <span class="font-arcade text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-600/80 text-amber-300 tabular-nums whitespace-nowrap">PWR ${card.powerScore || 100}</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${renderHexKeyBadgeHtml(card, { size: compact ? 20 : 22 })}
+            <span class="font-arcade text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-600/80 text-amber-300 tabular-nums whitespace-nowrap">PWR ${card.powerScore || 100}</span>
+          </div>
         </div>
 
         <div class="pit-card-art rounded-lg p-2 mb-2 flex items-center justify-between gap-2 relative overflow-hidden" style="border:1px solid ${tier.border}">
@@ -215,6 +219,7 @@ export function createPitHubController({
   onLaunchArenaPreview,
   onMintCountChanged = null
 }) {
+  installHexKeyHoverPopover();
   let vault = normalizePitVault(saveService && saveService.loadPitVault ? saveService.loadPitVault() : null);
   let activeTab = 'binder'; // 'binder' | 'forge' | 'arena'
   let binderFilter = 'all'; // 'all' | 'fav' | 'minted' | 'high'

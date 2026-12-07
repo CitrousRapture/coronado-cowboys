@@ -7,6 +7,7 @@
 // and a Battle Value (BV) budget rating.
 
 import { computeArenaCombatStats, computeTrophyMintBonus, computeCardPowerScore } from '../pit/cardSchema.js';
+import { ensureCardHexEdges } from './pitBossFormations.js';
 
 export const AIRFRAME_TABLETOP_PROFILES = Object.freeze({
   f14: Object.freeze({
@@ -490,7 +491,8 @@ export function buildPitBossDatasheet(card) {
     weapons,
     timeTrait: profile.timeTrait,
     rulerSpecial: profile.rulerSpecial,
-    powerScore: safeCard.powerScore || computeCardPowerScore(safeCard)
+    powerScore: safeCard.powerScore || computeCardPowerScore(safeCard),
+    hexEdges: ensureCardHexEdges(safeCard)
   };
   sheet.bv = computePitBossBV(sheet);
   return sheet;
@@ -511,7 +513,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'MAVERICK',
     maxHp: 112,
     weapons: { vulcan: 3, sidewinder: 2, sparrow: 1, phoenix: 2, flares: 2, sweep: 2 },
-    cardMods: { speedBonus: 0.12, gunDmgBonus: 0.12 }
+    cardMods: { speedBonus: 0.12, gunDmgBonus: 0.12 },
+    hexEdges: Object.freeze(['red', 'cyan', 'emerald', 'dead', 'amber', 'red'])
   }),
   Object.freeze({
     id: 'pb_loaner_f18_knifefight',
@@ -523,7 +526,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'STING',
     maxHp: 118,
     weapons: { vulcan: 3, sidewinder: 3, sparrow: 2, phoenix: 0, flares: 2, sweep: 2 },
-    cardMods: { turnBonus: 0.18, gunRofBonus: 0.14 }
+    cardMods: { turnBonus: 0.18, gunRofBonus: 0.14 },
+    hexEdges: Object.freeze(['red', 'emerald', 'amber', 'dead', 'cyan', 'red'])
   }),
   Object.freeze({
     id: 'pb_loaner_e2c_hawkeye',
@@ -535,7 +539,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'OVERLORD',
     maxHp: 148,
     weapons: { vulcan: 1, sidewinder: 0, sparrow: 0, phoenix: 0, flares: 3, sweep: 0 },
-    cardMods: { armorMitBonus: 0.14 }
+    cardMods: { armorMitBonus: 0.14 },
+    hexEdges: Object.freeze(['cyan', 'emerald', 'cyan', 'amber', 'gold', 'cyan'])
   }),
   Object.freeze({
     id: 'pb_loaner_ea6b_prowler',
@@ -547,7 +552,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'STATIC',
     maxHp: 142,
     weapons: { vulcan: 2, sidewinder: 1, sparrow: 1, phoenix: 0, flares: 3, sweep: 0 },
-    cardMods: { armorMitBonus: 0.12 }
+    cardMods: { armorMitBonus: 0.12 },
+    hexEdges: Object.freeze(['cyan', 'amber', 'gold', 'emerald', 'cyan', 'emerald'])
   }),
   Object.freeze({
     id: 'pb_loaner_f22_raptor',
@@ -559,7 +565,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'SPECTER',
     maxHp: 116,
     weapons: { vulcan: 4, sidewinder: 3, sparrow: 2, phoenix: 0, flares: 2, sweep: 3 },
-    cardMods: { speedBonus: 0.20, turnBonus: 0.22, gunDmgBonus: 0.18 }
+    cardMods: { speedBonus: 0.20, turnBonus: 0.22, gunDmgBonus: 0.18 },
+    hexEdges: Object.freeze(['gold', 'red', 'cyan', 'emerald', 'amber', 'red'])
   }),
   Object.freeze({
     id: 'pb_loaner_x29_drifter',
@@ -571,7 +578,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'RAZOR',
     maxHp: 102,
     weapons: { vulcan: 4, sidewinder: 2, sparrow: 0, phoenix: 0, flares: 2, sweep: 3 },
-    cardMods: { turnBonus: 0.30, speedBonus: 0.14 }
+    cardMods: { turnBonus: 0.30, speedBonus: 0.14 },
+    hexEdges: Object.freeze(['red', 'amber', 'red', 'dead', 'cyan', 'amber'])
   }),
   Object.freeze({
     id: 'pb_loaner_sr71_habu',
@@ -583,7 +591,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'HABU',
     maxHp: 108,
     weapons: { vulcan: 2, sidewinder: 0, sparrow: 2, phoenix: 2, flares: 3, sweep: 3 },
-    cardMods: { speedBonus: 0.35 }
+    cardMods: { speedBonus: 0.35 },
+    hexEdges: Object.freeze(['amber', 'gold', 'cyan', 'amber', 'cyan', 'emerald'])
   }),
   Object.freeze({
     id: 'pb_loaner_a6_intruder',
@@ -595,7 +604,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'HAMMER',
     maxHp: 158,
     weapons: { vulcan: 3, sidewinder: 1, sparrow: 0, phoenix: 0, flares: 3, sweep: 0 },
-    cardMods: { armorMitBonus: 0.16, munitionDmgBonus: 0.20 }
+    cardMods: { armorMitBonus: 0.16, munitionDmgBonus: 0.20 },
+    hexEdges: Object.freeze(['red', 'dead', 'emerald', 'amber', 'dead', 'red'])
   }),
   Object.freeze({
     id: 'pb_loaner_ac130_spooky',
@@ -607,7 +617,8 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     callsign: 'SPOOKY',
     maxHp: 185,
     weapons: { vulcan: 4, sidewinder: 0, sparrow: 0, phoenix: 0, flares: 4, sweep: 0 },
-    cardMods: { armorMitBonus: 0.20, gunDmgBonus: 0.20 }
+    cardMods: { armorMitBonus: 0.20, gunDmgBonus: 0.20 },
+    hexEdges: Object.freeze(['emerald', 'red', 'emerald', 'dead', 'red', 'amber'])
   })
 ]);
 

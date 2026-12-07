@@ -10,6 +10,7 @@ import {
   computeCardPowerScore
 } from './cardSchema.js';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from './chaseCards.js';
+import { ensureCardHexEdges } from '../pitboss/pitBossFormations.js';
 
 export const PIT_BINDER_CAP = 24;
 export const PIT_STARTER_DUST = 350;
@@ -44,13 +45,17 @@ export function normalizePitVault(raw) {
   const cards = raw.cards
     .filter((c) => c && typeof c === 'object' && typeof c.id === 'string')
     .slice(0, PIT_BINDER_CAP)
-    .map((c) => ({
-      ...c,
-      powerScore: Number.isFinite(c.powerScore) ? c.powerScore : computeCardPowerScore(c),
-      wins: Math.max(0, Number(c.wins) || 0),
-      losses: Math.max(0, Number(c.losses) || 0),
-      favorite: Boolean(c.favorite)
-    }));
+    .map((c) => {
+      const normalized = {
+        ...c,
+        powerScore: Number.isFinite(c.powerScore) ? c.powerScore : computeCardPowerScore(c),
+        wins: Math.max(0, Number(c.wins) || 0),
+        losses: Math.max(0, Number(c.losses) || 0),
+        favorite: Boolean(c.favorite)
+      };
+      normalized.hexEdges = ensureCardHexEdges(normalized);
+      return normalized;
+    });
 
   const activeValid = cards.some((c) => c.id === raw.activeCardId);
   return {

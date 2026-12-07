@@ -5,6 +5,7 @@
 // clears or forged in the Dust Forge rolling mini-game.
 
 import { getMintGradeMeta } from './mintCeremony.js';
+import { rollHexEdgesForRarity, ensureCardHexEdges } from '../pitboss/pitBossFormations.js';
 
 export const PIT_CARD_TIERS = Object.freeze({
   trash: Object.freeze({
@@ -374,6 +375,7 @@ export function mintCardFromSortieSnapshot(snapshot, customTitle = '', customPil
   card.trophyBonusPct = trophy.bonusPct;
   card.powerScore = computeCardPowerScore(card);
   card.rarity = classifyMintedRarity(card);
+  card.hexEdges = rollHexEdgesForRarity(card.rarity);
   return card;
 }
 
@@ -409,6 +411,7 @@ export function createRentalCadetCard() {
     rarity: 'standard'
   };
   card.powerScore = computeCardPowerScore(card);
+  ensureCardHexEdges(card);
   return card;
 }
 

@@ -38,6 +38,12 @@ import {
   createDefaultTaskForceShips
 } from './pitBossHex.js';
 import { buildPitBossDatasheet, getDefaultLoanerSquad } from './pitBossUnits.js';
+import {
+  computeSideFormations,
+  computeRigidFormationTargets,
+  computeLockedFlightEnvelope,
+  formatFormationBonusSummary
+} from './pitBossFormations.js';
 
 export const PIT_BOSS_FORMATS = Object.freeze({
   '1v1': Object.freeze({ id: '1v1', label: '1v1 ACE DUEL', unitsPerSide: 1, maxTurns: 16 }),
@@ -385,56 +391,80 @@ export function createPitBossMatch({
   };
 }
 
-export function getUnitEffectiveMoveLimits(unit, useAfterburner = false) {
+export function getUnitEffectiveMoveLimits(unit, useAfterburner = false, formationBonus = null) {
   const s = unit.sheet;
   const flamePenalty = unit.crits && unit.crits.starboardFlameout ? 1 : 0;
   const abAllowed = Boolean(useAfterburner && unit.abCooldown <= 0);
   const abExtra = abAllowed ? s.abBonus : 0;
+  const formMoveExtra = (formationBonus && formationBonus.moveBonus) || 0;
+  const formTurnExtra = (formationBonus && formationBonus.turnBonus) || 0;
   const minMove = Math.max(1, s.minMove);
-  const maxMove = Math.max(minMove, s.maxMove - flamePenalty + abExtra);
+  const maxMove = Math.max(minMove, s.maxMove - flamePenalty + abExtra + formMoveExtra);
   const turnPenalty = unit.crits && unit.crits.controlTear ? 1 : 0;
-  const turnClicks = Math.max(1, s.turnClicks - turnPenalty);
+  const turnClicks = Math.max(1, s.turnClicks - turnPenalty + formTurnExtra);
   return { minMove, maxMove, turnClicks, abUsed: abAllowed };
 }
 
 /**
- * Computes transparent BattleTech 2D6 Target Number & modifier breakdown.
+ * Computes transparent BattleTech 2D6 Target Number & modifier breakdown,
+ * including live Hex-Edge Formation Link bonuses & named formation shape perks.
  */
 export function computeAttackBreakdown(attacker, target, weapon, map, {
   isMidMoveAmbush = false,
   specialRulerDist = null,
-  isSplash = false
+  isSplash = false,
+  attackerFormation = null,
+  targetFormation = null,
+  allUnits = null
 } = {}) {
   if (!attacker || !target || !weapon) {
-    return { valid: false, reason: 'invalid_args', totalTN: 99, modifiers: [] };
+    return { valid: false, reason: 'invalid_args', totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
   }
+
+  let attForm = attackerFormation;
+  let tgtForm = targetFormation;
+  if ((!attForm || !tgtForm) && Array.isArray(allUnits)) {
+    const computed = computeSideFormations(allUnits);
+    if (!attForm) attForm = computed.byUnitId.get(attacker.id) || null;
+    if (!tgtForm) tgtForm = computed.byUnitId.get(target.id) || null;
+  }
+
   const distUnits = Number.isFinite(specialRulerDist)
     ? specialRulerDist
     : unitDistanceBetweenHexes(attacker, target);
 
   if (!isSplash && weapon.arc && !isTargetInFiringArc(attacker, target, weapon.arc)) {
-    return { valid: false, reason: 'out_of_arc', distUnits, totalTN: 99, modifiers: [] };
+    return { valid: false, reason: 'out_of_arc', distUnits, totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
   }
+
+  // Shared Link 11 / Diamond sensor fusion lets linked wingmen pierce stealth/cloud cover
+  const hasSharedSensorLink = Boolean(attForm && attForm.sharedLock);
 
   // BVR radar lock restrictions
   if (weapon.kind === 'radar_missile') {
     if (attacker.statuses.jammed > 0) {
-      return { valid: false, reason: 'ecm_jammed', distUnits, totalTN: 99, modifiers: [] };
+      return { valid: false, reason: 'ecm_jammed', distUnits, totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
     }
     if (attacker.crits.radarLoss > 0) {
-      return { valid: false, reason: 'radar_damaged', distUnits, totalTN: 99, modifiers: [] };
+      return { valid: false, reason: 'radar_damaged', distUnits, totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
     }
-    if (target.sheet.timeTrait.id === 'ghost_vector' && target.altitude === 1 && target.statuses.painted <= 0) {
-      return { valid: false, reason: 'stealth_cloak', distUnits, totalTN: 99, modifiers: [] };
+    if (
+      target.sheet.timeTrait.id === 'ghost_vector' &&
+      target.altitude === 1 &&
+      target.statuses.painted <= 0 &&
+      !hasSharedSensorLink
+    ) {
+      return { valid: false, reason: 'stealth_cloak', distUnits, totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
     }
   }
 
-  const shortR = weapon.shortR || 2.5;
-  const medR = weapon.medR || 4.5;
-  const longR = weapon.longR || 6.5;
+  const rangeExtra = (attForm && attForm.rangeBonusUnits) || 0;
+  const shortR = (weapon.shortR || 2.5) + rangeExtra * 0.5;
+  const medR = (weapon.medR || 4.5) + rangeExtra * 0.8;
+  const longR = (weapon.longR || 6.5) + rangeExtra;
 
   if (distUnits > longR + 0.45) {
-    return { valid: false, reason: 'out_of_range', distUnits, totalTN: 99, modifiers: [] };
+    return { valid: false, reason: 'out_of_range', distUnits, totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
   }
 
   let bracket = 'SHORT';
@@ -475,7 +505,7 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
   if (target.altitude === 0 && terr.isIsland && !(isSplash && attacker.sheet.timeTrait.id === 'iron_hand_strike')) {
     coverMod = 1;
     modifiers.push({ label: 'ISLAND COVER', val: 1 });
-  } else if (target.altitude === 1 && terr.isCloud && target.statuses.painted <= 0) {
+  } else if (target.altitude === 1 && terr.isCloud && target.statuses.painted <= 0 && !hasSharedSensorLink) {
     coverMod = 1;
     modifiers.push({ label: 'CLOUD COVER', val: 1 });
   }
@@ -510,69 +540,220 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
     modifiers.push({ label: 'DECK HUNTER', val: -1 });
   }
 
-  const totalTN = Math.max(3, Math.min(12, attacker.sheet.baseSkill + rangeMod + tmm + altMod + coverMod + statusMod));
+  // Hex-Edge Formation Link & Shape TN Modifiers
+  let formMod = 0;
+  if (attForm) {
+    if ((weapon.kind === 'gun' || weapon.kind === 'ir_missile') && attForm.gunTnMod !== 0) {
+      formMod += attForm.gunTnMod;
+      modifiers.push({ label: 'GUN LINK', val: attForm.gunTnMod });
+    }
+    if (weapon.kind === 'radar_missile' && attForm.radarTnMod !== 0) {
+      formMod += attForm.radarTnMod;
+      modifiers.push({ label: 'LINK 11', val: attForm.radarTnMod });
+    }
+    if (attForm.allTnMod !== 0) {
+      formMod += attForm.allTnMod;
+      modifiers.push({ label: attForm.shapeShort || 'DIAMOND', val: attForm.allTnMod });
+    }
+  }
+  if (tgtForm && tgtForm.defenseTnMod > 0) {
+    formMod += tgtForm.defenseTnMod;
+    modifiers.push({ label: 'FORM COVER', val: tgtForm.defenseTnMod });
+  }
+
+  const dmgBonusPct = (attForm && attForm.dmgBonusPct) || 0;
+  const dmgMult = Number((1 + dmgBonusPct / 100).toFixed(3));
+  const targetFlareBonus = (tgtForm && tgtForm.flareBonus) || 0;
+
+  const totalTN = Math.max(3, Math.min(12, attacker.sheet.baseSkill + rangeMod + tmm + altMod + coverMod + statusMod + formMod));
   return {
     valid: true,
     distUnits: Number(distUnits.toFixed(2)),
     distNM: Number((distUnits * PIT_BOSS_GRID.nmPerHex).toFixed(1)),
     bracket,
     totalTN,
-    modifiers
+    modifiers,
+    dmgBonusPct,
+    dmgMult,
+    targetFlareBonus
   };
 }
 
 /**
  * Validates and normalizes a player's turn order packet against live board rules.
- * Ensures legal flight paths, legal free-ruler parameters, and optional 1-3 turn opening queue.
+ * Ensures legal flight paths, legal free-ruler parameters, optional 1-2 turn queue,
+ * and synchronized rigid-body LOCK FLIGHT formation paths.
  */
 export function sanitizeTurnOrders(match, side, rawOrders) {
   const src = rawOrders && typeof rawOrders === 'object' ? rawOrders : {};
   const byUnit = src.units && typeof src.units === 'object' ? src.units : {};
   const map = match.map;
   const cleanUnits = {};
+  const formations = computeSideFormations(match.units, side);
+
+  // First identify any valid LOCK FLIGHT packs requested by this side
+  const lockedOverrides = new Map();
+  const sideUnitsById = new Map(
+    match.units.filter((u) => u.side === side && u.alive).map((u) => [u.id, u])
+  );
+
+  for (const pack of formations.packs) {
+    const packIds = new Set(pack.memberIds);
+    // Find which pack member (if any) was nominated as lockedFlightLeadId by >= 2 pack members
+    const votesByLead = new Map();
+    for (const mId of pack.memberIds) {
+      const r = byUnit[mId];
+      if (r && typeof r.lockedFlightLeadId === 'string' && packIds.has(r.lockedFlightLeadId)) {
+        if (!votesByLead.has(r.lockedFlightLeadId)) votesByLead.set(r.lockedFlightLeadId, []);
+        votesByLead.get(r.lockedFlightLeadId).push(mId);
+      }
+    }
+    for (const [leadId, voters] of votesByLead.entries()) {
+      if (voters.length < 2) continue;
+      const leadUnit = sideUnitsById.get(leadId);
+      if (!leadUnit) continue;
+      const memberUnits = voters.map((id) => sideUnitsById.get(id)).filter(Boolean);
+      if (memberUnits.length < 2) continue;
+
+      const leadRaw = byUnit[leadId] || {};
+      const leadUsesAB = Boolean(leadRaw.useAfterburner && memberUnits.every((m) => m.abCooldown <= 0));
+      const lockedEnv = computeLockedFlightEnvelope({
+        leadUnit,
+        memberUnits,
+        getLimitsFn: (u, ab) => getUnitEffectiveMoveLimits(u, ab, null),
+        formationByUnitId: formations.byUnitId,
+        useAfterburner: leadUsesAB,
+        cols: map.cols,
+        rows: map.rows
+      });
+      if (!lockedEnv || lockedEnv.destinations.size === 0) continue;
+
+      let chosenLead = null;
+      if (Number.isInteger(leadRaw.destCol) && Number.isInteger(leadRaw.destRow)) {
+        const f = leadRaw.destFacing !== undefined ? normFacing(leadRaw.destFacing) : null;
+        if (f !== null && lockedEnv.destinations.has(`${leadRaw.destCol},${leadRaw.destRow},${f}`)) {
+          chosenLead = lockedEnv.destinations.get(`${leadRaw.destCol},${leadRaw.destRow},${f}`);
+        } else {
+          const list = lockedEnv.byHex.get(hexKey(leadRaw.destCol, leadRaw.destRow));
+          if (list && list.length > 0) chosenLead = list[0];
+        }
+      }
+      if (!chosenLead) {
+        const all = Array.from(lockedEnv.destinations.values());
+        all.sort((a, b) => a.turnsUsed - b.turnsUsed || b.steps - a.steps);
+        chosenLead = all[0];
+      }
+      if (!chosenLead || !chosenLead.formationTargets) continue;
+
+      const sharedAltitude = leadRaw.altitude === 0 ? 0 : (leadRaw.altitude === 1 ? 1 : leadUnit.altitude);
+      const leadPath = Array.isArray(chosenLead.path) && chosenLead.path.length > 0
+        ? chosenLead.path
+        : [{ col: chosenLead.col, row: chosenLead.row, facing: chosenLead.facing }];
+
+      for (const m of memberUnits) {
+        const target = chosenLead.formationTargets.get(m.id);
+        if (!target) continue;
+        // Build synchronized rigid-body path for smooth replay flight in formation
+        const rigidPath = [];
+        for (const stepPt of leadPath) {
+          const stepRig = computeRigidFormationTargets(
+            leadUnit,
+            [m],
+            stepPt.col,
+            stepPt.row,
+            stepPt.facing,
+            map.cols,
+            map.rows
+          );
+          if (stepRig.valid && stepRig.targetsByUnitId.has(m.id)) {
+            const mp = stepRig.targetsByUnitId.get(m.id);
+            rigidPath.push({ col: mp.col, row: mp.row, facing: mp.facing });
+          }
+        }
+        if (rigidPath.length === 0) {
+          rigidPath.push({ col: m.col, row: m.row, facing: m.facing });
+        }
+        const lastPt = rigidPath[rigidPath.length - 1];
+        if (lastPt.col !== target.col || lastPt.row !== target.row || lastPt.facing !== target.facing) {
+          rigidPath.push({ col: target.col, row: target.row, facing: target.facing });
+        }
+
+        lockedOverrides.set(m.id, {
+          destCol: target.col,
+          destRow: target.row,
+          destFacing: target.facing,
+          steps: chosenLead.steps,
+          path: rigidPath,
+          altitude: sharedAltitude,
+          useAfterburner: leadUsesAB,
+          lockedFlightLeadId: leadId,
+          lockedPackId: pack.packId,
+          lockedShapeShort: pack.shape ? pack.shape.shortLabel : 'FORM'
+        });
+      }
+    }
+  }
 
   for (const unit of match.units) {
     if (unit.side !== side || !unit.alive) continue;
     const raw = byUnit[unit.id] || {};
-    const useAfterburner = Boolean(raw.useAfterburner && unit.abCooldown <= 0);
-    const limits = getUnitEffectiveMoveLimits(unit, useAfterburner);
-    const env = computeFlightEnvelope({
-      col: unit.col,
-      row: unit.row,
-      facing: unit.facing,
-      minMove: limits.minMove,
-      maxMove: limits.maxMove,
-      turnClicks: limits.turnClicks,
-      cols: map.cols,
-      rows: map.rows
-    });
+    const formBonus = formations.byUnitId.get(unit.id) || null;
+    const locked = lockedOverrides.get(unit.id) || null;
 
-    // Resolve chosen legal destination hex + facing (fallback to clean straight-ish move)
     let chosenDest = null;
-    if (Number.isInteger(raw.destCol) && Number.isInteger(raw.destRow)) {
-      const f = raw.destFacing !== undefined ? normFacing(raw.destFacing) : null;
-      if (f !== null && env.destinations.has(`${raw.destCol},${raw.destRow},${f}`)) {
-        chosenDest = env.destinations.get(`${raw.destCol},${raw.destRow},${f}`);
-      } else {
-        const list = env.byHex.get(hexKey(raw.destCol, raw.destRow));
-        if (list && list.length > 0) chosenDest = list[0];
-      }
-    }
-    if (!chosenDest) {
-      // Pick the first legal forward move from the envelope
-      const all = Array.from(env.destinations.values());
-      all.sort((a, b) => a.turnsUsed - b.turnsUsed || b.steps - a.steps);
-      chosenDest = all[0] || {
+    let abUsed = false;
+    let targetAltitude = raw.altitude === 0 ? 0 : (raw.altitude === 1 ? 1 : unit.altitude);
+
+    if (locked) {
+      chosenDest = {
+        col: locked.destCol,
+        row: locked.destRow,
+        facing: locked.destFacing,
+        steps: locked.steps,
+        path: locked.path
+      };
+      abUsed = locked.useAfterburner;
+      targetAltitude = locked.altitude;
+    } else {
+      const useAfterburner = Boolean(raw.useAfterburner && unit.abCooldown <= 0);
+      const limits = getUnitEffectiveMoveLimits(unit, useAfterburner, formBonus);
+      abUsed = limits.abUsed;
+      const env = computeFlightEnvelope({
         col: unit.col,
         row: unit.row,
         facing: unit.facing,
-        steps: 0,
-        turnsUsed: 0,
-        path: [{ col: unit.col, row: unit.row, facing: unit.facing }]
-      };
+        minMove: limits.minMove,
+        maxMove: limits.maxMove,
+        turnClicks: limits.turnClicks,
+        cols: map.cols,
+        rows: map.rows
+      });
+
+      // Resolve chosen legal destination hex + facing (fallback to clean straight-ish move)
+      if (Number.isInteger(raw.destCol) && Number.isInteger(raw.destRow)) {
+        const f = raw.destFacing !== undefined ? normFacing(raw.destFacing) : null;
+        if (f !== null && env.destinations.has(`${raw.destCol},${raw.destRow},${f}`)) {
+          chosenDest = env.destinations.get(`${raw.destCol},${raw.destRow},${f}`);
+        } else {
+          const list = env.byHex.get(hexKey(raw.destCol, raw.destRow));
+          if (list && list.length > 0) chosenDest = list[0];
+        }
+      }
+      if (!chosenDest) {
+        // Pick the first legal forward move from the envelope
+        const all = Array.from(env.destinations.values());
+        all.sort((a, b) => a.turnsUsed - b.turnsUsed || b.steps - a.steps);
+        chosenDest = all[0] || {
+          col: unit.col,
+          row: unit.row,
+          facing: unit.facing,
+          steps: 0,
+          turnsUsed: 0,
+          path: [{ col: unit.col, row: unit.row, facing: unit.facing }]
+        };
+      }
     }
 
-    const targetAltitude = raw.altitude === 0 ? 0 : (raw.altitude === 1 ? 1 : unit.altitude);
     const validWeapon = unit.weapons.find((w) => w.id === raw.weaponId && (w.ammo === -1 || w.ammo > 0));
     const weaponId = validWeapon ? validWeapon.id : (unit.weapons[0] ? unit.weapons[0].id : 'vulcan');
     const targetUnitId = typeof raw.targetUnitId === 'string' ? raw.targetUnitId : null;
@@ -599,7 +780,7 @@ export function sanitizeTurnOrders(match, side, rawOrders) {
 
     cleanUnits[unit.id] = {
       unitId: unit.id,
-      useAfterburner: limits.abUsed,
+      useAfterburner: abUsed,
       destCol: chosenDest.col,
       destRow: chosenDest.row,
       destFacing: chosenDest.facing,
@@ -609,7 +790,10 @@ export function sanitizeTurnOrders(match, side, rawOrders) {
       weaponId,
       targetUnitId,
       autoFlare,
-      rulerOrder
+      rulerOrder,
+      lockedFlightLeadId: locked ? locked.lockedFlightLeadId : null,
+      lockedPackId: locked ? locked.lockedPackId : null,
+      lockedShapeShort: locked ? locked.lockedShapeShort : null
     };
   }
 
@@ -689,14 +873,18 @@ function executeSingleAttack({
   isMidMoveAmbush = false,
   specialRulerDist = null,
   isSplash = false,
-  bonusDamage = 0
+  bonusDamage = 0,
+  attackerFormation = null,
+  targetFormation = null
 }) {
   if (!attacker.alive || !target.alive) return null;
 
   const brk = computeAttackBreakdown(attacker, target, weapon, state.map, {
     isMidMoveAmbush,
     specialRulerDist,
-    isSplash
+    isSplash,
+    attackerFormation,
+    targetFormation
   });
   if (!brk.valid) {
     events.push({
@@ -718,14 +906,15 @@ function executeSingleAttack({
   const roll = roll2D6(rng);
   const hit = !roll.isSnakeEyes && (roll.isBoxcars || roll.total >= brk.totalTN);
 
-  // Defensive Flare Save for incoming missiles
+  // Defensive Flare Save for incoming missiles (boosted by Mutual Cover / Gold Universal)
   let flareSaved = false;
   let flareRoll = null;
+  const flareBonus = brk.targetFlareBonus || 0;
   if (hit && weapon.flaresBlock && target.flares > 0 && (!targetOrder || targetOrder.autoFlare !== false)) {
     target.flares -= 1;
     flareRoll = roll2D6(rng);
     const flareTN = weapon.flareTN || 7;
-    if (flareRoll.total >= flareTN) {
+    if (flareRoll.total + flareBonus >= flareTN) {
       flareSaved = true;
     }
   }
@@ -735,7 +924,7 @@ function executeSingleAttack({
   let splashed = false;
 
   if (hit && !flareSaved) {
-    const rawDmg = (weapon.damage || 18) + bonusDamage;
+    const rawDmg = Math.round(((weapon.damage || 18) + bonusDamage) * (brk.dmgMult || 1));
     const armorFactor = 1 - (target.sheet.armorMit || 0);
     finalDmg = Math.max(4, Math.round(rawDmg * armorFactor));
     const prevHull = target.hull;
@@ -757,10 +946,12 @@ function executeSingleAttack({
   }
 
   const modStr = brk.modifiers.map((m) => `${m.label} ${m.val >= 0 ? '+' : ''}${m.val}`).join(' ');
+  const dmgTag = brk.dmgBonusPct > 0 ? ` (+${brk.dmgBonusPct}% FORM)` : '';
+  const flareTag = flareBonus > 0 ? `+${flareBonus}` : '';
   const outcomeStr = flareSaved
-    ? `FLARED! (${flareRoll.d1}+${flareRoll.d2}=${flareRoll.total})`
+    ? `FLARED! (${flareRoll.d1}+${flareRoll.d2}${flareTag}=${flareRoll.total + flareBonus})`
     : (hit
-      ? `HIT -${finalDmg} HULL${critInfo ? ` • CRIT: ${critInfo.label}` : ''}${splashed ? ' • SPLASHED!' : ''}`
+      ? `HIT -${finalDmg} HULL${dmgTag}${critInfo ? ` • CRIT: ${critInfo.label}` : ''}${splashed ? ' • SPLASHED!' : ''}`
       : 'MISS');
 
   const evt = {
@@ -777,9 +968,11 @@ function executeSingleAttack({
     roll,
     targetTN: brk.totalTN,
     modifiers: brk.modifiers,
+    dmgBonusPct: brk.dmgBonusPct || 0,
     hit,
     flareSaved,
     flareRoll,
+    flareBonus,
     damage: finalDmg,
     targetHullAfter: target.hull,
     crit: critInfo,
@@ -800,6 +993,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     return { nextState: next, replay: next.lastReplay };
   }
 
+  const formationsStart = computeSideFormations(next.units);
   const p1Orders = sanitizeTurnOrders(next, 'p1', rawP1Orders);
   const p2Orders = sanitizeTurnOrders(next, 'p2', rawP2Orders);
   const allOrders = { ...p1Orders.units, ...p2Orders.units };
@@ -864,13 +1058,18 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     });
   }
 
-  // Roll Round Initiative (2D6 + Avg Agility + E-2C AWACS +2 bonus)
+  // Roll Round Initiative (2D6 + Avg Agility + E-2C AWACS +2 + best active Formation Init bonus)
   const calcInitBonus = (side) => {
     const alive = next.units.filter((u) => u.alive && u.side === side);
     if (alive.length === 0) return 0;
     const avgTurn = alive.reduce((s, u) => s + u.sheet.turnClicks, 0) / alive.length;
     const hasAwacs = alive.some((u) => u.sheet.timeTrait.id === 'awacs_databank');
-    return Math.round(avgTurn) + (hasAwacs ? 2 : 0);
+    let bestFormInit = 0;
+    for (const u of alive) {
+      const fb = formationsStart.byUnitId.get(u.id);
+      if (fb && fb.initBonus > bestFormInit) bestFormInit = fb.initBonus;
+    }
+    return Math.round(avgTurn) + (hasAwacs ? 2 : 0) + bestFormInit;
   };
   const p1InitRoll = roll2D6(rng);
   const p2InitRoll = roll2D6(rng);
@@ -895,12 +1094,45 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
   });
 
   // Partition units into Beat 1 (Line + Initiative Loser) vs Beat 2 (Initiative Winner + Stealth Ghost Vector)
+  // LOCKED FLIGHTS move together on their SLOWEST member's Beat (Beat 1 if any member is Beat 1).
+  const getNaturalBeat = (u) => {
+    const isGhost = u.sheet.timeTrait.id === 'ghost_vector';
+    if (isGhost || (u.side === initWinner && u.sheet.beatClass !== 'line') || (u.sheet.beatClass === 'ace' && u.side === initWinner)) {
+      return 2;
+    }
+    return 1;
+  };
+
+  const lockedGroupBeat = new Map();
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const ord = allOrders[u.id];
+    if (!ord || !ord.lockedFlightLeadId) continue;
+    const gKey = `${u.side}:${ord.lockedFlightLeadId}`;
+    const nb = getNaturalBeat(u);
+    if (!lockedGroupBeat.has(gKey)) {
+      lockedGroupBeat.set(gKey, nb);
+    } else {
+      lockedGroupBeat.set(gKey, Math.min(lockedGroupBeat.get(gKey), nb));
+    }
+  }
+
   const beat1Units = [];
   const beat2Units = [];
   for (const u of next.units) {
     if (!u.alive) continue;
-    const isGhost = u.sheet.timeTrait.id === 'ghost_vector';
-    if (isGhost || (u.side === initWinner && u.sheet.beatClass !== 'line') || (u.sheet.beatClass === 'ace' && u.side === initWinner)) {
+    const ord = allOrders[u.id];
+    if (ord && ord.lockedFlightLeadId) {
+      const gKey = `${u.side}:${ord.lockedFlightLeadId}`;
+      if (lockedGroupBeat.get(gKey) === 2) {
+        beat2Units.push(u);
+      } else {
+        beat1Units.push(u);
+      }
+      continue;
+    }
+    const nb = getNaturalBeat(u);
+    if (nb === 2) {
       beat2Units.push(u);
     } else if (u.side === initWinner && beat2Units.length === 0) {
       beat2Units.push(u);
@@ -915,10 +1147,10 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     const start = { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude };
     const path = Array.isArray(ord.path) && ord.path.length > 0 ? ord.path : [{ col: ord.destCol, row: ord.destRow, facing: ord.destFacing }];
 
-    // SR-71 Mach 3 Flash splits its move: Beat 2 stops at midpoint, fires Beat 2.5, then egresses!
+    // SR-71 Mach 3 Flash splits its move unless flying in a locked formation
     let execPath = path;
     let deferredEgress = null;
-    if (u.sheet.timeTrait.id === 'mach3_flash' && path.length >= 4) {
+    if (!ord.lockedFlightLeadId && u.sheet.timeTrait.id === 'mach3_flash' && path.length >= 4) {
       const midIdx = Math.floor(path.length * 0.5);
       execPath = path.slice(0, midIdx + 1);
       deferredEgress = path.slice(midIdx);
@@ -934,7 +1166,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       u.abCooldown = 3; // 2 full cool turns after this one
     }
 
-    // Drop Napalm Wake fire on crossed hexes if burning Afterburner on F-14/A-6/perks with burn
+    // Drop Napalm Wake fire on crossed hexes if burning Afterburner on A-6/SR-71
     if (ord.useAfterburner && execPath.length >= 2) {
       const tailHex = execPath[execPath.length - 2];
       if (u.sheet.aircraftId === 'a6' || u.sheet.aircraftId === 'sr71') {
@@ -948,6 +1180,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       }
     }
 
+    const lockTag = ord.lockedFlightLeadId ? ` [LOCK ${ord.lockedShapeShort || 'FORM'}]` : '';
     events.push({
       beat: beatLabel,
       type: 'move',
@@ -957,7 +1190,8 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
       path: execPath,
       useAfterburner: ord.useAfterburner,
-      text: `${u.sheet.callsign} flies ${Math.max(0, execPath.length - 1)} hex${ord.useAfterburner ? ' [BURNER]' : ''} -> (${u.col},${u.row}) ${HEX_FACING_DIRS[u.facing].label} • ${u.altitude === 1 ? 'ANG20' : 'DECK'}`
+      lockedFlightLeadId: ord.lockedFlightLeadId || null,
+      text: `${u.sheet.callsign} flies ${Math.max(0, execPath.length - 1)} hex${ord.useAfterburner ? ' [BURNER]' : ''}${lockTag} -> (${u.col},${u.row}) ${HEX_FACING_DIRS[u.facing].label} • ${u.altitude === 1 ? 'ANG20' : 'DECK'}`
     });
 
     return deferredEgress;
@@ -976,10 +1210,11 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     if (eg) sr71EgressMap.set(u.id, eg);
   }
 
-  // Apply Time-Bending Beat 2 adjustments across all eligible jets
+  // Apply Time-Bending Beat 2 adjustments across all eligible jets (skipped if flying rigidly LOCKED)
   for (const u of next.units) {
     if (!u.alive) continue;
     const ord = allOrders[u.id];
+    if (ord && ord.lockedFlightLeadId) continue;
     const traitId = u.sheet.timeTrait.id;
 
     // X-29 Drift Slip: automatically bends final facing +/-1 click toward locked target's actual Beat 1 position
@@ -1077,6 +1312,23 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     }
   }
 
+  // Recompute live Hex-Edge Formations post-movement so snapped flights boost Beat 2.5 & Beat 3 combat!
+  const formationsPostMove = computeSideFormations(next.units);
+  for (const pack of formationsPostMove.packs) {
+    const names = pack.members.map((m) => m.sheet.callsign).join('+');
+    const leadBonus = formationsPostMove.byUnitId.get(pack.memberIds[0]);
+    const summary = formatFormationBonusSummary(leadBonus);
+    events.push({
+      beat: 'BEAT 2',
+      type: 'formation_active',
+      side: pack.side,
+      packId: pack.packId,
+      shapeId: pack.shape ? pack.shape.id : 'pair',
+      memberIds: pack.memberIds.slice(),
+      text: `⬡ ${pack.side === 'p1' ? 'BLUE' : 'RED'} ${pack.shape ? pack.shape.name : 'FORMATION'} [${names}]${summary ? ` • ${summary}` : ''}`
+    });
+  }
+
   // ---------------- BEAT 2.5: OUT-OF-SEQUENCE AMBUSH & SPLIT-BEAT STRIKES ----------------
   const firedPrimary = new Set();
   for (const u of next.units) {
@@ -1099,7 +1351,9 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
         rng,
         events,
         beat: 'BEAT 2.5',
-        isMidMoveAmbush: true
+        isMidMoveAmbush: true,
+        attackerFormation: formationsPostMove.byUnitId.get(u.id) || null,
+        targetFormation: formationsPostMove.byUnitId.get(tgt.id) || null
       });
       if (evt) firedPrimary.add(u.id);
     }
@@ -1242,7 +1496,9 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
         isMidMoveAmbush: sp.id === 'thrust_vector_slash',
         specialRulerDist: hitMap.get(hexKey(v.col, v.row)),
         isSplash: sp.kind === 'circle',
-        bonusDamage: extraDeck
+        bonusDamage: extraDeck,
+        attackerFormation: formationsPostMove.byUnitId.get(u.id) || null,
+        targetFormation: formationsPostMove.byUnitId.get(v.id) || null
       });
       if (evt && evt.hit && sp.id === 'sonic_corridor' && v.alive) {
         v.statuses.disoriented = Math.max(v.statuses.disoriented, 2);
@@ -1269,7 +1525,9 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       state: next,
       rng,
       events,
-      beat: weapon.kind === 'radar_missile' ? 'BEAT 3A' : 'BEAT 3B'
+      beat: weapon.kind === 'radar_missile' ? 'BEAT 3A' : 'BEAT 3B',
+      attackerFormation: formationsPostMove.byUnitId.get(u.id) || null,
+      targetFormation: formationsPostMove.byUnitId.get(tgt.id) || null
     });
   }
 

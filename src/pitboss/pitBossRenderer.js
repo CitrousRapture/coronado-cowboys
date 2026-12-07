@@ -38,6 +38,13 @@ import {
   drawNtdsTrackSymbol,
   drawPassiveEsmStrobe
 } from './pitBossRadarSymbology.js';
+import {
+  HEX_EDGE_TYPES,
+  computeSideFormations,
+  getWorldEdgeColor,
+  previewCandidateFormationLinks,
+  isValidHexEdgesArray
+} from './pitBossFormations.js';
 
 const TAU = Math.PI * 2;
 const _spriteCache = new Map();
@@ -1142,6 +1149,293 @@ function drawPlacementZoneOverlay(ctx, layout, state, ui, time) {
   ctx.restore();
 }
 
+/**
+ * Draws the 6 directional hex-edge synergy coupler bars around a hex center (cx, cy),
+ * aligned 1-to-1 with `facing` (0=E..5=NE) so Edge 0 = NOSE faces the aircraft nose.
+ */
+function drawColoredHexEdges(ctx, cx, cy, r, hexEdges, facing, {
+  alpha = 0.94,
+  lineWidth = 2.6,
+  inset = 0.89,
+  highlightDirs = null,
+  pulse = 1
+} = {}) {
+  if (!isValidHexEdgesArray(hexEdges)) return;
+  const rad = r * inset;
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = ((60 * i - 30) * Math.PI) / 180;
+    pts.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad });
+  }
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let worldDir = 0; worldDir < 6; worldDir++) {
+    const colId = getWorldEdgeColor(hexEdges, facing, worldDir);
+    const meta = HEX_EDGE_TYPES[colId] || HEX_EDGE_TYPES.dead;
+    const isDead = colId === 'dead';
+    const isHi = Boolean(highlightDirs && highlightDirs.has(worldDir));
+
+    const v0 = pts[worldDir];
+    const v1 = pts[(worldDir + 1) % 6];
+    // Inset endpoints along each edge so the 6 directional bars read distinctly
+    const x0 = v0.x + (v1.x - v0.x) * 0.13;
+    const y0 = v0.y + (v1.y - v0.y) * 0.13;
+    const x1 = v0.x + (v1.x - v0.x) * 0.87;
+    const y1 = v0.y + (v1.y - v0.y) * 0.87;
+
+    if (isDead) {
+      ctx.strokeStyle = `rgba(100, 116, 139, ${(alpha * 0.34).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.1, lineWidth * 0.45);
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      continue;
+    }
+
+    // Soft phosphor halo under active colored edge
+    ctx.strokeStyle = `rgba(${meta.rgb}, ${(alpha * (isHi ? 0.56 : 0.30) * pulse).toFixed(3)})`;
+    ctx.lineWidth = lineWidth * (isHi ? 2.8 : 2.1);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    // Crisp illuminated colored edge bar
+    ctx.strokeStyle = meta.color;
+    ctx.globalAlpha = Math.min(1, alpha * (isHi ? 1.0 : 0.92));
+    ctx.lineWidth = isHi ? lineWidth * 1.25 : lineWidth;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws a glowing formation energy bridge across two matched touching aircraft hexes.
+ */
+function drawFormationLinkConduit(ctx, xA, yA, xB, yB, colorId, r, time, { isPreview = false } = {}) {
+  const meta = HEX_EDGE_TYPES[colorId] || HEX_EDGE_TYPES.cyan;
+  const pulse = 0.78 + 0.22 * Math.sin(time * (isPreview ? 9.5 : 4.5));
+  const mx = (xA + xB) * 0.5;
+  const my = (yA + yB) * 0.5;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (isPreview) ctx.setLineDash([5, 4]);
+
+  // Outer phosphor bloom
+  ctx.strokeStyle = `rgba(${meta.rgb}, ${((isPreview ? 0.46 : 0.36) * pulse).toFixed(3)})`;
+  ctx.lineWidth = Math.max(4.5, r * 0.25);
+  ctx.beginPath();
+  ctx.moveTo(xA, yA);
+  ctx.lineTo(xB, yB);
+  ctx.stroke();
+
+  // Inner bright conduit core
+  ctx.strokeStyle = meta.color;
+  ctx.globalAlpha = isPreview ? 0.95 : 0.88;
+  ctx.lineWidth = Math.max(1.8, r * (isPreview ? 0.11 : 0.085));
+  ctx.beginPath();
+  ctx.moveTo(xA, yA);
+  ctx.lineTo(xB, yB);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  // Glowing coupler diamond right at the shared hex edge midpoint
+  const dR = Math.max(3.2, r * (isPreview ? 0.20 : 0.16)) * (0.92 + 0.12 * pulse);
+  ctx.fillStyle = '#040b08';
+  ctx.strokeStyle = meta.color;
+  ctx.lineWidth = Math.max(1.4, r * 0.065);
+  ctx.beginPath();
+  ctx.moveTo(mx, my - dR);
+  ctx.lineTo(mx + dR, my);
+  ctx.lineTo(mx, my + dR);
+  ctx.lineTo(mx - dR, my);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isPreview && r >= 14) {
+    ctx.font = `900 ${Math.max(7, Math.round(r * 0.26))}px Orbitron, monospace`;
+    ctx.fillStyle = meta.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`⚡ ${meta.shortLabel}`, mx, my - dR - 3);
+  }
+  ctx.restore();
+}
+
+/**
+ * Renders always-on Formation Link conduits between joined friendly aircraft,
+ * plus contextual 6-edge colored Hex Key rings ONLY on the selected aircraft
+ * and nearby friendly snap candidates (preserving crisp P39 AN/SPS-67 clarity).
+ */
+function drawFormationLinksAndEdges(ctx, layout, state, ui, poseByUnit, time, selUnitId) {
+  const formations = computeSideFormations(state.units);
+  const r = layout.hexSize;
+  const pulse = 0.82 + 0.18 * Math.sin(time * 5.2);
+
+  // 1. Always render glowing Formation Link conduits between actively joined friendly aircraft
+  for (const link of formations.links) {
+    const pA = poseByUnit.get(link.aId);
+    const pB = poseByUnit.get(link.bId);
+    if (!pA || !pB || !pA.alive || !pB.alive) continue;
+    drawFormationLinkConduit(ctx, pA.x, pA.y, pB.x, pB.y, link.color, r, time, { isPreview: false });
+  }
+
+  // 2. Contextual 6-edge colored rings ONLY in Placement or Combat Plot mode (never cluttering replay)
+  if (!selUnitId || ui.mode === 'replay') return formations;
+  const selUnit = (state.units || []).find((u) => u.id === selUnitId && u.alive);
+  if (!selUnit || !selUnit.sheet || !isValidHexEdgesArray(selUnit.sheet.hexEdges)) return formations;
+
+  const selPose = poseByUnit.get(selUnit.id);
+  const edgeWidth = Math.max(2.0, r * 0.115);
+
+  // Highlight active linked dirs on selected jet
+  const selBonus = formations.byUnitId.get(selUnit.id);
+  const selLinkedDirs = new Set((selBonus && selBonus.links ? selBonus.links : []).map((l) => l.worldDir));
+
+  // Draw colored 6-edge ring on selected jet at its live hex
+  if (selPose && selPose.alive) {
+    drawColoredHexEdges(ctx, selPose.x, selPose.y, r, selUnit.sheet.hexEdges, selUnit.facing, {
+      alpha: 0.96,
+      lineWidth: edgeWidth,
+      inset: 0.91,
+      highlightDirs: selLinkedDirs,
+      pulse
+    });
+  }
+
+  // Draw colored 6-edge rings on nearby friendly snap candidates (same side & altitude)
+  const hoverRef = ui.hoverHex || null;
+  for (const other of state.units) {
+    if (!other.alive || other.id === selUnit.id || other.side !== selUnit.side) continue;
+    if (other.altitude !== selUnit.altitude) continue;
+    if (!other.sheet || !isValidHexEdgesArray(other.sheet.hexEdges)) continue;
+    const distFromSel = unitDistanceBetweenHexes(selUnit, other);
+    const distFromHover = hoverRef ? unitDistanceBetweenHexes(hoverRef, other) : 99;
+    if (distFromSel > 4.6 && distFromHover > 2.6) continue;
+    const oPose = poseByUnit.get(other.id);
+    if (!oPose || !oPose.alive) continue;
+    const oBonus = formations.byUnitId.get(other.id);
+    const oLinkedDirs = new Set((oBonus && oBonus.links ? oBonus.links : []).map((l) => l.worldDir));
+    drawColoredHexEdges(ctx, oPose.x, oPose.y, r, other.sheet.hexEdges, other.facing, {
+      alpha: distFromSel <= 1.6 || distFromHover <= 1.6 ? 0.88 : 0.62,
+      lineWidth: edgeWidth * 0.86,
+      inset: 0.88,
+      highlightDirs: oLinkedDirs,
+      pulse
+    });
+  }
+
+  // 3. Live Edge-Snap Preview when hovering a candidate hex in Placement Mode OR plotting a move!
+  let candCol = null;
+  let candRow = null;
+  let candFacing = selUnit.facing;
+  let candAlt = selUnit.altitude;
+
+  if (ui.mode === 'placement' && ui.hoverHex) {
+    const zone = getDeploymentZoneBounds(state.map, selUnit.side);
+    if (
+      ui.hoverHex.col >= zone.minCol &&
+      ui.hoverHex.col <= zone.maxCol &&
+      ui.hoverHex.row >= zone.minRow &&
+      ui.hoverHex.row <= zone.maxRow &&
+      (ui.hoverHex.col !== selUnit.col || ui.hoverHex.row !== selUnit.row)
+    ) {
+      candCol = ui.hoverHex.col;
+      candRow = ui.hoverHex.row;
+    }
+  } else if (ui.mode === 'plot' && ui.draftOrders && ui.draftOrders[selUnit.id]) {
+    const ord = ui.draftOrders[selUnit.id];
+    if (Number.isInteger(ord.destCol) && Number.isInteger(ord.destRow)) {
+      candCol = ord.destCol;
+      candRow = ord.destRow;
+      candFacing = ord.destFacing !== undefined ? ord.destFacing : selUnit.facing;
+      candAlt = ord.altitude !== undefined ? ord.altitude : selUnit.altitude;
+    }
+  }
+
+  if (candCol !== null && candRow !== null) {
+    const candPx = hexToPixel(candCol, candRow, r, layout.originX, layout.originY);
+    const snapMatches = previewCandidateFormationLinks(selUnit, candCol, candRow, candFacing, candAlt, state.units);
+    const snapDirs = new Set(snapMatches.map((m) => m.worldDir));
+
+    // Ghosted 6-edge ring at candidate placement/destination hex
+    drawColoredHexEdges(ctx, candPx.x, candPx.y, r, selUnit.sheet.hexEdges, candFacing, {
+      alpha: snapMatches.length > 0 ? 0.92 : 0.56,
+      lineWidth: edgeWidth * 0.92,
+      inset: 0.88,
+      highlightDirs: snapDirs,
+      pulse
+    });
+
+    for (const m of snapMatches) {
+      const pPartner = poseByUnit.get(m.partner.id);
+      if (!pPartner || !pPartner.alive) continue;
+      drawFormationLinkConduit(ctx, candPx.x, candPx.y, pPartner.x, pPartner.y, m.color, r, time, { isPreview: true });
+    }
+  }
+
+  return formations;
+}
+
+/**
+ * Draws crisp compact CIC Formation Shape pills (PAIR / VIC / ECHELON / DIAMOND)
+ * floating cleanly above actively linked aircraft packs.
+ */
+function drawFormationPackBadges(ctx, layout, formations, poseByUnit) {
+  if (!formations || !Array.isArray(formations.packs) || formations.packs.length === 0 || layout.isCompact) return;
+  const r = layout.hexSize;
+  if (r < 11) return;
+
+  ctx.save();
+  for (const pack of formations.packs) {
+    if (!pack.shape || pack.members.length < 2) continue;
+    let sumX = 0;
+    let minY = Infinity;
+    let count = 0;
+    for (const m of pack.members) {
+      const p = poseByUnit.get(m.id);
+      if (!p || !p.alive) continue;
+      sumX += p.x;
+      if (p.y < minY) minY = p.y;
+      count += 1;
+    }
+    if (count < 2) continue;
+    const cx = sumX / count;
+    const cy = minY - r * 1.18;
+    const isBlue = pack.side === 'p1';
+    const label = `⬡ ${pack.shape.shortLabel} ×${count}`;
+
+    ctx.font = `900 ${Math.max(7.5, Math.round(r * 0.28))}px Orbitron, monospace`;
+    const bw = ctx.measureText(label).width + 12;
+    const bh = Math.max(14, Math.round(r * 0.48));
+
+    ctx.fillStyle = isBlue ? 'rgba(3, 20, 12, 0.92)' : 'rgba(32, 8, 12, 0.92)';
+    ctx.strokeStyle = isBlue ? '#54ff88' : '#fb7185';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.roundRect(cx - bw * 0.5, cy - bh * 0.5, bw, bh, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isBlue ? '#b4ffc8' : '#fecdd3';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
+  }
+  ctx.restore();
+}
+
 function drawFlightEnvelopeAndPaths(ctx, layout, state, ui, time) {
   const r = layout.hexSize;
 
@@ -1845,6 +2139,9 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
     ? (ui.selectedPlacementPiece && ui.selectedPlacementPiece.kind === 'unit' ? ui.selectedPlacementPiece.id : null)
     : (ui.mode !== 'replay' ? ui.selectedUnitId : null);
 
+  // Draw glowing Formation Link conduits & contextual 6-edge colored Hex Key rings
+  const activeFormations = drawFormationLinksAndEdges(ctx, layout, state, ui, poseByUnit, time, selUnitIdForHighlight);
+
   for (const unit of state.units) {
     const pose = poseByUnit.get(unit.id);
     if (!pose || !pose.alive) continue;
@@ -1945,6 +2242,9 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
       });
     }
   }
+
+  // Float crisp Formation Shape badges (PAIR / VIC / ECHELON / DIAMOND) cleanly over joined packs
+  drawFormationPackBadges(ctx, layout, activeFormations, poseByUnit);
 
   // Subtle translucent top-center CRT guidance pill during Pre-Match Placement Mode
   if (ui.mode === 'placement' && !layout.isCompact && layout.bezel) {

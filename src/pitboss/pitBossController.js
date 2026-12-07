@@ -57,6 +57,16 @@ import {
   fetchPitBossAsyncMatch,
   submitPitBossAsyncOrders
 } from './pitBossClient.js';
+import {
+  computeSideFormations,
+  computeLockedFlightEnvelope,
+  computeRigidFormationTargets,
+  formatFormationBonusSummary
+} from './pitBossFormations.js';
+import {
+  renderHexKeyBadgeHtml,
+  installHexKeyHoverPopover
+} from './pitBossHexKeyUi.js';
 
 function esc(str) {
   return String(str || '')
@@ -198,16 +208,115 @@ export function createPitBossController({
     return chosen.slice(0, need);
   }
 
+  function getUnitFormationContext(unitId) {
+    if (!matchState || !unitId) return { formations: null, bonus: null, pack: null, members: [], isLocked: false };
+    const formations = computeSideFormations(matchState.units, playerSide);
+    const bonus = formations.byUnitId.get(unitId) || null;
+    const pack = bonus && bonus.packId
+      ? (formations.packs.find((p) => p.packId === bonus.packId) || null)
+      : null;
+    const members = pack ? pack.members : [];
+    const ord = draftOrders[unitId];
+    const isLocked = Boolean(pack && members.length >= 2 && ord && ord.lockedFlightLeadId && pack.memberIds.includes(ord.lockedFlightLeadId));
+    return { formations, bonus, pack, members, isLocked };
+  }
+
+  function propagateLockedFlightFromLead(leadUnit, chosenDest) {
+    if (!matchState || !leadUnit || !chosenDest) return;
+    const ctxInfo = getUnitFormationContext(leadUnit.id);
+    if (!ctxInfo.pack || ctxInfo.members.length < 2) return;
+    const leadOrd = draftOrders[leadUnit.id];
+    if (!leadOrd) return;
+
+    const rigid = chosenDest.formationTargets
+      ? { valid: true, targetsByUnitId: chosenDest.formationTargets }
+      : computeRigidFormationTargets(
+        leadUnit,
+        ctxInfo.members,
+        chosenDest.col,
+        chosenDest.row,
+        chosenDest.facing,
+        matchState.map.cols,
+        matchState.map.rows
+      );
+    if (!rigid.valid) return;
+
+    const leadPath = Array.isArray(chosenDest.path) && chosenDest.path.length > 0
+      ? chosenDest.path
+      : [{ col: chosenDest.col, row: chosenDest.row, facing: chosenDest.facing }];
+
+    for (const m of ctxInfo.members) {
+      const mOrd = draftOrders[m.id];
+      const tgt = rigid.targetsByUnitId.get(m.id);
+      if (!mOrd || !tgt) continue;
+      const rigidPath = [];
+      for (const sp of leadPath) {
+        const sr = computeRigidFormationTargets(leadUnit, [m], sp.col, sp.row, sp.facing, matchState.map.cols, matchState.map.rows);
+        if (sr.valid && sr.targetsByUnitId.has(m.id)) {
+          const mp = sr.targetsByUnitId.get(m.id);
+          rigidPath.push({ col: mp.col, row: mp.row, facing: mp.facing });
+        }
+      }
+      if (rigidPath.length === 0) rigidPath.push({ col: m.col, row: m.row, facing: m.facing });
+      const lastP = rigidPath[rigidPath.length - 1];
+      if (lastP.col !== tgt.col || lastP.row !== tgt.row || lastP.facing !== tgt.facing) {
+        rigidPath.push({ col: tgt.col, row: tgt.row, facing: tgt.facing });
+      }
+      mOrd.destCol = tgt.col;
+      mOrd.destRow = tgt.row;
+      mOrd.destFacing = tgt.facing;
+      mOrd.steps = chosenDest.steps;
+      mOrd.path = rigidPath;
+      mOrd.altitude = leadOrd.altitude;
+      mOrd.useAfterburner = leadOrd.useAfterburner;
+      mOrd.lockedFlightLeadId = leadUnit.id;
+    }
+  }
+
+  function toggleLockFlightForUnit(unit) {
+    if (!matchState || !unit) return;
+    const ctxInfo = getUnitFormationContext(unit.id);
+    if (!ctxInfo.pack || ctxInfo.members.length < 2) return;
+
+    if (ctxInfo.isLocked) {
+      // Break Formation Lock across all pack members
+      for (const m of ctxInfo.members) {
+        if (draftOrders[m.id]) draftOrders[m.id].lockedFlightLeadId = null;
+      }
+      rebuildSelectedEnvelope();
+      if (audio && audio.click) audio.click();
+      renderSidebar();
+      return;
+    }
+
+    // Lock Flight with `unit` as Flight Lead
+    const canBurnAll = ctxInfo.members.every((m) => m.abCooldown <= 0);
+    const leadOrd = draftOrders[unit.id];
+    const useAB = Boolean(leadOrd && leadOrd.useAfterburner && canBurnAll);
+    for (const m of ctxInfo.members) {
+      if (draftOrders[m.id]) {
+        draftOrders[m.id].lockedFlightLeadId = unit.id;
+        draftOrders[m.id].altitude = leadOrd ? leadOrd.altitude : unit.altitude;
+        draftOrders[m.id].useAfterburner = useAB;
+      }
+    }
+    rebuildSelectedEnvelope();
+    if (audio && audio.armed) audio.armed();
+    renderSidebar();
+  }
+
   function initDraftOrdersForTurn() {
     draftOrders = {};
     rulerAimMode = false;
     activeRulerPreview = null;
     if (!matchState) return;
 
+    const formations = computeSideFormations(matchState.units, playerSide);
     const friendlies = matchState.units.filter((u) => u.alive && u.side === playerSide);
     const hostiles = matchState.units.filter((u) => u.alive && u.side !== playerSide);
     for (const u of friendlies) {
-      const limits = getUnitEffectiveMoveLimits(u, false);
+      const formBonus = formations.byUnitId.get(u.id) || null;
+      const limits = getUnitEffectiveMoveLimits(u, false, formBonus);
       const env = computeFlightEnvelope({
         col: u.col,
         row: u.row,
@@ -237,6 +346,7 @@ export function createPitBossController({
         targetUnitId: focus ? focus.id : null,
         autoFlare: true,
         useRulerSpecial: false,
+        lockedFlightLeadId: null,
         rulerAngleRad: focus ? bearingBetweenHexes({ col: d0.col, row: d0.row }, focus) : facingToRad(d0.facing),
         rulerDistUnits: u.sheet.rulerSpecial ? u.sheet.rulerSpecial.rangeUnits * 0.72 : 3.5
       };
@@ -252,7 +362,47 @@ export function createPitBossController({
     const u = matchState.units.find((x) => x.id === selectedUnitId && x.alive && x.side === playerSide);
     if (!u) return;
     const ord = draftOrders[u.id];
-    const limits = getUnitEffectiveMoveLimits(u, Boolean(ord && ord.useAfterburner));
+    const ctxInfo = getUnitFormationContext(u.id);
+
+    // If selected unit belongs to a LOCKED flight, build the rigid-body locked flight envelope!
+    if (ctxInfo.isLocked && ctxInfo.members.length >= 2) {
+      // Promote currently selected pack member as interactive Flight Lead for intuitive plotting
+      for (const m of ctxInfo.members) {
+        if (draftOrders[m.id]) draftOrders[m.id].lockedFlightLeadId = u.id;
+      }
+      const canBurnAll = ctxInfo.members.every((m) => m.abCooldown <= 0);
+      const useAB = Boolean(ord && ord.useAfterburner && canBurnAll);
+      if (ord) ord.useAfterburner = useAB;
+      selectedEnvelope = computeLockedFlightEnvelope({
+        leadUnit: u,
+        memberUnits: ctxInfo.members,
+        getLimitsFn: (unitItem, ab) => getUnitEffectiveMoveLimits(unitItem, ab, null),
+        formationByUnitId: ctxInfo.formations.byUnitId,
+        useAfterburner: useAB,
+        cols: matchState.map.cols,
+        rows: matchState.map.rows
+      });
+
+      if (ord && selectedEnvelope && selectedEnvelope.destinations.size > 0) {
+        let chosen = selectedEnvelope.destinations.get(`${ord.destCol},${ord.destRow},${ord.destFacing}`) || null;
+        if (!chosen) {
+          const sameHex = selectedEnvelope.byHex.get(hexKey(ord.destCol, ord.destRow));
+          if (sameHex && sameHex[0]) {
+            chosen = sameHex[0];
+          } else {
+            const all = Array.from(selectedEnvelope.destinations.values());
+            all.sort((a, b) => a.turnsUsed - b.turnsUsed || b.steps - a.steps);
+            chosen = all[0];
+          }
+        }
+        if (chosen) {
+          propagateLockedFlightFromLead(u, chosen);
+        }
+      }
+      return;
+    }
+
+    const limits = getUnitEffectiveMoveLimits(u, Boolean(ord && ord.useAfterburner), ctxInfo.bonus);
     selectedEnvelope = computeFlightEnvelope({
       col: u.col,
       row: u.row,
@@ -1049,11 +1199,17 @@ export function createPitBossController({
           pickIdx = curIdx >= 0 ? (curIdx + 1) % list.length : 0;
         }
         const chosen = list[pickIdx];
-        ord.destCol = chosen.col;
-        ord.destRow = chosen.row;
-        ord.destFacing = chosen.facing;
-        ord.steps = chosen.steps;
-        ord.path = chosen.path;
+        const ctxInfo = getUnitFormationContext(selectedUnitId);
+        if (ctxInfo.isLocked) {
+          const leadUnit = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
+          propagateLockedFlightFromLead(leadUnit, chosen);
+        } else {
+          ord.destCol = chosen.col;
+          ord.destRow = chosen.row;
+          ord.destFacing = chosen.facing;
+          ord.steps = chosen.steps;
+          ord.path = chosen.path;
+        }
         if (audio && audio.click) audio.click();
         renderSidebar();
       }
@@ -1083,8 +1239,14 @@ export function createPitBossController({
     const curIdx = list.findIndex((x) => x.facing === ord.destFacing);
     const nextIdx = (((curIdx >= 0 ? curIdx : 0) + delta) % list.length + list.length) % list.length;
     const chosen = list[nextIdx];
-    ord.destFacing = chosen.facing;
-    ord.path = chosen.path;
+    const ctxInfo = getUnitFormationContext(selectedUnitId);
+    if (ctxInfo.isLocked) {
+      const leadUnit = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
+      propagateLockedFlightFromLead(leadUnit, chosen);
+    } else {
+      ord.destFacing = chosen.facing;
+      ord.path = chosen.path;
+    }
     renderSidebar();
   }
 
@@ -1106,7 +1268,7 @@ export function createPitBossController({
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
                 <div class="font-arcade text-[9px] font-black tracking-widest text-[#ff9f52]">CIC AIR TASKING ORDER // SORTIE CONFIG</div>
-                <div class="text-[11px] text-slate-300">AN/SPS-67 tactical plotting + brass Free-Ruler templates + BattleTech 2D6 checks (zero-risk).</div>
+                <div class="text-[11px] text-slate-300">AN/SPS-67 tactical plotting + Hex-Edge Formations + BattleTech 2D6 checks (zero-risk).</div>
               </div>
               <span class="px-2.5 py-1 rounded bg-[#260c04] border border-[#ff6b1a]/80 font-arcade text-[10px] font-black text-[#ffc48c] tabular-nums shadow-[0_0_10px_rgba(255,107,26,0.25)]">SQUAD ${totalBV} BV</span>
             </div>
@@ -1135,7 +1297,7 @@ export function createPitBossController({
             </div>
 
             <div class="font-arcade text-[9px] font-black tracking-widest text-[#7be89c] mb-2">
-              SELECT ${need} AIRCRAFT (${selectedSquadIds.length} / ${need}) • VAULT CARDS + LOANERS
+              SELECT ${need} AIRCRAFT (${selectedSquadIds.length} / ${need}) • HOVER ⬡ HEX KEY FOR EDGE SYNERGIES
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
               ${pool.map((item) => {
@@ -1149,7 +1311,10 @@ export function createPitBossController({
                   }">
                     <div class="flex items-center justify-between gap-1.5">
                       <span class="font-arcade text-[10px] font-black ${picked ? 'text-[#c2ffd2]' : 'text-white'} truncate">${picked ? '✓ ' : ''}${esc(sh.callsign)} • ${esc(sh.aircraftId.toUpperCase())}</span>
-                      <span class="font-arcade text-[8.5px] font-black px-1.5 py-0.5 rounded bg-[#1c0903] border border-[#ff6b1a]/65 text-[#ffb978] whitespace-nowrap">${sh.bv} BV</span>
+                      <div class="flex items-center gap-1 shrink-0">
+                        ${renderHexKeyBadgeHtml(sh.hexEdges, { size: 20, title: sh.callsign, rarity: sh.rarity })}
+                        <span class="font-arcade text-[8.5px] font-black px-1.5 py-0.5 rounded bg-[#1c0903] border border-[#ff6b1a]/65 text-[#ffb978] whitespace-nowrap">${sh.bv} BV</span>
+                      </div>
                     </div>
                     <div class="text-[9.5px] text-slate-300 truncate mt-0.5">${esc(sh.title)} (${item.source})</div>
                     <div class="flex flex-wrap gap-1 mt-1.5">
@@ -1298,12 +1463,36 @@ export function createPitBossController({
       const ownShips = (matchState.map && Array.isArray(matchState.map.ships) ? matchState.map.ships : [])
         .filter((s) => s.side === playerSide);
       const ownUnits = matchState.units.filter((u) => u.side === playerSide && u.alive);
+      const placeFormations = computeSideFormations(matchState.units, playerSide);
       if (!selectedPlacementPiece) initPlacementSelection();
       const selKind = selectedPlacementPiece ? selectedPlacementPiece.kind : 'ship';
       const selId = selectedPlacementPiece ? selectedPlacementPiece.id : null;
       const selShip = selKind === 'ship' ? ownShips.find((s) => s.id === selId) : null;
       const selAir = selKind === 'unit' ? ownUnits.find((u) => u.id === selId) : null;
       const zone = getDeploymentZoneBounds(matchState.map, playerSide);
+
+      const activePlacePacksHtml = placeFormations.packs.length > 0
+        ? `
+          <div class="p-2 rounded bg-[#03180c]/95 border border-[#36ff70]/60 flex flex-col gap-1">
+            <div class="font-arcade text-[8px] font-black tracking-widest text-[#8affaa]">⬡ LINKED FORMATIONS (${placeFormations.packs.length})</div>
+            ${placeFormations.packs.map((pk) => {
+              const b0 = placeFormations.byUnitId.get(pk.memberIds[0]);
+              const names = pk.members.map((m) => m.sheet.callsign).join('+');
+              const sum = formatFormationBonusSummary(b0);
+              return `
+                <div class="px-1.5 py-1 rounded bg-[#042412] border border-[#36ff70]/45 text-[8.5px]">
+                  <div class="font-arcade font-black text-[#c2ffd2]">${esc(pk.shape ? pk.shape.name : 'FORMATION')} • ${esc(names)}</div>
+                  ${sum ? `<div class="text-[8px] text-[#8affaa]/90 mt-0.5">${esc(sum)}</div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+        : `
+          <div class="px-2 py-1.5 rounded bg-[#040d18] border border-blue-900/60 text-[8.5px] text-slate-300">
+            <span class="font-arcade text-[8px] font-black text-[#8affaa]">⬡ FORMATIONS:</span> Place same-altitude jets on adjacent hexes along matching colored edges to snap Wingman links!
+          </div>
+        `;
 
       sideEl.innerHTML = `
         <div class="rounded-lg p-3 bg-[#070b13]/95 border border-[#36ff70]/55 shadow-[inset_0_1px_0_rgba(54,255,112,0.16)] flex flex-col gap-2.5">
@@ -1341,6 +1530,8 @@ export function createPitBossController({
               ${ownUnits.map((u) => {
                 const picked = selKind === 'unit' && selId === u.id;
                 const hLbl = HEX_FACING_DIRS[normFacing(u.facing || 0)].label;
+                const fb = placeFormations.byUnitId.get(u.id);
+                const linkedTag = fb && fb.packSize >= 2 ? ` • ⬡${fb.shapeShort}` : '';
                 return `
                   <button type="button" data-pb-place-unit="${esc(u.id)}" class="px-2 py-1.5 rounded border font-arcade text-[8px] font-black text-left cursor-pointer transition ${
                     picked
@@ -1351,7 +1542,7 @@ export function createPitBossController({
                       <span class="truncate">${esc(u.sheet.callsign)}</span>
                       <span class="text-[7px] ${u.altitude === 1 ? 'text-sky-300' : 'text-amber-300'}">${u.altitude === 1 ? 'A20' : 'DCK'}</span>
                     </div>
-                    <div class="text-[7px] text-slate-400 font-bold">${esc(u.sheet.aircraftId.toUpperCase())} • (${u.col},${u.row}) ${hLbl}</div>
+                    <div class="text-[7px] text-slate-400 font-bold truncate">${esc(u.sheet.aircraftId.toUpperCase())} • (${u.col},${u.row}) ${hLbl}${esc(linkedTag)}</div>
                   </button>
                 `;
               }).join('')}
@@ -1364,14 +1555,17 @@ export function createPitBossController({
                 <div class="font-arcade text-[9.5px] font-black text-white truncate">
                   ${selShip ? `⚓ ${esc(selShip.label)}` : `✈ ${esc(selAir.sheet.callsign)} • ${esc(selAir.sheet.aircraftName)}`}
                 </div>
-                <span class="font-arcade text-[7.5px] font-black text-[#8affaa] whitespace-nowrap">
-                  TN ${formatNtdsTrackNumber(selShip || selAir, playerSide)}
-                </span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${selAir ? renderHexKeyBadgeHtml(selAir.sheet.hexEdges, { size: 22, title: selAir.sheet.callsign, rarity: selAir.sheet.rarity }) : ''}
+                  <span class="font-arcade text-[7.5px] font-black text-[#8affaa] whitespace-nowrap">
+                    TN ${formatNtdsTrackNumber(selShip || selAir, playerSide)}
+                  </span>
+                </div>
               </div>
               <div class="text-[8.5px] text-blue-200/85">
                 ${selShip
                   ? `${esc(selShip.roleLabel || 'SURFACE VESSEL')} • Open water hexes only`
-                  : `${esc(selAir.sheet.role)} • May stage over ships or islands`}
+                  : `${esc(selAir.sheet.role)} • Hover ⬡ Hex Key to inspect matching edges`}
               </div>
               <div class="flex items-center gap-1.5 pt-0.5">
                 <button id="pbPlaceRotLeftBtn" type="button" title="Rotate Heading Left (Q)" class="flex-1 py-1 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/75 font-arcade text-[8.5px] font-black text-blue-200 cursor-pointer">↺ HDG (Q)</button>
@@ -1386,6 +1580,8 @@ export function createPitBossController({
               </div>
             </div>
           ` : ''}
+
+          ${activePlacePacksHtml}
 
           ${placementNotice ? `
             <div class="px-2 py-1.5 rounded bg-[#260904] border border-[#ff4d22]/75 font-arcade text-[8px] text-[#ffa88f]">
@@ -1498,20 +1694,28 @@ export function createPitBossController({
       ? matchState.units.find((u) => u.id === ord.targetUnitId && u.alive)
       : null;
 
+    const allLiveFormations = computeSideFormations(matchState.units);
+    const selFormCtx = selUnit ? getUnitFormationContext(selUnit.id) : { bonus: null, pack: null, members: [], isLocked: false };
+    const selFormBonus = selFormCtx.bonus;
+
     // Preview 2D6 attack breakdown from planned destination hex against locked target
     let tnPreviewHtml = '';
     if (selUnit && ord && targetUnit && !ord.useRulerSpecial) {
       const wep = selUnit.weapons.find((w) => w.id === ord.weaponId) || selUnit.weapons[0];
       const ghostAttacker = { ...selUnit, col: ord.destCol, row: ord.destRow, facing: ord.destFacing, altitude: ord.altitude };
-      const brk = computeAttackBreakdown(ghostAttacker, targetUnit, wep, matchState.map);
+      const brk = computeAttackBreakdown(ghostAttacker, targetUnit, wep, matchState.map, {
+        attackerFormation: selFormBonus,
+        targetFormation: allLiveFormations.byUnitId.get(targetUnit.id) || null
+      });
       if (brk.valid) {
         const pct = twoD6ChancePct(brk.totalTN);
         const mods = brk.modifiers.map((m) => `${m.label} ${m.val >= 0 ? '+' : ''}${m.val}`).join(' • ');
+        const dmgTag = brk.dmgBonusPct > 0 ? ` • +${brk.dmgBonusPct}% DMG` : '';
         tnPreviewHtml = `
           <div class="p-2 rounded bg-[#031309] border border-[#36ff70]/55 text-[9.5px] shadow-[inset_0_0_12px_rgba(54,255,112,0.12)]">
             <div class="flex items-center justify-between font-arcade font-black">
               <span class="text-[#8affaa]">LOCK: ${esc(targetUnit.sheet.callsign)} (${brk.distNM} NM)</span>
-              <span class="text-[#ffaa4c]">2D6 TN ${brk.totalTN}+ (${pct}%)</span>
+              <span class="text-[#ffaa4c]">2D6 TN ${brk.totalTN}+ (${pct}%)${dmgTag}</span>
             </div>
             <div class="text-[8.5px] text-[#6ed68d]/85 mt-0.5">${esc(mods)}</div>
           </div>
@@ -1545,22 +1749,50 @@ export function createPitBossController({
       </div>
     ` : '';
 
-    const unitTabs = friendlies.map((u) => `
-      <button type="button" data-pb-sel-unit="${esc(u.id)}" class="flex-1 min-w-[78px] px-2 py-1.5 rounded border font-arcade text-[8.5px] font-black transition cursor-pointer ${
-        !u.alive
-          ? 'bg-[#05080f] border-slate-800 text-slate-600 line-through'
-          : (u.id === selectedUnitId
-            ? 'bg-[#2a0c04] border-[#ff5d1f] text-[#ffc48c] shadow-[0_0_12px_rgba(255,93,31,0.32)]'
-            : 'bg-[#080d18] border-blue-900/70 text-slate-300 hover:border-[#ff7c3a]/70')
-      }">
-        <div>${esc(u.sheet.callsign)}</div>
-        <div class="text-[7.5px] font-bold ${u.hull > u.maxHull * 0.4 ? 'text-[#54ff88]' : 'text-[#ff5d47]'}">${u.alive ? `${u.hull}/${u.maxHull}` : 'KIA'}</div>
-      </button>
-    `).join('');
+    const unitTabs = friendlies.map((u) => {
+      const uBonus = allLiveFormations.byUnitId.get(u.id);
+      const uLocked = Boolean(draftOrders[u.id] && draftOrders[u.id].lockedFlightLeadId);
+      const linkBadge = uBonus && uBonus.packSize >= 2 ? (uLocked ? ` 🔒` : ` ⬡`) : '';
+      return `
+        <button type="button" data-pb-sel-unit="${esc(u.id)}" class="flex-1 min-w-[78px] px-2 py-1.5 rounded border font-arcade text-[8.5px] font-black transition cursor-pointer ${
+          !u.alive
+            ? 'bg-[#05080f] border-slate-800 text-slate-600 line-through'
+            : (u.id === selectedUnitId
+              ? 'bg-[#2a0c04] border-[#ff5d1f] text-[#ffc48c] shadow-[0_0_12px_rgba(255,93,31,0.32)]'
+              : 'bg-[#080d18] border-blue-900/70 text-slate-300 hover:border-[#ff7c3a]/70')
+        }">
+          <div>${esc(u.sheet.callsign)}${linkBadge}</div>
+          <div class="text-[7.5px] font-bold ${u.hull > u.maxHull * 0.4 ? 'text-[#54ff88]' : 'text-[#ff5d47]'}">${u.alive ? `${u.hull}/${u.maxHull}` : 'KIA'}</div>
+        </button>
+      `;
+    }).join('');
 
     const sh = selUnit ? selUnit.sheet : null;
     const sp = sh ? sh.rulerSpecial : null;
     const lockedInput = replayActive || matchState.status !== 'active' || (matchMode === 'async' && hasCommittedAsync);
+
+    const formationPanelHtml = (selUnit && selFormBonus && selFormBonus.packSize >= 2)
+      ? `
+        <div class="p-2 rounded bg-[#03190c]/95 border ${selFormCtx.isLocked ? 'border-[#fde047] shadow-[0_0_12px_rgba(253,224,71,0.22)]' : 'border-[#36ff70]/65'} flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="font-arcade text-[8.5px] font-black tracking-wider text-[#9effb9]">⬡ ${esc(selFormBonus.shapeName || 'FORMATION LINK')} (×${selFormBonus.packSize})</div>
+              <div class="text-[8.5px] text-[#c4ffd6] mt-0.5">${esc(formatFormationBonusSummary(selFormBonus) || selFormBonus.shapePerkDesc || 'Active wingman synergy')}</div>
+            </div>
+            <button id="pbFlightLockBtn" type="button" ${lockedInput ? 'disabled' : ''} class="px-2 py-1 rounded border font-arcade text-[8px] font-black cursor-pointer whitespace-nowrap transition ${
+              selFormCtx.isLocked
+                ? 'bg-[#362804] hover:bg-[#4a3706] border-[#fde047] text-[#fef08a]'
+                : 'bg-[#07331a] hover:bg-[#0c4a26] border-[#36ff70] text-[#b8ffd0]'
+            }">${selFormCtx.isLocked ? '🔓 BREAK LOCK' : '🔒 LOCK FLIGHT'}</button>
+          </div>
+          ${selFormCtx.isLocked ? `
+            <div class="font-arcade text-[7.5px] text-[#fde047]/90">
+              RIGID FORMATION LOCKED • MOVES TOGETHER ON SLOWEST MEMBER BEAT
+            </div>
+          ` : ''}
+        </div>
+      `
+      : '';
 
     sideEl.innerHTML = `
       ${finishedBanner}
@@ -1570,17 +1802,22 @@ export function createPitBossController({
       ${selUnit && ord && sh ? `
         <div class="rounded-lg p-3 bg-[#070b13]/95 border border-blue-500/30 shadow-[inset_0_1px_0_rgba(96,165,250,0.14)] flex flex-col gap-2">
           <div class="flex items-start justify-between gap-2">
-            <div>
-              <div class="font-arcade text-[11px] font-black text-white">${esc(sh.callsign)} • ${esc(sh.aircraftName)}</div>
+            <div class="min-w-0">
+              <div class="font-arcade text-[11px] font-black text-white truncate">${esc(sh.callsign)} • ${esc(sh.aircraftName)}</div>
               <div class="font-arcade text-[8px] text-blue-300 tracking-wider">${esc(sh.role)} • SKILL ${sh.baseSkill}+ • ARMOR ${Math.round(sh.armorMit * 100)}% • FLARES ${selUnit.flares}/${selUnit.maxFlares}</div>
             </div>
-            <span class="px-1.5 py-0.5 rounded bg-[#260c04] border border-[#ff6b1a]/75 font-arcade text-[8.5px] font-black text-[#ffb978] whitespace-nowrap">${sh.bv} BV</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${renderHexKeyBadgeHtml(sh.hexEdges, { size: 22, title: sh.callsign, rarity: sh.rarity })}
+              <span class="px-1.5 py-0.5 rounded bg-[#260c04] border border-[#ff6b1a]/75 font-arcade text-[8.5px] font-black text-[#ffb978] whitespace-nowrap">${sh.bv} BV</span>
+            </div>
           </div>
 
           <div class="p-2 rounded bg-[#051024]/85 border border-blue-500/35 text-[9.5px] text-blue-100">
             <span class="font-arcade text-[8px] font-black text-blue-300">✦ ${esc(sh.timeTrait.beatLabel)} • ${esc(sh.timeTrait.name)}:</span>
             <span class="text-slate-200 ml-1">${esc(sh.timeTrait.desc)}</span>
           </div>
+
+          ${formationPanelHtml}
 
           <div class="grid grid-cols-3 gap-1.5">
             <button id="pbAltToggleBtn" type="button" ${lockedInput ? 'disabled' : ''} class="py-1.5 px-2 rounded border font-arcade text-[8.5px] font-black cursor-pointer ${
@@ -1602,7 +1839,7 @@ export function createPitBossController({
           </div>
 
           <div class="font-arcade text-[8px] text-[#7be89c]/85 tracking-wider">
-            PLOTTED HEX: (${ord.destCol},${ord.destRow}) ${HEX_FACING_DIRS[ord.destFacing].label} • ${ord.steps} HEX (${(ord.steps * 2).toFixed(0)} NM)
+            PLOTTED HEX: (${ord.destCol},${ord.destRow}) ${HEX_FACING_DIRS[ord.destFacing].label} • ${ord.steps} HEX (${(ord.steps * 2).toFixed(0)} NM)${selFormCtx.isLocked ? ' • 🔒 LOCKED WING' : ''}
           </div>
 
           ${sp ? `
@@ -1696,10 +1933,20 @@ export function createPitBossController({
         renderSidebar();
       });
     });
+    const lockFlightBtn = sideEl.querySelector('#pbFlightLockBtn');
+    if (lockFlightBtn && selUnit) {
+      lockFlightBtn.addEventListener('click', () => toggleLockFlightForUnit(selUnit));
+    }
     const altBtn = sideEl.querySelector('#pbAltToggleBtn');
     if (altBtn && ord) {
       altBtn.addEventListener('click', () => {
-        ord.altitude = ord.altitude === 1 ? 0 : 1;
+        const nextAlt = ord.altitude === 1 ? 0 : 1;
+        ord.altitude = nextAlt;
+        if (selFormCtx.isLocked) {
+          for (const m of selFormCtx.members) {
+            if (draftOrders[m.id]) draftOrders[m.id].altitude = nextAlt;
+          }
+        }
         renderSidebar();
       });
     }
@@ -1930,6 +2177,7 @@ export function createPitBossController({
 
   function ensureDomMounted() {
     if (rootEl) return;
+    installHexKeyHoverPopover();
     rootEl = document.createElement('div');
     rootEl.id = 'pitBossOverlay';
     rootEl.style.backgroundColor = '#02040a';
