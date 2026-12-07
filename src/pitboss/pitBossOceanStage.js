@@ -57,6 +57,7 @@ import {
   resetJetTrailRegistry,
   stepJetTrailRegistry
 } from '../vfx/AfterburnerTrailSystem.js';
+import { computePhosphorDecay } from '../vfx/flirRadarReturns.js';
 
 const AIRCRAFT_BY_ID = Object.fromEntries(AIRCRAFT.map((a) => [a.id, a]));
 const THEATER_WIND = Object.freeze({ vx: 36, vy: -14 });
@@ -156,6 +157,10 @@ export function createOceanStageFx() {
     popups: [],
     ghosts: [],
     wrecks: [],
+    anamorphicFlares: [], // 1986 Panavision horizontal lens streaks on Crits & SPLASHED kills!
+    phosphorPings: [],    // E-2C Hawkeye Beat 0 P39 curved PPI returns over the Indian Ocean!
+    phosphorVisorAlpha: 0,
+    hitstopTimer: 0,
     unitKinematics: new Map(),
     triggeredEventKey: null,
     camX: 0,
@@ -181,6 +186,10 @@ export function resetOceanStageFx(fx) {
   fx.popups.length = 0;
   fx.ghosts.length = 0;
   fx.wrecks.length = 0;
+  fx.anamorphicFlares.length = 0;
+  fx.phosphorPings.length = 0;
+  fx.phosphorVisorAlpha = 0;
+  fx.hitstopTimer = 0;
   fx.unitKinematics.clear();
   fx.triggeredEventKey = null;
   fx.camInit = false;
@@ -202,6 +211,8 @@ function getUnitKin(fx, unitId, defaultAlt = 1) {
       jinkDir: 1,
       flashTimer: 0,
       abBurstTimer: 0,
+      sweptSnapTimer: 0,
+      ghostAcc: 0,
       smokeAcc: 0,
       altBlend: defaultAlt,
       gNorm: 0
@@ -220,9 +231,23 @@ function getUnitVortexBuf(fx, unitId) {
   return b;
 }
 
-function spawnExplosion(fx, x, y, { scale = 1.0, isSplashKill = false } = {}) {
-  fx.shakeTime = Math.max(fx.shakeTime, isSplashKill ? 0.55 : 0.28);
-  fx.shakeMag = Math.max(fx.shakeMag, isSplashKill ? 14 : 6.5);
+function spawnAnamorphicFlare(fx, x, y, { color = '#fde047', intensity = 1.0, maxLife = 0.58 } = {}) {
+  fx.anamorphicFlares.push({ x, y, color, intensity, life: 0, maxLife });
+}
+
+function spawnExplosion(fx, x, y, { scale = 1.0, isSplashKill = false, isCrit = false } = {}) {
+  fx.shakeTime = Math.max(fx.shakeTime, isSplashKill ? 0.55 : (isCrit ? 0.38 : 0.28));
+  fx.shakeMag = Math.max(fx.shakeMag, isSplashKill ? 14 : (isCrit ? 9.5 : 6.5));
+
+  // Crisp cinema hitstop + 1986 Panavision horizontal anamorphic lens flare on Crits & SPLASHED kills!
+  if (isSplashKill || isCrit) {
+    fx.hitstopTimer = Math.max(fx.hitstopTimer, isSplashKill ? 0.085 : 0.055);
+    spawnAnamorphicFlare(fx, x, y, {
+      color: isSplashKill ? '#fb7185' : '#fde047',
+      intensity: isSplashKill ? 1.25 : 0.92,
+      maxLife: isSplashKill ? 0.72 : 0.50
+    });
+  }
 
   // Expanding blast shockwave ring
   fx.rings.push({
@@ -404,6 +429,7 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
           dur: 0.24,
           hit: ev.hit,
           isLast: i === count - 1,
+          isCrit: Boolean(ev.crit),
           splashed: Boolean(ev.splashed),
           targetId: ev.targetId,
           attackerPos: { x: pA.x, y: pA.y, angle: aimAng, plane: ev.from.altitude },
@@ -451,6 +477,7 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
           life: 0,
           dur: 0.56,
           hit: ev.hit && !ev.flareSaved,
+          isCrit: Boolean(ev.crit) && i === count - 1,
           flareSaved: Boolean(ev.flareSaved),
           splashed: Boolean(ev.splashed) && i === count - 1,
           targetId: ev.targetId,
@@ -482,6 +509,9 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
     const isSonic = ev.specialId === 'sonic_corridor';
     const isHarpoon = ev.specialId === 'harpoon_salvo';
 
+    if (isSonic) {
+      spawnAnamorphicFlare(fx, pO.x, pO.y, { color: '#67e8f9', intensity: 0.95, maxLife: 0.55 });
+    }
     if (isHarpoon) {
       for (let i = 0; i < 2; i++) {
         fx.missiles.push({
@@ -535,11 +565,17 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
     const cyU = Number.isFinite(ev.centerY) ? ev.centerY : (origU.y + Math.sin(ev.angleRad) * (ev.distUnits || 3.0));
     const centerW = theaterUnitToWorld(cxU, cyU, metrics);
     const radPx = (ev.radiusUnits || 1.35) * metrics.spacing;
+    const pO = theaterHexToWorld(ev.origin.col, ev.origin.row, metrics);
 
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const d = i === 0 ? 0 : radPx * 0.48;
-      spawnExplosion(fx, centerW.x + Math.cos(a) * d, centerW.y + Math.sin(a) * d, { scale: i === 0 ? 1.3 : 0.86 });
+    // AC-130 105mm broadside / A-6 Napalm Carpet cascading fireballs!
+    spawnAnamorphicFlare(fx, centerW.x, centerW.y, { color: '#fb923c', intensity: 0.88, maxLife: 0.52 });
+    if (ev.specialId === 'howitzer_barrage') {
+      fx.rings.push({ x: pO.x, y: pO.y, r: 8, maxR: 62, life: 0, maxLife: 0.35, color: '#fde047', lineWidth: 3.4 });
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.3;
+      const d = i === 0 ? 0 : radPx * (0.36 + (i % 2) * 0.22);
+      spawnExplosion(fx, centerW.x + Math.cos(a) * d, centerW.y + Math.sin(a) * d, { scale: i === 0 ? 1.35 : 0.88 });
     }
     fx.popups.push({
       x: centerW.x,
@@ -552,6 +588,7 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
     });
   } else if (ev.type === 'ruler_cone' && ev.origin) {
     const pO = theaterHexToWorld(ev.origin.col, ev.origin.row, metrics);
+    const isAwacs = ev.specialId === 'aps138_paint_cone';
     const isEcm = ev.specialId === 'alq99_jam_cone';
     fx.rings.push({
       x: pO.x,
@@ -559,24 +596,46 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
       r: 18,
       maxR: (ev.rangeUnits || 6.0) * metrics.spacing * 0.85,
       life: 0,
-      maxLife: 0.80,
+      maxLife: 0.85,
       color: isEcm ? '#c084fc' : '#34d399',
       lineWidth: 3.6
     });
+
+    // E-2C Hawkeye APS-138 Paint Cone excites authentic glowing P39 phosphor returns on every enemy caught!
+    if (isAwacs) {
+      const hitSet = new Set((ev.hexes || []).map((h) => hexKey(h.col, h.row)));
+      for (const t of state.units) {
+        if (!t.alive || t.side === ev.side) continue;
+        if (hitSet.size === 0 || hitSet.has(hexKey(t.col, t.row))) {
+          const tp = poseByUnit.get(t.id) || theaterHexToWorld(t.col, t.row, metrics);
+          fx.phosphorPings.push({
+            originX: pO.x,
+            originY: pO.y,
+            x: tp.x,
+            y: tp.y,
+            callsign: t.sheet.callsign,
+            age: 0,
+            maxAge: 2.8
+          });
+        }
+      }
+    }
+
     fx.popups.push({
       x: pO.x,
       y: pO.y - 62,
-      text: `${isEcm ? '⚡ ECM JAM' : '◈ RADAR PAINT'}${ev.affected && ev.affected.length ? ` • ${ev.affected.length} LOCK` : ''}`,
+      text: `${isEcm ? '⚡ ECM JAM' : '◈ APS-138 PHOSPHOR PAINT'}${ev.affected && ev.affected.length ? ` • ${ev.affected.length} LOCK` : ''}`,
       accent: isEcm ? '#c084fc' : '#34d399',
       delay: 0.05,
       life: 0,
-      maxLife: 1.4
+      maxLife: 1.45
     });
   } else if (ev.type === 'ruler_blink' && ev.from && ev.to) {
     const pA = theaterHexToWorld(ev.from.col, ev.from.row, metrics);
     const pB = theaterHexToWorld(ev.to.col, ev.to.row, metrics);
     fx.rings.push({ x: pA.x, y: pA.y, r: 10, maxR: 88, life: 0, maxLife: 0.60, color: '#6ee7b7', lineWidth: 4.0 });
     fx.rings.push({ x: pB.x, y: pB.y, r: 10, maxR: 98, life: 0.08, maxLife: 0.68, color: '#38bdf8', lineWidth: 4.0 });
+    spawnAnamorphicFlare(fx, pB.x, pB.y, { color: '#6ee7b7', intensity: 0.90, maxLife: 0.45 });
     const unit = state.units.find((u) => u.id === ev.unitId);
     for (let i = 1; i <= 5; i++) {
       const f = i / 6;
@@ -615,7 +674,18 @@ function triggerReplayEventChoreography(fx, ev, eventKey, metrics, state, poseBy
     }
   } else if (ev.type === 'time_trait' && ev.unitId && ev.to) {
     const p = theaterHexToWorld(ev.to.col, ev.to.row, metrics);
-    fx.rings.push({ x: p.x, y: p.y, r: 12, maxR: 72, life: 0, maxLife: 0.55, color: '#38bdf8', lineWidth: 3.2 });
+    const kin = getUnitKin(fx, ev.unitId, ev.to.altitude);
+    // Signature F-14 Swept-Wing Snap / High-Alpha Nose / Drift Slip visual choreography!
+    if (ev.traitId === 'swept_wing_snap') {
+      kin.sweptSnapTimer = 1.25;
+      kin.abBurstTimer = 0.45;
+      spawnAnamorphicFlare(fx, p.x, p.y, { color: '#7dd3fc', intensity: 0.82, maxLife: 0.42 });
+      fx.rings.push({ x: p.x, y: p.y, r: 10, maxR: 112, life: 0, maxLife: 0.55, color: '#bae6fd', lineWidth: 3.8 });
+    } else {
+      kin.jinkTimer = 0.42;
+      kin.jinkDir = 1;
+      fx.rings.push({ x: p.x, y: p.y, r: 12, maxR: 78, life: 0, maxLife: 0.55, color: '#38bdf8', lineWidth: 3.2 });
+    }
     fx.popups.push({
       x: p.x,
       y: p.y - 58,
@@ -633,14 +703,29 @@ const _trailRosterBuf = [];
 function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
   if (fx.shakeTime > 0) fx.shakeTime = Math.max(0, fx.shakeTime - dt);
 
-  const activeMoveEv = (ui.mode === 'replay' && ui.activeReplayEvent && ui.activeReplayEvent.type === 'move')
-    ? ui.activeReplayEvent
-    : null;
+  // Brief cinema hitstop on Crits & SPLASHED kills slows simulation dt while keeping camera/flares snappy!
+  let simDt = dt;
+  if (fx.hitstopTimer > 0) {
+    fx.hitstopTimer = Math.max(0, fx.hitstopTimer - dt);
+    simDt = dt * 0.22;
+  }
+
+  const activeEv = (ui.mode === 'replay' && ui.activeReplayEvent) ? ui.activeReplayEvent : null;
+  const activeMoveEv = (activeEv && activeEv.type === 'move') ? activeEv : null;
+  const isAwacsSweep = Boolean(
+    activeEv && activeEv.type === 'ruler_cone' && activeEv.specialId === 'aps138_paint_cone'
+  );
+
+  // Smoothly glaze screen into E-2C Hawkeye P39 CRT Phosphor Visor during Beat 0 APS-138 radar sweep
+  const targetVisor = isAwacsSweep ? 0.85 : 0;
+  const visorRate = isAwacsSweep ? 4.8 : 2.1;
+  fx.phosphorVisorAlpha = lerp(fx.phosphorVisorAlpha, targetVisor, Math.min(1, dt * visorRate));
+  if (!isAwacsSweep && fx.phosphorVisorAlpha < 0.005) fx.phosphorVisorAlpha = 0;
 
   // 1. Trigger active replay choreography once per Beat event
-  if (ui.mode === 'replay' && ui.activeReplayEvent) {
-    const key = `${ui.replayTurn || 0}:${ui.replayEventIdx}:${ui.activeReplayEvent.type}`;
-    triggerReplayEventChoreography(fx, ui.activeReplayEvent, key, metrics, state, poseByUnit);
+  if (activeEv) {
+    const key = `${ui.replayTurn || 0}:${ui.replayEventIdx}:${activeEv.type}`;
+    triggerReplayEventChoreography(fx, activeEv, key, metrics, state, poseByUnit);
   } else {
     fx.triggeredEventKey = null;
   }
@@ -652,16 +737,23 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
     if (!pose || !pose.alive) continue;
     const kin = getUnitKin(fx, u.id, pose.altitude);
 
-    kin.altBlend = lerp(kin.altBlend, pose.altitude, Math.min(1, dt * 6.5));
-    if (kin.abBurstTimer > 0) kin.abBurstTimer = Math.max(0, kin.abBurstTimer - dt);
-    if (kin.flashTimer > 0) kin.flashTimer = Math.max(0, kin.flashTimer - dt);
+    kin.altBlend = lerp(kin.altBlend, pose.altitude, Math.min(1, simDt * 6.5));
+    if (kin.abBurstTimer > 0) kin.abBurstTimer = Math.max(0, kin.abBurstTimer - simDt);
+    if (kin.flashTimer > 0) kin.flashTimer = Math.max(0, kin.flashTimer - simDt);
+    if (kin.sweptSnapTimer > 0) kin.sweptSnapTimer = Math.max(0, kin.sweptSnapTimer - simDt);
 
     const isMoving = Boolean(activeMoveEv && activeMoveEv.unitId === u.id);
     const isBurning = Boolean(isMoving && activeMoveEv.useAfterburner);
+    const isSr71Mach3 = Boolean(
+      u.sheet.aircraftId === 'sr71' && (
+        isBurning
+        || (activeEv && activeEv.type === 'time_trait' && activeEv.unitId === u.id && activeEv.traitId === 'mach3_flash')
+      )
+    );
 
-    if (kin.prevX !== null && dt > 0.001) {
-      kin.vx = (pose.x - kin.prevX) / dt;
-      kin.vy = (pose.y - kin.prevY) / dt;
+    if (kin.prevX !== null && simDt > 0.001) {
+      kin.vx = (pose.x - kin.prevX) / simDt;
+      kin.vy = (pose.y - kin.prevY) / simDt;
     }
     kin.prevX = pose.x;
     kin.prevY = pose.y;
@@ -669,7 +761,7 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
     let targetBank = 0;
     let gNorm = 0;
     if (kin.jinkTimer > 0) {
-      kin.jinkTimer = Math.max(0, kin.jinkTimer - dt);
+      kin.jinkTimer = Math.max(0, kin.jinkTimer - simDt);
       targetBank = Math.sin(kin.jinkTimer * 18) * 0.94 * kin.jinkDir;
       gNorm = 0.85;
     } else if (isMoving && kin.prevHeading !== null) {
@@ -680,9 +772,28 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
       const seed = u.col * 7 + u.row * 13 + (u.side === 'p1' ? 1 : 5);
       targetBank = Math.sin((ui.time || 0) * 1.4 + seed) * 0.14;
     }
-    kin.bank = lerp(kin.bank, targetBank, Math.min(1, dt * 7.8));
-    kin.gNorm = lerp(kin.gNorm, gNorm, Math.min(1, dt * 8.0));
+    kin.bank = lerp(kin.bank, targetBank, Math.min(1, simDt * 7.8));
+    kin.gNorm = lerp(kin.gNorm, gNorm, Math.min(1, simDt * 8.0));
     kin.prevHeading = pose.facingRad;
+
+    // SR-71 Blackbird Mach 3 supersonic ghost afterimages!
+    if (isSr71Mach3) {
+      kin.ghostAcc += simDt;
+      if (kin.ghostAcc >= 0.055) {
+        kin.ghostAcc = 0;
+        fx.ghosts.push({
+          x: pose.x,
+          y: pose.y,
+          facingRad: pose.facingRad,
+          spriteAsset: u.sheet.spriteAsset,
+          life: 0,
+          maxLife: 0.42,
+          color: '#7dd3fc'
+        });
+      }
+    } else {
+      kin.ghostAcc = 0;
+    }
 
     // Feed real Coronado Cowboys AfterburnerTrailSystem.js whenever moving (or gentle holding contrail)!
     const speedPx = Math.hypot(kin.vx, kin.vy);
@@ -694,8 +805,8 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
       angle: pose.facingRad,
       plane: pose.altitude,
       aircraftId: u.sheet.aircraftId,
-      abActive: isBurning,
-      superActive: Boolean(isBurning && u.sheet.aircraftId === 'sr71'),
+      abActive: isBurning || kin.sweptSnapTimer > 0,
+      superActive: isSr71Mach3,
       hp: pose.hull,
       maxHp: u.maxHull,
       bank: kin.bank,
@@ -708,7 +819,7 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
     // Emit damage smoke if below 55% hull or suffering starboard flameout crit
     const hurtRatio = pose.hull / Math.max(1, u.maxHull);
     if (hurtRatio < 0.58 || (u.crits && u.crits.starboardFlameout)) {
-      kin.smokeAcc += dt;
+      kin.smokeAcc += simDt;
       const interval = hurtRatio < 0.30 ? 0.07 : 0.14;
       if (kin.smokeAcc >= interval) {
         kin.smokeAcc = 0;
@@ -731,7 +842,7 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
   }
 
   stepJetTrailRegistry(fx.trailRegistry, _trailRosterBuf, {
-    dt,
+    dt: simDt,
     aircraftById: AIRCRAFT_BY_ID,
     getAircraftCfg: resolveAircraftCfgForUnit,
     wind: THEATER_WIND,
@@ -743,7 +854,7 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
   for (let i = fx.tracers.length - 1; i >= 0; i--) {
     const tr = fx.tracers[i];
     if (tr.delay > 0) {
-      tr.delay -= dt;
+      tr.delay -= simDt;
       continue;
     }
     if (tr.life === 0 && tr.attackerPos) {
@@ -754,11 +865,15 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
         plane: tr.attackerPos.plane
       });
     }
-    tr.life += dt;
+    tr.life += simDt;
     if (tr.life >= tr.dur) {
       if (tr.hit) {
         if (tr.isLast) {
-          spawnExplosion(fx, tr.x1, tr.y1, { scale: tr.splashed ? 1.35 : 0.85, isSplashKill: tr.splashed });
+          spawnExplosion(fx, tr.x1, tr.y1, {
+            scale: tr.splashed ? 1.35 : (tr.isCrit ? 1.05 : 0.85),
+            isSplashKill: tr.splashed,
+            isCrit: Boolean(tr.isCrit)
+          });
         } else {
           for (let s = 0; s < 4; s++) {
             const a = Math.random() * Math.PI * 2;
@@ -787,10 +902,10 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
   for (let i = fx.missiles.length - 1; i >= 0; i--) {
     const m = fx.missiles[i];
     if (m.delay > 0) {
-      m.delay -= dt;
+      m.delay -= simDt;
       continue;
     }
-    m.life += dt;
+    m.life += simDt;
     const t = clamp(m.life / m.dur, 0, 1);
     const dx = m.x1 - m.x0;
     const dy = m.y1 - m.y0;
@@ -801,7 +916,7 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
     m.cx = lerp(m.x0, m.x1, t) + nx * arcOff;
     m.cy = lerp(m.y0, m.y1, t) + ny * arcOff;
 
-    m.smokeAcc += dt;
+    m.smokeAcc += simDt;
     if (m.smokeAcc >= 0.013) {
       m.smokeAcc = 0;
       fx.particles.push({
@@ -819,7 +934,11 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
 
     if (m.life >= m.dur) {
       if (m.hit) {
-        spawnExplosion(fx, m.x1, m.y1, { scale: m.splashed ? 1.45 : 1.05, isSplashKill: m.splashed });
+        spawnExplosion(fx, m.x1, m.y1, {
+          scale: m.splashed ? 1.45 : (m.isCrit ? 1.22 : 1.05),
+          isSplashKill: m.splashed,
+          isCrit: Boolean(m.isCrit)
+        });
       } else if (m.flareSaved) {
         spawnExplosion(fx, m.x1, m.y1, { scale: 0.68, isSplashKill: false });
       } else {
@@ -832,17 +951,17 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
   // 5. Advance particles
   for (let i = fx.particles.length - 1; i >= 0; i--) {
     const pt = fx.particles[i];
-    pt.life += dt;
+    pt.life += simDt;
     if (pt.life < 0) continue;
     if (pt.life >= pt.maxLife) {
       fx.particles.splice(i, 1);
       continue;
     }
-    const dragPow = Math.pow(pt.drag || 0.96, dt * 60);
+    const dragPow = Math.pow(pt.drag || 0.96, simDt * 60);
     pt.vx *= dragPow;
     pt.vy *= dragPow;
-    pt.x += pt.vx * dt;
-    pt.y += pt.vy * dt;
+    pt.x += pt.vx * simDt;
+    pt.y += pt.vy * simDt;
 
     if (pt.kind === 'flare' && Math.random() < 0.55) {
       fx.particles.push({
@@ -862,15 +981,27 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
     fx.particles.splice(0, fx.particles.length - 520);
   }
 
-  // 6. Advance shockwaves, warp ghosts & floating 2D6 popups
+  // 6. Advance shockwaves, warp ghosts, anamorphic flares, P39 phosphor pings & floating 2D6 popups
   for (let i = fx.rings.length - 1; i >= 0; i--) {
     const rg = fx.rings[i];
-    rg.life += dt;
+    rg.life += simDt;
     if (rg.life >= rg.maxLife) fx.rings.splice(i, 1);
   }
   for (let i = fx.ghosts.length - 1; i >= 0; i--) {
-    fx.ghosts[i].life += dt;
+    fx.ghosts[i].life += simDt;
     if (fx.ghosts[i].life >= fx.ghosts[i].maxLife) fx.ghosts.splice(i, 1);
+  }
+  for (let i = fx.anamorphicFlares.length - 1; i >= 0; i--) {
+    fx.anamorphicFlares[i].life += dt;
+    if (fx.anamorphicFlares[i].life >= fx.anamorphicFlares[i].maxLife) {
+      fx.anamorphicFlares.splice(i, 1);
+    }
+  }
+  for (let i = fx.phosphorPings.length - 1; i >= 0; i--) {
+    fx.phosphorPings[i].age += dt;
+    if (fx.phosphorPings[i].age >= fx.phosphorPings[i].maxAge) {
+      fx.phosphorPings.splice(i, 1);
+    }
   }
   for (let i = fx.popups.length - 1; i >= 0; i--) {
     const pop = fx.popups[i];
@@ -1319,8 +1450,9 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
   time = 0
 }) {
   const isBlue = unit.side === 'p1';
+  const isSweptSnap = Boolean(kin && kin.sweptSnapTimer > 0);
   const spr = getOceanSprite(
-    isBurning && unit.sheet.aircraftId === 'f14'
+    (isBurning || isSweptSnap) && unit.sheet.aircraftId === 'f14'
       ? 'assets/sprite_f14_swept.png'
       : unit.sheet.spriteAsset
   ) || getOceanSprite(unit.sheet.spriteAsset);
@@ -1347,7 +1479,7 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
       time,
       plane: 0,
       onWater: true,
-      speedMult: isBurning ? 1.65 : (isMoving ? 1.25 : 1.02),
+      speedMult: isBurning || isSweptSnap ? 1.65 : (isMoving ? 1.25 : 1.02),
       isNight: false
     });
   }
@@ -1357,7 +1489,7 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
     const sh = computeAltitudeShadowStyle({
       visualPlane: altBlend,
       deckWeight: 0,
-      isSuper: isBurning,
+      isSuper: isBurning || isSweptSnap,
       isNightOps: false
     });
     drawSpriteSilhouetteShadow(ctx, spr, {
@@ -1392,8 +1524,8 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
     y: py,
     angle: pose.facingRad,
     dt,
-    gNorm: kin ? kin.gNorm : 0,
-    abActive: isBurning,
+    gNorm: kin ? Math.max(kin.gNorm, isSweptSnap ? 0.92 : 0) : 0,
+    abActive: isBurning || isSweptSnap,
     superActive: Boolean(isBurning && unit.sheet.aircraftId === 'sr71'),
     wingSpan: spSize * 0.36,
     planeAlpha: 1,
@@ -1409,16 +1541,17 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
   const isProp = unit.sheet.aircraftId === 'e2c' || unit.sheet.aircraftId === 'ac130';
   if (!isProp) {
     const flicker = 0.84 + 0.32 * Math.sin(time * 40 + seed);
-    const plumeLen = (isBurning ? spSize * 0.68 : (isMoving ? spSize * 0.34 : spSize * 0.22)) * flicker;
-    const plumeW = isBurning ? spSize * 0.13 : spSize * 0.08;
+    const hotBurn = isBurning || isSweptSnap;
+    const plumeLen = (hotBurn ? spSize * 0.68 : (isMoving ? spSize * 0.34 : spSize * 0.22)) * flicker;
+    const plumeW = hotBurn ? spSize * 0.13 : spSize * 0.08;
     const nozY = spSize * 0.36;
     const twins = unit.sheet.aircraftId === 'f35' || unit.sheet.aircraftId === 'x29' ? [0] : [-spSize * 0.08, spSize * 0.08];
 
     for (const nx of twins) {
       const eg = ctx.createLinearGradient(nx, nozY, nx, nozY + plumeLen);
       eg.addColorStop(0, '#ffffff');
-      eg.addColorStop(0.28, isBurning ? '#fde047' : '#7dd3fc');
-      eg.addColorStop(0.68, isBurning ? 'rgba(249, 115, 22, 0.85)' : 'rgba(56, 189, 248, 0.45)');
+      eg.addColorStop(0.28, hotBurn ? '#fde047' : '#7dd3fc');
+      eg.addColorStop(0.68, hotBurn ? 'rgba(249, 115, 22, 0.85)' : 'rgba(56, 189, 248, 0.45)');
       eg.addColorStop(1, 'rgba(249, 115, 22, 0)');
       ctx.fillStyle = eg;
       ctx.beginPath();
@@ -1462,8 +1595,8 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
   }
   ctx.restore();
 
-  // 6. Real blistering acute Schlieren Mach Bow-Shock Cone during Afterburner dashes!
-  if (isBurning && !isProp) {
+  // 6. Real blistering acute Schlieren Mach Bow-Shock Cone during Afterburner dashes & F-14 Swept-Wing Snaps!
+  if ((isBurning || isSweptSnap) && !isProp) {
     drawMachVaporCone(ctx, {
       x: px,
       y: py,
@@ -1471,8 +1604,8 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
       time,
       abActive: true,
       superActive: unit.sheet.aircraftId === 'sr71',
-      speedMult: unit.sheet.aircraftId === 'sr71' ? 1.55 : 1.36,
-      abBurstTimer: kin ? kin.abBurstTimer : 0,
+      speedMult: unit.sheet.aircraftId === 'sr71' ? 1.55 : 1.38,
+      abBurstTimer: kin ? Math.max(kin.abBurstTimer, isSweptSnap ? kin.sweptSnapTimer * 0.35 : 0) : 0,
       sizeScale: spSize / 68
     });
   }
@@ -1654,6 +1787,126 @@ function drawTheaterFxLayer(ctx, fx, dt, time) {
     ctx.fill();
   }
 
+  // E-2C Hawkeye Beat 0 P39 CRT Phosphor Curved PPI Echoes + Lock Brackets!
+  if (fx.phosphorPings.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of fx.phosphorPings) {
+      const { flash, persist } = computePhosphorDecay(p.age, p.maxAge);
+      if (persist <= 0.01 && flash <= 0.01) continue;
+
+      const dx = p.x - p.originX;
+      const dy = p.y - p.originY;
+      const rangePx = Math.hypot(dx, dy);
+      const bearingRad = Math.atan2(dy, dx);
+
+      // Additive emerald CRT phosphor bloom around painted aircraft
+      const bloomR = 46 + flash * 36;
+      const bg = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, bloomR);
+      bg.addColorStop(0, `rgba(215, 255, 236, ${(0.45 * persist + 0.50 * flash).toFixed(3)})`);
+      bg.addColorStop(0.38, `rgba(52, 245, 148, ${(0.34 * persist + 0.30 * flash).toFixed(3)})`);
+      bg.addColorStop(1, 'rgba(16, 185, 129, 0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, bloomR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Authentic curved PPI beamwidth echo arc concentric with E-2C Hawkeye radome!
+      if (rangePx >= 48) {
+        const halfArc = clamp(44 / rangePx, 0.035, 0.24);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = `rgba(64, 248, 152, ${Math.min(0.95, 0.65 * persist + 0.35 * flash).toFixed(3)})`;
+        ctx.lineWidth = 8.5 + flash * 4.5;
+        ctx.beginPath();
+        ctx.arc(p.originX, p.originY, rangePx, bearingRad - halfArc, bearingRad + halfArc);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(232, 255, 244, ${Math.min(0.98, 0.45 * persist + 0.55 * flash).toFixed(3)})`;
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.arc(p.originX, p.originY, rangePx, bearingRad - halfArc * 0.78, bearingRad + halfArc * 0.78);
+        ctx.stroke();
+      }
+
+      // Expanding electron-beam ignition ping ring during first 380ms
+      if (p.age < 0.38) {
+        const u = p.age / 0.38;
+        const inv = 1 - u;
+        ctx.strokeStyle = `rgba(167, 243, 208, ${(inv * inv * 0.85).toFixed(3)})`;
+        ctx.lineWidth = 2.0 + inv * 3.0;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 20 + u * 64, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Crisp P39 CRT corner target lock brackets
+      const br = 36 + (1 - persist) * 6;
+      const arm = 12;
+      ctx.strokeStyle = `rgba(110, 255, 185, ${Math.min(0.95, 0.55 * persist + 0.45 * flash).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
+      const corners = [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1]
+      ];
+      for (const [sx, sy] of corners) {
+        const cx = p.x + sx * br;
+        const cy = p.y + sy * br;
+        ctx.beginPath();
+        ctx.moveTo(cx - sx * arm, cy);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx, cy - sy * arm);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 1986 Panavision Horizontal Anamorphic Kill & Crit Lens Flares!
+  if (fx.anamorphicFlares.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const fl of fx.anamorphicFlares) {
+      const t = clamp(fl.life / fl.maxLife, 0, 1);
+      const env = t < 0.12 ? (t / 0.12) : Math.pow(1 - (t - 0.12) / 0.88, 1.85);
+      const alpha = clamp(env * fl.intensity, 0, 1);
+      if (alpha <= 0.01) continue;
+
+      const streakHalfW = (260 + t * 240) * (0.75 + fl.intensity * 0.35);
+      const streakH = (12 + (1 - t) * 16) * fl.intensity;
+
+      // Wide colored horizontal anamorphic glass streak
+      const hg = ctx.createLinearGradient(fl.x - streakHalfW, fl.y, fl.x + streakHalfW, fl.y);
+      hg.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      hg.addColorStop(0.28, fl.color);
+      hg.addColorStop(0.5, '#ffffff');
+      hg.addColorStop(0.72, fl.color);
+      hg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.fillStyle = hg;
+      ctx.fillRect(fl.x - streakHalfW, fl.y - streakH * 0.5, streakHalfW * 2, streakH);
+
+      // Razor-hot white center filament
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.fillStyle = hg;
+      ctx.fillRect(fl.x - streakHalfW * 0.65, fl.y - 2.2, streakHalfW * 1.3, 4.4);
+
+      // Subtle blooming lens core halo
+      const coreR = 54 * fl.intensity * (0.8 + t * 0.4);
+      const cg = ctx.createRadialGradient(fl.x, fl.y, 1, fl.x, fl.y, coreR);
+      cg.addColorStop(0, `rgba(255, 255, 255, ${(alpha * 0.92).toFixed(3)})`);
+      cg.addColorStop(0.45, fl.color);
+      cg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(fl.x, fl.y, coreR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Floating brass BattleTech 2D6 Dice Callouts
   for (const pop of fx.popups) {
     if (pop.delay > 0) continue;
@@ -1684,6 +1937,53 @@ function drawTheaterFxLayer(ctx, fx, dt, time) {
     ctx.restore();
   }
 
+  ctx.restore();
+}
+
+function drawPhosphorVisorOverlay(ctx, W, H, visorAlpha, time) {
+  const a = clamp(visorAlpha, 0, 1);
+  if (a <= 0.01) return;
+
+  ctx.save();
+  // Translucent emerald P39 phosphor scope glaze across the ocean viewport
+  const tint = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.18, W * 0.5, H * 0.5, Math.max(W, H) * 0.74);
+  tint.addColorStop(0, `rgba(16, 185, 129, ${(0.08 * a).toFixed(3)})`);
+  tint.addColorStop(0.68, `rgba(6, 78, 59, ${(0.22 * a).toFixed(3)})`);
+  tint.addColorStop(1, `rgba(2, 28, 22, ${(0.44 * a).toFixed(3)})`);
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, W, H);
+
+  // Fine CRT raster micro-scanlines
+  ctx.fillStyle = `rgba(52, 211, 153, ${(0.06 * a).toFixed(3)})`;
+  for (let y = 0; y < H; y += 4) {
+    ctx.fillRect(0, y, W, 1);
+  }
+
+  // Subtle E-2C Hawkeye optical corner calibration frame & APS-138 readout stamp
+  const pad = 22;
+  const arm = 26;
+  ctx.strokeStyle = `rgba(110, 231, 183, ${(0.55 * a).toFixed(3)})`;
+  ctx.lineWidth = 1.8;
+  const corners = [
+    [pad, pad, 1, 1],
+    [W - pad, pad, -1, 1],
+    [W - pad, H - pad, -1, -1],
+    [pad, H - pad, 1, -1]
+  ];
+  for (const [cx, cy, sx, sy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(cx + sx * arm, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + sy * arm);
+    ctx.stroke();
+  }
+
+  const pulse = 0.72 + 0.28 * Math.sin(time * 10);
+  ctx.fillStyle = `rgba(110, 231, 183, ${(0.82 * a * pulse).toFixed(3)})`;
+  ctx.font = '800 10px Orbitron, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('APS-138 AWACS // P39 PHOSPHOR PAINT ACTIVE', pad + 10, H - pad - 8);
   ctx.restore();
 }
 
@@ -1836,12 +2136,17 @@ export function renderPitBossOceanStage(ctx, W, H, state, ui, fx, dt = 0.016, ti
     });
   }
 
-  // 11. All Battle Chess FX: missiles, tracers, brass shells, flares, explosions & 2D6 callouts!
+  // 11. All Battle Chess FX: missiles, tracers, brass shells, flares, P39 pings, anamorphic streaks & 2D6 callouts!
   if (fx) {
     drawTheaterFxLayer(ctx, fx, dt, time);
   }
 
   ctx.restore();
+
+  // 12. E-2C Hawkeye Beat 0 P39 CRT Phosphor Visor screen-space glaze
+  if (fx && fx.phosphorVisorAlpha > 0.01) {
+    drawPhosphorVisorOverlay(ctx, W, H, fx.phosphorVisorAlpha, time);
+  }
 
   // Warm 1986 Panavision cinema vignette frame around viewport edges
   ctx.save();

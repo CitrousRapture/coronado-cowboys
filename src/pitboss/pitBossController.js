@@ -29,7 +29,9 @@ import { computePitBossAiOrders } from './pitBossAi.js';
 import {
   renderPitBossBoard,
   pickHexAtPixel,
-  pixelToUnitPos
+  pixelToUnitPos,
+  createCicPhosphorState,
+  resetCicPhosphorState
 } from './pitBossRenderer.js';
 import {
   createOceanStageFx,
@@ -83,12 +85,15 @@ export function createPitBossController({
   let lastCicLayout = null;
   let animTime = 0;
   let lastFrameTs = 0;
+  let lastOceanIdleTs = 0;
 
-  // Layered Theater Dip-Down controls
+  // Layered Theater Dip-Down & Player-Side P39 CIC Phosphor Radar controls
   let peekOcean = false;
   let camAuto = true;
+  let cicPhosphorEnabled = true;
   let replayHoldTimer = 0;
   const oceanFx = createOceanStageFx();
+  const cicPhosphorState = createCicPhosphorState();
 
   // View state: 'lobby' | 'board'
   let view = 'lobby';
@@ -265,6 +270,7 @@ export function createPitBossController({
     const returnBtn = rootEl.querySelector('#pbReturnToCicBtn');
     const theaterSkipBtn = rootEl.querySelector('#pbTheaterSkipBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
+    const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
 
     if (cicDeck) {
       cicDeck.style.transform = dipped ? 'translateY(-104%)' : 'translateY(0)';
@@ -290,6 +296,13 @@ export function createPitBossController({
     }
     if (peekBtn) {
       peekBtn.classList.toggle('hidden', view !== 'board');
+    }
+    if (radarBtn) {
+      radarBtn.textContent = cicPhosphorEnabled ? '◎ P39 RADAR: ON' : '◎ P39 RADAR: DIM';
+      radarBtn.className = cicPhosphorEnabled
+        ? 'px-2.5 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/75 font-arcade text-[9px] font-black text-emerald-200 cursor-pointer whitespace-nowrap'
+        : 'px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-slate-400 cursor-pointer whitespace-nowrap';
+      radarBtn.classList.toggle('hidden', view !== 'board');
     }
   }
 
@@ -327,7 +340,7 @@ export function createPitBossController({
         alive: u.alive
       });
     }
-    if (audio && audio.uiClick) audio.uiClick();
+    if (audio && audio.click) audio.click();
     updateBoardChromeLabels();
     renderSidebar();
   }
@@ -367,17 +380,59 @@ export function createPitBossController({
     const ev = evts[replayEventIdx];
     const dur = getEventDurationSec(ev);
     const prevTimer = replayEventTimer;
+    const prevProg = Math.min(1, prevTimer / dur);
     replayEventTimer += dt;
     const prog = Math.min(1, replayEventTimer / dur);
     replayBannerText = `${ev.beat} • ${ev.text}`;
 
-    // Trigger subtle audio cue right at event onset
+    // Phase 1 Audio: Beat onset / weapon launch / radar sweep / supersonic burst
     if (prevTimer === 0 && audio) {
-      if (ev.type === 'attack' && ev.hit && ev.splashed && audio.explode) audio.explode(false);
-      else if (ev.type === 'attack' && ev.flareSaved && audio.flares) audio.flares();
-      else if (ev.type === 'attack' && !ev.hit && audio.ricochet) audio.ricochet();
-      else if (ev.type === 'attack' && ev.hit && audio.hit) audio.hit();
-      else if (ev.type === 'move' && ev.useAfterburner && audio.afterburnerPulse) audio.afterburnerPulse();
+      if (ev.type === 'move') {
+        if (ev.useAfterburner && audio.afterburnerPulse) audio.afterburnerPulse();
+        if (ev.from && ev.to && ev.from.altitude !== ev.to.altitude && audio.planeSwap) {
+          audio.planeSwap(ev.to.altitude === 1);
+        }
+      } else if (ev.type === 'ruler_cone') {
+        if (audio.rwrLockWarn) audio.rwrLockWarn(0.70);
+        if (ev.affected && ev.affected.length > 0 && audio.armed) audio.armed();
+      } else if (ev.type === 'ruler_line') {
+        if (ev.specialId === 'sonic_corridor' && audio.sonicBoom) audio.sonicBoom();
+        else if (ev.specialId === 'harpoon_salvo' && audio.phoenix) audio.phoenix();
+        else if (audio.vulcan) audio.vulcan();
+      } else if (ev.type === 'ruler_circle') {
+        if (audio.explode) audio.explode(true);
+      } else if (ev.type === 'ruler_blink') {
+        if (audio.a57SonicCone) audio.a57SonicCone();
+      } else if (ev.type === 'time_trait') {
+        if ((ev.traitId === 'swept_wing_snap' || ev.traitId === 'mach3_flash') && audio.sonicBoom) audio.sonicBoom();
+        else if (audio.armed) audio.armed();
+      } else if (ev.type === 'attack') {
+        if (ev.weaponKind === 'gun' && audio.vulcan) audio.vulcan();
+        else if (ev.weaponKind === 'ir_missile' && audio.foxTwo) audio.foxTwo();
+        else if (ev.weaponId === 'aim54' && audio.phoenix) audio.phoenix();
+        else if (audio.sparrow) audio.sparrow();
+      }
+    }
+
+    // Phase 2 Audio: Impact, chaff decoy save, crit crunch, or splashdown!
+    if (prevProg < 0.48 && prog >= 0.48 && audio) {
+      if (ev.type === 'attack') {
+        if (ev.flareSaved) {
+          if (audio.chaff) audio.chaff();
+        } else if (ev.splashed) {
+          if (audio.explode) audio.explode(true);
+          if (audio.waterSplash) audio.waterSplash();
+        } else if (ev.crit) {
+          if (audio.explode) audio.explode(false);
+          if (audio.wingCrunch) audio.wingCrunch(true);
+        } else if (ev.hit) {
+          if (audio.hit) audio.hit(ev.weaponKind === 'gun' ? 'gun' : 'missile');
+        } else if (audio.ricochet) {
+          audio.ricochet();
+        }
+      } else if (ev.type === 'burn') {
+        if (audio.explode) audio.explode(Boolean(ev.splashed));
+      }
     }
 
     // Smoothly interpolate unit position along curved hex spline in unit space
@@ -489,6 +544,7 @@ export function createPitBossController({
     replayActive = false;
     lastReplayBeforeUnits = null;
     resetOceanStageFx(oceanFx);
+    resetCicPhosphorState(cicPhosphorState);
     initDraftOrdersForTurn();
     updateShellVisibility();
     updateBoardChromeLabels();
@@ -564,6 +620,7 @@ export function createPitBossController({
     replayActive = false;
     lastReplayBeforeUnits = null;
     resetOceanStageFx(oceanFx);
+    resetCicPhosphorState(cicPhosphorState);
     initDraftOrdersForTurn();
     updateShellVisibility();
     updateBoardChromeLabels();
@@ -672,7 +729,7 @@ export function createPitBossController({
       }
       rulerAimMode = false;
       activeRulerPreview = null;
-      if (audio && audio.lockedOn) audio.lockedOn();
+      if (audio && audio.armed) audio.armed();
       renderSidebar();
       return;
     }
@@ -687,7 +744,7 @@ export function createPitBossController({
       rulerAimMode = false;
       activeRulerPreview = null;
       rebuildSelectedEnvelope();
-      if (audio && audio.uiClick) audio.uiClick();
+      if (audio && audio.click) audio.click();
       renderSidebar();
       return;
     }
@@ -696,7 +753,7 @@ export function createPitBossController({
     const enemyHere = matchState.units.find((u) => u.alive && u.side !== playerSide && u.col === clickedHex.col && u.row === clickedHex.row);
     if (enemyHere && selectedUnitId && draftOrders[selectedUnitId]) {
       draftOrders[selectedUnitId].targetUnitId = enemyHere.id;
-      if (audio && audio.lockedOn) audio.lockedOn();
+      if (audio && audio.armed) audio.armed();
       renderSidebar();
       return;
     }
@@ -717,7 +774,7 @@ export function createPitBossController({
         ord.destFacing = chosen.facing;
         ord.steps = chosen.steps;
         ord.path = chosen.path;
-        if (audio && audio.uiClick) audio.uiClick();
+        if (audio && audio.click) audio.click();
         renderSidebar();
       }
     }
@@ -1247,10 +1304,12 @@ export function createPitBossController({
     const boardPanel = rootEl.querySelector('#pitBossBoardPanel');
     const backLobbyBtn = rootEl.querySelector('#pbBackToLobbyBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
+    const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
     if (lobbyPanel) lobbyPanel.classList.toggle('hidden', view !== 'lobby');
     if (boardPanel) boardPanel.classList.toggle('hidden', view !== 'board');
     if (backLobbyBtn) backLobbyBtn.classList.toggle('hidden', view !== 'board');
     if (peekBtn) peekBtn.classList.toggle('hidden', view !== 'board');
+    if (radarBtn) radarBtn.classList.toggle('hidden', view !== 'board');
     if (view !== 'board') peekOcean = false;
     updateBoardChromeLabels();
   }
@@ -1309,11 +1368,17 @@ export function createPitBossController({
         replayTurn: replayData ? replayData.turn : matchState.turn,
         replayEventProgress: activeEvt ? Math.min(1, replayEventTimer / activeDur) : 0,
         peekMode: peekOcean,
-        camAuto
+        camAuto,
+        cicPhosphorState,
+        cicPhosphorEnabled
       };
 
-      // Always render the living real Indian Ocean theater right underneath!
-      drawCanvasSlot(theaterCanvasEl, theaterCtx, 'ocean', sharedUi, dt);
+      // Render the real Indian Ocean theater at full 60 FPS when dipped down (or warming up),
+      // and at a light ambient cadence behind the translucent CIC glass while planning turns!
+      if (dipped || !oceanFx.camInit || (animTime - lastOceanIdleTs) >= 0.18) {
+        lastOceanIdleTs = animTime;
+        drawCanvasSlot(theaterCanvasEl, theaterCtx, 'ocean', sharedUi, dt);
+      }
 
       if (dipped) {
         // While dipped into full-screen Indian Ocean glory, sync the sleek corner CIC radar minimap!
@@ -1400,7 +1465,7 @@ export function createPitBossController({
       </div>
 
       <!-- LAYER 1 (TOP): Clean 1986 USS Enterprise CIC Plotting Deck (retracts up to dip into Indian Ocean!) -->
-      <div id="pitBossCicDeck" style="background: rgba(4, 10, 20, 0.90); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-3 sm:p-4 backdrop-blur-[2px]">
+      <div id="pitBossCicDeck" style="background: rgba(4, 10, 20, 0.92); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-3 sm:p-4">
         <div class="max-w-[1440px] w-full h-full mx-auto flex flex-col gap-2.5">
           <div class="flex items-center justify-between gap-2 pb-2 border-b border-amber-500/35 shrink-0 min-w-0">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1409,6 +1474,7 @@ export function createPitBossController({
               <span id="pbHeaderMeta" class="font-arcade text-[9px] text-sky-300/90 tracking-wider truncate min-w-0">SECRET TABLETOP PROTOTYPE</span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
+              <button id="pbCicRadarToggleBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/75 font-arcade text-[9px] font-black text-emerald-200 cursor-pointer whitespace-nowrap">◎ P39 RADAR: ON</button>
               <button id="pbPeekOceanBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">👁 PEEK OCEAN</button>
               <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-950/90 hover:bg-amber-900 border border-amber-400/70 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
               <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
@@ -1443,15 +1509,20 @@ export function createPitBossController({
     miniCicCtx = miniCicCanvasEl ? miniCicCanvasEl.getContext('2d') : null;
 
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
+    rootEl.querySelector('#pbCicRadarToggleBtn').addEventListener('click', () => {
+      cicPhosphorEnabled = !cicPhosphorEnabled;
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
     rootEl.querySelector('#pbPeekOceanBtn').addEventListener('click', () => {
       peekOcean = true;
       updateBoardChromeLabels();
-      if (audio && audio.uiClick) audio.uiClick();
+      if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbReturnToCicBtn').addEventListener('click', () => {
       peekOcean = false;
       updateBoardChromeLabels();
-      if (audio && audio.uiClick) audio.uiClick();
+      if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbTheaterCamBtn').addEventListener('click', () => {
       camAuto = !camAuto;
@@ -1501,6 +1572,6 @@ export function createPitBossController({
     open,
     close,
     launchSoloAiMatch,
-    getState: () => ({ view, peekOcean, dipped: isDippedIntoTheater(), matchState, selectedUnitId, rulerAimMode, replayActive })
+    getState: () => ({ view, peekOcean, cicPhosphorEnabled, dipped: isDippedIntoTheater(), matchState, selectedUnitId, rulerAimMode, replayActive })
   };
 }
