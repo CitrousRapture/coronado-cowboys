@@ -6,6 +6,7 @@
 // pitBossClient.js + server/pitServer.mjs.
 
 import {
+  PIT_BOSS_GRID,
   HEX_FACING_DIRS,
   facingToRad,
   hexKey,
@@ -33,6 +34,12 @@ import {
   createCicPhosphorState,
   resetCicPhosphorState
 } from './pitBossRenderer.js';
+import {
+  createCicRadarSettings,
+  cycleRadarSetting,
+  formatNtdsTrackNumber,
+  classifyNtdsTrack
+} from './pitBossRadarSymbology.js';
 import {
   createOceanStageFx,
   resetOceanStageFx,
@@ -90,7 +97,8 @@ export function createPitBossController({
   // Layered Theater Dip-Down & Player-Side AN/SPS-67 CIC Phosphor Radar controls
   let peekOcean = false;
   let camAuto = true;
-  let cicRadarMode = 'green'; // 'green' (P39) | 'amber' (P7 Amber Filter) | 'dim' (Night Watch)
+  const cicRadarSettings = createCicRadarSettings();
+  let lastHookTelemetryText = '';
   let replayHoldTimer = 0;
   const oceanFx = createOceanStageFx();
   const cicPhosphorState = createCicPhosphorState();
@@ -260,6 +268,71 @@ export function createPitBossController({
     return view === 'board' && Boolean(replayActive || peekOcean);
   }
 
+  function updateHookedTrackTelemetry() {
+    if (!rootEl) return;
+    const el = rootEl.querySelector('#pbHookedTrackTelemetry');
+    if (!el) return;
+    if (!matchState || view !== 'board') {
+      if (lastHookTelemetryText !== 'NO TRACK HOOKED') {
+        lastHookTelemetryText = 'NO TRACK HOOKED';
+        el.textContent = lastHookTelemetryText;
+      }
+      return;
+    }
+
+    const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
+    const lockedHostile = selOrd && selOrd.targetUnitId
+      ? matchState.units.find((u) => u.id === selOrd.targetUnitId && u.alive)
+      : null;
+    const hoveredUnit = hoverHex
+      ? matchState.units.find((u) => u.alive && u.col === hoverHex.col && u.row === hoverHex.row)
+      : null;
+    const hoveredCarrier = (!hoveredUnit && hoverHex && matchState.map && Array.isArray(matchState.map.carriers))
+      ? matchState.map.carriers.find((c) => c.col === hoverHex.col && c.row === hoverHex.row)
+      : null;
+    const selFriendly = selectedUnitId
+      ? matchState.units.find((u) => u.id === selectedUnitId && u.alive)
+      : null;
+
+    const hooked = hoveredUnit || hoveredCarrier || lockedHostile || selFriendly;
+    let text = 'LINK 11 STANDBY • HOVER OR LOCK CONTACT';
+    if (hooked) {
+      const carriers = (matchState.map && Array.isArray(matchState.map.carriers)) ? matchState.map.carriers : [];
+      const ownCar = carriers.find((c) => c.side === playerSide) || { col: playerSide === 'p2' ? 14 : 0, row: 5 };
+      const origU = hexToUnitPos(ownCar.col, ownCar.row);
+      const tgtU = hexToUnitPos(hooked.col, hooked.row);
+      const dx = tgtU.x - origU.x;
+      const dy = tgtU.y - origU.y;
+      const distNm = (Math.hypot(dx, dy) * PIT_BOSS_GRID.nmPerHex).toFixed(1);
+      const brgDeg = String(Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360) % 360).padStart(3, '0');
+      const isHostile = hooked.side !== playerSide;
+
+      if (cicRadarSettings.symbologyMode === 'raw' && isHostile) {
+        text = cicRadarSettings.emissionMode === 'emcon'
+          ? `ESM STROBE • BRG ${brgDeg}°T • PASSIVE DF • UNCORRELATED`
+          : `RAW ECHO • BRG ${brgDeg}°T • ${distNm} NM • UNCORRELATED`;
+      } else {
+        const tn = formatNtdsTrackNumber(hooked, playerSide);
+        const cls = classifyNtdsTrack(hooked, playerSide);
+        const clsLabel = cls === 'hostile_air'
+          ? 'HOSTILE AIR'
+          : (cls === 'friendly_air'
+            ? 'FRIENDLY AIR'
+            : (cls === 'hostile_surface'
+              ? 'HOSTILE SRF'
+              : (cls === 'friendly_surface' ? 'FRIENDLY SRF' : 'UNKNOWN/JAM')));
+        const name = hooked.sheet ? hooked.sheet.callsign : (isHostile ? 'RED CTF' : 'CVN-65');
+        const altTag = hooked.sheet ? (hooked.altitude === 1 ? 'F20' : 'F01') : 'SRF';
+        text = `HOOK TN ${tn} • ${clsLabel} • ${name} • ${altTag} • ${brgDeg}°T • ${distNm} NM`;
+      }
+    }
+
+    if (text !== lastHookTelemetryText) {
+      lastHookTelemetryText = text;
+      el.textContent = text;
+    }
+  }
+
   function updateBoardChromeLabels() {
     if (!rootEl) return;
     const dipped = isDippedIntoTheater();
@@ -271,6 +344,10 @@ export function createPitBossController({
     const theaterSkipBtn = rootEl.querySelector('#pbTheaterSkipBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
     const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
+    const emissionBtn = rootEl.querySelector('#pbRadarEmissionBtn');
+    const decayBtn = rootEl.querySelector('#pbRadarDecayBtn');
+    const clutterBtn = rootEl.querySelector('#pbRadarClutterBtn');
+    const symBtn = rootEl.querySelector('#pbRadarSymBtn');
 
     if (cicDeck) {
       cicDeck.style.transform = dipped ? 'translateY(-104%)' : 'translateY(0)';
@@ -298,10 +375,11 @@ export function createPitBossController({
       peekBtn.classList.toggle('hidden', view !== 'board');
     }
     if (radarBtn) {
-      if (cicRadarMode === 'green') {
+      const pMode = cicRadarSettings.phosphorMode;
+      if (pMode === 'green') {
         radarBtn.textContent = '◎ SPS-67: P39 GRN';
         radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]';
-      } else if (cicRadarMode === 'amber') {
+      } else if (pMode === 'amber') {
         radarBtn.textContent = '◎ SPS-67: AMBER';
         radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#240d03] hover:bg-[#331405] border border-[#ff7c1f]/85 font-arcade text-[9px] font-black text-[#ffc482] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(255,124,31,0.32)]';
       } else {
@@ -310,6 +388,53 @@ export function createPitBossController({
       }
       radarBtn.classList.toggle('hidden', view !== 'board');
     }
+
+    const baseSw = 'px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap transition';
+    if (emissionBtn) {
+      const em = cicRadarSettings.emissionMode;
+      if (em === 'emcon') {
+        emissionBtn.textContent = 'ANT: EMCON';
+        emissionBtn.className = `${baseSw} bg-[#2b0b04] hover:bg-[#3e1005] border-[#ff521b] text-[#ffbc94] shadow-[0_0_10px_rgba(255,82,27,0.34)]`;
+      } else if (em === '30rpm') {
+        emissionBtn.textContent = 'ANT: 30 RPM';
+        emissionBtn.className = `${baseSw} bg-[#062413] hover:bg-[#09361d] border-[#36ff70]/85 text-[#9effb9] shadow-[0_0_10px_rgba(54,255,112,0.24)]`;
+      } else {
+        emissionBtn.textContent = 'ANT: 15 RPM';
+        emissionBtn.className = `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`;
+      }
+    }
+    if (decayBtn) {
+      const dc = cicRadarSettings.persistence;
+      decayBtn.textContent = `DECAY: ${dc.toUpperCase()}`;
+      decayBtn.className = dc === 'long'
+        ? `${baseSw} bg-[#062413] hover:bg-[#09361d] border-[#36ff70]/80 text-[#9effb9]`
+        : (dc === 'short'
+          ? `${baseSw} bg-[#241004] hover:bg-[#341806] border-[#ff8024]/75 text-[#ffc994]`
+          : `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`);
+    }
+    if (clutterBtn) {
+      const cl = cicRadarSettings.clutterGain;
+      clutterBtn.textContent = `STC: ${cl.toUpperCase()}`;
+      clutterBtn.className = cl === 'high'
+        ? `${baseSw} bg-[#241004] hover:bg-[#341806] border-[#ff8024]/80 text-[#ffc994]`
+        : (cl === 'low'
+          ? `${baseSw} bg-[#091224] hover:bg-[#10203d] border-slate-600 text-slate-300`
+          : `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`);
+    }
+    if (symBtn) {
+      const sm = cicRadarSettings.symbologyMode;
+      if (sm === 'ntds') {
+        symBtn.textContent = 'SYM: NTDS';
+        symBtn.className = `${baseSw} bg-[#062413] hover:bg-[#09361d] border-[#36ff70]/85 text-[#9effb9] shadow-[0_0_10px_rgba(54,255,112,0.24)]`;
+      } else if (sm === 'raw') {
+        symBtn.textContent = 'SYM: RAW VIDEO';
+        symBtn.className = `${baseSw} bg-[#2b0b04] hover:bg-[#3e1005] border-[#ff5d1f] text-[#ffc494] shadow-[0_0_10px_rgba(255,93,31,0.32)]`;
+      } else {
+        symBtn.textContent = 'SYM: HYBRID';
+        symBtn.className = `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`;
+      }
+    }
+    updateHookedTrackTelemetry();
   }
 
   function startReplayAnimation(beforeUnitsSnapshot, replay) {
@@ -686,6 +811,7 @@ export function createPitBossController({
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     hoverHex = pickHexAtPixel(px, py, targetLayout);
+    updateHookedTrackTelemetry();
 
     if (rulerAimMode && selectedUnitId) {
       const u = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
@@ -1307,6 +1433,7 @@ export function createPitBossController({
         renderLobby();
       });
     }
+    updateHookedTrackTelemetry();
   }
 
   function updateShellVisibility() {
@@ -1381,8 +1508,9 @@ export function createPitBossController({
         peekMode: peekOcean,
         camAuto,
         cicPhosphorState,
-        cicRadarMode,
-        cicPhosphorEnabled: cicRadarMode !== 'dim'
+        cicRadarSettings,
+        cicRadarMode: cicRadarSettings.phosphorMode,
+        cicPhosphorEnabled: cicRadarSettings.phosphorMode !== 'dim'
       };
 
       // Render the real Indian Ocean theater at full 60 FPS when dipped down (or warming up),
@@ -1501,8 +1629,20 @@ export function createPitBossController({
           <div id="pitBossLobbyPanel" class="flex-1 min-h-0"></div>
 
           <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <div class="lg:col-span-8 xl:col-span-9 relative rounded-lg overflow-hidden border-2 border-slate-700/85 bg-[#020508] min-h-[340px] shadow-[inset_0_0_24px_rgba(0,0,0,0.9),0_0_26px_rgba(24,72,168,0.22)]">
-              <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+            <div class="lg:col-span-8 xl:col-span-9 flex flex-col rounded-lg overflow-hidden border-2 border-slate-700/85 bg-[#020508] min-h-[340px] shadow-[inset_0_0_24px_rgba(0,0,0,0.9),0_0_26px_rgba(24,72,168,0.22)]">
+              <div class="relative flex-1 min-h-0">
+                <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+              </div>
+              <div id="pbSps67ControlStrip" class="shrink-0 px-2.5 py-1.5 bg-[#05080f] border-t border-[#ff5d1f]/40 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-arcade text-[7.5px] font-black tracking-widest text-[#ff884d] mr-0.5 whitespace-nowrap">SPS-67:</span>
+                  <button id="pbRadarEmissionBtn" type="button" title="Cycle Antenna RPM / EMCON Passive ESM" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">ANT: 15 RPM</button>
+                  <button id="pbRadarDecayBtn" type="button" title="Cycle CRT Phosphor Persistence Decay" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">DECAY: MED</button>
+                  <button id="pbRadarClutterBtn" type="button" title="Cycle STC Sea &amp; Rain Clutter Gain" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">STC: MED</button>
+                  <button id="pbRadarSymBtn" type="button" title="Cycle Hybrid / Pure NTDS Link 11 / Raw Radar Video" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">SYM: HYBRID</button>
+                </div>
+                <div id="pbHookedTrackTelemetry" class="font-mono text-[9.5px] font-bold tracking-wider text-[#8affaa] bg-[#031308] border border-[#36ff70]/45 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
+              </div>
             </div>
             <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
           </div>
@@ -1525,7 +1665,27 @@ export function createPitBossController({
 
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
     rootEl.querySelector('#pbCicRadarToggleBtn').addEventListener('click', () => {
-      cicRadarMode = cicRadarMode === 'green' ? 'amber' : (cicRadarMode === 'amber' ? 'dim' : 'green');
+      cycleRadarSetting(cicRadarSettings, 'phosphorMode');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbRadarEmissionBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'emissionMode');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbRadarDecayBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'persistence');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbRadarClutterBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'clutterGain');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbRadarSymBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'symbologyMode');
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
@@ -1587,6 +1747,17 @@ export function createPitBossController({
     open,
     close,
     launchSoloAiMatch,
-    getState: () => ({ view, peekOcean, cicRadarMode, cicPhosphorEnabled: cicRadarMode !== 'dim', dipped: isDippedIntoTheater(), matchState, selectedUnitId, rulerAimMode, replayActive })
+    getState: () => ({
+      view,
+      peekOcean,
+      cicRadarMode: cicRadarSettings.phosphorMode,
+      cicRadarSettings: { ...cicRadarSettings },
+      cicPhosphorEnabled: cicRadarSettings.phosphorMode !== 'dim',
+      dipped: isDippedIntoTheater(),
+      matchState,
+      selectedUnitId,
+      rulerAimMode,
+      replayActive
+    })
   };
 }
