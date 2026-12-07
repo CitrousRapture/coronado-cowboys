@@ -1,0 +1,1160 @@
+// ============================================================
+// PIT BOSS: DETERMINISTIC WEGO + NESTED INITIATIVE BEATS ENGINE
+// ============================================================
+// Pure JS (zero DOM dependencies) shared identically between Browser Client
+// (Solo vs AI + live previews) and Node.js server/pitServer.mjs (authoritative
+// async multiplayer turn resolution).
+//
+// Universal WEGO Turn End resolving across 4 Nested Tactical Beats:
+//   Beat 0   : Recon & EW Free-Ruler Cones (E-2C AWACS / EA-6B ECM) + 2D6 Initiative
+//   Beat 1   : Lower-Initiative / Line Movement
+//   Beat 2   : Higher-Initiative / Ace Movement + Time-Bending Adjustments
+//   Beat 2.5 : Out-of-Sequence Ambush & Mach-3 Split-Beat Strikes (F-22 / SR-71)
+//   Beat 3   : Free-Ruler Specials, BVR Missiles, Dogfight Guns, Flare Saves & 2D6 Crits
+//   Beat 4   : Universal Turn End (Napalm burn ticks, cooldown decay, victory check)
+
+import {
+  PIT_BOSS_GRID,
+  HEX_FACING_DIRS,
+  normFacing,
+  facingToRad,
+  facingStepDelta,
+  radToNearestFacing,
+  stepHexInDir,
+  isHexInBounds,
+  hexKey,
+  hexToUnitPos,
+  unitDistanceBetweenHexes,
+  bearingBetweenHexes,
+  computeFlightEnvelope,
+  isTargetInFiringArc,
+  intersectRulerLineHexes,
+  intersectRulerConeHexes,
+  intersectRulerCircleHexes,
+  resolveRulerBlinkHex,
+  createPitBossMap,
+  getHexTerrainInfo
+} from './pitBossHex.js';
+import { buildPitBossDatasheet, getDefaultLoanerSquad } from './pitBossUnits.js';
+
+export const PIT_BOSS_FORMATS = Object.freeze({
+  '1v1': Object.freeze({ id: '1v1', label: '1v1 ACE DUEL', unitsPerSide: 1, maxTurns: 12 }),
+  '2v2': Object.freeze({ id: '2v2', label: '2v2 ELEMENT CLASH', unitsPerSide: 2, maxTurns: 14 }),
+  '4v4': Object.freeze({ id: '4v4', label: '4v4 SQUADRON DROP', unitsPerSide: 4, maxTurns: 18 })
+});
+
+export function createSeededRng(seed) {
+  let a = (Number(seed) >>> 0) || 0x19860516;
+  return function nextRand() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function roll2D6(rng) {
+  const d1 = 1 + Math.floor(rng() * 6);
+  const d2 = 1 + Math.floor(rng() * 6);
+  return {
+    d1,
+    d2,
+    total: d1 + d2,
+    isBoxcars: d1 === 6 && d2 === 6,
+    isSnakeEyes: d1 === 1 && d2 === 1
+  };
+}
+
+function getStartingSlots(format, side) {
+  const count = format === '1v1' ? 1 : (format === '4v4' ? 4 : 2);
+  if (side === 'p1') {
+    const col = 2;
+    const rows = count === 1 ? [5] : (count === 2 ? [3, 7] : [2, 4, 6, 8]);
+    return rows.map((row) => ({ col, row, facing: 0 })); // Facing East (+X)
+  }
+  const col = 12;
+  const rows = count === 1 ? [5] : (count === 2 ? [3, 7] : [2, 4, 6, 8]);
+  return rows.map((row) => ({ col, row, facing: 3 })); // Facing West (-X)
+}
+
+function createUnitInstance(card, side, idx, slot) {
+  const sheet = buildPitBossDatasheet(card);
+  return {
+    id: `${side}_u${idx}`,
+    side,
+    slotIndex: idx,
+    col: slot.col,
+    row: slot.row,
+    facing: slot.facing,
+    altitude: 1, // 0 = Hard Deck, 1 = Angels 20
+    hull: sheet.maxHull,
+    maxHull: sheet.maxHull,
+    alive: true,
+    flares: sheet.maxFlares,
+    maxFlares: sheet.maxFlares,
+    abCooldown: 0,
+    specialCooldown: 0,
+    hexesMovedThisTurn: 0,
+    weapons: sheet.weapons.map((w) => ({ ...w })),
+    // Status & BattleTech Critical Hit trackers
+    statuses: {
+      painted: 0,
+      jammed: 0,
+      disoriented: 0,
+      chronoEvade: 0
+    },
+    crits: {
+      avionicsGlint: 0,      // +1 TN next turn
+      starboardFlameout: false, // permanent -1 maxMove + smoke
+      controlTear: false,    // permanent -1 turnClicks
+      radarLoss: 0           // blocks BVR radar locks next turn
+    },
+    sheet
+  };
+}
+
+/**
+ * Creates a fresh Pit Boss tabletop match state ready for Turn 1 plotting.
+ */
+export function createPitBossMatch({
+  format = '2v2',
+  p1Cards = null,
+  p2Cards = null,
+  p1Name = 'BLUE SQUADRON',
+  p2Name = 'RED AGGRESSORS',
+  mapTheme = 'pacific',
+  seed = 19860516
+} = {}) {
+  const fmt = PIT_BOSS_FORMATS[format] || PIT_BOSS_FORMATS['2v2'];
+  const need = fmt.unitsPerSide;
+
+  const normalizeSquad = (rawCards, side) => {
+    const defaults = getDefaultLoanerSquad(fmt.id, side);
+    const list = Array.isArray(rawCards) && rawCards.length > 0 ? rawCards.slice(0, need) : [];
+    while (list.length < need) {
+      list.push(defaults[list.length % defaults.length]);
+    }
+    return list;
+  };
+
+  const blueCards = normalizeSquad(p1Cards, 'p1');
+  const redCards = normalizeSquad(p2Cards, 'p2');
+  const p1Slots = getStartingSlots(fmt.id, 'p1');
+  const p2Slots = getStartingSlots(fmt.id, 'p2');
+
+  const units = [
+    ...blueCards.map((c, i) => createUnitInstance(c, 'p1', i, p1Slots[i])),
+    ...redCards.map((c, i) => createUnitInstance(c, 'p2', i, p2Slots[i]))
+  ];
+
+  const p1BV = units.filter((u) => u.side === 'p1').reduce((s, u) => s + u.sheet.bv, 0);
+  const p2BV = units.filter((u) => u.side === 'p2').reduce((s, u) => s + u.sheet.bv, 0);
+
+  return {
+    schemaVersion: 1,
+    format: fmt.id,
+    formatLabel: fmt.label,
+    maxTurns: fmt.maxTurns,
+    turn: 1,
+    status: 'active', // 'active' | 'finished'
+    winnerSide: null,
+    endReason: null,
+    seed: (Number(seed) >>> 0) || 19860516,
+    p1Name: String(p1Name || 'BLUE SQUADRON').slice(0, 28),
+    p2Name: String(p2Name || 'RED AGGRESSORS').slice(0, 28),
+    p1BV,
+    p2BV,
+    map: createPitBossMap(mapTheme),
+    units,
+    napalmHexes: [], // [{ col, row, ownerSide, turnsLeft, damage }]
+    combatLog: [
+      {
+        turn: 0,
+        beat: 'SETUP',
+        text: `CIC BOARD LIVE • ${fmt.label} • BLUE ${p1BV} BV vs RED ${p2BV} BV`
+      }
+    ],
+    lastReplay: null
+  };
+}
+
+export function getUnitEffectiveMoveLimits(unit, useAfterburner = false) {
+  const s = unit.sheet;
+  const flamePenalty = unit.crits && unit.crits.starboardFlameout ? 1 : 0;
+  const abAllowed = Boolean(useAfterburner && unit.abCooldown <= 0);
+  const abExtra = abAllowed ? s.abBonus : 0;
+  const minMove = Math.max(1, s.minMove);
+  const maxMove = Math.max(minMove, s.maxMove - flamePenalty + abExtra);
+  const turnPenalty = unit.crits && unit.crits.controlTear ? 1 : 0;
+  const turnClicks = Math.max(1, s.turnClicks - turnPenalty);
+  return { minMove, maxMove, turnClicks, abUsed: abAllowed };
+}
+
+/**
+ * Computes transparent BattleTech 2D6 Target Number & modifier breakdown.
+ */
+export function computeAttackBreakdown(attacker, target, weapon, map, {
+  isMidMoveAmbush = false,
+  specialRulerDist = null,
+  isSplash = false
+} = {}) {
+  if (!attacker || !target || !weapon) {
+    return { valid: false, reason: 'invalid_args', totalTN: 99, modifiers: [] };
+  }
+  const distUnits = Number.isFinite(specialRulerDist)
+    ? specialRulerDist
+    : unitDistanceBetweenHexes(attacker, target);
+
+  if (!isSplash && weapon.arc && !isTargetInFiringArc(attacker, target, weapon.arc)) {
+    return { valid: false, reason: 'out_of_arc', distUnits, totalTN: 99, modifiers: [] };
+  }
+
+  // BVR radar lock restrictions
+  if (weapon.kind === 'radar_missile') {
+    if (attacker.statuses.jammed > 0) {
+      return { valid: false, reason: 'ecm_jammed', distUnits, totalTN: 99, modifiers: [] };
+    }
+    if (attacker.crits.radarLoss > 0) {
+      return { valid: false, reason: 'radar_damaged', distUnits, totalTN: 99, modifiers: [] };
+    }
+    if (target.sheet.timeTrait.id === 'ghost_vector' && target.altitude === 1 && target.statuses.painted <= 0) {
+      return { valid: false, reason: 'stealth_cloak', distUnits, totalTN: 99, modifiers: [] };
+    }
+  }
+
+  const shortR = weapon.shortR || 2.5;
+  const medR = weapon.medR || 4.5;
+  const longR = weapon.longR || 6.5;
+
+  if (distUnits > longR + 0.45) {
+    return { valid: false, reason: 'out_of_range', distUnits, totalTN: 99, modifiers: [] };
+  }
+
+  let bracket = 'SHORT';
+  let rangeMod = 0;
+  if (distUnits > medR) {
+    bracket = 'LONG';
+    rangeMod = 4;
+  } else if (distUnits > shortR) {
+    bracket = 'MED';
+    rangeMod = 2;
+  }
+
+  // Target Movement Modifier (BattleTech classic)
+  const moved = target.hexesMovedThisTurn || 0;
+  let tmm = 0;
+  if (moved >= 6) tmm = 3;
+  else if (moved >= 4) tmm = 2;
+  else if (moved >= 2) tmm = 1;
+
+  const modifiers = [
+    { label: 'SKILL', val: attacker.sheet.baseSkill },
+    { label: `RNG ${bracket}`, val: rangeMod }
+  ];
+  if (tmm > 0) modifiers.push({ label: `TMM(${moved})`, val: tmm });
+
+  let altMod = 0;
+  if (attacker.altitude > target.altitude) {
+    altMod = -1;
+    modifiers.push({ label: 'ANG20 DIVE', val: -1 });
+  } else if (attacker.altitude < target.altitude) {
+    altMod = 1;
+    modifiers.push({ label: 'CLIMB SHOT', val: 1 });
+  }
+
+  // Terrain cover
+  const terr = getHexTerrainInfo(map, target.col, target.row);
+  let coverMod = 0;
+  if (target.altitude === 0 && terr.isIsland && !(isSplash && attacker.sheet.timeTrait.id === 'iron_hand_strike')) {
+    coverMod = 1;
+    modifiers.push({ label: 'ISLAND COVER', val: 1 });
+  } else if (target.altitude === 1 && terr.isCloud && target.statuses.painted <= 0) {
+    coverMod = 1;
+    modifiers.push({ label: 'CLOUD COVER', val: 1 });
+  }
+
+  let statusMod = 0;
+  if (attacker.statuses.jammed > 0) {
+    statusMod += 2;
+    modifiers.push({ label: 'ECM JAM', val: 2 });
+  }
+  if (attacker.statuses.disoriented > 0) {
+    statusMod += 1;
+    modifiers.push({ label: 'SONIC SHAKE', val: 1 });
+  }
+  if (attacker.crits.avionicsGlint > 0) {
+    statusMod += 1;
+    modifiers.push({ label: 'AVIONICS CRIT', val: 1 });
+  }
+  if (target.statuses.painted > 0) {
+    statusMod -= 1;
+    modifiers.push({ label: 'AWACS PAINT', val: -1 });
+  }
+  if (target.statuses.chronoEvade > 0 && weapon.flaresBlock) {
+    statusMod += 2;
+    modifiers.push({ label: 'CHRONO PHASE', val: 2 });
+  }
+  if (isMidMoveAmbush || attacker.sheet.timeTrait.id === 'supercruise_ambush') {
+    statusMod -= 1;
+    modifiers.push({ label: 'AMBUSH', val: -1 });
+  }
+  if (attacker.sheet.timeTrait.id === 'sea_control_hunter' && target.altitude === 0) {
+    statusMod -= 1;
+    modifiers.push({ label: 'DECK HUNTER', val: -1 });
+  }
+
+  const totalTN = Math.max(3, Math.min(12, attacker.sheet.baseSkill + rangeMod + tmm + altMod + coverMod + statusMod));
+  return {
+    valid: true,
+    distUnits: Number(distUnits.toFixed(2)),
+    distNM: Number((distUnits * PIT_BOSS_GRID.nmPerHex).toFixed(1)),
+    bracket,
+    totalTN,
+    modifiers
+  };
+}
+
+/**
+ * Validates and normalizes a player's turn order packet against live board rules.
+ * Ensures legal flight paths, legal free-ruler parameters, and optional 1-3 turn opening queue.
+ */
+export function sanitizeTurnOrders(match, side, rawOrders) {
+  const src = rawOrders && typeof rawOrders === 'object' ? rawOrders : {};
+  const byUnit = src.units && typeof src.units === 'object' ? src.units : {};
+  const map = match.map;
+  const cleanUnits = {};
+
+  for (const unit of match.units) {
+    if (unit.side !== side || !unit.alive) continue;
+    const raw = byUnit[unit.id] || {};
+    const useAfterburner = Boolean(raw.useAfterburner && unit.abCooldown <= 0);
+    const limits = getUnitEffectiveMoveLimits(unit, useAfterburner);
+    const env = computeFlightEnvelope({
+      col: unit.col,
+      row: unit.row,
+      facing: unit.facing,
+      minMove: limits.minMove,
+      maxMove: limits.maxMove,
+      turnClicks: limits.turnClicks,
+      cols: map.cols,
+      rows: map.rows
+    });
+
+    // Resolve chosen legal destination hex + facing (fallback to clean straight-ish move)
+    let chosenDest = null;
+    if (Number.isInteger(raw.destCol) && Number.isInteger(raw.destRow)) {
+      const f = raw.destFacing !== undefined ? normFacing(raw.destFacing) : null;
+      if (f !== null && env.destinations.has(`${raw.destCol},${raw.destRow},${f}`)) {
+        chosenDest = env.destinations.get(`${raw.destCol},${raw.destRow},${f}`);
+      } else {
+        const list = env.byHex.get(hexKey(raw.destCol, raw.destRow));
+        if (list && list.length > 0) chosenDest = list[0];
+      }
+    }
+    if (!chosenDest) {
+      // Pick the first legal forward move from the envelope
+      const all = Array.from(env.destinations.values());
+      all.sort((a, b) => a.turnsUsed - b.turnsUsed || b.steps - a.steps);
+      chosenDest = all[0] || {
+        col: unit.col,
+        row: unit.row,
+        facing: unit.facing,
+        steps: 0,
+        turnsUsed: 0,
+        path: [{ col: unit.col, row: unit.row, facing: unit.facing }]
+      };
+    }
+
+    const targetAltitude = raw.altitude === 0 ? 0 : (raw.altitude === 1 ? 1 : unit.altitude);
+    const validWeapon = unit.weapons.find((w) => w.id === raw.weaponId && (w.ammo === -1 || w.ammo > 0));
+    const weaponId = validWeapon ? validWeapon.id : (unit.weapons[0] ? unit.weapons[0].id : 'vulcan');
+    const targetUnitId = typeof raw.targetUnitId === 'string' ? raw.targetUnitId : null;
+    const autoFlare = raw.autoFlare !== false;
+
+    // Validate Free-Ruler Special activation
+    let rulerOrder = null;
+    if (raw.useRulerSpecial && unit.specialCooldown <= 0 && unit.sheet.rulerSpecial) {
+      const sp = unit.sheet.rulerSpecial;
+      const angleRad = Number.isFinite(Number(raw.rulerAngleRad))
+        ? Number(raw.rulerAngleRad)
+        : facingToRad(chosenDest.facing);
+      const rawDist = Number.isFinite(Number(raw.rulerDistUnits))
+        ? Number(raw.rulerDistUnits)
+        : sp.rangeUnits * 0.75;
+      const distUnits = Math.max(0.8, Math.min(sp.rangeUnits, rawDist));
+      rulerOrder = {
+        specialId: sp.id,
+        kind: sp.kind,
+        angleRad,
+        distUnits
+      };
+    }
+
+    cleanUnits[unit.id] = {
+      unitId: unit.id,
+      useAfterburner: limits.abUsed,
+      destCol: chosenDest.col,
+      destRow: chosenDest.row,
+      destFacing: chosenDest.facing,
+      steps: chosenDest.steps,
+      path: chosenDest.path,
+      altitude: targetAltitude,
+      weaponId,
+      targetUnitId,
+      autoFlare,
+      rulerOrder
+    };
+  }
+
+  // Optional 1-to-2 additional queued future-turn opening orders (kept lightweight)
+  const queuedTurns = Array.isArray(src.queuedTurns)
+    ? src.queuedTurns.slice(0, 2).map((q) => (q && typeof q === 'object' ? q : null)).filter(Boolean)
+    : [];
+
+  return {
+    side,
+    turn: match.turn,
+    units: cleanUnits,
+    queuedTurns
+  };
+}
+
+function rollCriticalHit(rng, target, baseDmg) {
+  const critRoll = roll2D6(rng);
+  const t = critRoll.total;
+  let critId = 'avionics_glint';
+  let label = 'AVIONICS GLINT (+1 TN)';
+  let bonusDmg = 0;
+
+  if (t <= 5) {
+    critId = 'avionics_glint';
+    label = 'AVIONICS GLINT (+1 TN NEXT TURN)';
+    target.crits.avionicsGlint = Math.max(target.crits.avionicsGlint, 2);
+  } else if (t <= 7) {
+    critId = 'starboard_flameout';
+    label = 'STARBOARD FLAMEOUT (-1 MAX MOVE)';
+    target.crits.starboardFlameout = true;
+  } else if (t <= 9) {
+    critId = 'control_tear';
+    label = 'CONTROL SURFACE TEAR (-1 TURN CLICK)';
+    target.crits.controlTear = true;
+  } else if (t <= 11) {
+    critId = 'radar_loss';
+    label = 'FIRE-CONTROL RADAR LOSS (NO BVR)';
+    target.crits.radarLoss = Math.max(target.crits.radarLoss, 2);
+  } else {
+    critId = 'fuel_detonation';
+    const heavyMit = target.sheet.timeTrait.id === 'iron_hand_strike' ? 0.25 : 0.5;
+    bonusDmg = Math.max(8, Math.round(baseDmg * heavyMit));
+    label = `FUEL DETONATION (+${bonusDmg} BONUS DMG!)`;
+  }
+
+  return { critRoll, critId, label, bonusDmg };
+}
+
+function pickAutoTarget(attacker, units, preferredId, weapon) {
+  const hostiles = units.filter((u) => u.alive && u.side !== attacker.side);
+  if (hostiles.length === 0) return null;
+  if (preferredId) {
+    const pref = hostiles.find((u) => u.id === preferredId);
+    if (pref) return pref;
+  }
+  // Prefer closest hostile inside firing arc, else closest hostile overall
+  hostiles.sort((a, b) => {
+    const aArc = isTargetInFiringArc(attacker, a, weapon.arc || 'nose') ? 0 : 1;
+    const bArc = isTargetInFiringArc(attacker, b, weapon.arc || 'nose') ? 0 : 1;
+    if (aArc !== bArc) return aArc - bArc;
+    return unitDistanceBetweenHexes(attacker, a) - unitDistanceBetweenHexes(attacker, b);
+  });
+  return hostiles[0];
+}
+
+function executeSingleAttack({
+  attacker,
+  target,
+  weapon,
+  order,
+  targetOrder,
+  state,
+  rng,
+  events,
+  beat,
+  isMidMoveAmbush = false,
+  specialRulerDist = null,
+  isSplash = false,
+  bonusDamage = 0
+}) {
+  if (!attacker.alive || !target.alive) return null;
+
+  const brk = computeAttackBreakdown(attacker, target, weapon, state.map, {
+    isMidMoveAmbush,
+    specialRulerDist,
+    isSplash
+  });
+  if (!brk.valid) {
+    events.push({
+      beat,
+      type: 'attack_blocked',
+      attackerId: attacker.id,
+      targetId: target.id,
+      weaponId: weapon.id,
+      weaponLabel: weapon.shortLabel || weapon.label,
+      reason: brk.reason,
+      text: `${attacker.sheet.callsign} ${weapon.shortLabel}: ${brk.reason.replace(/_/g, ' ').toUpperCase()}`
+    });
+    return null;
+  }
+
+  // Consume ammo if finite
+  if (weapon.ammo > 0) weapon.ammo = Math.max(0, weapon.ammo - 1);
+
+  const roll = roll2D6(rng);
+  const hit = !roll.isSnakeEyes && (roll.isBoxcars || roll.total >= brk.totalTN);
+
+  // Defensive Flare Save for incoming missiles
+  let flareSaved = false;
+  let flareRoll = null;
+  if (hit && weapon.flaresBlock && target.flares > 0 && (!targetOrder || targetOrder.autoFlare !== false)) {
+    target.flares -= 1;
+    flareRoll = roll2D6(rng);
+    const flareTN = weapon.flareTN || 7;
+    if (flareRoll.total >= flareTN) {
+      flareSaved = true;
+    }
+  }
+
+  let finalDmg = 0;
+  let critInfo = null;
+  let splashed = false;
+
+  if (hit && !flareSaved) {
+    const rawDmg = (weapon.damage || 18) + bonusDamage;
+    const armorFactor = 1 - (target.sheet.armorMit || 0);
+    finalDmg = Math.max(4, Math.round(rawDmg * armorFactor));
+    const prevHull = target.hull;
+    target.hull = Math.max(0, target.hull - finalDmg);
+
+    // Check BattleTech Critical Hit threshold (Boxcars OR >= 35% of remaining hull)
+    if (target.hull > 0 && (roll.isBoxcars || finalDmg >= Math.max(24, Math.ceil(prevHull * 0.35)))) {
+      critInfo = rollCriticalHit(rng, target, finalDmg);
+      if (critInfo.bonusDmg > 0) {
+        finalDmg += critInfo.bonusDmg;
+        target.hull = Math.max(0, target.hull - critInfo.bonusDmg);
+      }
+    }
+
+    if (target.hull <= 0) {
+      target.alive = false;
+      splashed = true;
+    }
+  }
+
+  const modStr = brk.modifiers.map((m) => `${m.label} ${m.val >= 0 ? '+' : ''}${m.val}`).join(' ');
+  const outcomeStr = flareSaved
+    ? `FLARED! (${flareRoll.d1}+${flareRoll.d2}=${flareRoll.total})`
+    : (hit
+      ? `HIT -${finalDmg} HULL${critInfo ? ` • CRIT: ${critInfo.label}` : ''}${splashed ? ' • SPLASHED!' : ''}`
+      : 'MISS');
+
+  const evt = {
+    beat,
+    type: 'attack',
+    attackerId: attacker.id,
+    targetId: target.id,
+    from: { col: attacker.col, row: attacker.row, altitude: attacker.altitude },
+    to: { col: target.col, row: target.row, altitude: target.altitude },
+    weaponId: weapon.id,
+    weaponKind: weapon.kind,
+    weaponLabel: weapon.shortLabel || weapon.label,
+    distNM: brk.distNM,
+    roll,
+    targetTN: brk.totalTN,
+    modifiers: brk.modifiers,
+    hit,
+    flareSaved,
+    flareRoll,
+    damage: finalDmg,
+    targetHullAfter: target.hull,
+    crit: critInfo,
+    splashed,
+    text: `${attacker.sheet.callsign} [${weapon.shortLabel}] -> ${target.sheet.callsign} (${brk.distNM} NM) • 2D6=${roll.d1}+${roll.d2}=${roll.total} vs TN ${brk.totalTN} [${modStr}] -> ${outcomeStr}`
+  };
+  events.push(evt);
+  return evt;
+}
+
+/**
+ * Resolves one full Universal WEGO Round across 4 Nested Initiative Beats.
+ * Pure deterministic function: does not mutate the input match object.
+ */
+export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
+  const next = JSON.parse(JSON.stringify(match));
+  if (next.status !== 'active') {
+    return { nextState: next, replay: next.lastReplay };
+  }
+
+  const p1Orders = sanitizeTurnOrders(next, 'p1', rawP1Orders);
+  const p2Orders = sanitizeTurnOrders(next, 'p2', rawP2Orders);
+  const allOrders = { ...p1Orders.units, ...p2Orders.units };
+
+  const turnSeed = (next.seed ^ Math.imul(next.turn, 0x9e3779b1)) >>> 0;
+  const rng = createSeededRng(turnSeed);
+  const events = [];
+  const turnNum = next.turn;
+
+  // Reset per-turn motion flags
+  for (const u of next.units) {
+    u.hexesMovedThisTurn = 0;
+    u.statuses.chronoEvade = 0;
+  }
+
+  // ---------------- BEAT 0: RECON, EW CONES & ROUND INITIATIVE ----------------
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const ord = allOrders[u.id];
+    if (!ord || !ord.rulerOrder) continue;
+    const sp = u.sheet.rulerSpecial;
+    if (sp.id !== 'aps138_paint_cone' && sp.id !== 'alq99_jam_cone') continue;
+
+    u.specialCooldown = sp.cooldown + 1; // decremented in Beat 4
+    const hitHexes = intersectRulerConeHexes({
+      originCol: u.col,
+      originRow: u.row,
+      angleRad: ord.rulerOrder.angleRad,
+      rangeUnits: sp.rangeUnits,
+      halfAngleDeg: sp.halfAngleDeg,
+      cols: next.map.cols,
+      rows: next.map.rows
+    });
+    const hitSet = new Set(hitHexes.map((h) => hexKey(h.col, h.row)));
+    const affected = [];
+    for (const target of next.units) {
+      if (!target.alive || target.side === u.side) continue;
+      if (hitSet.has(hexKey(target.col, target.row))) {
+        if (sp.id === 'aps138_paint_cone') {
+          target.statuses.painted = Math.max(target.statuses.painted, 2);
+        } else {
+          target.statuses.jammed = Math.max(target.statuses.jammed, 2);
+        }
+        affected.push(target.sheet.callsign);
+      }
+    }
+
+    events.push({
+      beat: 'BEAT 0',
+      type: 'ruler_cone',
+      unitId: u.id,
+      side: u.side,
+      specialId: sp.id,
+      label: sp.name,
+      origin: { col: u.col, row: u.row },
+      angleRad: ord.rulerOrder.angleRad,
+      rangeUnits: sp.rangeUnits,
+      halfAngleDeg: sp.halfAngleDeg,
+      hexes: hitHexes,
+      affected,
+      text: `${u.sheet.callsign} sweeps ${sp.name} (${hitHexes.length} hexes)${affected.length ? ` • LOCKED: ${affected.join(', ')}` : ' • CLEAR'}`
+    });
+  }
+
+  // Roll Round Initiative (2D6 + Avg Agility + E-2C AWACS +2 bonus)
+  const calcInitBonus = (side) => {
+    const alive = next.units.filter((u) => u.alive && u.side === side);
+    if (alive.length === 0) return 0;
+    const avgTurn = alive.reduce((s, u) => s + u.sheet.turnClicks, 0) / alive.length;
+    const hasAwacs = alive.some((u) => u.sheet.timeTrait.id === 'awacs_databank');
+    return Math.round(avgTurn) + (hasAwacs ? 2 : 0);
+  };
+  const p1InitRoll = roll2D6(rng);
+  const p2InitRoll = roll2D6(rng);
+  const p1InitBonus = calcInitBonus('p1');
+  const p2InitBonus = calcInitBonus('p2');
+  const p1InitTotal = p1InitRoll.total + p1InitBonus;
+  const p2InitTotal = p2InitRoll.total + p2InitBonus;
+  const initWinner = p1InitTotal >= p2InitTotal ? 'p1' : 'p2';
+  const initLoser = initWinner === 'p1' ? 'p2' : 'p1';
+
+  events.push({
+    beat: 'BEAT 0',
+    type: 'initiative',
+    p1Roll: p1InitRoll,
+    p1Bonus: p1InitBonus,
+    p1Total: p1InitTotal,
+    p2Roll: p2InitRoll,
+    p2Bonus: p2InitBonus,
+    p2Total: p2InitTotal,
+    winnerSide: initWinner,
+    text: `INITIATIVE: BLUE ${p1InitTotal} (${p1InitRoll.d1}+${p1InitRoll.d2}+${p1InitBonus}) vs RED ${p2InitTotal} (${p2InitRoll.d1}+${p2InitRoll.d2}+${p2InitBonus}) -> ${initWinner === 'p1' ? 'BLUE' : 'RED'} MOVES LAST IN BEAT 2!`
+  });
+
+  // Partition units into Beat 1 (Line + Initiative Loser) vs Beat 2 (Initiative Winner + Stealth Ghost Vector)
+  const beat1Units = [];
+  const beat2Units = [];
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const isGhost = u.sheet.timeTrait.id === 'ghost_vector';
+    if (isGhost || (u.side === initWinner && u.sheet.beatClass !== 'line') || (u.sheet.beatClass === 'ace' && u.side === initWinner)) {
+      beat2Units.push(u);
+    } else if (u.side === initWinner && beat2Units.length === 0) {
+      beat2Units.push(u);
+    } else {
+      beat1Units.push(u);
+    }
+  }
+
+  const runMoveUnit = (u, beatLabel) => {
+    const ord = allOrders[u.id];
+    if (!ord) return;
+    const start = { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude };
+    const path = Array.isArray(ord.path) && ord.path.length > 0 ? ord.path : [{ col: ord.destCol, row: ord.destRow, facing: ord.destFacing }];
+
+    // SR-71 Mach 3 Flash splits its move: Beat 2 stops at midpoint, fires Beat 2.5, then egresses!
+    let execPath = path;
+    let deferredEgress = null;
+    if (u.sheet.timeTrait.id === 'mach3_flash' && path.length >= 4) {
+      const midIdx = Math.floor(path.length * 0.5);
+      execPath = path.slice(0, midIdx + 1);
+      deferredEgress = path.slice(midIdx);
+    }
+
+    const endPt = execPath[execPath.length - 1];
+    u.col = endPt.col;
+    u.row = endPt.row;
+    u.facing = normFacing(endPt.facing);
+    u.altitude = ord.altitude;
+    u.hexesMovedThisTurn += Math.max(0, execPath.length - 1);
+    if (ord.useAfterburner) {
+      u.abCooldown = 3; // 2 full cool turns after this one
+    }
+
+    // Drop Napalm Wake fire on crossed hexes if burning Afterburner on F-14/A-6/perks with burn
+    if (ord.useAfterburner && execPath.length >= 2) {
+      const tailHex = execPath[execPath.length - 2];
+      if (u.sheet.aircraftId === 'a6' || u.sheet.aircraftId === 'sr71') {
+        next.napalmHexes.push({
+          col: tailHex.col,
+          row: tailHex.row,
+          ownerSide: u.side,
+          turnsLeft: 2,
+          damage: 14
+        });
+      }
+    }
+
+    events.push({
+      beat: beatLabel,
+      type: 'move',
+      unitId: u.id,
+      side: u.side,
+      from: start,
+      to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
+      path: execPath,
+      useAfterburner: ord.useAfterburner,
+      text: `${u.sheet.callsign} flies ${Math.max(0, execPath.length - 1)} hex${ord.useAfterburner ? ' [BURNER]' : ''} -> (${u.col},${u.row}) ${HEX_FACING_DIRS[u.facing].label} • ${u.altitude === 1 ? 'ANG20' : 'DECK'}`
+    });
+
+    return deferredEgress;
+  };
+
+  // ---------------- BEAT 1: LOWER INITIATIVE / LINE MOVEMENT ----------------
+  const sr71EgressMap = new Map();
+  for (const u of beat1Units) {
+    const eg = runMoveUnit(u, 'BEAT 1');
+    if (eg) sr71EgressMap.set(u.id, eg);
+  }
+
+  // ---------------- BEAT 2: ACE / HIGHER INITIATIVE MOVEMENT & TIME-BENDING TRAITS ----------------
+  for (const u of beat2Units) {
+    const eg = runMoveUnit(u, 'BEAT 2');
+    if (eg) sr71EgressMap.set(u.id, eg);
+  }
+
+  // Apply Time-Bending Beat 2 adjustments across all eligible jets
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const ord = allOrders[u.id];
+    const traitId = u.sheet.timeTrait.id;
+
+    // X-29 Drift Slip: automatically bends final facing +/-1 click toward locked target's actual Beat 1 position
+    if (traitId === 'drift_slip') {
+      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: '360' });
+      if (tgt) {
+        const desired = radToNearestFacing(bearingBetweenHexes(u, tgt));
+        const delta = facingStepDelta(u.facing, desired);
+        if (delta !== 0) {
+          const step = delta > 0 ? 1 : -1;
+          const prevF = u.facing;
+          u.facing = normFacing(u.facing + step);
+          events.push({
+            beat: 'BEAT 2',
+            type: 'time_trait',
+            unitId: u.id,
+            traitId,
+            to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
+            text: `✦ ${u.sheet.callsign} [DRIFT SLIP] bends late facing ${HEX_FACING_DIRS[prevF].label} -> ${HEX_FACING_DIRS[u.facing].label} onto ${tgt.sheet.callsign}!`
+          });
+        }
+      }
+    }
+
+    // F/A-18 High-Alpha Nose: free +/-1 facing snap toward closest hostile inside 2.6 hex-units
+    if (traitId === 'high_alpha_nose') {
+      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: '360' });
+      if (tgt && unitDistanceBetweenHexes(u, tgt) <= 2.8) {
+        const desired = radToNearestFacing(bearingBetweenHexes(u, tgt));
+        const delta = facingStepDelta(u.facing, desired);
+        if (delta !== 0) {
+          const prevF = u.facing;
+          u.facing = normFacing(u.facing + (delta > 0 ? 1 : -1));
+          events.push({
+            beat: 'BEAT 2',
+            type: 'time_trait',
+            unitId: u.id,
+            traitId,
+            to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
+            text: `✦ ${u.sheet.callsign} [HIGH-ALPHA NOSE] snaps nose ${HEX_FACING_DIRS[prevF].label} -> ${HEX_FACING_DIRS[u.facing].label} at close range!`
+          });
+        }
+      }
+    }
+
+    // F-14A Swept-Wing Snap: conditional +1 pursuit hex if designated target is inside forward cone
+    if (traitId === 'swept_wing_snap') {
+      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: 'forward_cone' });
+      if (tgt && isTargetInFiringArc(u, tgt, 'forward_cone') && unitDistanceBetweenHexes(u, tgt) > 1.8) {
+        const stepPos = stepHexInDir(u.col, u.row, u.facing);
+        if (isHexInBounds(stepPos.col, stepPos.row, next.map.cols, next.map.rows)) {
+          const prev = { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude };
+          u.col = stepPos.col;
+          u.row = stepPos.row;
+          u.hexesMovedThisTurn += 1;
+          events.push({
+            beat: 'BEAT 2',
+            type: 'time_trait',
+            unitId: u.id,
+            traitId,
+            from: prev,
+            to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
+            text: `✦ ${u.sheet.callsign} [SWEPT-WING SNAP] surges +1 pursuit hex onto (${u.col},${u.row})!`
+          });
+        }
+      }
+    }
+
+    // S-4 Chrono Phase: Free-Ruler blink relocation at end of Beat 2
+    if (traitId === 'chrono_phase' && ord && ord.rulerOrder && ord.rulerOrder.kind === 'blink') {
+      const sp = u.sheet.rulerSpecial;
+      u.specialCooldown = sp.cooldown + 1;
+      const fromPos = { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude };
+      const dest = resolveRulerBlinkHex({
+        originCol: u.col,
+        originRow: u.row,
+        angleRad: ord.rulerOrder.angleRad,
+        distUnits: ord.rulerOrder.distUnits,
+        cols: next.map.cols,
+        rows: next.map.rows
+      });
+      u.col = dest.col;
+      u.row = dest.row;
+      u.facing = dest.facing;
+      u.statuses.chronoEvade = 1;
+      events.push({
+        beat: 'BEAT 2',
+        type: 'ruler_blink',
+        unitId: u.id,
+        side: u.side,
+        from: fromPos,
+        to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
+        text: `✦ ${u.sheet.callsign} [CHRONO PHASE] warps via Element-115 vector -> (${u.col},${u.row}) (+2 Missile Evasion)!`
+      });
+    }
+  }
+
+  // ---------------- BEAT 2.5: OUT-OF-SEQUENCE AMBUSH & SPLIT-BEAT STRIKES ----------------
+  const firedPrimary = new Set();
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const traitId = u.sheet.timeTrait.id;
+    if (traitId !== 'supercruise_ambush' && traitId !== 'mach3_flash') continue;
+    const ord = allOrders[u.id];
+    if (!ord || ord.rulerOrder) continue; // If firing a ruler special, resolve in 3A
+
+    const weapon = u.weapons.find((w) => w.id === ord.weaponId && (w.ammo === -1 || w.ammo > 0)) || u.weapons[0];
+    const tgt = pickAutoTarget(u, next.units, ord.targetUnitId, weapon);
+    if (tgt) {
+      const evt = executeSingleAttack({
+        attacker: u,
+        target: tgt,
+        weapon,
+        order: ord,
+        targetOrder: allOrders[tgt.id],
+        state: next,
+        rng,
+        events,
+        beat: 'BEAT 2.5',
+        isMidMoveAmbush: true
+      });
+      if (evt) firedPrimary.add(u.id);
+    }
+
+    // Complete SR-71 Mach-3 Flash post-fire high-speed egress!
+    if (traitId === 'mach3_flash' && sr71EgressMap.has(u.id)) {
+      const egressPath = sr71EgressMap.get(u.id);
+      const fromPos = { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude };
+      const endPt = egressPath[egressPath.length - 1];
+      u.col = endPt.col;
+      u.row = endPt.row;
+      u.facing = normFacing(endPt.facing);
+      u.hexesMovedThisTurn += Math.max(0, egressPath.length - 1);
+      events.push({
+        beat: 'BEAT 2.5',
+        type: 'move',
+        unitId: u.id,
+        side: u.side,
+        from: fromPos,
+        to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
+        path: egressPath,
+        useAfterburner: true,
+        text: `✦ ${u.sheet.callsign} [MACH 3 FLASH] completes post-fire supersonic egress -> (${u.col},${u.row})!`
+      });
+    }
+  }
+
+  // ---------------- BEAT 3A: COMBAT FREE-RULER SPECIAL TEMPLATES ----------------
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const ord = allOrders[u.id];
+    if (!ord || !ord.rulerOrder) continue;
+    const sp = u.sheet.rulerSpecial;
+    if (sp.id === 'aps138_paint_cone' || sp.id === 'alq99_jam_cone' || sp.kind === 'blink') continue;
+
+    u.specialCooldown = sp.cooldown + 1;
+    firedPrimary.add(u.id);
+
+    let hitHexes = [];
+    let rulerPayload = {
+      beat: 'BEAT 3A',
+      type: `ruler_${sp.kind}`,
+      unitId: u.id,
+      side: u.side,
+      specialId: sp.id,
+      label: sp.name,
+      origin: { col: u.col, row: u.row },
+      angleRad: ord.rulerOrder.angleRad,
+      distUnits: ord.rulerOrder.distUnits,
+      rangeUnits: sp.rangeUnits
+    };
+
+    if (sp.kind === 'line') {
+      hitHexes = intersectRulerLineHexes({
+        originCol: u.col,
+        originRow: u.row,
+        angleRad: ord.rulerOrder.angleRad,
+        rangeUnits: sp.rangeUnits,
+        halfWidthUnits: sp.halfWidthUnits || 0.34,
+        cols: next.map.cols,
+        rows: next.map.rows
+      });
+      rulerPayload.halfWidthUnits = sp.halfWidthUnits || 0.34;
+    } else if (sp.kind === 'cone') {
+      hitHexes = intersectRulerConeHexes({
+        originCol: u.col,
+        originRow: u.row,
+        angleRad: ord.rulerOrder.angleRad,
+        rangeUnits: sp.rangeUnits,
+        halfAngleDeg: sp.halfAngleDeg || 26,
+        cols: next.map.cols,
+        rows: next.map.rows
+      });
+      rulerPayload.halfAngleDeg = sp.halfAngleDeg || 26;
+    } else if (sp.kind === 'circle') {
+      const orig = hexToUnitPos(u.col, u.row);
+      const cx = orig.x + Math.cos(ord.rulerOrder.angleRad) * ord.rulerOrder.distUnits;
+      const cy = orig.y + Math.sin(ord.rulerOrder.angleRad) * ord.rulerOrder.distUnits;
+      hitHexes = intersectRulerCircleHexes({
+        centerX: cx,
+        centerY: cy,
+        radiusUnits: sp.radiusUnits || 1.35,
+        cols: next.map.cols,
+        rows: next.map.rows
+      });
+      rulerPayload.centerX = cx;
+      rulerPayload.centerY = cy;
+      rulerPayload.radiusUnits = sp.radiusUnits || 1.35;
+    }
+
+    rulerPayload.hexes = hitHexes;
+    rulerPayload.text = `${u.sheet.callsign} deploys FREE-RULER [${sp.name}] across ${hitHexes.length} hexes!`;
+    events.push(rulerPayload);
+
+    // Ignite Napalm / Burning Hexes if special leaves fire
+    if (sp.burnTurns && sp.burnTurns > 0) {
+      for (const h of hitHexes.slice(0, 7)) {
+        next.napalmHexes.push({
+          col: h.col,
+          row: h.row,
+          ownerSide: u.side,
+          turnsLeft: sp.burnTurns + 1,
+          damage: 16
+        });
+      }
+    }
+
+    // Resolve attack checks against every hostile unit caught in the highlighted hexes!
+    const hitMap = new Map(hitHexes.map((h) => [hexKey(h.col, h.row), h.distUnits]));
+    const victims = next.units.filter((t) => t.alive && t.side !== u.side && hitMap.has(hexKey(t.col, t.row)));
+    const maxVictims = sp.kind === 'cone' ? 2 : victims.length;
+
+    const syntheticWeapon = {
+      id: sp.id,
+      label: sp.name,
+      shortLabel: sp.name.split(' ')[0],
+      kind: sp.kind === 'cone' ? 'ir_missile' : 'special',
+      arc: '360',
+      shortR: sp.rangeUnits * 0.45,
+      medR: sp.rangeUnits * 0.78,
+      longR: sp.rangeUnits + 0.8,
+      damage: sp.damage || 24,
+      ammo: -1,
+      flaresBlock: sp.kind === 'cone',
+      flareTN: 8
+    };
+
+    for (const v of victims.slice(0, maxVictims)) {
+      const extraDeck = (sp.id === 'harpoon_salvo' && v.altitude === 0) ? 6 : 0;
+      const evt = executeSingleAttack({
+        attacker: u,
+        target: v,
+        weapon: syntheticWeapon,
+        order: ord,
+        targetOrder: allOrders[v.id],
+        state: next,
+        rng,
+        events,
+        beat: 'BEAT 3A',
+        isMidMoveAmbush: sp.id === 'thrust_vector_slash',
+        specialRulerDist: hitMap.get(hexKey(v.col, v.row)),
+        isSplash: sp.kind === 'circle',
+        bonusDamage: extraDeck
+      });
+      if (evt && evt.hit && sp.id === 'sonic_corridor' && v.alive) {
+        v.statuses.disoriented = Math.max(v.statuses.disoriented, 2);
+      }
+    }
+  }
+
+  // ---------------- BEAT 3B: STANDARD BVR & DOGFIGHT WEAPONS ----------------
+  // Sort so BVR radar missiles fire cleanly before close-in guns
+  const shooters = next.units.filter((u) => u.alive && !firedPrimary.has(u.id));
+  for (const u of shooters) {
+    const ord = allOrders[u.id];
+    if (!ord) continue;
+    const weapon = u.weapons.find((w) => w.id === ord.weaponId && (w.ammo === -1 || w.ammo > 0)) || u.weapons[0];
+    if (!weapon) continue;
+    const tgt = pickAutoTarget(u, next.units, ord.targetUnitId, weapon);
+    if (!tgt) continue;
+    executeSingleAttack({
+      attacker: u,
+      target: tgt,
+      weapon,
+      order: ord,
+      targetOrder: allOrders[tgt.id],
+      state: next,
+      rng,
+      events,
+      beat: weapon.kind === 'radar_missile' ? 'BEAT 3A' : 'BEAT 3B'
+    });
+  }
+
+  // ---------------- BEAT 4: UNIVERSAL TURN END (BURN, DECAY, VICTORY) ----------------
+  // Napalm / fire hex ticks
+  const napalmByKey = new Map();
+  for (const nh of next.napalmHexes) {
+    const k = hexKey(nh.col, nh.row);
+    if (!napalmByKey.has(k) || nh.turnsLeft > napalmByKey.get(k).turnsLeft) {
+      napalmByKey.set(k, nh);
+    }
+  }
+  const activeNapalm = Array.from(napalmByKey.values());
+  for (const u of next.units) {
+    if (!u.alive) continue;
+    const fire = activeNapalm.find((h) => h.col === u.col && h.row === u.row);
+    if (fire && u.altitude === 0) {
+      const dmg = fire.damage || 16;
+      u.hull = Math.max(0, u.hull - dmg);
+      if (u.hull <= 0) u.alive = false;
+      events.push({
+        beat: 'BEAT 4',
+        type: 'burn',
+        unitId: u.id,
+        damage: dmg,
+        targetHullAfter: u.hull,
+        splashed: !u.alive,
+        text: `${u.sheet.callsign} scorched in Napalm hex (${u.col},${u.row}) -${dmg} HULL${!u.alive ? ' • SPLASHED!' : ''}`
+      });
+    }
+  }
+  next.napalmHexes = activeNapalm
+    .map((h) => ({ ...h, turnsLeft: h.turnsLeft - 1 }))
+    .filter((h) => h.turnsLeft > 0);
+
+  // Decay cooldowns & temporary statuses; S-3B Sea Control Flare recovery on even turns
+  for (const u of next.units) {
+    if (u.abCooldown > 0) u.abCooldown -= 1;
+    if (u.specialCooldown > 0) u.specialCooldown -= 1;
+    if (u.statuses.painted > 0) u.statuses.painted -= 1;
+    if (u.statuses.jammed > 0) u.statuses.jammed -= 1;
+    if (u.statuses.disoriented > 0) u.statuses.disoriented -= 1;
+    if (u.crits.avionicsGlint > 0) u.crits.avionicsGlint -= 1;
+    if (u.crits.radarLoss > 0) u.crits.radarLoss -= 1;
+    if (u.alive && u.sheet.timeTrait.id === 'sea_control_hunter' && turnNum % 2 === 0 && u.flares < u.maxFlares) {
+      u.flares += 1;
+    }
+  }
+
+  // Victory / Match End Evaluation
+  const p1Alive = next.units.filter((u) => u.side === 'p1' && u.alive);
+  const p2Alive = next.units.filter((u) => u.side === 'p2' && u.alive);
+
+  if (p1Alive.length === 0 && p2Alive.length === 0) {
+    next.status = 'finished';
+    next.winnerSide = 'draw';
+    next.endReason = 'MUTUAL ELIMINATION';
+  } else if (p2Alive.length === 0) {
+    next.status = 'finished';
+    next.winnerSide = 'p1';
+    next.endReason = 'RED SQUADRON SPLASHED';
+  } else if (p1Alive.length === 0) {
+    next.status = 'finished';
+    next.winnerSide = 'p2';
+    next.endReason = 'BLUE SQUADRON SPLASHED';
+  } else if (next.turn >= next.maxTurns) {
+    next.status = 'finished';
+    const p1Pct = next.units.filter((u) => u.side === 'p1').reduce((s, u) => s + u.hull / u.maxHull, 0);
+    const p2Pct = next.units.filter((u) => u.side === 'p2').reduce((s, u) => s + u.hull / u.maxHull, 0);
+    next.winnerSide = p1Pct > p2Pct ? 'p1' : (p2Pct > p1Pct ? 'p2' : 'draw');
+    next.endReason = 'BINGO FUEL • DECISION ON HULL INTEGRITY';
+  } else {
+    next.turn += 1;
+  }
+
+  const replay = {
+    turn: turnNum,
+    seed: turnSeed,
+    initWinner,
+    events,
+    endStatus: next.status,
+    winnerSide: next.winnerSide
+  };
+  next.lastReplay = replay;
+
+  // Append concise log lines (cap to last 60 lines)
+  for (const ev of events) {
+    next.combatLog.push({ turn: turnNum, beat: ev.beat, text: ev.text });
+  }
+  if (next.combatLog.length > 60) {
+    next.combatLog = next.combatLog.slice(next.combatLog.length - 60);
+  }
+
+  return { nextState: next, replay };
+}

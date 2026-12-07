@@ -17,6 +17,12 @@ import { createPitMatchState, stepPitMatch } from '../src/pit/pitMatchSim.js';
 import { buildLeanPitSnapshot } from '../src/pit/pitNetSmooth.js';
 import { createPitStore } from './pitStore.mjs';
 import {
+  createPitBossMatch,
+  sanitizeTurnOrders,
+  resolvePitBossTurn,
+  PIT_BOSS_FORMATS
+} from '../src/pitboss/pitBossEngine.js';
+import {
   createWsFrameDecoder,
   encodeWsFrame,
   encodeWsPing,
@@ -25,6 +31,7 @@ import {
 } from './wsCodec.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const PIT_BOSS_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_CARD_JSON_BYTES = 16384;
 const CARD_STRING_LIMITS = {
   callsign: 24,
@@ -104,6 +111,145 @@ export function sanitizeIncomingCard(card) {
   return sanitized;
 }
 
+function generatePitBossMatchCode() {
+  const bytes = crypto.randomBytes(6);
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += PIT_BOSS_CODE_ALPHABET[bytes[i] & 31];
+  }
+  return code;
+}
+
+function decodePitBossMatchCode(rawSegment) {
+  let decoded = '';
+  try {
+    decoded = decodeURIComponent(String(rawSegment || '')).trim().toUpperCase();
+  } catch (_) {
+    return '';
+  }
+  return /^[A-Z0-9_-]{3,16}$/.test(decoded) ? decoded : '';
+}
+
+function safeJsonParse(raw, fallback = null) {
+  if (!raw) return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function sanitizePitBossSquadCards(rawCards, maxUnits) {
+  if (!Array.isArray(rawCards)) return null;
+  const clean = [];
+  for (const card of rawCards.slice(0, maxUnits)) {
+    const sanitized = sanitizeIncomingCard(card);
+    if (sanitized) clean.push(sanitized);
+  }
+  return clean.length > 0 ? clean : null;
+}
+
+function sanitizePitBossQueuedTurns(rawQueuedTurns) {
+  if (!Array.isArray(rawQueuedTurns)) return [];
+  const out = [];
+  for (const entry of rawQueuedTurns.slice(0, 2)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const rawUnits = entry.units && typeof entry.units === 'object' && !Array.isArray(entry.units)
+      ? entry.units
+      : entry;
+    const cleanUnits = {};
+    let count = 0;
+    for (const unitId of Object.keys(rawUnits)) {
+      if (unitId === '__proto__' || unitId === 'constructor' || unitId === 'prototype') continue;
+      if (count >= 4) break;
+      const u = rawUnits[unitId];
+      if (!u || typeof u !== 'object' || Array.isArray(u)) continue;
+      const cleanU = {};
+      if (Number.isInteger(u.destCol)) cleanU.destCol = u.destCol;
+      if (Number.isInteger(u.destRow)) cleanU.destRow = u.destRow;
+      if (u.destFacing !== undefined && Number.isFinite(Number(u.destFacing))) cleanU.destFacing = Number(u.destFacing);
+      if (u.useAfterburner !== undefined) cleanU.useAfterburner = Boolean(u.useAfterburner);
+      if (u.altitude === 0 || u.altitude === 1) cleanU.altitude = u.altitude;
+      if (typeof u.weaponId === 'string') cleanU.weaponId = u.weaponId.slice(0, 32);
+      if (typeof u.targetUnitId === 'string') cleanU.targetUnitId = u.targetUnitId.slice(0, 32);
+      if (u.autoFlare !== undefined) cleanU.autoFlare = Boolean(u.autoFlare);
+      if (u.useRulerSpecial !== undefined) cleanU.useRulerSpecial = Boolean(u.useRulerSpecial);
+      if (u.rulerAngleRad !== undefined && Number.isFinite(Number(u.rulerAngleRad))) cleanU.rulerAngleRad = Number(u.rulerAngleRad);
+      if (u.rulerDistUnits !== undefined && Number.isFinite(Number(u.rulerDistUnits))) cleanU.rulerDistUnits = Number(u.rulerDistUnits);
+      cleanUnits[unitId.slice(0, 32)] = cleanU;
+      count++;
+    }
+    if (count > 0) out.push({ units: cleanUnits });
+  }
+  return out;
+}
+
+function toRoundTrippableOrders(sanitized) {
+  if (!sanitized || typeof sanitized !== 'object') return null;
+  const units = {};
+  for (const [uid, u] of Object.entries(sanitized.units || {})) {
+    const out = { ...u };
+    if (u && u.rulerOrder) {
+      out.useRulerSpecial = true;
+      out.rulerAngleRad = u.rulerOrder.angleRad;
+      out.rulerDistUnits = u.rulerOrder.distUnits;
+    }
+    units[uid] = out;
+  }
+  return {
+    side: sanitized.side,
+    turn: sanitized.turn,
+    units
+  };
+}
+
+function sideTookCritOrDeath(side, prevState, nextState, replay) {
+  const sideUnitIds = new Set(
+    (prevState && Array.isArray(prevState.units) ? prevState.units : [])
+      .filter((u) => u.side === side)
+      .map((u) => u.id)
+  );
+  const evts = (replay && Array.isArray(replay.events)) ? replay.events : [];
+  for (const ev of evts) {
+    if (ev.type === 'attack' && sideUnitIds.has(ev.targetId)) {
+      if (ev.crit || ev.splashed) return true;
+    }
+    if (ev.type === 'burn' && sideUnitIds.has(ev.unitId)) {
+      if (ev.splashed) return true;
+    }
+  }
+  const prevAlive = (prevState && Array.isArray(prevState.units) ? prevState.units : [])
+    .filter((u) => u.side === side && u.alive).length;
+  const nextAlive = (nextState && Array.isArray(nextState.units) ? nextState.units : [])
+    .filter((u) => u.side === side && u.alive).length;
+  return nextAlive < prevAlive;
+}
+
+function formatPitBossMatchSummary(record, pilotId) {
+  const yourSide = record.p1PilotId === pilotId ? 'p1' : 'p2';
+  const p1Ord = safeJsonParse(record.p1OrdersJson, null);
+  const p2Ord = safeJsonParse(record.p2OrdersJson, null);
+  const p1Committed = Boolean(p1Ord && p1Ord.turn === record.turnNumber);
+  const p2Committed = Boolean(p2Ord && p2Ord.turn === record.turnNumber);
+  const hasCommittedOrders = record.status === 'active' && (yourSide === 'p1' ? p1Committed : p2Committed);
+  const opponentCommitted = record.status === 'active' && (yourSide === 'p1' ? p2Committed : p1Committed);
+  return {
+    matchCode: record.matchCode,
+    format: record.format,
+    mapTheme: record.mapTheme,
+    status: record.status,
+    turn: record.turnNumber,
+    p1Name: record.p1Name,
+    p2Name: record.p2Name,
+    yourSide,
+    needsYourOrders: record.status === 'active' && !hasCommittedOrders,
+    opponentCommitted,
+    winnerSide: record.winnerSide || null,
+    updatedAt: record.updatedAt
+  };
+}
+
 export function createPitRoomServer({
   port = 8787,
   host = '0.0.0.0',
@@ -117,8 +263,26 @@ export function createPitRoomServer({
   const store = createPitStore({ secret: serverSecret, ...storeOptions });
   const rooms = new Map();
   const activeClients = new Set();
+  const pitBossMatchLocks = new Map();
   const MAX_SERVER_LOGS = 150;
   const serverLogs = [];
+
+  async function withPitBossMatchLock(code, fn) {
+    const prev = pitBossMatchLocks.get(code) || Promise.resolve();
+    let release;
+    const next = new Promise((resolve) => { release = resolve; });
+    const chained = prev.then(() => next);
+    pitBossMatchLocks.set(code, chained);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (pitBossMatchLocks.get(code) === chained) {
+        pitBossMatchLocks.delete(code);
+      }
+    }
+  }
 
   function logServerEvent(level, event, detail = null) {
     const entry = {
@@ -406,6 +570,20 @@ export function createPitRoomServer({
     return '';
   }
 
+  async function requireAuthenticatedPilot(req, res) {
+    const token = getBearerToken(req);
+    if (!token) {
+      sendHttpJson(res, 401, { ok: false, error: 'Not signed in.' });
+      return null;
+    }
+    const session = await store.getAuthenticatedPilot(token);
+    if (!session) {
+      sendHttpJson(res, 401, { ok: false, error: 'Not signed in.' });
+      return null;
+    }
+    return session;
+  }
+
   const server = http.createServer(async (req, res) => {
     const method = (req.method || 'GET').toUpperCase();
     const urlPath = (req.url || '/').split('?')[0];
@@ -485,23 +663,15 @@ export function createPitRoomServer({
       }
 
       if (urlPath === '/api/auth/me' && method === 'GET') {
-        const token = getBearerToken(req);
-        const session = await store.getAuthenticatedPilot(token);
-        if (!session) {
-          sendHttpJson(res, 401, { ok: false, error: 'Not signed in.' });
-          return;
-        }
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
         sendHttpJson(res, 200, { ok: true, ...session });
         return;
       }
 
       if (urlPath === '/api/vault' && method === 'GET') {
-        const token = getBearerToken(req);
-        const session = await store.getAuthenticatedPilot(token);
-        if (!session) {
-          sendHttpJson(res, 401, { ok: false, error: 'Not signed in.' });
-          return;
-        }
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
         sendHttpJson(res, 200, { ok: true, vault: session.vault, version: session.version });
         return;
       }
@@ -524,15 +694,376 @@ export function createPitRoomServer({
         return;
       }
 
+      // ---------------- PIT BOSS ASYNC MULTIPLAYER HTTP API ----------------
+      if (urlPath === '/api/pitboss/matches' && method === 'GET') {
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
+        const records = await store.listPitBossMatchesForPilot(session.pilot.id, 20);
+        const matches = records.map((rec) => formatPitBossMatchSummary(rec, session.pilot.id));
+        sendHttpJson(res, 200, { ok: true, matches });
+        return;
+      }
+
+      if (urlPath === '/api/pitboss/matches' && method === 'POST') {
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
+        const body = await readJsonBody(req);
+        const rawFormat = body && body.format !== undefined ? String(body.format).trim().toLowerCase() : '2v2';
+        const fmt = PIT_BOSS_FORMATS[rawFormat];
+        if (!fmt) {
+          sendHttpJson(res, 400, { ok: false, error: 'Invalid match format. Choose 1v1, 2v2, or 4v4.' });
+          return;
+        }
+        const mapTheme = String((body && body.mapTheme) || 'pacific').trim().toLowerCase() === 'hormuz'
+          ? 'hormuz'
+          : 'pacific';
+        const p1Cards = sanitizePitBossSquadCards(body && body.cards, fmt.unitsPerSide);
+        const p1Name = String(session.pilot.displayName || session.pilot.callsign || 'BLUE SQUADRON').slice(0, 28);
+        const seed = crypto.randomBytes(4).readUInt32BE(0) || 19860516;
+
+        const initialMatch = createPitBossMatch({
+          format: fmt.id,
+          p1Cards,
+          p2Cards: null,
+          p1Name,
+          p2Name: 'AWAITING CHALLENGER',
+          mapTheme,
+          seed
+        });
+        initialMatch.status = 'waiting';
+
+        let created = null;
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const candidate = generatePitBossMatchCode();
+          const existing = await store.getPitBossMatchRecord(candidate);
+          if (existing) continue;
+          try {
+            created = await store.createPitBossMatchRecord({
+              matchCode: candidate,
+              format: fmt.id,
+              mapTheme,
+              p1PilotId: session.pilot.id,
+              p1Name,
+              stateJson: JSON.stringify(initialMatch),
+              p1QueueJson: null,
+              p1CardsJson: p1Cards ? JSON.stringify(p1Cards) : null
+            });
+            break;
+          } catch (_) {
+            // Retry on rare code collision
+          }
+        }
+        if (!created) {
+          sendHttpJson(res, 500, { ok: false, error: 'Failed to allocate unique match code.' });
+          return;
+        }
+        logServerEvent('info', 'pitboss_match_create', {
+          matchCode: created.matchCode,
+          format: fmt.id,
+          mapTheme,
+          p1: p1Name
+        });
+        sendHttpJson(res, 201, {
+          ok: true,
+          matchCode: created.matchCode,
+          yourSide: 'p1',
+          match: initialMatch
+        });
+        return;
+      }
+
+      const pitBossJoinMatch = urlPath.match(/^\/api\/pitboss\/matches\/([^/]+)\/join$/);
+      if (pitBossJoinMatch && method === 'POST') {
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
+        const code = decodePitBossMatchCode(pitBossJoinMatch[1]);
+        if (!code) {
+          sendHttpJson(res, 404, { ok: false, error: 'Match not found.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        await withPitBossMatchLock(code, async () => {
+          const record = await store.getPitBossMatchRecord(code);
+          if (!record) {
+            sendHttpJson(res, 404, { ok: false, error: 'Match not found.' });
+            return;
+          }
+          if (record.p1PilotId === session.pilot.id) {
+            sendHttpJson(res, 400, { ok: false, error: 'You cannot join your own match.' });
+            return;
+          }
+          if (record.status !== 'waiting' || record.p2PilotId) {
+            sendHttpJson(res, 409, { ok: false, error: 'Match is already full or active.' });
+            return;
+          }
+
+          const fmt = PIT_BOSS_FORMATS[record.format] || PIT_BOSS_FORMATS['2v2'];
+          const p1Cards = safeJsonParse(record.p1CardsJson, null);
+          const p2Cards = sanitizePitBossSquadCards(body && body.cards, fmt.unitsPerSide);
+          const prevState = safeJsonParse(record.stateJson, null);
+          const p2Name = String(session.pilot.displayName || session.pilot.callsign || 'RED AGGRESSORS').slice(0, 28);
+
+          const rebuiltMatch = createPitBossMatch({
+            format: fmt.id,
+            p1Cards,
+            p2Cards,
+            p1Name: record.p1Name,
+            p2Name,
+            mapTheme: record.mapTheme,
+            seed: (prevState && prevState.seed) || (crypto.randomBytes(4).readUInt32BE(0) || 19860516)
+          });
+
+          const joined = await store.joinPitBossMatchRecord(record.matchCode, {
+            p2PilotId: session.pilot.id,
+            p2Name,
+            stateJson: JSON.stringify(rebuiltMatch)
+          });
+          if (!joined) {
+            sendHttpJson(res, 409, { ok: false, error: 'Match was already joined by another pilot.' });
+            return;
+          }
+          logServerEvent('info', 'pitboss_match_join', {
+            matchCode: joined.matchCode,
+            format: fmt.id,
+            p2: p2Name
+          });
+          sendHttpJson(res, 200, {
+            ok: true,
+            matchCode: joined.matchCode,
+            yourSide: 'p2',
+            match: rebuiltMatch
+          });
+        });
+        return;
+      }
+
+      const pitBossOrdersMatch = urlPath.match(/^\/api\/pitboss\/matches\/([^/]+)\/orders$/);
+      if (pitBossOrdersMatch && method === 'POST') {
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
+        const code = decodePitBossMatchCode(pitBossOrdersMatch[1]);
+        if (!code) {
+          sendHttpJson(res, 404, { ok: false, error: 'Match not found.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        await withPitBossMatchLock(code, async () => {
+          const record = await store.getPitBossMatchRecord(code);
+          if (!record) {
+            sendHttpJson(res, 404, { ok: false, error: 'Match not found.' });
+            return;
+          }
+          const yourSide = record.p1PilotId === session.pilot.id
+            ? 'p1'
+            : (record.p2PilotId === session.pilot.id ? 'p2' : null);
+          if (!yourSide) {
+            sendHttpJson(res, 403, { ok: false, error: 'You are not a participant in this match.' });
+            return;
+          }
+          if (record.status !== 'active') {
+            const msg = record.status === 'waiting'
+              ? 'Waiting for a challenger to join before submitting orders.'
+              : 'Match has already finished.';
+            sendHttpJson(res, 409, { ok: false, error: msg });
+            return;
+          }
+
+          const state = safeJsonParse(record.stateJson, null);
+          if (!state || state.status !== 'active') {
+            sendHttpJson(res, 409, { ok: false, error: 'Match is not active.' });
+            return;
+          }
+
+          const rawOrdersInput = (body && body.orders && typeof body.orders === 'object' && !Array.isArray(body.orders))
+            ? { ...body.orders }
+            : (body && typeof body === 'object' && !Array.isArray(body) ? { ...body } : {});
+          if (!Array.isArray(rawOrdersInput.queuedTurns) && Array.isArray(body && body.queuedTurns)) {
+            rawOrdersInput.queuedTurns = body.queuedTurns;
+          }
+
+          const sanitized = sanitizeTurnOrders(state, yourSide, rawOrdersInput);
+          const cleanQueue = sanitizePitBossQueuedTurns(sanitized.queuedTurns);
+          const currentTurnOrder = toRoundTrippableOrders(sanitized);
+
+          let p1Orders = safeJsonParse(record.p1OrdersJson, null);
+          let p2Orders = safeJsonParse(record.p2OrdersJson, null);
+          if (p1Orders && p1Orders.turn !== state.turn) p1Orders = null;
+          if (p2Orders && p2Orders.turn !== state.turn) p2Orders = null;
+
+          let p1Queue = safeJsonParse(record.p1QueueJson, []);
+          let p2Queue = safeJsonParse(record.p2QueueJson, []);
+          if (!Array.isArray(p1Queue)) p1Queue = [];
+          if (!Array.isArray(p2Queue)) p2Queue = [];
+
+          if (yourSide === 'p1') {
+            p1Orders = currentTurnOrder;
+            p1Queue = cleanQueue;
+          } else {
+            p2Orders = currentTurnOrder;
+            p2Queue = cleanQueue;
+          }
+
+          if (p1Orders && p2Orders) {
+            const { nextState, replay } = resolvePitBossTurn(
+              state,
+              toRoundTrippableOrders(p1Orders),
+              toRoundTrippableOrders(p2Orders)
+            );
+            let nextP1Orders = null;
+            let nextP2Orders = null;
+            let nextP1Queue = nextState.status === 'active' ? p1Queue.slice(0, 2) : [];
+            let nextP2Queue = nextState.status === 'active' ? p2Queue.slice(0, 2) : [];
+
+            if (nextState.status === 'active') {
+              const p1HitHard = sideTookCritOrDeath('p1', state, nextState, replay);
+              const p2HitHard = sideTookCritOrDeath('p2', state, nextState, replay);
+              if (p1HitHard) nextP1Queue = [];
+              if (p2HitHard) nextP2Queue = [];
+
+              const p1CanStage = nextP1Queue.length > 0;
+              const p2CanStage = nextP2Queue.length > 0;
+
+              // Resolve strictly 1 turn per POST request. If both sides have queued
+              // turns, auto-stage only the waiting opponent so the active caller can
+              // watch this turn's replay and confirm or override their queued turn.
+              const stageP1 = p1CanStage && (!p2CanStage || yourSide !== 'p1');
+              const stageP2 = p2CanStage && (!p1CanStage || yourSide !== 'p2');
+
+              if (stageP1) {
+                const rawQueued = nextP1Queue.shift();
+                const staged = sanitizeTurnOrders(nextState, 'p1', rawQueued);
+                nextP1Orders = toRoundTrippableOrders(staged);
+              }
+              if (stageP2) {
+                const rawQueued = nextP2Queue.shift();
+                const staged = sanitizeTurnOrders(nextState, 'p2', rawQueued);
+                nextP2Orders = toRoundTrippableOrders(staged);
+              }
+            }
+
+            await store.savePitBossMatchOrdersAndState(record.matchCode, {
+              status: nextState.status,
+              turnNumber: nextState.turn,
+              stateJson: JSON.stringify(nextState),
+              p1OrdersJson: nextP1Orders ? JSON.stringify(nextP1Orders) : null,
+              p2OrdersJson: nextP2Orders ? JSON.stringify(nextP2Orders) : null,
+              p1QueueJson: nextP1Queue.length > 0 ? JSON.stringify(nextP1Queue) : null,
+              p2QueueJson: nextP2Queue.length > 0 ? JSON.stringify(nextP2Queue) : null,
+              lastReplayJson: JSON.stringify(replay),
+              winnerSide: nextState.winnerSide || null
+            });
+
+            logServerEvent('info', 'pitboss_turn_resolved', {
+              matchCode: record.matchCode,
+              resolvedTurn: replay.turn,
+              nextTurn: nextState.turn,
+              status: nextState.status,
+              winnerSide: nextState.winnerSide || null
+            });
+
+            sendHttpJson(res, 200, {
+              ok: true,
+              resolved: true,
+              matchCode: record.matchCode,
+              match: nextState,
+              yourSide,
+              hasCommittedOrders: nextState.status === 'active' && Boolean(yourSide === 'p1' ? nextP1Orders : nextP2Orders),
+              opponentCommitted: nextState.status === 'active' && Boolean(yourSide === 'p1' ? nextP2Orders : nextP1Orders),
+              lastReplay: replay,
+              yourQueuedTurns: yourSide === 'p1' ? nextP1Queue : nextP2Queue
+            });
+            return;
+          }
+
+          await store.savePitBossMatchOrdersAndState(record.matchCode, {
+            p1OrdersJson: p1Orders ? JSON.stringify(p1Orders) : null,
+            p2OrdersJson: p2Orders ? JSON.stringify(p2Orders) : null,
+            p1QueueJson: p1Queue.length > 0 ? JSON.stringify(p1Queue) : null,
+            p2QueueJson: p2Queue.length > 0 ? JSON.stringify(p2Queue) : null
+          });
+
+          const existingReplay = safeJsonParse(record.lastReplayJson, null) || state.lastReplay || null;
+          sendHttpJson(res, 200, {
+            ok: true,
+            resolved: false,
+            matchCode: record.matchCode,
+            match: state,
+            yourSide,
+            hasCommittedOrders: true,
+            opponentCommitted: false,
+            lastReplay: existingReplay,
+            yourQueuedTurns: yourSide === 'p1' ? p1Queue : p2Queue
+          });
+        });
+        return;
+      }
+
+      const pitBossSingleMatch = urlPath.match(/^\/api\/pitboss\/matches\/([^/]+)$/);
+      if (pitBossSingleMatch && method === 'GET') {
+        const session = await requireAuthenticatedPilot(req, res);
+        if (!session) return;
+        const code = decodePitBossMatchCode(pitBossSingleMatch[1]);
+        if (!code) {
+          sendHttpJson(res, 404, { ok: false, error: 'Match not found.' });
+          return;
+        }
+        const record = await store.getPitBossMatchRecord(code);
+        if (!record) {
+          sendHttpJson(res, 404, { ok: false, error: 'Match not found.' });
+          return;
+        }
+        const yourSide = record.p1PilotId === session.pilot.id
+          ? 'p1'
+          : (record.p2PilotId === session.pilot.id ? 'p2' : null);
+        if (!yourSide) {
+          sendHttpJson(res, 403, { ok: false, error: 'You are not a participant in this match.' });
+          return;
+        }
+
+        const state = safeJsonParse(record.stateJson, null);
+        const lastReplay = safeJsonParse(record.lastReplayJson, null) || (state && state.lastReplay) || null;
+        const p1Orders = safeJsonParse(record.p1OrdersJson, null);
+        const p2Orders = safeJsonParse(record.p2OrdersJson, null);
+        const currentTurn = state ? state.turn : record.turnNumber;
+        const p1Committed = Boolean(p1Orders && p1Orders.turn === currentTurn);
+        const p2Committed = Boolean(p2Orders && p2Orders.turn === currentTurn);
+        const hasCommittedOrders = record.status === 'active' && (yourSide === 'p1' ? p1Committed : p2Committed);
+        const opponentCommitted = record.status === 'active' && (yourSide === 'p1' ? p2Committed : p1Committed);
+        const yourQueue = safeJsonParse(yourSide === 'p1' ? record.p1QueueJson : record.p2QueueJson, []);
+
+        // STRICT FOG-OF-WAR: Never include opponent pending orders or opponent queued turns!
+        sendHttpJson(res, 200, {
+          ok: true,
+          matchCode: record.matchCode,
+          match: state,
+          yourSide,
+          hasCommittedOrders,
+          opponentCommitted,
+          lastReplay,
+          yourQueuedTurns: Array.isArray(yourQueue) ? yourQueue : []
+        });
+        return;
+      }
+
+      if (urlPath.startsWith('/api/pitboss/')) {
+        sendHttpJson(res, 404, { ok: false, error: 'Pit Boss endpoint not found.' });
+        return;
+      }
+
       res.writeHead(200, { 'Content-Type': 'text/plain', ...corsHeaders });
       res.end('Coronado Cowboys: The Pit Authoritative WebSocket & Pilot Vault Server');
     } catch (err) {
-      logServerEvent('error', 'http_500', {
-        method,
-        urlPath,
-        err: err && err.message ? err.message : 'Internal server error'
-      });
-      sendHttpJson(res, 500, { ok: false, error: err && err.message ? err.message : 'Internal server error' });
+      const msg = err && err.message ? err.message : 'Internal server error';
+      if (msg === 'Invalid JSON payload') {
+        sendHttpJson(res, 400, { ok: false, error: msg });
+        return;
+      }
+      if (msg === 'Payload too large') {
+        sendHttpJson(res, 413, { ok: false, error: msg });
+        return;
+      }
+      logServerEvent('error', 'http_500', { method, urlPath, err: msg });
+      sendHttpJson(res, 500, { ok: false, error: msg });
     }
   });
 
@@ -677,6 +1208,7 @@ export function createPitRoomServer({
 
   return {
     server,
+    store,
     rooms,
     activeClients,
     getDiagnostics: () => serverLogs.slice(),
@@ -704,6 +1236,7 @@ export function createPitRoomServer({
       }
       activeClients.clear();
       rooms.clear();
+      pitBossMatchLocks.clear();
       if (typeof server.closeAllConnections === 'function') {
         try { server.closeAllConnections(); } catch (_) {}
       }
@@ -717,6 +1250,8 @@ export function createPitRoomServer({
     }
   };
 }
+
+export const createPitServer = createPitRoomServer;
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {

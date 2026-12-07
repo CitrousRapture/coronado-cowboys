@@ -1,0 +1,531 @@
+// ============================================================
+// PIT BOSS: HEX GRID, 6-FACING FLIGHT ENVELOPES & FREE-RULER OVERLAY GEOMETRY
+// ============================================================
+// Pure JS (zero DOM dependencies) shared by Browser CIC Renderer & Node Server.
+// Pointy-top hex grid using odd-r offset coordinates (col, row) mapped cleanly
+// to axial (q, r) coordinates, with continuous Euclidean free-ruler overlays
+// (lines, cones, splash circles, and blink vectors) intersecting hex cells live.
+
+export const PIT_BOSS_GRID = Object.freeze({
+  cols: 15,
+  rows: 11,
+  nmPerHex: 2.0
+});
+
+// Pointy-top hex 6-direction facing table (flat edges at 0, 60, 120, 180, 240, 300 deg)
+// Direction 0 = East (+X), increasing clockwise on screen (+Y down)
+export const HEX_FACING_DIRS = Object.freeze([
+  Object.freeze({ dir: 0, label: 'E',  dq:  1, dr:  0, rad: 0 }),
+  Object.freeze({ dir: 1, label: 'SE', dq:  0, dr:  1, rad: Math.PI / 3 }),
+  Object.freeze({ dir: 2, label: 'SW', dq: -1, dr:  1, rad: (2 * Math.PI) / 3 }),
+  Object.freeze({ dir: 3, label: 'W',  dq: -1, dr:  0, rad: Math.PI }),
+  Object.freeze({ dir: 4, label: 'NW', dq:  0, dr: -1, rad: -(2 * Math.PI) / 3 }),
+  Object.freeze({ dir: 5, label: 'NE', dq:  1, dr: -1, rad: -Math.PI / 3 })
+]);
+
+export const SQRT3 = Math.sqrt(3);
+
+export function normFacing(dir) {
+  const n = Math.round(Number(dir) || 0);
+  return ((n % 6) + 6) % 6;
+}
+
+export function normAngleRad(a) {
+  let r = Number(a) || 0;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
+export function angleDiffRad(target, current) {
+  return normAngleRad(target - current);
+}
+
+export function facingToRad(dir) {
+  return HEX_FACING_DIRS[normFacing(dir)].rad;
+}
+
+export function radToNearestFacing(rad) {
+  let best = 0;
+  let bestAbs = Infinity;
+  for (let i = 0; i < 6; i++) {
+    const d = Math.abs(angleDiffRad(rad, HEX_FACING_DIRS[i].rad));
+    if (d < bestAbs) {
+      bestAbs = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+export function facingStepDelta(fromDir, toDir) {
+  const a = normFacing(fromDir);
+  const b = normFacing(toDir);
+  let d = b - a;
+  if (d > 3) d -= 6;
+  if (d < -3) d += 6;
+  return d;
+}
+
+export function offsetToAxial(col, row) {
+  const q = col - ((row - (row & 1)) >> 1);
+  return { q, r: row };
+}
+
+export function axialToOffset(q, r) {
+  const col = q + ((r - (r & 1)) >> 1);
+  return { col, row: r };
+}
+
+export function hexKey(col, row) {
+  return `${col},${row}`;
+}
+
+export function isHexInBounds(col, row, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
+  return Number.isInteger(col) && Number.isInteger(row) && col >= 0 && col < cols && row >= 0 && row < rows;
+}
+
+export function hexDistance(a, b) {
+  if (!a || !b) return 999;
+  const ax = offsetToAxial(a.col, a.row);
+  const bx = offsetToAxial(b.col, b.row);
+  const dq = ax.q - bx.q;
+  const dr = ax.r - bx.r;
+  const ds = -dq - dr;
+  return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(ds));
+}
+
+export function stepHexInDir(col, row, dir) {
+  const ax = offsetToAxial(col, row);
+  const d = HEX_FACING_DIRS[normFacing(dir)];
+  return axialToOffset(ax.q + d.dq, ax.r + d.dr);
+}
+
+/**
+ * Converts offset (col, row) to normalized board space where adjacent hex centers
+ * are exactly 1.0 hex-unit apart (hex circumradius = 1 / sqrt(3) ~= 0.57735).
+ */
+export function hexToUnitPos(col, row) {
+  const x = col + (row & 1 ? 0.5 : 0);
+  const y = row * (SQRT3 * 0.5);
+  return { x, y };
+}
+
+/**
+ * Converts normalized board space (1.0 = adjacent hex spacing) to pixel coordinates.
+ */
+export function hexToPixel(col, row, hexSize, originX = 0, originY = 0) {
+  const u = hexToUnitPos(col, row);
+  const spacing = SQRT3 * hexSize;
+  return {
+    x: originX + u.x * spacing,
+    y: originY + u.y * spacing
+  };
+}
+
+/**
+ * Converts pixel coordinates back to nearest offset hex (col, row) using cube rounding.
+ */
+export function pixelToHex(px, py, hexSize, originX = 0, originY = 0) {
+  const x = px - originX;
+  const y = py - originY;
+  const qf = ((SQRT3 / 3) * x - (1 / 3) * y) / hexSize;
+  const rf = ((2 / 3) * y) / hexSize;
+  const sf = -qf - rf;
+
+  let rq = Math.round(qf);
+  let rr = Math.round(rf);
+  let rs = Math.round(sf);
+
+  const qDiff = Math.abs(rq - qf);
+  const rDiff = Math.abs(rr - rf);
+  const sDiff = Math.abs(rs - sf);
+
+  if (qDiff > rDiff && qDiff > sDiff) rq = -rr - rs;
+  else if (rDiff > sDiff) rr = -rq - rs;
+
+  return axialToOffset(rq, rr);
+}
+
+/**
+ * True continuous Euclidean distance in hex-units (1.0 = adjacent hex center spacing).
+ */
+export function unitDistanceBetweenHexes(a, b) {
+  const pa = hexToUnitPos(a.col, a.row);
+  const pb = hexToUnitPos(b.col, b.row);
+  return Math.hypot(pb.x - pa.x, pb.y - pa.y);
+}
+
+export function bearingBetweenHexes(a, b) {
+  const pa = hexToUnitPos(a.col, a.row);
+  const pb = hexToUnitPos(b.col, b.row);
+  return Math.atan2(pb.y - pa.y, pb.x - pa.x);
+}
+
+/**
+ * Computes all valid hex flight destinations and shortest legal curved paths
+ * respecting minimum forward stall speed, max hex budget, and 60-degree turn clicks.
+ * Jets may turn at most 1 click per step (realistic aero turn arcs), plus agile
+ * jets with leftover clicks may adjust final facing +/-1 click on arrival.
+ */
+export function computeFlightEnvelope({
+  col,
+  row,
+  facing,
+  minMove = 1,
+  maxMove = 4,
+  turnClicks = 2,
+  cols = PIT_BOSS_GRID.cols,
+  rows = PIT_BOSS_GRID.rows
+}) {
+  const startFacing = normFacing(facing);
+  const loMove = Math.max(1, Math.round(minMove));
+  const hiMove = Math.max(loMove, Math.round(maxMove));
+  const maxTurns = Math.max(1, Math.min(4, Math.round(turnClicks)));
+
+  // Edge safety: if jet faces straight out of the board on step 1, allow a free emergency bank
+  const firstAhead = stepHexInDir(col, row, startFacing);
+  const edgeEmergencyBonus = !isHexInBounds(firstAhead.col, firstAhead.row, cols, rows) ? 1 : 0;
+  const effTurns = maxTurns + edgeEmergencyBonus;
+
+  const destinations = new Map(); // key: `${col},${row},${facing}` -> state
+  const byHex = new Map();        // key: `${col},${row}` -> array of facing states
+
+  // BFS queue of partial flight states
+  const visited = new Map();
+  const queue = [{
+    col,
+    row,
+    facing: startFacing,
+    steps: 0,
+    turnsUsed: 0,
+    path: [{ col, row, facing: startFacing }]
+  }];
+
+  let qHead = 0;
+  while (qHead < queue.length) {
+    const cur = queue[qHead++];
+
+    // Record valid stopping state once minimum forward speed is met
+    if (cur.steps >= loMove && cur.steps <= hiMove) {
+      const recordState = (finalFacing, turnsTotal) => {
+        const dKey = `${cur.col},${cur.row},${finalFacing}`;
+        const prev = destinations.get(dKey);
+        if (!prev || turnsTotal < prev.turnsUsed || (turnsTotal === prev.turnsUsed && cur.steps < prev.steps)) {
+          const finalPath = cur.path.slice();
+          finalPath[finalPath.length - 1] = { col: cur.col, row: cur.row, facing: finalFacing };
+          const entry = {
+            col: cur.col,
+            row: cur.row,
+            facing: finalFacing,
+            steps: cur.steps,
+            turnsUsed: turnsTotal,
+            path: finalPath
+          };
+          destinations.set(dKey, entry);
+        }
+      };
+
+      recordState(cur.facing, cur.turnsUsed);
+      // Optional final attitude trim (+/-1 click) if turn clicks remain
+      if (cur.turnsUsed < effTurns) {
+        recordState(normFacing(cur.facing + 1), cur.turnsUsed + 1);
+        recordState(normFacing(cur.facing - 1), cur.turnsUsed + 1);
+      }
+    }
+
+    if (cur.steps >= hiMove) continue;
+
+    // Candidate steering choices for next hex step: straight (0), bank right (+1), bank left (-1)
+    const deltas = cur.turnsUsed < effTurns ? [0, 1, -1] : [0];
+    for (const dTurn of deltas) {
+      const nextFacing = normFacing(cur.facing + dTurn);
+      const nextPos = stepHexInDir(cur.col, cur.row, nextFacing);
+      if (!isHexInBounds(nextPos.col, nextPos.row, cols, rows)) continue;
+
+      const nextSteps = cur.steps + 1;
+      const nextTurns = cur.turnsUsed + (dTurn === 0 ? 0 : 1);
+      const vKey = `${nextPos.col},${nextPos.row},${nextFacing},${nextSteps}`;
+      const bestTurns = visited.get(vKey);
+      if (bestTurns !== undefined && bestTurns <= nextTurns) continue;
+      visited.set(vKey, nextTurns);
+
+      queue.push({
+        col: nextPos.col,
+        row: nextPos.row,
+        facing: nextFacing,
+        steps: nextSteps,
+        turnsUsed: nextTurns,
+        path: cur.path.concat([{ col: nextPos.col, row: nextPos.row, facing: nextFacing }])
+      });
+    }
+  }
+
+  // Fallback if boxed into an extreme corner with tight minMove: allow a 1-hex emergency turn-out
+  if (destinations.size === 0) {
+    for (let d = 0; d < 6; d++) {
+      const f = normFacing(startFacing + d);
+      const p = stepHexInDir(col, row, f);
+      if (isHexInBounds(p.col, p.row, cols, rows)) {
+        const entry = {
+          col: p.col,
+          row: p.row,
+          facing: f,
+          steps: 1,
+          turnsUsed: Math.abs(facingStepDelta(startFacing, f)),
+          path: [{ col, row, facing: startFacing }, { col: p.col, row: p.row, facing: f }]
+        };
+        destinations.set(`${p.col},${p.row},${f}`, entry);
+      }
+    }
+  }
+
+  for (const entry of destinations.values()) {
+    const hKey = hexKey(entry.col, entry.row);
+    if (!byHex.has(hKey)) byHex.set(hKey, []);
+    byHex.get(hKey).push(entry);
+  }
+
+  return { destinations, byHex };
+}
+
+/**
+ * Checks firing arc alignment between shooter and target hex.
+ * arcType: 'nose' (+/-38 deg), 'forward_cone' (+/-68 deg), 'port_broadside' (-90 +/- 50 deg), '360'
+ */
+export function isTargetInFiringArc(shooter, target, arcType = 'nose') {
+  if (!shooter || !target) return false;
+  if (shooter.col === target.col && shooter.row === target.row) return true;
+  if (arcType === '360') return true;
+  const bear = bearingBetweenHexes(shooter, target);
+  const fRad = facingToRad(shooter.facing);
+  if (arcType === 'port_broadside') {
+    const portRad = normAngleRad(fRad - Math.PI * 0.5);
+    return Math.abs(angleDiffRad(bear, portRad)) <= (50 * Math.PI) / 180;
+  }
+  const maxHalf = arcType === 'forward_cone' ? (68 * Math.PI) / 180 : (38 * Math.PI) / 180;
+  return Math.abs(angleDiffRad(bear, fRad)) <= maxHalf;
+}
+
+// ============================================================
+// CONTINUOUS FREE-RULER OVERLAY INTERSECTIONS (UNIT HEX SPACE)
+// ============================================================
+
+const HEX_HIT_RADIUS_UNITS = 0.48;
+
+function pointToSegmentDist(px, py, ax, ay, bx, by) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-8) return { dist: Math.hypot(px - ax, py - ay), t: 0 };
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  const cx = ax + vx * t;
+  const cy = ay + vy * t;
+  return { dist: Math.hypot(px - cx, py - cy), t };
+}
+
+/**
+ * Intersects a continuous free-angle brass line ruler with the hex grid.
+ * Returns every hex touched by the line segment sorted near-to-far (excluding origin hex).
+ */
+export function intersectRulerLineHexes({
+  originCol,
+  originRow,
+  angleRad,
+  rangeUnits = 4.5,
+  halfWidthUnits = 0.30,
+  includeOrigin = false,
+  cols = PIT_BOSS_GRID.cols,
+  rows = PIT_BOSS_GRID.rows
+}) {
+  const orig = hexToUnitPos(originCol, originRow);
+  const len = Math.max(0.5, Number(rangeUnits) || 4.5);
+  const endX = orig.x + Math.cos(angleRad) * len;
+  const endY = orig.y + Math.sin(angleRad) * len;
+  const threshold = HEX_HIT_RADIUS_UNITS + Math.max(0.05, Number(halfWidthUnits) || 0.25);
+  const hits = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!includeOrigin && c === originCol && r === originRow) continue;
+      const p = hexToUnitPos(c, r);
+      const { dist, t } = pointToSegmentDist(p.x, p.y, orig.x, orig.y, endX, endY);
+      if (dist <= threshold) {
+        hits.push({
+          col: c,
+          row: r,
+          distUnits: Number(Math.hypot(p.x - orig.x, p.y - orig.y).toFixed(2)),
+          alongUnits: Number((t * len).toFixed(2)),
+          perpUnits: Number(dist.toFixed(2))
+        });
+      }
+    }
+  }
+  hits.sort((a, b) => a.distUnits - b.distUnits);
+  return hits;
+}
+
+/**
+ * Intersects a continuous free-angle directional wedge/cone (AWACS radar, ECM jammer, broadside)
+ * overlaid across the hex board.
+ */
+export function intersectRulerConeHexes({
+  originCol,
+  originRow,
+  angleRad,
+  rangeUnits = 7.0,
+  halfAngleDeg = 26,
+  includeOrigin = false,
+  cols = PIT_BOSS_GRID.cols,
+  rows = PIT_BOSS_GRID.rows
+}) {
+  const orig = hexToUnitPos(originCol, originRow);
+  const maxR = Math.max(1.0, Number(rangeUnits) || 7.0);
+  const halfRad = (Math.max(5, Number(halfAngleDeg) || 26) * Math.PI) / 180;
+  const hits = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!includeOrigin && c === originCol && r === originRow) continue;
+      const p = hexToUnitPos(c, r);
+      const dx = p.x - orig.x;
+      const dy = p.y - orig.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR + HEX_HIT_RADIUS_UNITS * 0.65) continue;
+      const bear = Math.atan2(dy, dx);
+      // Slight angular margin proportional to hex footprint at distance
+      const hexAngPad = dist > 0.2 ? Math.min(0.24, Math.asin(Math.min(0.95, (HEX_HIT_RADIUS_UNITS * 0.55) / dist))) : Math.PI;
+      if (Math.abs(angleDiffRad(bear, angleRad)) <= halfRad + hexAngPad) {
+        hits.push({
+          col: c,
+          row: r,
+          distUnits: Number(dist.toFixed(2))
+        });
+      }
+    }
+  }
+  hits.sort((a, b) => a.distUnits - b.distUnits);
+  return hits;
+}
+
+/**
+ * Intersects a free-centered splash circle (AC-130 105mm, A-6 Cluster Bombs)
+ * placed at any continuous unit coordinate (targetX, targetY) within ruler range.
+ */
+export function intersectRulerCircleHexes({
+  centerX,
+  centerY,
+  radiusUnits = 1.35,
+  cols = PIT_BOSS_GRID.cols,
+  rows = PIT_BOSS_GRID.rows
+}) {
+  const rad = Math.max(0.4, Number(radiusUnits) || 1.35);
+  const threshold = rad + HEX_HIT_RADIUS_UNITS * 0.72;
+  const hits = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = hexToUnitPos(c, r);
+      const dist = Math.hypot(p.x - centerX, p.y - centerY);
+      if (dist <= threshold) {
+        hits.push({
+          col: c,
+          row: r,
+          distUnits: Number(dist.toFixed(2))
+        });
+      }
+    }
+  }
+  hits.sort((a, b) => a.distUnits - b.distUnits);
+  return hits;
+}
+
+/**
+ * Resolves the destination hex for a free-ruler blink vector (S-4 Chrono Phase).
+ */
+export function resolveRulerBlinkHex({
+  originCol,
+  originRow,
+  angleRad,
+  distUnits = 4.0,
+  cols = PIT_BOSS_GRID.cols,
+  rows = PIT_BOSS_GRID.rows
+}) {
+  const orig = hexToUnitPos(originCol, originRow);
+  const tx = orig.x + Math.cos(angleRad) * distUnits;
+  const ty = orig.y + Math.sin(angleRad) * distUnits;
+  let best = { col: originCol, row: originRow, dist: Infinity };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = hexToUnitPos(c, r);
+      const d = Math.hypot(p.x - tx, p.y - ty);
+      if (d < best.dist) best = { col: c, row: r, dist: d };
+    }
+  }
+  return { col: best.col, row: best.row, facing: radToNearestFacing(angleRad) };
+}
+
+/**
+ * Generates a balanced, symmetric 15 x 11 1986 Naval CIC sea-chart theater
+ * with Carrier Task Force anchors, rocky reef/island cover (Hard Deck), and storm cloud banks (Angels 20).
+ */
+export function createPitBossMap(theme = 'pacific') {
+  const cols = PIT_BOSS_GRID.cols;
+  const rows = PIT_BOSS_GRID.rows;
+  const isHormuz = theme === 'hormuz';
+
+  const islands = isHormuz
+    ? [
+        { col: 4, row: 2, name: 'QESHM SHOAL' },
+        { col: 5, row: 2, name: 'QESHM SHOAL' },
+        { col: 10, row: 8, name: 'TUNB REEF' },
+        { col: 9, row: 8, name: 'TUNB REEF' },
+        { col: 7, row: 5, name: 'SIRRI RIG' },
+        { col: 6, row: 9, name: 'ABU MUSA' },
+        { col: 8, row: 1, name: 'LARAK ROCK' }
+      ]
+    : [
+        { col: 5, row: 3, name: 'CORAL ATOLL' },
+        { col: 9, row: 7, name: 'SOUTH REEF' },
+        { col: 7, row: 5, name: 'RADAR BUOY' },
+        { col: 4, row: 8, name: 'WEST SHOAL' },
+        { col: 10, row: 2, name: 'EAST SHOAL' }
+      ];
+
+  const clouds = [
+    { col: 6, row: 2 },
+    { col: 7, row: 2 },
+    { col: 7, row: 8 },
+    { col: 8, row: 8 },
+    { col: 3, row: 5 },
+    { col: 11, row: 5 }
+  ];
+
+  const carriers = [
+    { side: 'p1', col: 0, row: 5, label: 'CVN-65 ENTERPRISE' },
+    { side: 'p2', col: 14, row: 5, label: 'TASK FORCE RED' }
+  ];
+
+  return {
+    theme: isHormuz ? 'hormuz' : 'pacific',
+    title: isHormuz ? 'STRAIT OF HORMUZ • CIC CHART 86-B' : 'INDIAN OCEAN • ENTERPRISE CIC CHART 86-A',
+    cols,
+    rows,
+    islands,
+    clouds,
+    carriers
+  };
+}
+
+export function getHexTerrainInfo(map, col, row) {
+  if (!map) return { isIsland: false, isCloud: false, isCarrier: false };
+  const isIsland = Array.isArray(map.islands) && map.islands.some((h) => h.col === col && h.row === row);
+  const isCloud = Array.isArray(map.clouds) && map.clouds.some((h) => h.col === col && h.row === row);
+  const carrier = Array.isArray(map.carriers) ? map.carriers.find((h) => h.col === col && h.row === row) : null;
+  return {
+    isIsland,
+    isCloud,
+    isCarrier: Boolean(carrier),
+    carrierSide: carrier ? carrier.side : null
+  };
+}

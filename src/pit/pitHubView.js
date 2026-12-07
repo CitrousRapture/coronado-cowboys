@@ -1901,8 +1901,28 @@ export function createPitHubController({
       }
     });
 
+    let pitBossCtrl = null;
+    async function openPitBoss() {
+      if (audio && audio.click) audio.click();
+      if (!pitBossCtrl) {
+        const mod = await import('../pitboss/pitBossController.js');
+        pitBossCtrl = mod.createPitBossController({
+          getVault: () => vault,
+          getPilotSession: () => pilotSession,
+          getServerUrl: () => getConfiguredServerUrl(),
+          audio
+        });
+      }
+      pitBossCtrl.open();
+      return pitBossCtrl;
+    }
+
+    getEl('pitOpenPitBossBtn')?.addEventListener('click', () => {
+      openPitBoss();
+    });
+
     syncModeFormatBar();
-    return { arenaCtrl, launchAiDuel, launchTwoTabRoom, launchOnlineWsRoom };
+    return { arenaCtrl, launchAiDuel, launchTwoTabRoom, launchOnlineWsRoom, openPitBoss };
   }
 
   const arenaBindings = bindDomEvents();
@@ -1917,6 +1937,7 @@ export function createPitHubController({
     launchAiDuel: arenaBindings.launchAiDuel,
     launchTwoTabRoom: arenaBindings.launchTwoTabRoom,
     launchOnlineWsRoom: arenaBindings.launchOnlineWsRoom,
+    openPitBoss: arenaBindings.openPitBoss,
     getArenaMatch: () => arenaBindings.arenaCtrl.getActiveMatch(),
     debugTriggerVictory: (tier = 'mythic') => {
       const oppCard = pickAiOpponentCard(tier, getActiveDuelCard(vault));

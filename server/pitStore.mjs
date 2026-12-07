@@ -61,6 +61,19 @@ function extractTursoRows(resultObj) {
   });
 }
 
+function normalizeMatchCode(code) {
+  return String(code || '').trim().toUpperCase();
+}
+
+function serializeNullableJson(val) {
+  if (val === null || val === undefined) return null;
+  return typeof val === 'string' ? val : JSON.stringify(val);
+}
+
+function serializeRequiredJson(val) {
+  return typeof val === 'string' ? val : JSON.stringify(val || {});
+}
+
 function createTursoDriver(tursoUrl, tursoToken) {
   const endpoint = `${normalizeTursoHttpUrl(tursoUrl)}/v2/pipeline`;
 
@@ -119,6 +132,35 @@ function createTursoDriver(tursoUrl, tursoToken) {
           version INTEGER NOT NULL DEFAULT 1,
           updated_at INTEGER NOT NULL
         )`
+      },
+      {
+        sql: `CREATE TABLE IF NOT EXISTS pit_boss_matches (
+          match_code TEXT PRIMARY KEY,
+          format TEXT NOT NULL,
+          map_theme TEXT NOT NULL DEFAULT 'pacific',
+          status TEXT NOT NULL DEFAULT 'waiting',
+          turn_number INTEGER NOT NULL DEFAULT 1,
+          p1_pilot_id TEXT NOT NULL,
+          p1_name TEXT NOT NULL,
+          p2_pilot_id TEXT,
+          p2_name TEXT,
+          p1_cards_json TEXT,
+          state_json TEXT NOT NULL,
+          p1_orders_json TEXT,
+          p2_orders_json TEXT,
+          p1_queue_json TEXT,
+          p2_queue_json TEXT,
+          last_replay_json TEXT,
+          winner_side TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`
+      },
+      {
+        sql: `CREATE INDEX IF NOT EXISTS idx_pit_boss_matches_p1 ON pit_boss_matches(p1_pilot_id, updated_at DESC)`
+      },
+      {
+        sql: `CREATE INDEX IF NOT EXISTS idx_pit_boss_matches_p2 ON pit_boss_matches(p2_pilot_id, updated_at DESC)`
       }
     ]);
   }
@@ -193,6 +235,123 @@ function createTursoDriver(tursoUrl, tursoToken) {
         }
       ]);
       return rows;
+    },
+    async createPitBossMatchRecord({
+      matchCode,
+      format,
+      mapTheme = 'pacific',
+      p1PilotId,
+      p1Name,
+      stateJson,
+      p1QueueJson = null,
+      p1CardsJson = null
+    }) {
+      const code = normalizeMatchCode(matchCode);
+      const now = Date.now();
+      const row = {
+        match_code: code,
+        format: String(format || '2v2'),
+        map_theme: String(mapTheme || 'pacific'),
+        status: 'waiting',
+        turn_number: 1,
+        p1_pilot_id: p1PilotId,
+        p1_name: String(p1Name || 'BLUE SQUADRON'),
+        p2_pilot_id: null,
+        p2_name: null,
+        p1_cards_json: serializeNullableJson(p1CardsJson),
+        state_json: serializeRequiredJson(stateJson),
+        p1_orders_json: null,
+        p2_orders_json: null,
+        p1_queue_json: serializeNullableJson(p1QueueJson),
+        p2_queue_json: null,
+        last_replay_json: null,
+        winner_side: null,
+        created_at: now,
+        updated_at: now
+      };
+      await execBatch([
+        {
+          sql: `INSERT INTO pit_boss_matches (
+                  match_code, format, map_theme, status, turn_number,
+                  p1_pilot_id, p1_name, p2_pilot_id, p2_name, p1_cards_json,
+                  state_json, p1_orders_json, p2_orders_json, p1_queue_json, p2_queue_json,
+                  last_replay_json, winner_side, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            row.match_code, row.format, row.map_theme, row.status, row.turn_number,
+            row.p1_pilot_id, row.p1_name, row.p2_pilot_id, row.p2_name, row.p1_cards_json,
+            row.state_json, row.p1_orders_json, row.p2_orders_json, row.p1_queue_json, row.p2_queue_json,
+            row.last_replay_json, row.winner_side, row.created_at, row.updated_at
+          ]
+        }
+      ]);
+      return row;
+    },
+    async getPitBossMatchRecord(matchCode) {
+      const code = normalizeMatchCode(matchCode);
+      if (!code) return null;
+      const [rows] = await execBatch([
+        { sql: 'SELECT * FROM pit_boss_matches WHERE match_code = ? LIMIT 1', args: [code] }
+      ]);
+      return rows[0] || null;
+    },
+    async listPitBossMatchesForPilot(pilotId, limit = 20) {
+      const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
+      const [rows] = await execBatch([
+        {
+          sql: `SELECT * FROM pit_boss_matches
+                WHERE p1_pilot_id = ? OR p2_pilot_id = ?
+                ORDER BY updated_at DESC
+                LIMIT ?`,
+          args: [pilotId, pilotId, safeLimit]
+        }
+      ]);
+      return rows;
+    },
+    async joinPitBossMatchRecord(matchCode, { p2PilotId, p2Name, stateJson }) {
+      const code = normalizeMatchCode(matchCode);
+      if (!code) return null;
+      const now = Date.now();
+      const [, rows] = await execBatch([
+        {
+          sql: `UPDATE pit_boss_matches
+                SET p2_pilot_id = ?, p2_name = ?, status = 'active', state_json = ?, updated_at = ?
+                WHERE match_code = ? AND status = 'waiting' AND p2_pilot_id IS NULL`,
+          args: [p2PilotId, String(p2Name || 'RED AGGRESSORS'), serializeRequiredJson(stateJson), now, code]
+        },
+        {
+          sql: 'SELECT * FROM pit_boss_matches WHERE match_code = ? LIMIT 1',
+          args: [code]
+        }
+      ]);
+      const row = rows[0] || null;
+      if (!row || row.p2_pilot_id !== p2PilotId || row.status !== 'active') return null;
+      return row;
+    },
+    async savePitBossMatchOrdersAndState(matchCode, patch = {}) {
+      const code = normalizeMatchCode(matchCode);
+      if (!code) return null;
+      const sets = ['updated_at = ?'];
+      const args = [Date.now()];
+      if (patch.status !== undefined) { sets.push('status = ?'); args.push(patch.status); }
+      if (patch.turnNumber !== undefined) { sets.push('turn_number = ?'); args.push(Number(patch.turnNumber) || 1); }
+      if (patch.stateJson !== undefined && patch.stateJson !== null) {
+        sets.push('state_json = ?');
+        args.push(serializeRequiredJson(patch.stateJson));
+      }
+      if (patch.p1OrdersJson !== undefined) { sets.push('p1_orders_json = ?'); args.push(serializeNullableJson(patch.p1OrdersJson)); }
+      if (patch.p2OrdersJson !== undefined) { sets.push('p2_orders_json = ?'); args.push(serializeNullableJson(patch.p2OrdersJson)); }
+      if (patch.p1QueueJson !== undefined) { sets.push('p1_queue_json = ?'); args.push(serializeNullableJson(patch.p1QueueJson)); }
+      if (patch.p2QueueJson !== undefined) { sets.push('p2_queue_json = ?'); args.push(serializeNullableJson(patch.p2QueueJson)); }
+      if (patch.lastReplayJson !== undefined) { sets.push('last_replay_json = ?'); args.push(serializeNullableJson(patch.lastReplayJson)); }
+      if (patch.winnerSide !== undefined) { sets.push('winner_side = ?'); args.push(patch.winnerSide); }
+      args.push(code);
+
+      const [, rows] = await execBatch([
+        { sql: `UPDATE pit_boss_matches SET ${sets.join(', ')} WHERE match_code = ?`, args },
+        { sql: 'SELECT * FROM pit_boss_matches WHERE match_code = ? LIMIT 1', args: [code] }
+      ]);
+      return rows[0] || null;
     }
   };
 }
@@ -201,6 +360,7 @@ function createMemoryDriver(localFilePath = null) {
   const pilotsById = new Map();
   const pilotIdByHandle = new Map();
   const vaultsByPilotId = new Map();
+  const pitBossMatches = new Map();
 
   function loadLocalFile() {
     if (!localFilePath) return;
@@ -214,6 +374,9 @@ function createMemoryDriver(localFilePath = null) {
       for (const v of parsed.vaults || []) {
         vaultsByPilotId.set(v.pilot_id, v);
       }
+      for (const m of parsed.pitBossMatches || []) {
+        if (m && m.match_code) pitBossMatches.set(normalizeMatchCode(m.match_code), m);
+      }
     } catch (_) {}
   }
 
@@ -222,7 +385,8 @@ function createMemoryDriver(localFilePath = null) {
     try {
       const payload = {
         pilots: [...pilotsById.values()],
-        vaults: [...vaultsByPilotId.values()]
+        vaults: [...vaultsByPilotId.values()],
+        pitBossMatches: [...pitBossMatches.values()]
       };
       fs.writeFileSync(localFilePath, JSON.stringify(payload, null, 2));
     } catch (_) {}
@@ -285,6 +449,91 @@ function createMemoryDriver(localFilePath = null) {
             vault_json: v ? v.vault_json : null
           };
         });
+    },
+    async createPitBossMatchRecord({
+      matchCode,
+      format,
+      mapTheme = 'pacific',
+      p1PilotId,
+      p1Name,
+      stateJson,
+      p1QueueJson = null,
+      p1CardsJson = null
+    }) {
+      const code = normalizeMatchCode(matchCode);
+      if (pitBossMatches.has(code)) {
+        throw new Error(`Match code ${code} already exists`);
+      }
+      const now = Date.now();
+      const row = {
+        match_code: code,
+        format: String(format || '2v2'),
+        map_theme: String(mapTheme || 'pacific'),
+        status: 'waiting',
+        turn_number: 1,
+        p1_pilot_id: p1PilotId,
+        p1_name: String(p1Name || 'BLUE SQUADRON'),
+        p2_pilot_id: null,
+        p2_name: null,
+        p1_cards_json: serializeNullableJson(p1CardsJson),
+        state_json: serializeRequiredJson(stateJson),
+        p1_orders_json: null,
+        p2_orders_json: null,
+        p1_queue_json: serializeNullableJson(p1QueueJson),
+        p2_queue_json: null,
+        last_replay_json: null,
+        winner_side: null,
+        created_at: now,
+        updated_at: now
+      };
+      pitBossMatches.set(code, row);
+      flushLocalFile();
+      return { ...row };
+    },
+    async getPitBossMatchRecord(matchCode) {
+      const code = normalizeMatchCode(matchCode);
+      if (!code) return null;
+      const row = pitBossMatches.get(code);
+      return row ? { ...row } : null;
+    },
+    async listPitBossMatchesForPilot(pilotId, limit = 20) {
+      const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
+      return [...pitBossMatches.values()]
+        .filter((m) => m.p1_pilot_id === pilotId || m.p2_pilot_id === pilotId)
+        .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+        .slice(0, safeLimit)
+        .map((m) => ({ ...m }));
+    },
+    async joinPitBossMatchRecord(matchCode, { p2PilotId, p2Name, stateJson }) {
+      const code = normalizeMatchCode(matchCode);
+      const row = pitBossMatches.get(code);
+      if (!row || row.status !== 'waiting' || row.p2_pilot_id) return null;
+      row.p2_pilot_id = p2PilotId;
+      row.p2_name = String(p2Name || 'RED AGGRESSORS');
+      row.status = 'active';
+      row.state_json = serializeRequiredJson(stateJson);
+      row.updated_at = Date.now();
+      flushLocalFile();
+      return { ...row };
+    },
+    async savePitBossMatchOrdersAndState(matchCode, patch = {}) {
+      const code = normalizeMatchCode(matchCode);
+      const row = pitBossMatches.get(code);
+      if (!row) return null;
+      if (patch.status !== undefined) row.status = patch.status;
+      if (patch.turnNumber !== undefined) row.turn_number = Number(patch.turnNumber) || 1;
+      if (patch.stateJson !== undefined && patch.stateJson !== null) {
+        row.state_json = serializeRequiredJson(patch.stateJson);
+      }
+      if (patch.p1OrdersJson !== undefined) row.p1_orders_json = serializeNullableJson(patch.p1OrdersJson);
+      if (patch.p2OrdersJson !== undefined) row.p2_orders_json = serializeNullableJson(patch.p2OrdersJson);
+      if (patch.p1QueueJson !== undefined) row.p1_queue_json = serializeNullableJson(patch.p1QueueJson);
+      if (patch.p2QueueJson !== undefined) row.p2_queue_json = serializeNullableJson(patch.p2QueueJson);
+      if (patch.lastReplayJson !== undefined) row.last_replay_json = serializeNullableJson(patch.lastReplayJson);
+      if (patch.winnerSide !== undefined) row.winner_side = patch.winnerSide;
+      row.updated_at = Date.now();
+      flushLocalFile();
+      return { ...row };
     }
   };
 }
@@ -356,6 +605,31 @@ export function createPitStore({
     } catch (_) {
       return normalizePitVault(null);
     }
+  }
+
+  function toPitBossMatchRecord(row) {
+    if (!row) return null;
+    return {
+      matchCode: row.match_code,
+      format: row.format,
+      mapTheme: row.map_theme || 'pacific',
+      status: row.status || 'waiting',
+      turnNumber: Number(row.turn_number) || 1,
+      p1PilotId: row.p1_pilot_id,
+      p1Name: row.p1_name,
+      p2PilotId: row.p2_pilot_id || null,
+      p2Name: row.p2_name || null,
+      p1CardsJson: row.p1_cards_json || null,
+      stateJson: row.state_json,
+      p1OrdersJson: row.p1_orders_json || null,
+      p2OrdersJson: row.p2_orders_json || null,
+      p1QueueJson: row.p1_queue_json || null,
+      p2QueueJson: row.p2_queue_json || null,
+      lastReplayJson: row.last_replay_json || null,
+      winnerSide: row.winner_side || null,
+      createdAt: Number(row.created_at) || 0,
+      updatedAt: Number(row.updated_at) || 0
+    };
   }
 
   return {
@@ -494,6 +768,74 @@ export function createPitStore({
           lastLoginAt: r.last_login_at
         };
       });
+    },
+
+    async createPitBossMatchRecord({
+      matchCode,
+      format,
+      mapTheme = 'pacific',
+      p1PilotId,
+      p1Name,
+      stateJson,
+      p1QueueJson = null,
+      p1CardsJson = null
+    }) {
+      await ensureReady();
+      const row = await driver.createPitBossMatchRecord({
+        matchCode,
+        format,
+        mapTheme,
+        p1PilotId,
+        p1Name,
+        stateJson,
+        p1QueueJson,
+        p1CardsJson
+      });
+      return toPitBossMatchRecord(row);
+    },
+
+    async getPitBossMatchRecord(matchCode) {
+      await ensureReady();
+      const row = await driver.getPitBossMatchRecord(matchCode);
+      return toPitBossMatchRecord(row);
+    },
+
+    async listPitBossMatchesForPilot(pilotId, limit = 20) {
+      await ensureReady();
+      const rows = await driver.listPitBossMatchesForPilot(pilotId, limit);
+      return rows.map(toPitBossMatchRecord);
+    },
+
+    async joinPitBossMatchRecord(matchCode, { p2PilotId, p2Name, stateJson }) {
+      await ensureReady();
+      const row = await driver.joinPitBossMatchRecord(matchCode, { p2PilotId, p2Name, stateJson });
+      return toPitBossMatchRecord(row);
+    },
+
+    async savePitBossMatchOrdersAndState(matchCode, {
+      status,
+      turnNumber,
+      stateJson,
+      p1OrdersJson,
+      p2OrdersJson,
+      p1QueueJson,
+      p2QueueJson,
+      lastReplayJson,
+      winnerSide
+    } = {}) {
+      await ensureReady();
+      const row = await driver.savePitBossMatchOrdersAndState(matchCode, {
+        status,
+        turnNumber,
+        stateJson,
+        p1OrdersJson,
+        p2OrdersJson,
+        p1QueueJson,
+        p2QueueJson,
+        lastReplayJson,
+        winnerSide
+      });
+      return toPitBossMatchRecord(row);
     }
   };
 }

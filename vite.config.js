@@ -22,6 +22,7 @@ export default defineConfig({
           }
           if (id.includes('/src/data/')) return 'game-data';
           if (id.includes('/src/pit/')) return 'pit-arena';
+          if (id.includes('/src/pitboss/')) return 'pit-boss';
           if (id.includes('/src/vfx/')) return 'game-vfx';
           if (id.includes('/src/story/')) return 'game-story';
           if (id.includes('/src/audio/')) return 'game-audio';
