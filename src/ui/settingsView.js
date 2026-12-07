@@ -49,7 +49,12 @@ export function createSettingsView({
     crisp: 'CRISP MODERN'
   };
 
-  const OPTICS_ORDER = ['panavision', 'flir', 'vhs', 'crisp'];
+  // User-facing menu optics modes (80s 'vhs' shader stays stashed in PixiPostShaders/cockpitFlavorVfx for future use)
+  const OPTICS_ORDER = ['panavision', 'flir', 'crisp'];
+  const ALL_OPTICS_MODES = ['panavision', 'flir', 'vhs', 'crisp'];
+  if (!OPTICS_ORDER.includes(activeSettings.shaderOptics)) {
+    activeSettings.shaderOptics = 'panavision';
+  }
 
   const GAMEPAD_AIM_DESCRIPTIONS = {
     directional: 'DIRECTIONAL CONE • NO PIPPER',
@@ -504,7 +509,7 @@ export function createSettingsView({
 
   function setOpticsMode(mode) {
     const key = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
-    const next = OPTICS_ORDER.includes(key) ? key : 'panavision';
+    const next = ALL_OPTICS_MODES.includes(key) ? key : 'panavision';
     persistPartial({ shaderOptics: next });
     return next;
   }
