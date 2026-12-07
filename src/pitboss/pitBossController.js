@@ -87,10 +87,10 @@ export function createPitBossController({
   let lastFrameTs = 0;
   let lastOceanIdleTs = 0;
 
-  // Layered Theater Dip-Down & Player-Side P39 CIC Phosphor Radar controls
+  // Layered Theater Dip-Down & Player-Side AN/SPS-67 CIC Phosphor Radar controls
   let peekOcean = false;
   let camAuto = true;
-  let cicPhosphorEnabled = true;
+  let cicRadarMode = 'green'; // 'green' (P39) | 'amber' (P7 Amber Filter) | 'dim' (Night Watch)
   let replayHoldTimer = 0;
   const oceanFx = createOceanStageFx();
   const cicPhosphorState = createCicPhosphorState();
@@ -298,10 +298,16 @@ export function createPitBossController({
       peekBtn.classList.toggle('hidden', view !== 'board');
     }
     if (radarBtn) {
-      radarBtn.textContent = cicPhosphorEnabled ? '◎ P39 RADAR: ON' : '◎ P39 RADAR: DIM';
-      radarBtn.className = cicPhosphorEnabled
-        ? 'px-2.5 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/75 font-arcade text-[9px] font-black text-emerald-200 cursor-pointer whitespace-nowrap'
-        : 'px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-slate-400 cursor-pointer whitespace-nowrap';
+      if (cicRadarMode === 'green') {
+        radarBtn.textContent = '◎ SPS-67: P39 GRN';
+        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]';
+      } else if (cicRadarMode === 'amber') {
+        radarBtn.textContent = '◎ SPS-67: AMBER';
+        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#240d03] hover:bg-[#331405] border border-[#ff7c1f]/85 font-arcade text-[9px] font-black text-[#ffc482] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(255,124,31,0.32)]';
+      } else {
+        radarBtn.textContent = '◎ SPS-67: DIM';
+        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#090e18] hover:bg-[#11192a] border border-slate-600/80 font-arcade text-[9px] font-black text-slate-400 cursor-pointer whitespace-nowrap';
+      }
       radarBtn.classList.toggle('hidden', view !== 'board');
     }
   }
@@ -807,21 +813,21 @@ export function createPitBossController({
     host.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full overflow-y-auto pr-1">
         <div class="lg:col-span-7 flex flex-col gap-3">
-          <div class="rounded-xl p-3.5 bg-slate-950/90 border border-amber-500/45">
+          <div class="rounded-lg p-3.5 bg-[#070b13]/95 border border-blue-500/35 shadow-[inset_0_1px_0_rgba(96,165,250,0.14)]">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div>
-                <div class="font-arcade text-[9px] font-black tracking-widest text-amber-300">TACTICAL SORTIE CONFIG</div>
-                <div class="text-[11px] text-slate-300">Hex movement + brass Free-Ruler templates + BattleTech 2D6 checks (zero-risk friendly testing).</div>
+                <div class="font-arcade text-[9px] font-black tracking-widest text-[#ff9f52]">CIC AIR TASKING ORDER // SORTIE CONFIG</div>
+                <div class="text-[11px] text-slate-300">AN/SPS-67 tactical plotting + brass Free-Ruler templates + BattleTech 2D6 checks (zero-risk).</div>
               </div>
-              <span class="px-2.5 py-1 rounded-md bg-amber-950/90 border border-amber-400/70 font-arcade text-[10px] font-black text-amber-200 tabular-nums">SQUAD ${totalBV} BV</span>
+              <span class="px-2.5 py-1 rounded bg-[#260c04] border border-[#ff6b1a]/80 font-arcade text-[10px] font-black text-[#ffc48c] tabular-nums shadow-[0_0_10px_rgba(255,107,26,0.25)]">SQUAD ${totalBV} BV</span>
             </div>
 
             <div class="grid grid-cols-3 gap-2 mb-2.5">
               ${['1v1', '2v2', '4v4'].map((f) => `
-                <button type="button" data-pb-format="${f}" class="py-2 px-2 rounded-lg font-arcade text-[10px] font-black border cursor-pointer transition ${
+                <button type="button" data-pb-format="${f}" class="py-2 px-2 rounded font-arcade text-[10px] font-black border cursor-pointer transition ${
                   setupFormat === f
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                    : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:text-white'
+                    ? 'bg-[#2a0c04] border-[#ff5d1f] text-[#ffc48c] shadow-[0_0_12px_rgba(255,93,31,0.28)]'
+                    : 'bg-[#090e1a] border-blue-950 text-slate-400 hover:text-white hover:border-blue-500/60'
                 }">${f.toUpperCase()} ${f === '1v1' ? 'DUEL' : (f === '2v2' ? 'ELEMENT' : 'SQUADRON')}</button>
               `).join('')}
             </div>
@@ -831,15 +837,15 @@ export function createPitBossController({
                 { id: 'pacific', label: 'INDIAN OCEAN • CHART 86-A' },
                 { id: 'hormuz', label: 'STRAIT OF HORMUZ • CHART 86-B' }
               ].map((t) => `
-                <button type="button" data-pb-theme="${t.id}" class="py-1.5 px-2.5 rounded-lg font-arcade text-[9px] font-black border cursor-pointer transition ${
+                <button type="button" data-pb-theme="${t.id}" class="py-1.5 px-2.5 rounded font-arcade text-[9px] font-black border cursor-pointer transition ${
                   setupTheme === t.id
-                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-                    : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:text-white'
+                    ? 'bg-[#081a38] border-blue-400/80 text-blue-200'
+                    : 'bg-[#090e1a] border-blue-950 text-slate-400 hover:text-white'
                 }">${t.label}</button>
               `).join('')}
             </div>
 
-            <div class="font-arcade text-[9px] font-black tracking-widest text-sky-300 mb-2">
+            <div class="font-arcade text-[9px] font-black tracking-widest text-[#7be89c] mb-2">
               SELECT ${need} AIRCRAFT (${selectedSquadIds.length} / ${need}) • VAULT CARDS + LOANERS
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
@@ -847,19 +853,19 @@ export function createPitBossController({
                 const picked = selectedSquadIds.includes(item.card.id);
                 const sh = item.sheet;
                 return `
-                  <button type="button" data-pb-card="${esc(item.card.id)}" class="p-2.5 rounded-lg text-left border transition cursor-pointer ${
+                  <button type="button" data-pb-card="${esc(item.card.id)}" class="p-2.5 rounded text-left border transition cursor-pointer ${
                     picked
-                      ? 'bg-emerald-950/75 border-emerald-400 shadow-md'
-                      : 'bg-slate-900/85 border-slate-700/80 hover:border-sky-400/60'
+                      ? 'bg-[#04210f] border-[#36ff70]/85 shadow-[0_0_12px_rgba(54,255,112,0.20)]'
+                      : 'bg-[#090e19]/90 border-slate-800 hover:border-blue-400/60'
                   }">
                     <div class="flex items-center justify-between gap-1.5">
-                      <span class="font-arcade text-[10px] font-black text-white truncate">${picked ? '✓ ' : ''}${esc(sh.callsign)} • ${esc(sh.aircraftId.toUpperCase())}</span>
-                      <span class="font-arcade text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/50 text-amber-300 whitespace-nowrap">${sh.bv} BV</span>
+                      <span class="font-arcade text-[10px] font-black ${picked ? 'text-[#c2ffd2]' : 'text-white'} truncate">${picked ? '✓ ' : ''}${esc(sh.callsign)} • ${esc(sh.aircraftId.toUpperCase())}</span>
+                      <span class="font-arcade text-[8.5px] font-black px-1.5 py-0.5 rounded bg-[#1c0903] border border-[#ff6b1a]/65 text-[#ffb978] whitespace-nowrap">${sh.bv} BV</span>
                     </div>
                     <div class="text-[9.5px] text-slate-300 truncate mt-0.5">${esc(sh.title)} (${item.source})</div>
                     <div class="flex flex-wrap gap-1 mt-1.5">
-                      <span class="px-1.5 py-0.5 rounded bg-sky-950/90 border border-sky-500/40 font-arcade text-[7.5px] text-sky-200">${esc(sh.timeTrait.beatLabel)}</span>
-                      <span class="px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-500/40 font-arcade text-[7.5px] text-amber-200">⚡ ${esc(sh.rulerSpecial.name)}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-[#07152e] border border-blue-500/45 font-arcade text-[7.5px] text-blue-200">${esc(sh.timeTrait.beatLabel)}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-[#240b03] border border-[#ff6b1a]/50 font-arcade text-[7.5px] text-[#ffc48c]">⚡ ${esc(sh.rulerSpecial.name)}</span>
                     </div>
                   </button>
                 `;
@@ -867,10 +873,10 @@ export function createPitBossController({
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3 pt-3 border-t border-slate-800">
-              <button id="pbLaunchAiBtn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300 font-arcade text-[11px] font-black tracking-wider text-white cursor-pointer shadow-lg">
-                ▶ PLAY VS TACTICAL AI
+              <button id="pbLaunchAiBtn" type="button" class="py-2.5 px-3 rounded-lg bg-[#083b1a] hover:bg-[#0d5426] border border-[#3dff74] font-arcade text-[11px] font-black tracking-wider text-[#d6ffe1] cursor-pointer shadow-[0_0_16px_rgba(54,255,112,0.28)]">
+                ▶ LAUNCH CIC VS AI
               </button>
-              <button id="pbHostAsyncBtn" type="button" class="py-2.5 px-3 rounded-xl bg-amber-600/85 hover:bg-amber-500 border border-amber-300 font-arcade text-[11px] font-black tracking-wider text-slate-950 cursor-pointer shadow-lg">
+              <button id="pbHostAsyncBtn" type="button" class="py-2.5 px-3 rounded-lg bg-[#301004] hover:bg-[#471806] border border-[#ff6b1a] font-arcade text-[11px] font-black tracking-wider text-[#ffd9ad] cursor-pointer shadow-[0_0_14px_rgba(255,107,26,0.26)]">
                 📡 HOST ASYNC MATCH
               </button>
             </div>
@@ -878,52 +884,52 @@ export function createPitBossController({
         </div>
 
         <div class="lg:col-span-5 flex flex-col gap-3">
-          <div class="rounded-xl p-3.5 bg-slate-950/90 border border-sky-500/40 flex flex-col gap-3">
+          <div class="rounded-lg p-3.5 bg-[#070b13]/95 border border-blue-500/35 flex flex-col gap-3">
             <div class="flex items-center justify-between">
-              <div class="font-arcade text-[9.5px] font-black tracking-widest text-sky-300">SERVER-HOSTED ASYNC MATCHES</div>
-              <button id="pbRefreshAsyncBtn" type="button" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[8.5px] font-black text-sky-200 cursor-pointer">↻ REFRESH</button>
+              <div class="font-arcade text-[9.5px] font-black tracking-widest text-blue-300">LINK 11 // ASYNC MATCHES</div>
+              <button id="pbRefreshAsyncBtn" type="button" class="px-2 py-1 rounded bg-[#0a1222] hover:bg-[#13213d] border border-blue-500/45 font-arcade text-[8.5px] font-black text-blue-200 cursor-pointer">↻ REFRESH</button>
             </div>
 
-            ${statusNotice ? `<div class="px-2.5 py-2 rounded-lg bg-amber-950/80 border border-amber-400/60 text-[10.5px] text-amber-100 font-semibold">${esc(statusNotice)}</div>` : ''}
+            ${statusNotice ? `<div class="px-2.5 py-2 rounded bg-[#260c04] border border-[#ff6b1a]/70 text-[10.5px] text-[#ffd4a3] font-semibold">${esc(statusNotice)}</div>` : ''}
 
             <div class="flex gap-2">
-              <input id="pbJoinCodeInput" type="text" maxlength="8" placeholder="MATCH CODE (e.g. VIPER7)" class="flex-1 px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-[10px] font-black tracking-widest text-white uppercase" />
-              <button id="pbJoinAsyncBtn" type="button" class="px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 border border-sky-300 font-arcade text-[9.5px] font-black text-white cursor-pointer whitespace-nowrap">JOIN</button>
+              <input id="pbJoinCodeInput" type="text" maxlength="8" placeholder="MATCH CODE (e.g. VIPER7)" class="flex-1 px-2.5 py-2 rounded bg-[#050912] border border-blue-900/80 focus:border-[#ff6b1a] outline-none font-arcade text-[10px] font-black tracking-widest text-white uppercase" />
+              <button id="pbJoinAsyncBtn" type="button" class="px-3 py-2 rounded bg-[#081d42] hover:bg-[#0f2f66] border border-blue-400/80 font-arcade text-[9.5px] font-black text-blue-100 cursor-pointer whitespace-nowrap">JOIN</button>
             </div>
 
             ${!sess || !sess.token
-              ? `<div class="p-3 rounded-lg bg-slate-900/90 border border-slate-700 text-[10.5px] text-slate-300">
-                   Sign in with a Pilot Account in The Pit Hub to host and resume persistent async turns with friends via <code class="text-sky-300">pitServer.mjs</code>. Solo vs Tactical AI works anytime offline!
+              ? `<div class="p-3 rounded bg-[#050a14] border border-slate-800 text-[10.5px] text-slate-300">
+                   Sign in with a Pilot Account in The Pit Hub to host and resume persistent async turns with friends via <code class="text-[#7be89c]">pitServer.mjs</code>. Solo vs Tactical AI works anytime offline!
                  </div>`
               : (asyncLoading
                 ? `<div class="p-3 text-center font-arcade text-[9.5px] text-slate-400">CONTACTING CIC SERVER...</div>`
                 : (asyncMatches.length === 0
-                  ? `<div class="p-3 rounded-lg bg-slate-900/70 border border-slate-800 text-[10.5px] text-slate-400">No active async matches yet. Host a match and share the 6-character code with your friend!</div>`
+                  ? `<div class="p-3 rounded bg-[#050a14] border border-slate-800 text-[10.5px] text-slate-400">No active async matches yet. Host a match and share the 6-character code with your friend!</div>`
                   : `<div class="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
                       ${asyncMatches.map((m) => `
-                        <div class="p-2.5 rounded-lg bg-slate-900/95 border ${m.needsYourOrders ? 'border-emerald-400/75' : 'border-slate-700'} flex items-center justify-between gap-2">
+                        <div class="p-2.5 rounded bg-[#090f1d] border ${m.needsYourOrders ? 'border-[#36ff70]/80' : 'border-slate-700'} flex items-center justify-between gap-2">
                           <div class="min-w-0">
                             <div class="flex items-center gap-1.5">
-                              <span class="font-arcade text-[10.5px] font-black text-amber-300 tracking-widest">${esc(m.matchCode)}</span>
-                              <span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-600 text-slate-300">${esc(m.format)} • T${m.turn}</span>
+                              <span class="font-arcade text-[10.5px] font-black text-[#ffb978] tracking-widest">${esc(m.matchCode)}</span>
+                              <span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-[#04070e] border border-slate-600 text-slate-300">${esc(m.format)} • T${m.turn}</span>
                               ${m.status === 'finished'
-                                ? `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-rose-950 border border-rose-400/60 text-rose-200">DONE</span>`
+                                ? `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-[#280805] border border-[#ff4d22]/70 text-[#ffa594]">DONE</span>`
                                 : (m.needsYourOrders
-                                  ? `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-400 text-emerald-200 animate-pulse">YOUR TURN</span>`
-                                  : `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-amber-950 border border-amber-500/60 text-amber-200">${m.status === 'waiting' ? 'WAIT P2' : 'WAIT OPP'}</span>`)}
+                                  ? `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-[#042410] border border-[#36ff70] text-[#9effb9] animate-pulse">YOUR TURN</span>`
+                                  : `<span class="font-arcade text-[8px] px-1.5 py-0.5 rounded bg-[#260d04] border border-[#ff6b1a]/60 text-[#ffc48c]">${m.status === 'waiting' ? 'WAIT P2' : 'WAIT OPP'}</span>`)}
                             </div>
                             <div class="text-[10px] text-slate-300 truncate mt-0.5">${esc(m.p1Name)} vs ${esc(m.p2Name || 'OPEN SLOT')}</div>
                           </div>
-                          <button type="button" data-pb-open-match="${esc(m.matchCode)}" class="px-2.5 py-1.5 rounded-lg bg-sky-600/85 hover:bg-sky-500 border border-sky-300 font-arcade text-[9px] font-black text-white cursor-pointer whitespace-nowrap">OPEN</button>
+                          <button type="button" data-pb-open-match="${esc(m.matchCode)}" class="px-2.5 py-1.5 rounded bg-[#081d42] hover:bg-[#0f2f66] border border-blue-400/75 font-arcade text-[9px] font-black text-blue-100 cursor-pointer whitespace-nowrap">OPEN</button>
                         </div>
                       `).join('')}
                     </div>`))}
           </div>
 
-          <div class="rounded-xl p-3 bg-slate-950/85 border border-slate-700/80 text-[10px] text-slate-300 leading-relaxed">
-            <div class="font-arcade text-[9px] font-black text-amber-300 mb-1">HOW PIT BOSS PLAYS</div>
-            <div>• <b>WEGO + 4 Nested Beats:</b> Both sides plot moves simultaneously. Beat 0 sweeps AWACS/ECM cones, Beat 1 moves slower jets, Beat 2 resolves fast Aces + Time-Bending traits, Beat 3 fires Free-Ruler specials &amp; BattleTech <code>2D6</code> checks.</div>
-            <div class="mt-1">• <b>Hex + Free Ruler:</b> Click highlighted hexes to plot flight curves (re-click to pivot facing). Click <b>⚡ FREE RULER</b> to drag continuous brass lines, cones, or splash circles across any hex angle!</div>
+          <div style="background-color: #100602; background-image: linear-gradient(rgba(255, 96, 26, 0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 96, 26, 0.08) 1px, transparent 1px); background-size: 100% 22px, 44px 100%;" class="rounded-lg p-3 border border-[#ff601a]/55 text-[10px] text-[#ffe1bd] leading-relaxed shadow-[inset_0_0_18px_rgba(255,78,20,0.12)]">
+            <div class="font-arcade text-[9px] font-black text-[#ffaa5c] mb-1">CASE III // CIC WATCH BRIEFING</div>
+            <div>• <b>WEGO + 4 Nested Beats:</b> Both sides plot moves simultaneously on the AN/SPS-67 console. Beat 0 sweeps AWACS/ECM cones, Beat 1 moves slower jets, Beat 2 resolves fast Aces + Time-Bending traits, Beat 3 drops into the Indian Ocean theater for Free-Ruler specials &amp; BattleTech <code>2D6</code> checks.</div>
+            <div class="mt-1">• <b>Hex + Free Ruler:</b> Click highlighted hexes to plot flight curves (re-click to pivot facing). Click <b>⚡ FREE RULER</b> to sweep brass lines, cones, or splash circles across any angle!</div>
           </div>
         </div>
       </div>
@@ -1018,17 +1024,17 @@ export function createPitBossController({
         const pct = twoD6ChancePct(brk.totalTN);
         const mods = brk.modifiers.map((m) => `${m.label} ${m.val >= 0 ? '+' : ''}${m.val}`).join(' • ');
         tnPreviewHtml = `
-          <div class="p-2 rounded-lg bg-slate-900/95 border border-sky-500/45 text-[9.5px]">
+          <div class="p-2 rounded bg-[#031309] border border-[#36ff70]/55 text-[9.5px] shadow-[inset_0_0_12px_rgba(54,255,112,0.12)]">
             <div class="flex items-center justify-between font-arcade font-black">
-              <span class="text-sky-200">LOCK: ${esc(targetUnit.sheet.callsign)} (${brk.distNM} NM)</span>
-              <span class="text-amber-300">2D6 TN ${brk.totalTN}+ (${pct}%)</span>
+              <span class="text-[#8affaa]">LOCK: ${esc(targetUnit.sheet.callsign)} (${brk.distNM} NM)</span>
+              <span class="text-[#ffaa4c]">2D6 TN ${brk.totalTN}+ (${pct}%)</span>
             </div>
-            <div class="text-[8.5px] text-slate-400 mt-0.5">${esc(mods)}</div>
+            <div class="text-[8.5px] text-[#6ed68d]/85 mt-0.5">${esc(mods)}</div>
           </div>
         `;
       } else {
         tnPreviewHtml = `
-          <div class="p-2 rounded-lg bg-slate-900/95 border border-rose-500/45 text-[9px] font-arcade text-rose-300">
+          <div class="p-2 rounded bg-[#1c0705] border border-[#ff4d22]/60 text-[9px] font-arcade text-[#ff9375]">
             LOCK ${esc(targetUnit.sheet.callsign)}: ${esc(brk.reason.replace(/_/g, ' ').toUpperCase())} (ADJUST HEX / FACING OR USE FREE RULER!)
           </div>
         `;
@@ -1036,35 +1042,35 @@ export function createPitBossController({
     }
 
     const finishedBanner = matchState.status === 'finished' ? `
-      <div class="p-3 rounded-xl bg-amber-950/90 border-2 border-amber-400 text-center">
-        <div class="font-stencil text-xl text-amber-200">
+      <div class="p-3 rounded-lg bg-[#240b03]/95 border-2 border-[#ff6b1a] text-center shadow-[0_0_18px_rgba(255,107,26,0.3)]">
+        <div class="font-stencil text-xl text-[#ffd28a]">
           ${matchState.winnerSide === playerSide ? '★ VICTORY • AIR SUPERIORITY!' : (matchState.winnerSide === 'draw' ? 'DRAW • BINGO FUEL' : 'SQUADRON SPLASHED')}
         </div>
-        <div class="font-arcade text-[9px] text-amber-100/85 mt-0.5">${esc(matchState.endReason || '')}</div>
-        <button id="pbPlayAgainBtn" type="button" class="mt-2 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-300 font-arcade text-[9.5px] font-black text-white cursor-pointer">NEW SORTIE</button>
+        <div class="font-arcade text-[9px] text-orange-100/85 mt-0.5">${esc(matchState.endReason || '')}</div>
+        <button id="pbPlayAgainBtn" type="button" class="mt-2 px-3 py-1.5 rounded bg-[#072c14] hover:bg-[#0c401e] border border-[#36ff70] font-arcade text-[9.5px] font-black text-[#a8ffc0] cursor-pointer">NEW SORTIE</button>
       </div>
     ` : '';
 
     const asyncBanner = matchMode === 'async' ? `
-      <div class="px-2.5 py-2 rounded-lg bg-slate-900/95 border border-amber-400/55 flex items-center justify-between gap-2 text-[9.5px]">
+      <div class="px-2.5 py-2 rounded bg-[#090d17]/95 border border-[#ff6b1a]/55 flex items-center justify-between gap-2 text-[9.5px]">
         <div>
-          <span class="font-arcade font-black text-amber-300">CODE ${esc(asyncMatchCode)}</span>
+          <span class="font-arcade font-black text-[#ff9f52]">CODE ${esc(asyncMatchCode)}</span>
           <span class="text-slate-300 ml-1.5">${matchState.status === 'waiting' ? 'Waiting for friend to join...' : (hasCommittedAsync ? 'Orders locked! Waiting on opponent.' : (opponentCommittedAsync ? 'Opponent ready! Plot & resolve!' : 'Plot your WEGO turn.'))}</span>
         </div>
-        <button id="pbSyncBoardBtn" type="button" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 font-arcade text-[8.5px] font-black text-sky-200 cursor-pointer">↻</button>
+        <button id="pbSyncBoardBtn" type="button" class="px-2 py-1 rounded bg-[#0c1528] hover:bg-[#13203a] border border-blue-500/45 font-arcade text-[8.5px] font-black text-blue-200 cursor-pointer">↻</button>
       </div>
     ` : '';
 
     const unitTabs = friendlies.map((u) => `
-      <button type="button" data-pb-sel-unit="${esc(u.id)}" class="flex-1 min-w-[78px] px-2 py-1.5 rounded-lg border font-arcade text-[8.5px] font-black transition cursor-pointer ${
+      <button type="button" data-pb-sel-unit="${esc(u.id)}" class="flex-1 min-w-[78px] px-2 py-1.5 rounded border font-arcade text-[8.5px] font-black transition cursor-pointer ${
         !u.alive
-          ? 'bg-slate-950/60 border-slate-800 text-slate-600 line-through'
+          ? 'bg-[#05080f] border-slate-800 text-slate-600 line-through'
           : (u.id === selectedUnitId
-            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-            : 'bg-slate-900/90 border-slate-700 text-slate-300 hover:border-sky-400')
+            ? 'bg-[#2a0c04] border-[#ff5d1f] text-[#ffc48c] shadow-[0_0_12px_rgba(255,93,31,0.32)]'
+            : 'bg-[#080d18] border-blue-900/70 text-slate-300 hover:border-[#ff7c3a]/70')
       }">
         <div>${esc(u.sheet.callsign)}</div>
-        <div class="text-[7.5px] font-bold ${u.hull > u.maxHull * 0.4 ? 'text-emerald-300' : 'text-rose-300'}">${u.alive ? `${u.hull}/${u.maxHull}` : 'KIA'}</div>
+        <div class="text-[7.5px] font-bold ${u.hull > u.maxHull * 0.4 ? 'text-[#54ff88]' : 'text-[#ff5d47]'}">${u.alive ? `${u.hull}/${u.maxHull}` : 'KIA'}</div>
       </button>
     `).join('');
 
@@ -1078,56 +1084,58 @@ export function createPitBossController({
       <div class="flex flex-wrap gap-1.5">${unitTabs}</div>
 
       ${selUnit && ord && sh ? `
-        <div class="rounded-xl p-3 bg-slate-950/92 border border-slate-700/90 flex flex-col gap-2">
+        <div class="rounded-lg p-3 bg-[#070b13]/95 border border-blue-500/30 shadow-[inset_0_1px_0_rgba(96,165,250,0.14)] flex flex-col gap-2">
           <div class="flex items-start justify-between gap-2">
             <div>
               <div class="font-arcade text-[11px] font-black text-white">${esc(sh.callsign)} • ${esc(sh.aircraftName)}</div>
-              <div class="font-arcade text-[8px] text-sky-300 tracking-wider">${esc(sh.role)} • SKILL ${sh.baseSkill}+ • ARMOR ${Math.round(sh.armorMit * 100)}% • FLARES ${selUnit.flares}/${selUnit.maxFlares}</div>
+              <div class="font-arcade text-[8px] text-blue-300 tracking-wider">${esc(sh.role)} • SKILL ${sh.baseSkill}+ • ARMOR ${Math.round(sh.armorMit * 100)}% • FLARES ${selUnit.flares}/${selUnit.maxFlares}</div>
             </div>
-            <span class="px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400/60 font-arcade text-[8.5px] font-black text-amber-300 whitespace-nowrap">${sh.bv} BV</span>
+            <span class="px-1.5 py-0.5 rounded bg-[#260c04] border border-[#ff6b1a]/75 font-arcade text-[8.5px] font-black text-[#ffb978] whitespace-nowrap">${sh.bv} BV</span>
           </div>
 
-          <div class="p-2 rounded-lg bg-sky-950/60 border border-sky-500/40 text-[9.5px] text-sky-100">
-            <span class="font-arcade text-[8px] font-black text-sky-300">✦ ${esc(sh.timeTrait.beatLabel)} • ${esc(sh.timeTrait.name)}:</span>
+          <div class="p-2 rounded bg-[#051024]/85 border border-blue-500/35 text-[9.5px] text-blue-100">
+            <span class="font-arcade text-[8px] font-black text-blue-300">✦ ${esc(sh.timeTrait.beatLabel)} • ${esc(sh.timeTrait.name)}:</span>
             <span class="text-slate-200 ml-1">${esc(sh.timeTrait.desc)}</span>
           </div>
 
           <div class="grid grid-cols-3 gap-1.5">
-            <button id="pbAltToggleBtn" type="button" ${lockedInput ? 'disabled' : ''} class="py-1.5 px-2 rounded-lg border font-arcade text-[8.5px] font-black cursor-pointer ${
-              ord.altitude === 1 ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-amber-500/25 border-amber-400 text-amber-200'
+            <button id="pbAltToggleBtn" type="button" ${lockedInput ? 'disabled' : ''} class="py-1.5 px-2 rounded border font-arcade text-[8.5px] font-black cursor-pointer ${
+              ord.altitude === 1
+                ? 'bg-[#091c3a] border-blue-400/75 text-blue-200'
+                : 'bg-[#2a1104] border-[#ff7c1f]/80 text-[#ffc48c]'
             }">${ord.altitude === 1 ? '▲ ANGELS 20' : '▼ HARD DECK'}</button>
 
-            <button id="pbAbToggleBtn" type="button" ${lockedInput || selUnit.abCooldown > 0 ? 'disabled' : ''} class="py-1.5 px-2 rounded-lg border font-arcade text-[8.5px] font-black cursor-pointer ${
+            <button id="pbAbToggleBtn" type="button" ${lockedInput || selUnit.abCooldown > 0 ? 'disabled' : ''} class="py-1.5 px-2 rounded border font-arcade text-[8.5px] font-black cursor-pointer ${
               ord.useAfterburner
-                ? 'bg-orange-500/35 border-orange-300 text-orange-100'
-                : (selUnit.abCooldown > 0 ? 'bg-slate-900 border-slate-800 text-slate-600' : 'bg-slate-900 border-slate-600 text-slate-200 hover:border-orange-400')
+                ? 'bg-[#3b0f05] border-[#ff521b] text-[#ffd4b8] shadow-[0_0_10px_rgba(255,82,27,0.4)]'
+                : (selUnit.abCooldown > 0 ? 'bg-[#060911] border-slate-800 text-slate-600' : 'bg-[#0b111f] border-slate-700 text-slate-200 hover:border-[#ff6b1a]')
             }">${selUnit.abCooldown > 0 ? `AB CD ${selUnit.abCooldown}` : (ord.useAfterburner ? '🔥 BURNER ON' : 'BURNER +HEX')}</button>
 
             <div class="flex gap-1">
-              <button id="pbFaceLeftBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Rotate Facing Left (Q)" class="flex-1 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">↺</button>
-              <button id="pbFaceRightBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Rotate Facing Right (E)" class="flex-1 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">↻</button>
+              <button id="pbFaceLeftBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Rotate Facing Left (Q)" class="flex-1 py-1.5 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer">↺</button>
+              <button id="pbFaceRightBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Rotate Facing Right (E)" class="flex-1 py-1.5 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer">↻</button>
             </div>
           </div>
 
-          <div class="font-arcade text-[8px] text-slate-400 tracking-wider">
+          <div class="font-arcade text-[8px] text-[#7be89c]/85 tracking-wider">
             PLOTTED HEX: (${ord.destCol},${ord.destRow}) ${HEX_FACING_DIRS[ord.destFacing].label} • ${ord.steps} HEX (${(ord.steps * 2).toFixed(0)} NM)
           </div>
 
           ${sp ? `
-            <button id="pbFreeRulerBtn" type="button" ${lockedInput || selUnit.specialCooldown > 0 ? 'disabled' : ''} class="w-full py-2 px-2.5 rounded-lg border font-arcade text-[9.5px] font-black tracking-wider transition cursor-pointer ${
+            <button id="pbFreeRulerBtn" type="button" ${lockedInput || selUnit.specialCooldown > 0 ? 'disabled' : ''} class="w-full py-2 px-2.5 rounded border font-arcade text-[9.5px] font-black tracking-wider transition cursor-pointer ${
               rulerAimMode
-                ? 'bg-amber-400 text-slate-950 border-white animate-pulse'
+                ? 'bg-[#ff6a1a] text-slate-950 border-[#ffe0b2] animate-pulse shadow-[0_0_14px_rgba(255,106,26,0.55)]'
                 : (ord.useRulerSpecial
-                  ? 'bg-amber-500/30 border-amber-300 text-amber-100'
+                  ? 'bg-[#2e1204] border-[#ff8024] text-[#ffd4a3] shadow-[0_0_10px_rgba(255,128,36,0.28)]'
                   : (selUnit.specialCooldown > 0
-                    ? 'bg-slate-900 border-slate-800 text-slate-600'
-                    : 'bg-amber-950/75 hover:bg-amber-900/80 border-amber-400/75 text-amber-200'))
+                    ? 'bg-[#060911] border-slate-800 text-slate-600'
+                    : 'bg-[#220b04] hover:bg-[#311106] border-[#ff5d1f]/80 text-[#ffb882]'))
             }">
               ${selUnit.specialCooldown > 0
                 ? `⚡ ${esc(sp.name)} (CD ${selUnit.specialCooldown}T)`
                 : (rulerAimMode
-                  ? `🎯 CLICK BOARD TO PIN ${esc(sp.name)}!`
-                  : (ord.useRulerSpecial ? `✓ FREE RULER PINNED: ${esc(sp.name)} (CLICK TO RE-AIM)` : `⚡ FREE RULER: ${esc(sp.name)}`))}
+                  ? `🎯 CLICK SCOPE TO PIN ${esc(sp.name)}!`
+                  : (ord.useRulerSpecial ? `✓ FREE RULER PINNED: ${esc(sp.name)} (RE-AIM)` : `⚡ FREE RULER: ${esc(sp.name)}`))}
             </button>
           ` : ''}
 
@@ -1136,10 +1144,10 @@ export function createPitBossController({
               const empty = w.ammo === 0;
               const activeW = !ord.useRulerSpecial && ord.weaponId === w.id;
               return `
-                <button type="button" data-pb-weapon="${esc(w.id)}" ${lockedInput || empty ? 'disabled' : ''} class="flex-1 min-w-[68px] py-1.5 px-1.5 rounded-lg border font-arcade text-[8px] font-black cursor-pointer ${
+                <button type="button" data-pb-weapon="${esc(w.id)}" ${lockedInput || empty ? 'disabled' : ''} class="flex-1 min-w-[68px] py-1.5 px-1.5 rounded border font-arcade text-[8px] font-black cursor-pointer ${
                   activeW
-                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
-                    : (empty ? 'bg-slate-950 border-slate-800 text-slate-600' : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-sky-400')
+                    ? 'bg-[#042410] border-[#36ff70]/85 text-[#9effb9] shadow-[0_0_8px_rgba(54,255,112,0.22)]'
+                    : (empty ? 'bg-[#05080f] border-slate-800 text-slate-600' : 'bg-[#0a101d] border-slate-700/90 text-slate-300 hover:border-blue-400/75')
                 }">
                   <div>${esc(w.shortLabel)}</div>
                   <div class="text-[7px] text-slate-400">${w.damage}D ${w.ammo === -1 ? '∞' : `×${w.ammo}`}</div>
@@ -1148,13 +1156,13 @@ export function createPitBossController({
             }).join('')}
           </div>
 
-          <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
-            <button id="pbFlareToggleBtn" type="button" ${lockedInput ? 'disabled' : ''} class="px-2 py-1 rounded-md border font-arcade text-[8px] font-black cursor-pointer ${
-              ord.autoFlare ? 'bg-emerald-950/80 border-emerald-400/65 text-emerald-200' : 'bg-slate-900 border-slate-700 text-slate-400'
+          <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/90">
+            <button id="pbFlareToggleBtn" type="button" ${lockedInput ? 'disabled' : ''} class="px-2 py-1 rounded border font-arcade text-[8px] font-black cursor-pointer ${
+              ord.autoFlare ? 'bg-[#04200e] border-[#36ff70]/65 text-[#8affaa]' : 'bg-[#090d16] border-slate-700 text-slate-400'
             }">${ord.autoFlare ? '✦ AUTO-FLARES: ON' : 'AUTO-FLARES: HOLD'}</button>
             ${matchState.turn === 1 ? `
-              <button id="pbQueueOpenerBtn" type="button" ${lockedInput ? 'disabled' : ''} class="px-2 py-1 rounded-md border font-arcade text-[8px] font-black cursor-pointer ${
-                queuedOpeningTurns.length > 0 ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-400'
+              <button id="pbQueueOpenerBtn" type="button" ${lockedInput ? 'disabled' : ''} class="px-2 py-1 rounded border font-arcade text-[8px] font-black cursor-pointer ${
+                queuedOpeningTurns.length > 0 ? 'bg-[#2a1104] border-[#ff7c1f] text-[#ffc48c]' : 'bg-[#090d16] border-slate-700 text-slate-300 hover:border-[#ff7c1f]'
               }">${queuedOpeningTurns.length > 0 ? `★ OPENING PLAN +${queuedOpeningTurns.length}T` : '+ QUEUE OPENING PLAN'}</button>
             ` : ''}
           </div>
@@ -1163,10 +1171,10 @@ export function createPitBossController({
         </div>
       ` : ''}
 
-      <button id="pbCommitTurnBtn" type="button" ${lockedInput ? 'disabled' : ''} class="w-full py-2.5 px-3 rounded-xl font-arcade text-[11px] font-black tracking-widest border shadow-lg transition cursor-pointer ${
+      <button id="pbCommitTurnBtn" type="button" ${lockedInput ? 'disabled' : ''} class="w-full py-2.5 px-3 rounded-lg font-arcade text-[11px] font-black tracking-widest border shadow-lg transition cursor-pointer ${
         lockedInput
-          ? 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
-          : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+          ? 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed'
+          : 'bg-[#083b1a] hover:bg-[#0d5426] border-[#3dff74] text-[#d6ffe1] shadow-[0_0_16px_rgba(54,255,112,0.32)]'
       }">
         ${replayActive
           ? 'RESOLVING WEGO BEATS...'
@@ -1175,16 +1183,19 @@ export function createPitBossController({
             : `✓ COMMIT TURN ${matchState.turn} ORDERS`)}
       </button>
 
-      <div class="flex-1 min-h-[120px] rounded-xl p-2.5 bg-slate-950/92 border border-slate-800 flex flex-col overflow-hidden">
-        <div class="font-arcade text-[8.5px] font-black tracking-widest text-amber-300/90 mb-1.5">CIC COMBAT &amp; 2D6 DICE LOG</div>
-        <div class="flex-1 overflow-y-auto space-y-1 pr-1 font-mono text-[9.5px] leading-snug text-slate-300">
+      <div style="background-color: #100602; background-image: linear-gradient(rgba(255, 96, 26, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 96, 26, 0.10) 1px, transparent 1px); background-size: 100% 22px, 44px 100%;" class="flex-1 min-h-[120px] rounded-lg p-2.5 border border-[#ff601a]/55 shadow-[inset_0_0_20px_rgba(255,78,20,0.14)] flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between pb-1 mb-1.5 border-b border-[#ff6b1a]/45">
+          <span class="font-arcade text-[8.5px] font-black tracking-widest text-[#ffaa5c]">CIC STATUS BOARD // 2D6 LOG</span>
+          <span class="font-arcade text-[7px] font-black tracking-widest text-[#ff5e2b]">CASE III • EDGE-LIT</span>
+        </div>
+        <div class="flex-1 overflow-y-auto space-y-1 pr-1 font-mono text-[9.5px] leading-snug text-[#ffe1bd]">
           ${matchState.combatLog.slice(-18).reverse().map((entry) => `
-            <div class="px-1.5 py-1 rounded bg-slate-900/75 border-l-2 ${
-              entry.beat === 'BEAT 0' ? 'border-emerald-400'
-                : (entry.beat === 'BEAT 2.5' ? 'border-amber-400'
-                  : (String(entry.beat).startsWith('BEAT 3') ? 'border-rose-400' : 'border-sky-500'))
+            <div class="px-1.5 py-1 rounded bg-[#1a0903]/75 border-l-2 ${
+              entry.beat === 'BEAT 0' ? 'border-[#3dff74]'
+                : (entry.beat === 'BEAT 2.5' ? 'border-[#ff9d2e]'
+                  : (String(entry.beat).startsWith('BEAT 3') ? 'border-[#ff4422]' : 'border-blue-400'))
             }">
-              <span class="font-arcade text-[7.5px] text-amber-300 mr-1">[T${entry.turn} ${esc(entry.beat)}]</span>${esc(entry.text)}
+              <span class="font-arcade text-[7.5px] text-[#ff9f47] mr-1">[T${entry.turn} ${esc(entry.beat)}]</span>${esc(entry.text)}
             </div>
           `).join('')}
         </div>
@@ -1370,7 +1381,8 @@ export function createPitBossController({
         peekMode: peekOcean,
         camAuto,
         cicPhosphorState,
-        cicPhosphorEnabled
+        cicRadarMode,
+        cicPhosphorEnabled: cicRadarMode !== 'dim'
       };
 
       // Render the real Indian Ocean theater at full 60 FPS when dipped down (or warming up),
@@ -1381,10 +1393,10 @@ export function createPitBossController({
       }
 
       if (dipped) {
-        // While dipped into full-screen Indian Ocean glory, sync the sleek corner CIC radar minimap!
+        // While dipped into full-screen Indian Ocean glory, sync the sleek corner SPS-67 radar minimap!
         drawCanvasSlot(miniCicCanvasEl, miniCicCtx, 'cic', sharedUi, dt);
       } else {
-        // While plotting on the crisp 1986 CIC Plotting Table on top!
+        // While plotting on the crisp 1986 AN/SPS-67 CIC Console on top!
         lastCicLayout = drawCanvasSlot(canvasEl, ctx, 'cic', sharedUi, dt);
       }
 
@@ -1432,7 +1444,7 @@ export function createPitBossController({
     if (rootEl) return;
     rootEl = document.createElement('div');
     rootEl.id = 'pitBossOverlay';
-    rootEl.style.backgroundColor = '#040a14';
+    rootEl.style.backgroundColor = '#02040a';
     rootEl.className = 'fixed inset-0 z-50 hidden select-none overflow-hidden';
     rootEl.innerHTML = `
       <!-- LAYER 0 (UNDERNEATH): Full-Screen Real Level 1 Indian Ocean Visual Theater -->
@@ -1443,20 +1455,23 @@ export function createPitBossController({
       <!-- LAYER 2 (THEATER CINEMA HUD): Shown ONLY when dipped down into the Indian Ocean! -->
       <div id="pitBossTheaterHud" class="hidden absolute inset-0 z-20 pointer-events-none p-3 sm:p-4 flex flex-col justify-between">
         <div class="flex items-start justify-between gap-2">
-          <span id="pbTheaterBadge" class="px-3 py-1.5 rounded-lg bg-slate-950/82 border border-sky-400/55 font-arcade text-[9px] font-black tracking-widest text-sky-200 shadow-lg backdrop-blur-sm whitespace-nowrap">🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS</span>
+          <span id="pbTheaterBadge" class="px-3 py-1.5 rounded bg-[#050c1d]/88 border border-blue-400/55 font-arcade text-[9px] font-black tracking-widest text-blue-200 shadow-lg backdrop-blur-sm whitespace-nowrap">🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS</span>
 
-          <div id="pbReplayTicker" class="hidden max-w-[54%] px-4 py-1.5 rounded-full bg-slate-950/90 border border-amber-400/80 font-arcade text-[10px] font-black text-amber-200 shadow-2xl truncate text-center"></div>
+          <div id="pbReplayTicker" class="hidden max-w-[54%] px-4 py-1.5 rounded bg-[#180802]/92 border border-[#ff6b1a]/85 font-arcade text-[10px] font-black text-[#ffd28a] shadow-2xl truncate text-center"></div>
 
           <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
-            <button id="pbTheaterCamBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-950/85 hover:bg-slate-900 border border-amber-400/60 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap shadow-lg">CAM: AUTO</button>
-            <button id="pbTheaterSkipBtn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-sky-950/92 hover:bg-sky-900 border border-sky-300/80 font-arcade text-[9.5px] font-black text-sky-100 cursor-pointer whitespace-nowrap shadow-lg">SKIP TO CIC ▶▶</button>
-            <button id="pbReturnToCicBtn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-amber-950/92 hover:bg-amber-900 border border-amber-300/80 font-arcade text-[9.5px] font-black text-amber-100 cursor-pointer whitespace-nowrap shadow-lg">▲ RETURN TO CIC</button>
+            <button id="pbTheaterCamBtn" type="button" class="px-2.5 py-1.5 rounded bg-[#070b14]/90 hover:bg-[#101829] border border-[#ff6b1a]/65 font-arcade text-[9px] font-black text-[#ffb978] cursor-pointer whitespace-nowrap shadow-lg">CAM: AUTO</button>
+            <button id="pbTheaterSkipBtn" type="button" class="hidden px-3 py-1.5 rounded bg-[#081733]/92 hover:bg-[#0f2650] border border-blue-300/80 font-arcade text-[9.5px] font-black text-blue-100 cursor-pointer whitespace-nowrap shadow-lg">SKIP TO CIC ▶▶</button>
+            <button id="pbReturnToCicBtn" type="button" class="hidden px-3 py-1.5 rounded bg-[#280d03]/92 hover:bg-[#3a1406] border border-[#ff6b1a]/85 font-arcade text-[9.5px] font-black text-[#ffd28a] cursor-pointer whitespace-nowrap shadow-lg">▲ RETURN TO CIC</button>
           </div>
         </div>
 
         <div class="flex items-end justify-end">
-          <div class="w-[236px] h-[152px] rounded-xl overflow-hidden border border-amber-400/50 bg-slate-950/82 shadow-2xl backdrop-blur-sm flex flex-col">
-            <div class="px-2 py-0.5 bg-slate-900/90 border-b border-amber-500/30 font-arcade text-[7px] font-black tracking-widest text-amber-300">◈ CIC RADAR SYNC</div>
+          <div class="w-[242px] h-[156px] rounded-lg overflow-hidden border border-[#ff601a]/55 bg-[#04070d]/92 shadow-[0_0_24px_rgba(0,0,0,0.8)] flex flex-col">
+            <div class="px-2 py-0.5 bg-[#120703] border-b border-[#ff601a]/45 flex items-center justify-between font-arcade text-[7px] font-black tracking-widest text-[#ffaa5c]">
+              <span>◈ AN/SPS-67 RADAR SYNC</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#ff4b1f] inline-block"></span>
+            </div>
             <div class="relative flex-1 w-full">
               <canvas id="pitBossMiniCicCanvas" class="block w-full h-full"></canvas>
             </div>
@@ -1464,29 +1479,29 @@ export function createPitBossController({
         </div>
       </div>
 
-      <!-- LAYER 1 (TOP): Clean 1986 USS Enterprise CIC Plotting Deck (retracts up to dip into Indian Ocean!) -->
-      <div id="pitBossCicDeck" style="background: rgba(4, 10, 20, 0.92); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-3 sm:p-4">
+      <!-- LAYER 1 (TOP): 1986 USS Enterprise Navy CIC Room & AN/SPS-67 Console (retracts up to dip into Indian Ocean!) -->
+      <div id="pitBossCicDeck" style="background: radial-gradient(ellipse at 24% 0%, rgba(18, 56, 134, 0.34), rgba(4, 8, 17, 0.96) 58%, rgba(2, 4, 10, 0.98) 100%); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-3 sm:p-4">
         <div class="max-w-[1440px] w-full h-full mx-auto flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2 pb-2 border-b border-amber-500/35 shrink-0 min-w-0">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#ff5d1f]/40 shrink-0 min-w-0">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
-              <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap shrink-0">◈ CIC // PIT BOSS</span>
-              <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">ENTERPRISE TACTICAL TABLE</h2>
-              <span id="pbHeaderMeta" class="font-arcade text-[9px] text-sky-300/90 tracking-wider truncate min-w-0">SECRET TABLETOP PROTOTYPE</span>
+              <span class="px-2 py-0.5 rounded bg-[#2e0b04] border border-[#ff4d1f]/85 font-arcade text-[9px] font-black tracking-widest text-[#ffae75] shadow-[0_0_10px_rgba(255,77,31,0.32)] whitespace-nowrap shrink-0">◈ CIC // AN/SPS-67</span>
+              <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">CVN-65 ENTERPRISE CIC</h2>
+              <span id="pbHeaderMeta" class="font-arcade text-[9px] text-blue-300/90 tracking-wider truncate min-w-0">COMBAT INFORMATION CENTER</span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button id="pbCicRadarToggleBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/75 font-arcade text-[9px] font-black text-emerald-200 cursor-pointer whitespace-nowrap">◎ P39 RADAR: ON</button>
-              <button id="pbPeekOceanBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">👁 PEEK OCEAN</button>
-              <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-950/90 hover:bg-amber-900 border border-amber-400/70 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
-              <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
-              <button id="pbBackToLobbyBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-slate-200 cursor-pointer whitespace-nowrap">◈ SETUP</button>
-              <button id="pbCloseBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/60 font-arcade text-[9.5px] font-black text-rose-200 cursor-pointer whitespace-nowrap">◀ EXIT TO PIT</button>
+              <button id="pbCicRadarToggleBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]">◎ SPS-67: P39 GRN</button>
+              <button id="pbPeekOceanBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#071632] hover:bg-[#0c234d] border border-blue-400/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer whitespace-nowrap">👁 PEEK OCEAN</button>
+              <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#260d04] hover:bg-[#381406] border border-[#ff7c1f]/80 font-arcade text-[9px] font-black text-[#ffc48c] cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
+              <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#071632] hover:bg-[#0c234d] border border-blue-400/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
+              <button id="pbBackToLobbyBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#0b101c] hover:bg-[#131d33] border border-slate-600/80 font-arcade text-[9px] font-black text-slate-200 cursor-pointer whitespace-nowrap">◈ SETUP</button>
+              <button id="pbCloseBtn" type="button" class="px-3 py-1.5 rounded bg-[#240705] hover:bg-[#360b08] border border-[#ff4222]/80 font-arcade text-[9.5px] font-black text-[#ffa594] cursor-pointer whitespace-nowrap shadow-[0_0_10px_rgba(255,66,34,0.24)]">◀ EXIT TO PIT</button>
             </div>
           </div>
 
           <div id="pitBossLobbyPanel" class="flex-1 min-h-0"></div>
 
           <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <div class="lg:col-span-8 xl:col-span-9 relative rounded-xl overflow-hidden border border-sky-500/40 bg-slate-950/95 min-h-[340px] shadow-2xl">
+            <div class="lg:col-span-8 xl:col-span-9 relative rounded-lg overflow-hidden border-2 border-slate-700/85 bg-[#020508] min-h-[340px] shadow-[inset_0_0_24px_rgba(0,0,0,0.9),0_0_26px_rgba(24,72,168,0.22)]">
               <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
             </div>
             <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
@@ -1510,7 +1525,7 @@ export function createPitBossController({
 
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
     rootEl.querySelector('#pbCicRadarToggleBtn').addEventListener('click', () => {
-      cicPhosphorEnabled = !cicPhosphorEnabled;
+      cicRadarMode = cicRadarMode === 'green' ? 'amber' : (cicRadarMode === 'amber' ? 'dim' : 'green');
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
@@ -1572,6 +1587,6 @@ export function createPitBossController({
     open,
     close,
     launchSoloAiMatch,
-    getState: () => ({ view, peekOcean, cicPhosphorEnabled, dipped: isDippedIntoTheater(), matchState, selectedUnitId, rulerAimMode, replayActive })
+    getState: () => ({ view, peekOcean, cicRadarMode, cicPhosphorEnabled: cicRadarMode !== 'dim', dipped: isDippedIntoTheater(), matchState, selectedUnitId, rulerAimMode, replayActive })
   };
 }

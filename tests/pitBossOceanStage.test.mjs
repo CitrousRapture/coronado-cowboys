@@ -91,6 +91,24 @@ test('CIC player-side AN/SPS-48E P39 phosphor sweep paints hostile aircraft and 
   assert.equal(sawHostileUnit, true, 'should paint hostile aircraft P39 phosphor arcs');
   assert.equal(sawHostileCarrier, true, 'should paint hostile Carrier Task Force high-RCS return');
 
+  // Verify AN/SPS-67 Amber Filter & Night-Watch Dim modes + live EBL hoverHex vector render cleanly
+  renderPitBossBoard(ctx, 940, 700, match, {
+    mode: 'plot',
+    playerSide: 'p1',
+    hoverHex: { col: 11, row: 3 },
+    cicPhosphorState,
+    cicRadarMode: 'amber',
+    cicPhosphorEnabled: true
+  }, 4.2);
+  renderPitBossBoard(ctx, 940, 700, match, {
+    mode: 'plot',
+    playerSide: 'p1',
+    hoverHex: { col: 11, row: 3 },
+    cicPhosphorState,
+    cicRadarMode: 'dim',
+    cicPhosphorEnabled: false
+  }, 4.3);
+
   resetCicPhosphorState(cicPhosphorState);
   assert.equal(cicPhosphorState.returns.length, 0);
   assert.equal(cicPhosphorState.initialized, false);

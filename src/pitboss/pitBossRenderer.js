@@ -135,51 +135,165 @@ function getPlayerRadarOriginUnit(map, playerSide = 'p1') {
   return hexToUnitPos(playerSide === 'p2' ? 14 : 0, 5);
 }
 
-function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui) {
-  // Deep 1986 USS Enterprise CIC backlit P39 CRT phosphor plotting glass
-  const bg = ctx.createRadialGradient(W * 0.5, H * 0.48, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
-  if (map.theme === 'hormuz') {
-    bg.addColorStop(0, '#082028');
-    bg.addColorStop(0.55, '#061520');
-    bg.addColorStop(1, '#030a12');
-  } else {
-    bg.addColorStop(0, '#082132');
-    bg.addColorStop(0.58, '#051524');
-    bg.addColorStop(1, '#020912');
+function resolveCicRadarTheme(ui) {
+  let mode = (ui && ui.cicRadarMode) || null;
+  if (!mode) {
+    mode = (ui && ui.cicPhosphorEnabled === false) ? 'dim' : 'green';
   }
-  ctx.fillStyle = bg;
+  if (mode === 'amber') {
+    return {
+      mode: 'amber',
+      isLit: true,
+      label: 'AN/SPS-67(V)1 // AMBER FILTER',
+      decayLabel: 'P7 AMBER LONG',
+      glass0: '#190a02',
+      glass1: '#0d0501',
+      glass2: '#050200',
+      rgb: '255, 132, 32',
+      brightRgb: '255, 224, 156',
+      coreRgb: '255, 244, 214',
+      hexStroke: 'rgba(255, 138, 42, 0.13)',
+      hexFill: 'rgba(18, 8, 2, 0.24)',
+      ringStroke: 'rgba(255, 136, 38, 0.20)',
+      rayStroke: 'rgba(255, 124, 28, 0.08)',
+      textDim: 'rgba(255, 178, 96, 0.68)',
+      textBright: 'rgba(255, 212, 148, 0.86)',
+      bezelBorder: 'rgba(255, 107, 26, 0.42)',
+      islandFill: 'rgba(124, 58, 18, 0.42)',
+      islandStroke: 'rgba(255, 148, 48, 0.50)'
+    };
+  }
+  if (mode === 'dim') {
+    return {
+      mode: 'dim',
+      isLit: false,
+      label: 'AN/SPS-67(V)1 // NIGHT WATCH DIM',
+      decayLabel: 'VIDEO DIMMED',
+      glass0: '#061524',
+      glass1: '#040e19',
+      glass2: '#02070e',
+      rgb: '74, 222, 128',
+      brightRgb: '167, 243, 208',
+      coreRgb: '220, 252, 231',
+      hexStroke: 'rgba(56, 189, 248, 0.15)',
+      hexFill: 'rgba(10, 18, 34, 0.24)',
+      ringStroke: 'rgba(56, 189, 248, 0.10)',
+      rayStroke: 'rgba(56, 189, 248, 0.045)',
+      textDim: 'rgba(148, 163, 184, 0.50)',
+      textBright: 'rgba(186, 230, 253, 0.72)',
+      bezelBorder: 'rgba(255, 90, 31, 0.34)',
+      islandFill: 'rgba(30, 82, 76, 0.46)',
+      islandStroke: 'rgba(52, 211, 153, 0.38)'
+    };
+  }
+  // Default: Authentic vivid P39 Phosphor Green AN/SPS-67 / SPA-25G tube glass (matching image.png!)
+  return {
+    mode: 'green',
+    isLit: true,
+    label: 'AN/SPS-67(V)1 // P39 PHOSPHOR',
+    decayLabel: 'P39 LONG PERSIST',
+    glass0: '#041a0b',
+    glass1: '#020f06',
+    glass2: '#010602',
+    rgb: '54, 255, 112',
+    brightRgb: '168, 255, 192',
+    coreRgb: '228, 255, 236',
+    hexStroke: 'rgba(54, 255, 112, 0.12)',
+    hexFill: 'rgba(3, 14, 7, 0.26)',
+    ringStroke: 'rgba(54, 255, 112, 0.21)',
+    rayStroke: 'rgba(54, 255, 112, 0.08)',
+    textDim: 'rgba(92, 255, 142, 0.66)',
+    textBright: 'rgba(176, 255, 202, 0.88)',
+    bezelBorder: 'rgba(255, 76, 28, 0.44)',
+    islandFill: 'rgba(14, 72, 34, 0.44)',
+    islandStroke: 'rgba(64, 255, 128, 0.48)'
+  };
+}
+
+function seededSpsNoise(n) {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function radToCompassDeg(rad) {
+  // Standard naval true bearing: 000° = North (-Y), 090° = East (+X), clockwise
+  const deg = ((rad * 180) / Math.PI + 90 + 360) % 360;
+  return Math.round(deg) % 360;
+}
+
+function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state) {
+  const theme = resolveCicRadarTheme(ui);
+
+  // Matte black-steel Navy CIC console surround bathed in subtle dark-cobalt room light
+  ctx.fillStyle = '#03060c';
   ctx.fillRect(0, 0, W, H);
 
   const playerSide = (ui && ui.playerSide) || 'p1';
   const radarU = getPlayerRadarOriginUnit(map, playerSide);
   const radarPx = unitPosToPixel(radarU.x, radarU.y, layout);
-  const phosphorOn = !(ui && ui.cicPhosphorEnabled === false);
 
-  // Authentic offset-center AN/SPS-48E / NTDS PPI range rings radiating from own carrier!
   ctx.save();
   const bx = layout.originX - layout.spacing * 0.62;
   const by = layout.originY - layout.hexSize * 1.18;
   const bw = layout.boardW + layout.spacing * 0.24;
   const bh = layout.boardH + layout.hexSize * 0.36;
 
-  // Clip radar rings and sweep wedge cleanly inside the CIC brass bezel
+  // Deep curved CRT phosphor glass tube interior!
+  const glassGrad = ctx.createRadialGradient(
+    radarPx.x + (playerSide === 'p2' ? -bw * 0.32 : bw * 0.32),
+    H * 0.5,
+    24,
+    W * 0.5,
+    H * 0.5,
+    Math.max(bw, bh) * 0.78
+  );
+  glassGrad.addColorStop(0, theme.glass0);
+  glassGrad.addColorStop(0.58, theme.glass1);
+  glassGrad.addColorStop(1, theme.glass2);
+  ctx.fillStyle = glassGrad;
+  ctx.fillRect(bx, by, bw, bh);
+
+  // Clip all AN/SPS-67 scope rings, clutter video, EBL vectors & sweep cleanly inside CRT glass bezel
   ctx.save();
   ctx.beginPath();
   ctx.rect(bx, by, bw, bh);
   ctx.clip();
 
+  const sweepNorm = computeFlirSweepNorm(time, FLIR_RADAR_SWEEP_RPS);
+  const sweepAng = sweepNorm * TAU;
+  const maxSweepR = Math.hypot(bw, bh) * 1.05;
+
+  // 1. Concentric razor-sharp AN/SPS-67 hairline range rings + subtle bearing degree ticks on outer ring!
   const ringHexSteps = [3, 6, 9, 12, 15];
-  // Real 1986 AN/SPS-48E CRT range rings are crisp continuous phosphor hairlines (also much faster than 1500 dashed arc segments!)
-  ctx.strokeStyle = phosphorOn ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.08)';
+  ctx.strokeStyle = theme.ringStroke;
   ctx.lineWidth = 1;
   for (const hs of ringHexSteps) {
     const rr = hs * layout.spacing;
     ctx.beginPath();
     ctx.arc(radarPx.x, radarPx.y, rr, 0, TAU);
     ctx.stroke();
+
+    // Fine 5-degree azimuth calibration ticks along the 6 NM & 12 NM rings (real SPA-25G / SPS-67 glass reticle!)
+    if (!layout.isCompact && theme.isLit && (hs === 6 || hs === 12)) {
+      ctx.strokeStyle = `rgba(${theme.rgb}, 0.26)`;
+      ctx.lineWidth = 0.85;
+      for (let deg = 0; deg < 360; deg += 5) {
+        const a = ((deg - 90) * Math.PI) / 180;
+        const isMajor = deg % 30 === 0;
+        const isMid = deg % 10 === 0;
+        const tickLen = isMajor ? 7 : (isMid ? 4.2 : 2.2);
+        ctx.beginPath();
+        ctx.moveTo(radarPx.x + Math.cos(a) * (rr - tickLen), radarPx.y + Math.sin(a) * (rr - tickLen));
+        ctx.lineTo(radarPx.x + Math.cos(a) * rr, radarPx.y + Math.sin(a) * rr);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = theme.ringStroke;
+      ctx.lineWidth = 1;
+    }
+
     if (!layout.isCompact && hs <= 12) {
       const labelX = radarPx.x + (playerSide === 'p2' ? -rr : rr);
-      ctx.fillStyle = phosphorOn ? 'rgba(110, 231, 183, 0.46)' : 'rgba(148, 163, 184, 0.32)';
+      ctx.fillStyle = theme.textDim;
       ctx.font = '700 7.5px Orbitron, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
@@ -187,32 +301,145 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui) {
     }
   }
 
-  // Subtle 30-degree bearing radial rays from own-ship PPI origin
-  ctx.strokeStyle = phosphorOn ? 'rgba(52, 211, 153, 0.055)' : 'rgba(56, 189, 248, 0.04)';
+  // 2. Crisp 30-degree radial bearing spokes + true naval azimuth stamps (000..330)
+  ctx.strokeStyle = theme.rayStroke;
   ctx.lineWidth = 0.85;
-  const maxSweepR = Math.hypot(bw, bh) * 1.05;
   for (let deg = 0; deg < 360; deg += 30) {
-    const a = (deg * Math.PI) / 180;
+    const a = ((deg - 90) * Math.PI) / 180;
     ctx.beginPath();
     ctx.moveTo(radarPx.x, radarPx.y);
     ctx.lineTo(radarPx.x + Math.cos(a) * maxSweepR, radarPx.y + Math.sin(a) * maxSweepR);
     ctx.stroke();
+    if (!layout.isCompact && theme.isLit) {
+      const lblR = 9 * layout.spacing + 13;
+      const lx = radarPx.x + Math.cos(a) * lblR;
+      const ly = radarPx.y + Math.sin(a) * lblR;
+      if (lx > bx + 26 && lx < bx + bw - 26 && ly > by + 16 && ly < by + bh - 14) {
+        ctx.fillStyle = `rgba(${theme.rgb}, 0.42)`;
+        ctx.font = '700 7px Orbitron, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(deg).padStart(3, '0'), lx, ly);
+      }
+    }
   }
 
-  // Luminous clockwise P39 CRT phosphor sweep arm + velvety zero-band persistence wedge!
-  const sweepNorm = computeFlirSweepNorm(time, FLIR_RADAR_SWEEP_RPS);
-  const sweepAng = sweepNorm * TAU;
-  const tailSpan = phosphorOn ? 0.72 : 0.34;
+  // 3. Own-ship Heading Flasher (thin luminous forward line along own carrier bow heading)
+  const headAng = playerSide === 'p2' ? Math.PI : 0;
+  ctx.strokeStyle = `rgba(${theme.brightRgb}, ${theme.isLit ? 0.28 : 0.14})`;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(radarPx.x, radarPx.y);
+  ctx.lineTo(radarPx.x + Math.cos(headAng) * maxSweepR, radarPx.y + Math.sin(headAng) * maxSweepR);
+  ctx.stroke();
+
+  // 4. Raw AN/SPS-67 Phosphor Radar Video Returns (Island land-mass grain + near-ship sea clutter!)
+  if (theme.isLit) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const rScale = Math.max(0.45, layout.hexSize / 28);
+
+    // Grainy raw phosphor radar video speckles painted on islands/atolls as the sweep arm passes!
+    for (const isl of (map.islands || [])) {
+      const iu = hexToUnitPos(isl.col, isl.row);
+      const bNorm = computeTargetBearingNorm(iu.x - radarU.x, iu.y - radarU.y);
+      const lag = (sweepNorm - bNorm + 1) % 1;
+      const ageSec = lag / FLIR_RADAR_SWEEP_RPS;
+      const { flash, persist } = computePhosphorDecay(ageSec, 3.2);
+      if (persist <= 0.04 && flash <= 0.04) continue;
+      const ip = unitPosToPixel(iu.x, iu.y, layout);
+      const seed = isl.col * 41 + isl.row * 97;
+      const speckCount = layout.isCompact ? 6 : 16;
+      for (let k = 0; k < speckCount; k++) {
+        const ang = seededSpsNoise(seed + k * 2.7) * TAU;
+        const dist = (0.12 + 0.72 * seededSpsNoise(seed + k * 5.3)) * layout.hexSize;
+        const sx = ip.x + Math.cos(ang) * dist;
+        const sy = ip.y + Math.sin(ang) * dist;
+        const sz = (1.6 + 2.4 * seededSpsNoise(seed + k * 9.1)) * rScale;
+        const a = Math.min(0.88, (0.28 * persist + 0.56 * flash) * (0.65 + 0.35 * seededSpsNoise(seed + k)));
+        ctx.fillStyle = k % 4 === 0
+          ? `rgba(${theme.coreRgb}, ${a.toFixed(3)})`
+          : `rgba(${theme.rgb}, ${a.toFixed(3)})`;
+        ctx.fillRect(sx - sz * 0.5, sy - sz * 0.5, sz * 1.4, sz);
+      }
+    }
+
+    // Authentic AN/SPS-67 close-range sea-clutter return ring around own carrier (0.4..2.3 hex)
+    if (!layout.isCompact) {
+      const seaCount = 34;
+      for (let k = 0; k < seaCount; k++) {
+        const ang = seededSpsNoise(1986 + k * 3.9) * TAU;
+        const distHex = 0.45 + Math.pow(seededSpsNoise(4201 + k * 7.1), 1.45) * 2.1;
+        const bNorm = computeTargetBearingNorm(Math.cos(ang), Math.sin(ang));
+        const lag = (sweepNorm - bNorm + 1) % 1;
+        const ageSec = lag / FLIR_RADAR_SWEEP_RPS;
+        const { flash, persist } = computePhosphorDecay(ageSec, 1.85);
+        if (persist <= 0.05 && flash <= 0.05) continue;
+        const rr = distHex * layout.spacing;
+        const sx = radarPx.x + Math.cos(ang) * rr;
+        const sy = radarPx.y + Math.sin(ang) * rr;
+        const a = Math.min(0.42, (0.14 * persist + 0.24 * flash) * (1 - distHex / 2.8));
+        ctx.fillStyle = `rgba(${theme.rgb}, ${a.toFixed(3)})`;
+        ctx.fillRect(sx, sy, 2.2 * rScale, 1.5 * rScale);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 5. Live Electronic Bearing Line (EBL) & Variable Range Marker (VRM) to hovered hex or locked hostile!
+  let cursorTargetU = null;
+  if (!layout.isCompact && ui && ui.mode !== 'replay') {
+    if (ui.hoverHex) {
+      cursorTargetU = hexToUnitPos(ui.hoverHex.col, ui.hoverHex.row);
+    } else if (ui.selectedTargetUnitId && state && Array.isArray(state.units)) {
+      const tgt = state.units.find((u) => u.id === ui.selectedTargetUnitId && u.alive);
+      if (tgt) cursorTargetU = hexToUnitPos(tgt.col, tgt.row);
+    }
+  }
+  let cursorBrgDeg = null;
+  let cursorRngNm = null;
+  if (cursorTargetU) {
+    const tPx = unitPosToPixel(cursorTargetU.x, cursorTargetU.y, layout);
+    const dxU = cursorTargetU.x - radarU.x;
+    const dyU = cursorTargetU.y - radarU.y;
+    const distU = Math.hypot(dxU, dyU);
+    if (distU > 0.25) {
+      const eblAng = Math.atan2(tPx.y - radarPx.y, tPx.x - radarPx.x);
+      const vrmR = Math.hypot(tPx.x - radarPx.x, tPx.y - radarPx.y);
+      cursorBrgDeg = radToCompassDeg(eblAng);
+      cursorRngNm = (distU * PIT_BOSS_GRID.nmPerHex).toFixed(1);
+
+      // Crisp straight Electronic Bearing Line (EBL) matching image.png & frigate_.png!
+      ctx.strokeStyle = `rgba(${theme.brightRgb}, ${theme.isLit ? 0.34 : 0.18})`;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(radarPx.x, radarPx.y);
+      ctx.lineTo(radarPx.x + Math.cos(eblAng) * maxSweepR, radarPx.y + Math.sin(eblAng) * maxSweepR);
+      ctx.stroke();
+
+      // Subtle dashed Variable Range Marker (VRM) arc across target bearing
+      ctx.strokeStyle = `rgba(${theme.brightRgb}, ${theme.isLit ? 0.24 : 0.14})`;
+      ctx.lineWidth = 0.9;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(radarPx.x, radarPx.y, vrmR, eblAng - 0.18, eblAng + 0.18);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // 6. Luminous clockwise AN/SPS-67 CRT phosphor sweep arm + velvety zero-band conic persistence wedge!
+  const tailSpan = theme.isLit ? 0.82 : 0.34;
   if (typeof ctx.createConicGradient === 'function') {
     const cg = ctx.createConicGradient(sweepAng - tailSpan, radarPx.x, radarPx.y);
     const spanFrac = tailSpan / TAU;
-    const peakA = phosphorOn ? 0.16 : 0.048;
-    cg.addColorStop(0, 'rgba(16, 185, 129, 0)');
-    cg.addColorStop(spanFrac * 0.45, `rgba(34, 211, 138, ${(peakA * 0.24).toFixed(4)})`);
-    cg.addColorStop(spanFrac * 0.82, `rgba(52, 235, 145, ${(peakA * 0.65).toFixed(4)})`);
-    cg.addColorStop(spanFrac, `rgba(110, 255, 185, ${peakA.toFixed(4)})`);
-    cg.addColorStop(Math.min(1, spanFrac + 0.002), 'rgba(16, 185, 129, 0)');
-    cg.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    const peakA = theme.isLit ? 0.20 : 0.048;
+    cg.addColorStop(0, `rgba(${theme.rgb}, 0)`);
+    cg.addColorStop(spanFrac * 0.45, `rgba(${theme.rgb}, ${(peakA * 0.24).toFixed(4)})`);
+    cg.addColorStop(spanFrac * 0.82, `rgba(${theme.rgb}, ${(peakA * 0.66).toFixed(4)})`);
+    cg.addColorStop(spanFrac, `rgba(${theme.brightRgb}, ${peakA.toFixed(4)})`);
+    cg.addColorStop(Math.min(1, spanFrac + 0.002), `rgba(${theme.rgb}, 0)`);
+    cg.addColorStop(1, `rgba(${theme.rgb}, 0)`);
     ctx.fillStyle = cg;
     ctx.fillRect(bx, by, bw, bh);
   } else {
@@ -223,8 +450,8 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui) {
       const a0 = sweepAng - f1 * tailSpan;
       const a1 = sweepAng - f0 * tailSpan;
       const decay = Math.pow(1 - f0, 2.0);
-      const alpha = (phosphorOn ? 0.145 : 0.045) * decay;
-      ctx.fillStyle = `rgba(52, 235, 145, ${alpha.toFixed(4)})`;
+      const alpha = (theme.isLit ? 0.16 : 0.045) * decay;
+      ctx.fillStyle = `rgba(${theme.rgb}, ${alpha.toFixed(4)})`;
       ctx.beginPath();
       ctx.moveTo(radarPx.x, radarPx.y);
       ctx.arc(radarPx.x, radarPx.y, maxSweepR, a0, a1);
@@ -240,42 +467,96 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui) {
     radarPx.x + Math.cos(sweepAng) * maxSweepR,
     radarPx.y + Math.sin(sweepAng) * maxSweepR
   );
-  beamGrad.addColorStop(0, phosphorOn ? 'rgba(220, 255, 236, 0.72)' : 'rgba(134, 239, 172, 0.25)');
-  beamGrad.addColorStop(0.25, phosphorOn ? 'rgba(74, 255, 158, 0.56)' : 'rgba(52, 211, 153, 0.18)');
-  beamGrad.addColorStop(1, 'rgba(16, 185, 129, 0.08)');
+  beamGrad.addColorStop(0, `rgba(${theme.coreRgb}, ${theme.isLit ? 0.88 : 0.25})`);
+  beamGrad.addColorStop(0.28, `rgba(${theme.rgb}, ${theme.isLit ? 0.68 : 0.18})`);
+  beamGrad.addColorStop(1, `rgba(${theme.rgb}, 0.10)`);
   ctx.strokeStyle = beamGrad;
-  ctx.lineWidth = phosphorOn ? 2.0 : 1.1;
+  ctx.lineWidth = theme.isLit ? 2.1 : 1.1;
   ctx.beginPath();
   ctx.moveTo(radarPx.x, radarPx.y);
   ctx.lineTo(radarPx.x + Math.cos(sweepAng) * maxSweepR, radarPx.y + Math.sin(sweepAng) * maxSweepR);
   ctx.stroke();
 
+  // 7. Authentic SPA-25G / AN/SPS-67 CRT Glass Corner Telemetry Columns (matching image.png!)
+  if (!layout.isCompact) {
+    ctx.font = '700 7.5px Orbitron, monospace';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.textBright;
+    ctx.fillText('AN/SPS-67(V)1 // RADAR VIDEO', bx + 9, by + 7);
+    ctx.fillStyle = theme.textDim;
+    ctx.fillText(`OWNSHIP: ${playerSide === 'p2' ? 'TASK FORCE RED' : 'CVN-65 ENTERPRISE'}`, bx + 9, by + 18);
+    ctx.fillText(`SWEEP: 15 RPM  •  ${theme.decayLabel}`, bx + 9, by + 29);
+
+    ctx.textAlign = 'right';
+    const hostileCount = (state && Array.isArray(state.units))
+      ? state.units.filter((u) => u.alive && u.side !== playerSide).length
+      : 0;
+    ctx.fillStyle = theme.textBright;
+    ctx.fillText(
+      cursorBrgDeg !== null
+        ? `EBL ${String(cursorBrgDeg).padStart(3, '0')}°T  •  VRM ${cursorRngNm} NM`
+        : `EBL ${String(radToCompassDeg(sweepAng)).padStart(3, '0')}°T  •  SCALE 2.0 NM`,
+      bx + bw - 9,
+      by + 7
+    );
+    ctx.fillStyle = theme.textDim;
+    ctx.fillText(`HOSTILE TRACKS: ${hostileCount}  •  NTDS LINK 11`, bx + bw - 9, by + 18);
+    ctx.fillText(`CHART: ${(map.title || '86-A').toUpperCase()}`, bx + bw - 9, by + 29);
+  }
+
+  // Subtle curved CRT glass inner shadow vignette around scope perimeter
+  const tubeVig = ctx.createRadialGradient(
+    bx + bw * 0.5,
+    by + bh * 0.5,
+    Math.min(bw, bh) * 0.42,
+    bx + bw * 0.5,
+    by + bh * 0.5,
+    Math.max(bw, bh) * 0.72
+  );
+  tubeVig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  tubeVig.addColorStop(1, 'rgba(0, 0, 0, 0.48)');
+  ctx.fillStyle = tubeVig;
+  ctx.fillRect(bx, by, bw, bh);
+
   ctx.restore(); // end bezel clip
 
-  // Board perimeter brass bezel frame
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
-  ctx.lineWidth = 1.5;
+  // Matte steel Navy console bezel frame with subtle backlit red-orange corner lamps (image.png / plot_board.png!)
+  ctx.strokeStyle = theme.bezelBorder;
+  ctx.lineWidth = 1.6;
   ctx.strokeRect(bx, by, bw, bh);
 
-  // Chart title stamp in upper-left bezel (full CIC table view)
   if (!layout.isCompact) {
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.58)';
-    ctx.font = '700 9px Orbitron, monospace';
+    // Four tiny crimson-orange backlit console status pips on outer bezel corners
+    const corners = [
+      [bx + 4, by - 8],
+      [bx + bw - 10, by - 8]
+    ];
+    ctx.fillStyle = '#ff4b1f';
+    for (const [cx, cy] of corners) {
+      ctx.fillRect(cx, cy, 5, 3);
+    }
+
+    ctx.fillStyle = 'rgba(255, 134, 72, 0.78)';
+    ctx.font = '700 8.5px Orbitron, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(map.title || 'CIC CHART 86-A', bx + 8, by - 6);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(`SPA-25G CONSOLE  •  ${map.title || 'CIC CHART 86-A'}`, bx + 14, by - 5);
     ctx.textAlign = 'right';
-    ctx.fillText(phosphorOn ? 'AN/SPS-48E P39 PHOSPHOR PPI • 1 HEX = 2.0 NM' : '1 HEX = 2.0 NM • 6-WAY VECTOR GRID', bx + bw - 8, by - 6);
+    ctx.fillStyle = theme.textDim;
+    ctx.fillText(`${theme.label}  •  1 HEX = 2.0 NM`, bx + bw - 14, by - 5);
   }
   ctx.restore();
 }
 
 /**
- * Steps and draws real P7/P39 CRT phosphor radar returns whenever the clockwise
- * CIC sweep beam crosses hostile units, carriers, or sea platforms.
+ * Steps and draws real AN/SPS-67 P39 / Amber CRT phosphor radar returns whenever
+ * the clockwise CIC sweep beam crosses hostile units, carriers, or sea platforms.
  */
 function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time) {
   const st = ui && ui.cicPhosphorState;
-  if (!st || (ui && ui.cicPhosphorEnabled === false)) return;
+  const theme = resolveCicRadarTheme(ui);
+  if (!st || !theme.isLit) return;
 
   const playerSide = (ui && ui.playerSide) || 'p1';
   const radarU = getPlayerRadarOriginUnit(state.map, playerSide);
@@ -294,7 +575,7 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
     }
   }
 
-  const evalContact = (key, ux, uy, { rcs, isHostile, isPainted, maxAge }) => {
+  const evalContact = (key, ux, uy, { rcs, isHostile, isPainted, facingRad, maxAge }) => {
     const dx = ux - radarU.x;
     const dy = uy - radarU.y;
     const bearingNorm = computeTargetBearingNorm(dx, dy);
@@ -333,13 +614,14 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
       rcs,
       isHostile,
       isPainted,
+      facingRad: Number.isFinite(facingRad) ? facingRad : 0,
       age: initialAge,
       maxAge
     });
     if (st.returns.length > 64) st.returns.shift();
   };
 
-  // Evaluate all alive aircraft (hostiles get bold P39 curved PPI echoes; friendlies get subtle IFF chirp!)
+  // Evaluate all alive aircraft (hostiles get bold SPS-67 curved PPI echoes + NTDS hooks; friendlies get subtle IFF chirp!)
   for (const u of state.units) {
     const pose = poseByUnit.get(u.id);
     if (!pose || !pose.alive) continue;
@@ -350,7 +632,8 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
       rcs: isHeavy ? 'heavy' : 'fighter',
       isHostile,
       isPainted: Boolean(u.statuses && u.statuses.painted > 0),
-      maxAge: isHostile ? 3.35 : 1.65
+      facingRad: pose.facingRad,
+      maxAge: isHostile ? 3.45 : 1.65
     });
   }
 
@@ -362,7 +645,8 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
       rcs: 'carrier',
       isHostile: true,
       isPainted: false,
-      maxAge: 3.50
+      facingRad: car.side === 'p2' ? Math.PI : 0,
+      maxAge: 3.60
     });
   }
 
@@ -370,7 +654,7 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
   st.lastTime = time;
   st.lastSweepNorm = currSweepNorm;
 
-  // 2. Render luminous P7/P39 CRT phosphor returns with additive blending!
+  // 2. Render luminous P39 / Amber CRT phosphor returns with additive blending!
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const rScale = Math.max(0.45, layout.hexSize / 28);
@@ -389,7 +673,7 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
     if (ret.hasPrev && ret.isHostile && persist > 0.14) {
       const prevPt = unitPosToPixel(ret.prevUx, ret.prevUy, layout);
       ctx.save();
-      ctx.strokeStyle = `rgba(52, 211, 153, ${(0.28 * persist).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${theme.rgb}, ${(0.32 * persist).toFixed(3)})`;
       ctx.lineWidth = 1.2 * rScale;
       ctx.setLineDash([3, 4]);
       ctx.beginPath();
@@ -401,37 +685,37 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
 
     // Soft CRT phosphor radial glass bloom
     const baseR = (ret.rcs === 'carrier' ? 28 : (ret.rcs === 'heavy' ? 21 : 17)) * rScale;
-    const bloomR = baseR * (ret.isHostile ? (1.55 + flash * 0.95) : (1.1 + flash * 0.55));
+    const bloomR = baseR * (ret.isHostile ? (1.60 + flash * 0.95) : (1.08 + flash * 0.55));
     const g = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, bloomR);
-    const boost = ret.isHostile ? (ret.isPainted ? 1.15 : 1.0) : 0.42;
-    const cCore = Math.min(0.75, (0.28 * persist + 0.46 * flash) * boost);
-    const cMid = Math.min(0.55, (0.24 * persist + 0.26 * flash) * boost);
-    g.addColorStop(0, ret.isHostile ? `rgba(195, 255, 222, ${cCore.toFixed(3)})` : `rgba(186, 230, 253, ${cCore.toFixed(3)})`);
-    g.addColorStop(0.36, ret.isHostile ? `rgba(48, 255, 148, ${cMid.toFixed(3)})` : `rgba(56, 189, 248, ${cMid.toFixed(3)})`);
-    g.addColorStop(1, 'rgba(16, 185, 118, 0)');
+    const boost = ret.isHostile ? (ret.isPainted ? 1.18 : 1.04) : 0.42;
+    const cCore = Math.min(0.78, (0.30 * persist + 0.48 * flash) * boost);
+    const cMid = Math.min(0.58, (0.25 * persist + 0.28 * flash) * boost);
+    g.addColorStop(0, ret.isHostile ? `rgba(${theme.coreRgb}, ${cCore.toFixed(3)})` : `rgba(186, 230, 253, ${cCore.toFixed(3)})`);
+    g.addColorStop(0.36, ret.isHostile ? `rgba(${theme.rgb}, ${cMid.toFixed(3)})` : `rgba(56, 189, 248, ${cMid.toFixed(3)})`);
+    g.addColorStop(1, `rgba(${theme.rgb}, 0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, bloomR, 0, TAU);
     ctx.fill();
 
-    // Authentic curved PPI beamwidth echo arc concentric with CVN-65 radar origin!
+    // Authentic curved PPI beamwidth echo arc concentric with own-ship AN/SPS-67 origin!
     if (ret.isHostile && rangePx >= 24) {
-      const arcLen = (ret.rcs === 'carrier' ? 40 : (ret.rcs === 'heavy' ? 30 : 24)) * rScale;
+      const arcLen = (ret.rcs === 'carrier' ? 42 : (ret.rcs === 'heavy' ? 30 : 25)) * rScale;
       const halfArc = Math.min(0.28, Math.max(0.036, (arcLen * 0.5) / rangePx));
       const a0 = bearingRad - halfArc;
       const a1 = bearingRad + halfArc;
       const thick = (ret.rcs === 'carrier' ? 5.4 : 4.2) * rScale * (1 + flash * 0.35);
-      const bodyA = Math.min(0.90, (0.64 * persist + 0.36 * flash) * boost);
-      const coreA = Math.min(0.95, (0.40 * persist + 0.56 * flash) * boost);
+      const bodyA = Math.min(0.92, (0.66 * persist + 0.36 * flash) * boost);
+      const coreA = Math.min(0.96, (0.42 * persist + 0.56 * flash) * boost);
 
       ctx.lineCap = 'round';
-      ctx.strokeStyle = `rgba(64, 245, 142, ${bodyA.toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${theme.rgb}, ${bodyA.toFixed(3)})`;
       ctx.lineWidth = thick;
       ctx.beginPath();
       ctx.arc(radarPx.x, radarPx.y, rangePx, a0, a1);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(226, 255, 240, ${coreA.toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${theme.coreRgb}, ${coreA.toFixed(3)})`;
       ctx.lineWidth = Math.max(1.2, thick * 0.38);
       ctx.beginPath();
       ctx.arc(radarPx.x, radarPx.y, rangePx, a0 + halfArc * 0.16, a1 - halfArc * 0.16);
@@ -439,21 +723,38 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
 
       // Carrier high-RCS dual range-harmonic echo
       if (ret.rcs === 'carrier') {
-        ctx.strokeStyle = `rgba(48, 240, 148, ${(0.32 * persist + 0.20 * flash).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(${theme.rgb}, ${(0.34 * persist + 0.22 * flash).toFixed(3)})`;
         ctx.lineWidth = 1.6 * rScale;
         ctx.beginPath();
         ctx.arc(radarPx.x, radarPx.y, rangePx + 6 * rScale, a0 + halfArc * 0.12, a1 - halfArc * 0.12);
         ctx.stroke();
       }
+
+      // Authentic NTDS hostile chevron hook + velocity leader tick on full CIC scope (matching image.png!)
+      if (!layout.isCompact && ret.rcs !== 'carrier' && persist > 0.18) {
+        const hr = 18 * rScale;
+        ctx.strokeStyle = `rgba(${theme.brightRgb}, ${(0.48 * persist + 0.32 * flash).toFixed(3)})`;
+        ctx.lineWidth = 1.15 * rScale;
+        ctx.beginPath();
+        ctx.moveTo(pt.x - hr * 0.72, pt.y - hr * 0.38);
+        ctx.lineTo(pt.x, pt.y - hr);
+        ctx.lineTo(pt.x + hr * 0.72, pt.y - hr * 0.38);
+        ctx.stroke();
+        // Short NTDS course velocity leader
+        ctx.beginPath();
+        ctx.moveTo(pt.x + Math.cos(ret.facingRad) * (hr * 0.65), pt.y + Math.sin(ret.facingRad) * (hr * 0.65));
+        ctx.lineTo(pt.x + Math.cos(ret.facingRad) * (hr * 1.45), pt.y + Math.sin(ret.facingRad) * (hr * 1.45));
+        ctx.stroke();
+      }
     }
 
-    // Electron-beam ignition ping ripple + cross-glint during first 320ms!
+    // Electron-beam ignition ping ripple during first 320ms!
     if (ret.age < 0.32) {
       const u = ret.age / 0.32;
       const inv = 1 - u;
       const ringR = baseR * 0.45 + u * (baseR * 1.45);
       ctx.strokeStyle = ret.isHostile
-        ? `rgba(167, 243, 208, ${(inv * inv * 0.75).toFixed(3)})`
+        ? `rgba(${theme.brightRgb}, ${(inv * inv * 0.78).toFixed(3)})`
         : `rgba(186, 230, 253, ${(inv * inv * 0.48).toFixed(3)})`;
       ctx.lineWidth = (0.8 + inv * 1.6) * rScale;
       ctx.beginPath();
@@ -465,7 +766,8 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time)
   ctx.restore();
 }
 
-function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time) {
+function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
+  const theme = resolveCicRadarTheme(ui);
   const islandSet = new Set((map.islands || []).map((h) => hexKey(h.col, h.row)));
   const cloudSet = new Set((map.clouds || []).map((h) => hexKey(h.col, h.row)));
   const carrierByKey = new Map((map.carriers || []).map((c) => [hexKey(c.col, c.row), c]));
@@ -485,20 +787,20 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time) {
       traceHexPath(ctx, p.x, p.y, r - 0.8);
 
       if (isIsland) {
-        ctx.fillStyle = map.theme === 'hormuz' ? 'rgba(120, 74, 42, 0.54)' : 'rgba(30, 82, 76, 0.48)';
+        ctx.fillStyle = map.theme === 'hormuz' ? 'rgba(120, 74, 42, 0.48)' : theme.islandFill;
         ctx.fill();
-        ctx.strokeStyle = map.theme === 'hormuz' ? 'rgba(245, 158, 11, 0.48)' : 'rgba(52, 211, 153, 0.40)';
-        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = map.theme === 'hormuz' ? 'rgba(245, 158, 11, 0.48)' : theme.islandStroke;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
 
         // Inner topographic contour ring
         traceHexPath(ctx, p.x, p.y, r * 0.56);
-        ctx.strokeStyle = map.theme === 'hormuz' ? 'rgba(251, 191, 36, 0.35)' : 'rgba(110, 231, 183, 0.30)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = map.theme === 'hormuz' ? 'rgba(251, 191, 36, 0.35)' : `rgba(${theme.brightRgb}, 0.28)`;
+        ctx.lineWidth = 0.95;
         ctx.stroke();
 
         if (r >= 19) {
-          ctx.fillStyle = 'rgba(253, 230, 138, 0.62)';
+          ctx.fillStyle = theme.textBright;
           ctx.font = `700 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -507,10 +809,10 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time) {
       } else {
         ctx.fillStyle = carrier
           ? (carrier.side === 'p1' ? 'rgba(14, 116, 144, 0.22)' : 'rgba(159, 18, 57, 0.22)')
-          : 'rgba(15, 23, 42, 0.22)';
+          : theme.hexFill;
         ctx.fill();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = theme.hexStroke;
+        ctx.lineWidth = 0.85;
         ctx.stroke();
       }
 
@@ -986,8 +1288,8 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
   if (!ctx || !state || !state.map) return null;
   const layout = computeBoardLayout(W, H, state.map.cols, state.map.rows);
 
-  drawNauticalBackdrop(ctx, W, H, layout, state.map, time, ui);
-  drawHexTerrainAndGrid(ctx, layout, state.map, state.napalmHexes, time);
+  drawNauticalBackdrop(ctx, W, H, layout, state.map, time, ui, state);
+  drawHexTerrainAndGrid(ctx, layout, state.map, state.napalmHexes, time, ui);
   drawFlightEnvelopeAndPaths(ctx, layout, state, ui, time);
 
   // Active interactive Free-Ruler Preview (when plotting a special ability)
