@@ -127,6 +127,12 @@ import {
   stepDamageSmokeRibbon
 } from './AfterburnerTrailSystem.js';
 import {
+  createFlirRadarState,
+  resetFlirRadarState,
+  stepFlirRadarReturns,
+  drawFlirRadarReturns
+} from './flirRadarReturns.js';
+import {
   drawHormuzBossVisuals,
   drawHormuzOrdnance,
   drawHormuzPlatformWreckLandmark
@@ -193,6 +199,7 @@ export function createWorldRenderer(deps) {
   const shellCasings = createShellCasingPool(40);
   const damageSmokeState = createDamageSmokeState();
   const fallbackTrailState = createAfterburnerTrailState();
+  const flirRadarState = createFlirRadarState();
   let _flavorPrevHeading = null;
   let _flavorTurnRate = 0;
   let _flavorGLoad = { displayG: 1.0, norm: 0 };
@@ -223,6 +230,7 @@ export function createWorldRenderer(deps) {
     shellCasings.items.length = 0;
     resetDamageSmokeState(damageSmokeState);
     resetAfterburnerTrails(fallbackTrailState);
+    resetFlirRadarState(flirRadarState);
     _flavorPrevHeading = null;
     _flavorTurnRate = 0;
     _flavorGLoad = { displayG: 1.0, norm: 0 };
@@ -2887,6 +2895,7 @@ export function createWorldRenderer(deps) {
     if (!state || state.mode !== 'playing') {
       resetDamageSmokeState(damageSmokeState);
       resetAfterburnerTrails(fallbackTrailState);
+      resetFlirRadarState(flirRadarState);
       if (canvas.classList.contains('manual-aim-cursor')) {
         canvas.classList.remove('manual-aim-cursor');
       }
@@ -3338,6 +3347,31 @@ export function createWorldRenderer(deps) {
         computeAngelsLayerVisibility(altCam.camAlt, p.superActive),
         { isTouch: isMobileTouchViewport() && !gpFrame.connected }
       );
+      // FLIR Gun-Cam Rotating Radar Sweep Phosphor Returns (phase-locked to PixiPostShaders 5F)
+      const _isFlirRadar = ((runtimeSettings && runtimeSettings.shaderOptics) || 'panavision') === 'flir';
+      stepFlirRadarReturns(flirRadarState, {
+        active: _isFlirRadar,
+        time: state.time,
+        dt: frameDt,
+        enemies: state.enemies,
+        corridor: getActiveCorridor(),
+        camX: state.camX,
+        camY: state.camY,
+        W,
+        H,
+        playerPlane: p.plane,
+        isSuper: Boolean(p.superActive)
+      });
+      if (_isFlirRadar) {
+        drawFlirRadarReturns(ctx, flirRadarState, {
+          time: state.time,
+          camX: state.camX,
+          camY: state.camY,
+          W,
+          H,
+          fallbackSweep: !hasPixi()
+        });
+      }
     }
     // Pit-style Soft Restricted-Airspace Perimeter (world-space crimson exterior haze + marching dashed border)
     const _dfVis = getDevFlags();
@@ -3621,6 +3655,7 @@ export function createWorldRenderer(deps) {
         angelsVis: computeAngelsLayerVisibility(altCam.camAlt, p.superActive),
         sourceCanvas: canvas,
         postFx: {
+          clockTime: state.time,
           gradeMode: resolveTheaterGradeMode({
             theme: getCurrentMap().theme || 'ocean',
             isNight: Boolean(state.isNightOps),
@@ -3658,6 +3693,7 @@ export function createWorldRenderer(deps) {
     drawTowerBuzzCutscene,
     emitShellCasing,
     resetFlavorVfx,
+    getFlirRadarState: () => flirRadarState,
     render
   };
 }

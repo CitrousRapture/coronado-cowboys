@@ -9758,6 +9758,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getCameraZoom: () => ({ camZoom, baseCamZoom, altCam: { ...altCam }, W, H, viewW, viewH }),
         getEngageCueState: () => engageCue,
         getWeakspotGlint: () => weakspotGlint,
+        getFlirRadarState: () => (worldRenderer && typeof worldRenderer.getFlirRadarState === 'function' ? worldRenderer.getFlirRadarState() : null),
         pushTracer: (tr) => pushTracer(tr),
         spawnExplosion: (x, y, plane, color, count, big) => spawnExplosion(x, y, plane, color, count, big),
         spawnRing: (x, y, color, sR, mR, plane) => spawnRing(x, y, color, sR, mR, plane),

@@ -275,7 +275,11 @@ export function stepPostFxState(state, dt, targets = {}) {
   const stepDt = clamp(finite(dt, 0), 0, 2.0);
   const t = targets || {};
 
-  state.time = finite(state.time, 0) + stepDt;
+  if (Number.isFinite(t.clockTime)) {
+    state.time = t.clockTime;
+  } else {
+    state.time = finite(state.time, 0) + stepDt;
+  }
 
   if (Number.isFinite(t.aspect) && t.aspect > 0.1) {
     state.aspect = clamp(t.aspect, 0.3, 5.0);
@@ -763,24 +767,30 @@ void main() {
     }
   }
 
-  // 5F. FLIR Gun-Cam Phosphor Visor, Scanlines, Range Rings & Rotating Radar Sweep
+  // 5F. FLIR Gun-Cam Phosphor Visor, Scanlines, Range Rings & Clockwise Rotating Radar Sweep
   if (isFlir || (isPanavision && gradeMode > 1.5 && gradeMode < 2.5)) {
     vec2 rCorr = fromCenter * vec2(aspect, 1.0);
     float rDist = length(rCorr);
     float rAng = atan(rCorr.y, rCorr.x);
-    float sweepPhase = fract((rAng * 0.15915494) - time * (isFlir ? 0.28 : 0.16));
-    float swLin = smoothstep(0.24, 0.0, sweepPhase);
+    float sweepRate = isFlir ? 0.28 : 0.16;
+    // Clockwise sweep: bright leading trace at sweepPhase == 0, glowing green phosphor wedge trailing behind
+    float sweepPhase = fract(time * sweepRate - (rAng * 0.15915494));
+    float swLin = smoothstep(0.30, 0.0, sweepPhase);
     float sweepArm = swLin * swLin;
 
     if (isFlir) {
       float flirGlaze = 0.16;
-      fxRgb += vec3(0.06, 0.46, 0.34) * flirGlaze;
+      fxRgb += vec3(0.05, 0.44, 0.30) * flirGlaze;
       fxAlpha = max(fxAlpha, flirGlaze);
 
-      float rings = smoothstep(0.005, 0.0, abs(fract(rDist * 4.2) - 0.5)) * smoothstep(0.10, 0.22, rDist) * 0.18;
-      float radarGlow = (sweepArm * 0.16 + rings) * smoothstep(0.06, 0.18, rDist);
-      fxRgb += vec3(0.25, 1.0, 0.72) * radarGlow;
-      fxAlpha = max(fxAlpha, radarGlow * 0.85);
+      float innerMask = smoothstep(0.03, 0.10, rDist);
+      float rings = smoothstep(0.0045, 0.0, abs(fract(rDist * 4.2) - 0.5)) * smoothstep(0.08, 0.20, rDist) * 0.19;
+      float axisCross = (smoothstep(0.0022, 0.0, abs(rCorr.x)) + smoothstep(0.0022, 0.0, abs(rCorr.y))) * smoothstep(0.06, 0.16, rDist) * 0.07;
+      float leadTrace = exp(-sweepPhase * 125.0) * innerMask * 0.34;
+      float sweepWedge = sweepArm * innerMask * 0.18;
+      float radarGlow = sweepWedge + rings + axisCross;
+      fxRgb += vec3(0.18, 0.98, 0.60) * radarGlow + vec3(0.78, 1.0, 0.90) * leadTrace;
+      fxAlpha = max(fxAlpha, clamp(radarGlow * 0.82 + leadTrace * 0.90, 0.0, 0.65));
 
       if (scanlinesOn > 0.5) {
         float scan = 0.5 + 0.5 * sin(screenUv.y * 520.0);
