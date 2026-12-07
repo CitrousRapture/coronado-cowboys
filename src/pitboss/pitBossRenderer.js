@@ -43,16 +43,17 @@ function getCachedSprite(path) {
  * centered inside any canvas viewport with crisp padding for HUD rails.
  */
 export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
-  const padX = Math.max(26, Math.min(48, W * 0.04));
-  const padY = Math.max(22, Math.min(40, H * 0.045));
-  const availW = Math.max(220, W - padX * 2);
-  const availH = Math.max(180, H - padY * 2);
+  const isCompact = W < 540 || H < 330;
+  const padX = isCompact ? Math.max(10, W * 0.025) : Math.max(26, Math.min(48, W * 0.04));
+  const padY = isCompact ? Math.max(14, H * 0.05) : Math.max(22, Math.min(40, H * 0.045));
+  const availW = Math.max(140, W - padX * 2);
+  const availH = Math.max(110, H - padY * 2);
 
   // Total board width = (cols + 0.5) * sqrt(3) * hexSize
   // Total board height = (rows * 1.5 + 0.5) * hexSize
   const sizeByW = availW / ((cols + 0.5) * SQRT3);
   const sizeByH = availH / (rows * 1.5 + 0.5);
-  const hexSize = Math.max(14, Math.min(40, Math.min(sizeByW, sizeByH)));
+  const hexSize = Math.max(9.5, Math.min(40, Math.min(sizeByW, sizeByH)));
 
   const spacing = SQRT3 * hexSize;
   const boardW = (cols - 0.5) * spacing + spacing;
@@ -61,7 +62,7 @@ export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_B
   const originX = (W - boardW) * 0.5 + spacing * 0.5;
   const originY = (H - boardH) * 0.5 + hexSize;
 
-  return { hexSize, spacing, originX, originY, boardW, boardH, cols, rows };
+  return { hexSize, spacing, originX, originY, boardW, boardH, cols, rows, isCompact };
 }
 
 export function unitPosToPixel(ux, uy, layout) {
@@ -153,13 +154,15 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time) {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(bx, by, bw, bh);
 
-  // Chart title stamp in upper-left bezel
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.52)';
-  ctx.font = '700 9px Orbitron, monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText(map.title || 'CIC CHART 86-A', bx + 8, by - 6);
-  ctx.textAlign = 'right';
-  ctx.fillText('1 HEX = 2.0 NM • 6-WAY VECTOR GRID', bx + bw - 8, by - 6);
+  // Chart title stamp in upper-left bezel (full CIC table view)
+  if (!layout.isCompact) {
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.52)';
+    ctx.font = '700 9px Orbitron, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(map.title || 'CIC CHART 86-A', bx + 8, by - 6);
+    ctx.textAlign = 'right';
+    ctx.fillText('1 HEX = 2.0 NM • 6-WAY VECTOR GRID', bx + bw - 8, by - 6);
+  }
   ctx.restore();
 }
 
@@ -195,11 +198,13 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time) {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(253, 230, 138, 0.62)';
-        ctx.font = `700 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('DECK +1', p.x, p.y);
+        if (r >= 19) {
+          ctx.fillStyle = 'rgba(253, 230, 138, 0.62)';
+          ctx.font = `700 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('DECK +1', p.x, p.y);
+        }
       } else {
         ctx.fillStyle = carrier
           ? (carrier.side === 'p1' ? 'rgba(14, 116, 144, 0.22)' : 'rgba(159, 18, 57, 0.22)')
@@ -239,11 +244,13 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time) {
         ctx.arc(p.x + drift, p.y, r * 0.85, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.58)';
-        ctx.font = `700 ${Math.max(7, Math.round(r * 0.22))}px Orbitron, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('ANG20 +1', p.x, p.y + r * 0.35);
+        if (r >= 19) {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.58)';
+          ctx.font = `700 ${Math.max(7, Math.round(r * 0.22))}px Orbitron, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('ANG20 +1', p.x, p.y + r * 0.35);
+        }
         ctx.restore();
       }
 
@@ -529,13 +536,17 @@ function drawFreeRulerOverlay(ctx, layout, state, rulerSpec, time, isLivePreview
     const badgeD = kind === 'circle' || kind === 'blink'
       ? Math.min(rangeUnits || 4.5, Math.max(0.8, distUnits || 3.0))
       : (rangeUnits || 4.5) * 0.62;
-    const bx = origPx.x + Math.cos(angleRad) * badgeD * layout.spacing;
-    const by = origPx.y + Math.sin(angleRad) * badgeD * layout.spacing - 18;
+    const rawBx = origPx.x + Math.cos(angleRad) * badgeD * layout.spacing;
+    const rawBy = origPx.y + Math.sin(angleRad) * badgeD * layout.spacing - 18;
     const nmVal = (badgeD * PIT_BOSS_GRID.nmPerHex).toFixed(1);
     const txt = `${label || 'FREE RULER'} • ${nmVal} NM • ${hitHexes.length} HEX`;
-    ctx.font = '800 9.5px Orbitron, sans-serif';
+    ctx.font = layout.isCompact ? '800 8px Orbitron, sans-serif' : '800 9.5px Orbitron, sans-serif';
     const tw = ctx.measureText(txt).width + 14;
-    ctx.fillStyle = 'rgba(9, 13, 26, 0.90)';
+    const minBx = tw * 0.5 + 6;
+    const maxBx = Math.max(minBx, layout.originX + layout.boardW - tw * 0.5 - 4);
+    const bx = Math.max(minBx, Math.min(maxBx, rawBx));
+    const by = Math.max(14, rawBy);
+    ctx.fillStyle = 'rgba(9, 13, 26, 0.92)';
     ctx.strokeStyle = accentStroke;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
@@ -623,32 +634,34 @@ function drawAircraftToken(ctx, layout, unit, {
   }
   ctx.restore();
 
-  // Altitude badge (top-right) & status pips (top-left)
-  const altTxt = altitude === 1 ? 'A20' : 'DCK';
-  ctx.font = `900 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
-  ctx.beginPath();
-  ctx.roundRect(r * 0.22, -r * 0.78, 22, 11, 3);
-  ctx.fill();
-  ctx.fillStyle = altitude === 1 ? '#7dd3fc' : '#fbbf24';
-  ctx.fillText(altTxt, r * 0.22 + 11, -r * 0.78 + 5.8);
-
-  if (unit.statuses.painted > 0 || unit.statuses.jammed > 0 || unit.crits.starboardFlameout) {
-    const stTxt = unit.statuses.jammed > 0 ? 'JAM' : (unit.statuses.painted > 0 ? 'PNT' : 'SMK');
-    const stCol = unit.statuses.jammed > 0 ? '#c084fc' : (unit.statuses.painted > 0 ? '#34d399' : '#f97316');
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.90)';
+  // Altitude badge (top-right) & status pips (top-left) — shown in full CIC view
+  if (r >= 19) {
+    const altTxt = altitude === 1 ? 'A20' : 'DCK';
+    ctx.font = `900 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(-r * 0.78, -r * 0.78, 23, 11, 3);
+    ctx.roundRect(r * 0.22, -r * 0.78, 22, 11, 3);
     ctx.fill();
-    ctx.fillStyle = stCol;
-    ctx.fillText(stTxt, -r * 0.78 + 11.5, -r * 0.78 + 5.8);
+    ctx.fillStyle = altitude === 1 ? '#7dd3fc' : '#fbbf24';
+    ctx.fillText(altTxt, r * 0.22 + 11, -r * 0.78 + 5.8);
+
+    if (unit.statuses.painted > 0 || unit.statuses.jammed > 0 || unit.crits.starboardFlameout) {
+      const stTxt = unit.statuses.jammed > 0 ? 'JAM' : (unit.statuses.painted > 0 ? 'PNT' : 'SMK');
+      const stCol = unit.statuses.jammed > 0 ? '#c084fc' : (unit.statuses.painted > 0 ? '#34d399' : '#f97316');
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.90)';
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.78, -r * 0.78, 23, 11, 3);
+      ctx.fill();
+      ctx.fillStyle = stCol;
+      ctx.fillText(stTxt, -r * 0.78 + 11.5, -r * 0.78 + 5.8);
+    }
   }
 
   // Callsign + Hull bar underneath token
-  const bw = Math.max(30, r * 1.25);
-  const bh = 4;
+  const bw = Math.max(r < 19 ? 18 : 30, r * 1.25);
+  const bh = r < 19 ? 3 : 4;
   const by = r * 0.68;
   const hpRatio = Math.max(0, Math.min(1, hull / Math.max(1, maxHull)));
   ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
@@ -656,9 +669,11 @@ function drawAircraftToken(ctx, layout, unit, {
   ctx.fillStyle = hpRatio > 0.5 ? '#34d399' : (hpRatio > 0.25 ? '#fbbf24' : '#f43f5e');
   ctx.fillRect(-bw * 0.5, by, bw * hpRatio, bh);
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = `800 ${Math.max(7.5, Math.round(r * 0.24))}px Orbitron, sans-serif`;
-  ctx.fillText(unit.sheet.callsign.slice(0, 8), 0, by + 11);
+  if (r >= 19) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `800 ${Math.max(7.5, Math.round(r * 0.24))}px Orbitron, sans-serif`;
+    ctx.fillText(unit.sheet.callsign.slice(0, 8), 0, by + 11);
+  }
 
   ctx.restore();
 }
@@ -706,7 +721,18 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
 
   // Compute unit display poses (live state OR interpolated replay event poses!)
   const poseByUnit = new Map();
-  if (ui.mode === 'replay' && ui.replayPoseByUnit) {
+  if (ui.mode === 'replay' && ui.replayPoseNormByUnit) {
+    for (const [id, np] of ui.replayPoseNormByUnit.entries()) {
+      poseByUnit.set(id, {
+        x: layout.originX + np.ux * layout.spacing,
+        y: layout.originY + np.uy * layout.spacing,
+        facingRad: np.facingRad,
+        altitude: np.altitude,
+        hull: np.hull,
+        alive: np.alive
+      });
+    }
+  } else if (ui.mode === 'replay' && ui.replayPoseByUnit) {
     for (const [id, pose] of ui.replayPoseByUnit.entries()) {
       poseByUnit.set(id, pose);
     }

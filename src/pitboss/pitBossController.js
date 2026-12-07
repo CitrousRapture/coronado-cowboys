@@ -32,6 +32,11 @@ import {
   pixelToUnitPos
 } from './pitBossRenderer.js';
 import {
+  createOceanStageFx,
+  resetOceanStageFx,
+  renderPitBossOceanStage
+} from './pitBossOceanStage.js';
+import {
   listPitBossMatches,
   createPitBossAsyncMatch,
   joinPitBossAsyncMatch,
@@ -53,6 +58,13 @@ function twoD6ChancePct(tn) {
   return Math.round((c / 36) * 100);
 }
 
+function lerpAngleRad(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
 export function createPitBossController({
   getVault,
   getPilotSession,
@@ -61,12 +73,22 @@ export function createPitBossController({
   onClose = null
 } = {}) {
   let rootEl = null;
-  let canvasEl = null;
+  let canvasEl = null;       // Hero stage canvas (default: Indian Ocean Battle Chess!)
   let ctx = null;
+  let dockCanvasEl = null;   // Compact docked canvas (default: Simple CIC Plotting Table!)
+  let dockCtx = null;
   let rafId = null;
-  let lastLayout = null;
+  let lastHeroLayout = null;
+  let lastDockLayout = null;
   let animTime = 0;
   let lastFrameTs = 0;
+
+  // Dual-Board Battle Chess Stage controls
+  let heroBoard = 'ocean';          // 'ocean' | 'cic'
+  let savedHeroBeforeReplay = null; // restores player's plotting preference after Battle Chess replay
+  let showOceanGrid = true;
+  let camAuto = true;
+  const oceanFx = createOceanStageFx();
 
   // View state: 'lobby' | 'board'
   let view = 'lobby';
@@ -94,13 +116,14 @@ export function createPitBossController({
   let rulerAimMode = false;
   let activeRulerPreview = null;
 
-  // Replay playback state
+  // Replay playback state (unit-space poses stay synced across BOTH boards!)
   let replayActive = false;
   let replayData = null;
   let replayBeforeUnits = null;
+  let lastReplayBeforeUnits = null;
   let replayEventIdx = 0;
   let replayEventTimer = 0;
-  let replayPoseByUnit = new Map();
+  let replayPoseNormByUnit = new Map();
   let replayBannerText = '';
 
   function getCandidateCards() {
@@ -228,6 +251,37 @@ export function createPitBossController({
     }
   }
 
+  function updateBoardChromeLabels() {
+    if (!rootEl) return;
+    const heroLbl = rootEl.querySelector('#pbHeroStageBadge');
+    const dockLbl = rootEl.querySelector('#pbDockStageLabel');
+    const gridBtn = rootEl.querySelector('#pbOceanGridToggleBtn');
+    const camBtn = rootEl.querySelector('#pbOceanCamToggleBtn');
+    const swapBtn = rootEl.querySelector('#pbSwapBoardsBtn');
+
+    if (heroLbl) {
+      heroLbl.textContent = heroBoard === 'ocean'
+        ? (replayActive ? '🎬 INDIAN OCEAN • BATTLE CHESS REPLAY' : '🌊 INDIAN OCEAN • LIVE BATTLE STAGE')
+        : '◈ ENTERPRISE CIC • FULL PLOTTING TABLE';
+    }
+    if (dockLbl) {
+      dockLbl.textContent = heroBoard === 'ocean'
+        ? '◈ CIC PLOTTING TABLE • CLICK TO PLOT'
+        : '🌊 INDIAN OCEAN • LIVE STAGE PREVIEW';
+    }
+    if (gridBtn) {
+      gridBtn.textContent = showOceanGrid ? 'HEX: ON' : 'HEX: OFF';
+      gridBtn.classList.toggle('hidden', heroBoard !== 'ocean');
+    }
+    if (camBtn) {
+      camBtn.textContent = camAuto ? 'CAM: AUTO' : 'CAM: WIDE';
+      camBtn.classList.toggle('hidden', heroBoard !== 'ocean');
+    }
+    if (swapBtn) {
+      swapBtn.textContent = heroBoard === 'ocean' ? '⇄ FULL CIC' : '⇄ OCEAN STAGE';
+    }
+  }
+
   function startReplayAnimation(beforeUnitsSnapshot, replay) {
     if (!replay || !Array.isArray(replay.events) || replay.events.length === 0) {
       replayActive = false;
@@ -235,23 +289,33 @@ export function createPitBossController({
       renderSidebar();
       return;
     }
+    // Auto-showcase the Indian Ocean Battle Chess stage during turn resolution!
+    if (heroBoard !== 'ocean') {
+      savedHeroBeforeReplay = heroBoard;
+      heroBoard = 'ocean';
+      resetOceanStageFx(oceanFx);
+    } else {
+      savedHeroBeforeReplay = null;
+    }
+
     replayActive = true;
     replayData = replay;
     replayBeforeUnits = beforeUnitsSnapshot || matchState.units.map((u) => ({ ...u }));
+    lastReplayBeforeUnits = replayBeforeUnits.map((u) => ({ ...u }));
     replayEventIdx = 0;
     replayEventTimer = 0;
-    replayBannerText = `TURN ${replay.turn} • RESOLVING WEGO BEATS...`;
-    replayPoseByUnit = new Map();
+    replayBannerText = `TURN ${replay.turn} • RESOLVING BATTLE CHESS BEATS...`;
+    replayPoseNormByUnit = new Map();
+    oceanFx.triggeredEventKey = null;
 
-    // Seed initial poses from pre-turn positions
-    const layout = lastLayout || { hexSize: 28, originX: 60, originY: 60 };
+    // Seed initial normalized unit-space poses from pre-turn positions
     for (const u of replayBeforeUnits) {
-      const p = hexToPixel(u.col, u.row, layout.hexSize, layout.originX, layout.originY);
-      replayPoseByUnit.set(u.id, {
+      const up = hexToUnitPos(u.col, u.row);
+      replayPoseNormByUnit.set(u.id, {
         col: u.col,
         row: u.row,
-        x: p.x,
-        y: p.y,
+        ux: up.x,
+        uy: up.y,
         facingRad: facingToRad(u.facing),
         altitude: u.altitude,
         hull: u.hull,
@@ -259,6 +323,7 @@ export function createPitBossController({
       });
     }
     if (audio && audio.uiClick) audio.uiClick();
+    updateBoardChromeLabels();
     renderSidebar();
   }
 
@@ -266,22 +331,29 @@ export function createPitBossController({
     replayActive = false;
     replayData = null;
     replayBannerText = '';
+    oceanFx.triggeredEventKey = null;
+    if (savedHeroBeforeReplay) {
+      heroBoard = savedHeroBeforeReplay;
+      savedHeroBeforeReplay = null;
+      resetOceanStageFx(oceanFx);
+    }
     initDraftOrdersForTurn();
+    updateBoardChromeLabels();
     renderSidebar();
   }
 
   function getEventDurationSec(ev) {
-    if (!ev) return 0.4;
-    if (ev.type === 'initiative') return 0.85;
-    if (ev.type === 'move') return 0.68;
-    if (ev.type === 'ruler_cone' || ev.type === 'ruler_line' || ev.type === 'ruler_circle' || ev.type === 'ruler_blink') return 0.88;
-    if (ev.type === 'attack') return 0.98;
-    if (ev.type === 'time_trait') return 0.72;
-    return 0.55;
+    if (!ev) return 0.45;
+    if (ev.type === 'initiative') return 0.90;
+    if (ev.type === 'move') return Math.max(0.75, Math.min(1.45, ((ev.path && ev.path.length) || 2) * 0.24));
+    if (ev.type === 'ruler_cone' || ev.type === 'ruler_line' || ev.type === 'ruler_circle' || ev.type === 'ruler_blink') return 1.05;
+    if (ev.type === 'attack') return ev.splashed ? 1.42 : 1.12;
+    if (ev.type === 'time_trait') return 0.78;
+    return 0.60;
   }
 
   function stepReplay(dt) {
-    if (!replayActive || !replayData || !lastLayout) return;
+    if (!replayActive || !replayData) return;
     const evts = replayData.events;
     if (replayEventIdx >= evts.length) {
       finishReplayAnimation();
@@ -303,41 +375,62 @@ export function createPitBossController({
       else if (ev.type === 'move' && ev.useAfterburner && audio.afterburnerPulse) audio.afterburnerPulse();
     }
 
-    // Interpolate unit position along hex path during move events
+    // Smoothly interpolate unit position along curved hex spline in unit space
     if (ev.type === 'move' && Array.isArray(ev.path) && ev.path.length >= 2) {
       const segs = ev.path.length - 1;
-      const f = prog * segs;
+      const easedProg = prog < 0.5
+        ? 2 * prog * prog
+        : 1 - Math.pow(-2 * prog + 2, 2) * 0.5;
+      const f = easedProg * segs;
       const idx = Math.min(segs - 1, Math.floor(f));
       const localT = f - idx;
       const a = ev.path[idx];
       const b = ev.path[idx + 1];
-      const pA = hexToPixel(a.col, a.row, lastLayout.hexSize, lastLayout.originX, lastLayout.originY);
-      const pB = hexToPixel(b.col, b.row, lastLayout.hexSize, lastLayout.originX, lastLayout.originY);
-      const pose = replayPoseByUnit.get(ev.unitId);
+      const uA = hexToUnitPos(a.col, a.row);
+      const uB = hexToUnitPos(b.col, b.row);
+      const pose = replayPoseNormByUnit.get(ev.unitId);
       if (pose) {
-        pose.x = pA.x + (pB.x - pA.x) * localT;
-        pose.y = pA.y + (pB.y - pA.y) * localT;
-        pose.facingRad = facingToRad(b.facing);
+        const nextUx = uA.x + (uB.x - uA.x) * localT;
+        const nextUy = uA.y + (uB.y - uA.y) * localT;
+        const dx = nextUx - pose.ux;
+        const dy = nextUy - pose.uy;
+        pose.ux = nextUx;
+        pose.uy = nextUy;
+        const desiredHeading = Math.hypot(dx, dy) > 0.002 ? Math.atan2(dy, dx) : facingToRad(b.facing);
+        pose.facingRad = lerpAngleRad(pose.facingRad, desiredHeading, Math.min(1, dt * 11));
+        if (ev.to && prog >= 0.45) {
+          pose.altitude = ev.to.altitude;
+        }
         if (prog >= 0.99 && ev.to) {
+          const uEnd = hexToUnitPos(ev.to.col, ev.to.row);
           pose.col = ev.to.col;
           pose.row = ev.to.row;
+          pose.ux = uEnd.x;
+          pose.uy = uEnd.y;
+          pose.facingRad = facingToRad(ev.to.facing);
           pose.altitude = ev.to.altitude;
         }
       }
     } else if ((ev.type === 'time_trait' || ev.type === 'ruler_blink') && ev.to) {
-      const pose = replayPoseByUnit.get(ev.unitId);
+      const pose = replayPoseNormByUnit.get(ev.unitId);
       if (pose) {
-        const pTo = hexToPixel(ev.to.col, ev.to.row, lastLayout.hexSize, lastLayout.originX, lastLayout.originY);
-        pose.x = pTo.x;
-        pose.y = pTo.y;
+        const uTo = hexToUnitPos(ev.to.col, ev.to.row);
+        if (ev.type === 'time_trait' && ev.from) {
+          const uFrom = hexToUnitPos(ev.from.col, ev.from.row);
+          pose.ux = uFrom.x + (uTo.x - uFrom.x) * prog;
+          pose.uy = uFrom.y + (uTo.y - uFrom.y) * prog;
+        } else {
+          pose.ux = uTo.x;
+          pose.uy = uTo.y;
+        }
         pose.col = ev.to.col;
         pose.row = ev.to.row;
-        pose.facingRad = facingToRad(ev.to.facing);
+        pose.facingRad = lerpAngleRad(pose.facingRad, facingToRad(ev.to.facing), Math.min(1, dt * 12));
         pose.altitude = ev.to.altitude;
       }
-    } else if ((ev.type === 'attack' || ev.type === 'burn') && prog >= 0.72) {
+    } else if ((ev.type === 'attack' || ev.type === 'burn') && prog >= 0.56) {
       const tId = ev.targetId || ev.unitId;
-      const pose = replayPoseByUnit.get(tId);
+      const pose = replayPoseNormByUnit.get(tId);
       if (pose && Number.isFinite(ev.targetHullAfter)) {
         pose.hull = ev.targetHullAfter;
         if (ev.splashed) pose.alive = false;
@@ -389,8 +482,11 @@ export function createPitBossController({
     });
     view = 'board';
     replayActive = false;
+    lastReplayBeforeUnits = null;
+    resetOceanStageFx(oceanFx);
     initDraftOrdersForTurn();
     updateShellVisibility();
+    updateBoardChromeLabels();
     renderSidebar();
     startLoop();
   }
@@ -461,8 +557,11 @@ export function createPitBossController({
     matchState = res.match;
     view = 'board';
     replayActive = false;
+    lastReplayBeforeUnits = null;
+    resetOceanStageFx(oceanFx);
     initDraftOrdersForTurn();
     updateShellVisibility();
+    updateBoardChromeLabels();
     renderSidebar();
     startLoop();
   }
@@ -513,12 +612,12 @@ export function createPitBossController({
     }
   }
 
-  function handleCanvasPointerMove(e) {
-    if (!canvasEl || !lastLayout || !matchState || replayActive) return;
-    const rect = canvasEl.getBoundingClientRect();
+  function handleBoardPointerMove(e, targetCanvas, targetLayout) {
+    if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
+    const rect = targetCanvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
-    hoverHex = pickHexAtPixel(px, py, lastLayout);
+    hoverHex = pickHexAtPixel(px, py, targetLayout);
 
     if (rulerAimMode && selectedUnitId) {
       const u = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
@@ -529,7 +628,7 @@ export function createPitBossController({
         const oCol = isBeat0 ? u.col : ord.destCol;
         const oRow = isBeat0 ? u.row : ord.destRow;
         const origU = hexToUnitPos(oCol, oRow);
-        const curU = pixelToUnitPos(px, py, lastLayout);
+        const curU = pixelToUnitPos(px, py, targetLayout);
         const dx = curU.x - origU.x;
         const dy = curU.y - origU.y;
         const ang = Math.atan2(dy, dx);
@@ -551,10 +650,10 @@ export function createPitBossController({
     }
   }
 
-  function handleCanvasClick(e) {
-    if (!canvasEl || !lastLayout || !matchState || replayActive) return;
+  function handleBoardClick(e, targetCanvas, targetLayout) {
+    if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
     if (matchMode === 'async' && hasCommittedAsync) return;
-    const rect = canvasEl.getBoundingClientRect();
+    const rect = targetCanvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
 
@@ -573,7 +672,7 @@ export function createPitBossController({
       return;
     }
 
-    const clickedHex = pickHexAtPixel(px, py, lastLayout);
+    const clickedHex = pickHexAtPixel(px, py, targetLayout);
     if (!clickedHex) return;
 
     // 2. Clicking a friendly unit selects it
@@ -1142,9 +1241,34 @@ export function createPitBossController({
     const lobbyPanel = rootEl.querySelector('#pitBossLobbyPanel');
     const boardPanel = rootEl.querySelector('#pitBossBoardPanel');
     const backLobbyBtn = rootEl.querySelector('#pbBackToLobbyBtn');
+    const swapBtn = rootEl.querySelector('#pbSwapBoardsBtn');
     if (lobbyPanel) lobbyPanel.classList.toggle('hidden', view !== 'lobby');
     if (boardPanel) boardPanel.classList.toggle('hidden', view !== 'board');
     if (backLobbyBtn) backLobbyBtn.classList.toggle('hidden', view !== 'board');
+    if (swapBtn) swapBtn.classList.toggle('hidden', view !== 'board');
+    updateBoardChromeLabels();
+  }
+
+  function drawCanvasSlot(el, c2d, kind, uiPayload, dt) {
+    if (!el || !c2d || !matchState) return null;
+    const parent = el.parentElement;
+    const cssW = Math.max(240, parent ? parent.clientWidth : 640);
+    const cssH = Math.max(170, parent ? parent.clientHeight : 360);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (el.width !== Math.round(cssW * dpr) || el.height !== Math.round(cssH * dpr)) {
+      el.width = Math.round(cssW * dpr);
+      el.height = Math.round(cssH * dpr);
+    }
+    c2d.save();
+    c2d.scale(dpr, dpr);
+    let layout = null;
+    if (kind === 'ocean') {
+      layout = renderPitBossOceanStage(c2d, cssW, cssH, matchState, uiPayload, oceanFx, dt, animTime);
+    } else {
+      layout = renderPitBossBoard(c2d, cssW, cssH, matchState, uiPayload, animTime);
+    }
+    c2d.restore();
+    return layout;
   }
 
   function renderFrame(ts) {
@@ -1156,25 +1280,14 @@ export function createPitBossController({
     lastFrameTs = ts;
     animTime += dt;
 
-    if (view === 'board' && canvasEl && ctx && matchState) {
-      const parent = canvasEl.parentElement;
-      const cssW = Math.max(320, parent ? parent.clientWidth : 760);
-      const cssH = Math.max(260, parent ? parent.clientHeight : 520);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      if (canvasEl.width !== Math.round(cssW * dpr) || canvasEl.height !== Math.round(cssH * dpr)) {
-        canvasEl.width = Math.round(cssW * dpr);
-        canvasEl.height = Math.round(cssH * dpr);
-      }
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
+    if (view === 'board' && matchState) {
       if (replayActive) stepReplay(dt);
 
       const activeEvt = replayActive && replayData ? replayData.events[replayEventIdx] : null;
       const activeDur = activeEvt ? getEventDurationSec(activeEvt) : 1;
-
       const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
-      lastLayout = renderPitBossBoard(ctx, cssW, cssH, matchState, {
+
+      const sharedUi = {
         mode: replayActive ? 'replay' : 'plot',
         playerSide,
         selectedUnitId,
@@ -1183,12 +1296,18 @@ export function createPitBossController({
         draftOrders,
         hoverHex,
         activeRulerPreview,
-        replayPoseByUnit,
+        replayPoseNormByUnit,
         activeReplayEvent: activeEvt,
-        replayEventProgress: activeEvt ? Math.min(1, replayEventTimer / activeDur) : 0
-      }, animTime);
+        replayEventIdx,
+        replayTurn: replayData ? replayData.turn : matchState.turn,
+        replayEventProgress: activeEvt ? Math.min(1, replayEventTimer / activeDur) : 0,
+        showOceanGrid,
+        camAuto
+      };
 
-      ctx.restore();
+      const dockKind = heroBoard === 'ocean' ? 'cic' : 'ocean';
+      lastHeroLayout = drawCanvasSlot(canvasEl, ctx, heroBoard, sharedUi, dt);
+      lastDockLayout = drawCanvasSlot(dockCanvasEl, dockCtx, dockKind, sharedUi, dt);
 
       const tickerEl = rootEl.querySelector('#pbReplayTicker');
       if (tickerEl) {
@@ -1225,6 +1344,14 @@ export function createPitBossController({
     }
   }
 
+  function toggleHeroBoard() {
+    heroBoard = heroBoard === 'ocean' ? 'cic' : 'ocean';
+    savedHeroBeforeReplay = null;
+    resetOceanStageFx(oceanFx);
+    updateBoardChromeLabels();
+    if (audio && audio.uiClick) audio.uiClick();
+  }
+
   function ensureDomMounted() {
     if (rootEl) return;
     rootEl = document.createElement('div');
@@ -1232,14 +1359,15 @@ export function createPitBossController({
     rootEl.style.backgroundColor = '#040a14';
     rootEl.className = 'fixed inset-0 z-50 hidden flex-col p-3 sm:p-4 select-none overflow-hidden';
     rootEl.innerHTML = `
-      <div class="max-w-[1440px] w-full h-full mx-auto flex flex-col gap-2.5">
+      <div class="max-w-[1480px] w-full h-full mx-auto flex flex-col gap-2.5">
         <div class="flex items-center justify-between gap-2 pb-2 border-b border-amber-500/35 shrink-0 min-w-0">
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
             <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/70 font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap shrink-0">◈ CIC // PIT BOSS</span>
-            <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">ENTERPRISE TACTICAL TABLE</h2>
+            <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">INDIAN OCEAN WARGAME</h2>
             <span id="pbHeaderMeta" class="font-arcade text-[9px] text-sky-300/90 tracking-wider truncate min-w-0">SECRET TABLETOP PROTOTYPE</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button id="pbSwapBoardsBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/70 font-arcade text-[9px] font-black text-emerald-200 cursor-pointer whitespace-nowrap">⇄ FULL CIC</button>
             <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-950/90 hover:bg-amber-900 border border-amber-400/70 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
             <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-sky-950/90 hover:bg-sky-900 border border-sky-400/70 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
             <button id="pbBackToLobbyBtn" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 font-arcade text-[9px] font-black text-slate-200 cursor-pointer whitespace-nowrap">◈ SETUP</button>
@@ -1250,11 +1378,31 @@ export function createPitBossController({
         <div id="pitBossLobbyPanel" class="flex-1 min-h-0"></div>
 
         <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div class="lg:col-span-8 xl:col-span-9 relative rounded-xl overflow-hidden border border-sky-500/40 bg-slate-950 min-h-[340px]">
+          <div class="lg:col-span-8 xl:col-span-8 relative rounded-xl overflow-hidden border border-sky-400/45 bg-slate-950 min-h-[340px] shadow-2xl">
             <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
             <div id="pbReplayTicker" class="hidden absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] px-3.5 py-1.5 rounded-full bg-slate-950/92 border border-amber-400/80 font-arcade text-[9.5px] font-black text-amber-200 shadow-xl truncate pointer-events-none"></div>
+            <div class="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+              <span id="pbHeroStageBadge" class="px-2.5 py-1 rounded-md bg-slate-950/80 border border-sky-400/50 font-arcade text-[8.5px] font-black tracking-wider text-sky-200 backdrop-blur-sm">🌊 INDIAN OCEAN • LIVE BATTLE STAGE</span>
+              <div class="flex items-center gap-1.5 pointer-events-auto">
+                <button id="pbOceanGridToggleBtn" type="button" class="px-2 py-1 rounded-md bg-slate-950/85 hover:bg-slate-900 border border-sky-400/50 font-arcade text-[8px] font-black text-sky-200 cursor-pointer">HEX: ON</button>
+                <button id="pbOceanCamToggleBtn" type="button" class="px-2 py-1 rounded-md bg-slate-950/85 hover:bg-slate-900 border border-amber-400/55 font-arcade text-[8px] font-black text-amber-200 cursor-pointer">CAM: AUTO</button>
+              </div>
+            </div>
           </div>
-          <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
+
+          <div class="lg:col-span-4 xl:col-span-4 flex flex-col gap-2 min-h-0 overflow-hidden">
+            <div class="shrink-0 rounded-xl overflow-hidden border border-amber-500/45 bg-slate-950 flex flex-col">
+              <div class="flex items-center justify-between gap-2 px-2.5 py-1 bg-slate-900/95 border-b border-amber-500/30">
+                <span id="pbDockStageLabel" class="font-arcade text-[8px] font-black tracking-wider text-amber-300 truncate">◈ CIC PLOTTING TABLE • CLICK TO PLOT</span>
+                <button id="pbDockSwapBtn" type="button" title="Swap CIC Table and Indian Ocean Stage" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-amber-400/50 font-arcade text-[7.5px] font-black text-amber-200 cursor-pointer whitespace-nowrap">⤢ SWAP</button>
+              </div>
+              <div class="relative h-[196px] xl:h-[218px] w-full bg-slate-950">
+                <canvas id="pitBossDockCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+              </div>
+            </div>
+
+            <div id="pitBossSidebar" class="flex-1 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
+          </div>
         </div>
       </div>
     `;
@@ -1263,11 +1411,28 @@ export function createPitBossController({
     canvasEl = rootEl.querySelector('#pitBossCanvas');
     ctx = canvasEl ? canvasEl.getContext('2d') : null;
     if (canvasEl) {
-      canvasEl.addEventListener('pointermove', handleCanvasPointerMove);
-      canvasEl.addEventListener('click', handleCanvasClick);
+      canvasEl.addEventListener('pointermove', (e) => handleBoardPointerMove(e, canvasEl, lastHeroLayout));
+      canvasEl.addEventListener('click', (e) => handleBoardClick(e, canvasEl, lastHeroLayout));
+    }
+
+    dockCanvasEl = rootEl.querySelector('#pitBossDockCanvas');
+    dockCtx = dockCanvasEl ? dockCanvasEl.getContext('2d') : null;
+    if (dockCanvasEl) {
+      dockCanvasEl.addEventListener('pointermove', (e) => handleBoardPointerMove(e, dockCanvasEl, lastDockLayout));
+      dockCanvasEl.addEventListener('click', (e) => handleBoardClick(e, dockCanvasEl, lastDockLayout));
     }
 
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
+    rootEl.querySelector('#pbSwapBoardsBtn').addEventListener('click', toggleHeroBoard);
+    rootEl.querySelector('#pbDockSwapBtn').addEventListener('click', toggleHeroBoard);
+    rootEl.querySelector('#pbOceanGridToggleBtn').addEventListener('click', () => {
+      showOceanGrid = !showOceanGrid;
+      updateBoardChromeLabels();
+    });
+    rootEl.querySelector('#pbOceanCamToggleBtn').addEventListener('click', () => {
+      camAuto = !camAuto;
+      updateBoardChromeLabels();
+    });
     rootEl.querySelector('#pbBackToLobbyBtn').addEventListener('click', () => {
       replayActive = false;
       view = 'lobby';
@@ -1276,8 +1441,10 @@ export function createPitBossController({
     });
     rootEl.querySelector('#pbReplayLastBtn').addEventListener('click', () => {
       if (matchState && matchState.lastReplay) {
-        // Replay using current units snapshot as fallback anchor
-        startReplayAnimation(matchState.units.map((u) => ({ ...u })), matchState.lastReplay);
+        const anchorUnits = lastReplayBeforeUnits
+          ? lastReplayBeforeUnits.map((u) => ({ ...u }))
+          : matchState.units.map((u) => ({ ...u }));
+        startReplayAnimation(anchorUnits, matchState.lastReplay);
       }
     });
     rootEl.querySelector('#pbSkipReplayBtn').addEventListener('click', finishReplayAnimation);
@@ -1308,6 +1475,6 @@ export function createPitBossController({
     open,
     close,
     launchSoloAiMatch,
-    getState: () => ({ view, matchState, selectedUnitId, rulerAimMode, replayActive })
+    getState: () => ({ view, heroBoard, matchState, selectedUnitId, rulerAimMode, replayActive })
   };
 }
