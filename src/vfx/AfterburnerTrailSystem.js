@@ -497,15 +497,6 @@ export function stepAfterburnerTrails(trailState, {
   trailState.activeProfile = profile;
   trailState.lastProfileId = profile.id;
 
-  const worldNozzles = computeWorldNozzlePositions(
-    player,
-    aircraftCfg,
-    playerScale,
-    bankScaleX,
-    player.wingSweep || 0
-  );
-  const anchors = worldNozzles.trailAnchors;
-
   // Determine emission intensity:
   // - Supersonic afterburners emit when abActive or superActive.
   // - Prop-wash / subsonic / gravitic aircraft emit subtly on cruise/hard-G and ramp to 1.0 on Overboost/Super.
@@ -517,6 +508,27 @@ export function stepAfterburnerTrails(trailState, {
     emitIntensity = Math.min(0.65, profile.cruiseIntensity + bankLift);
   }
   const shouldEmit = emitIntensity > 0.02;
+
+  // Fast O(1) cruise skip when not emitting and all ribbons have already expired
+  if (!shouldEmit) {
+    let anyActive = false;
+    for (let i = 0; i < TRAIL_LIMITS.maxRibbons; i++) {
+      if (trailState.ribbons[i].count > 0) {
+        anyActive = true;
+        break;
+      }
+    }
+    if (!anyActive) return profile;
+  }
+
+  const worldNozzles = computeWorldNozzlePositions(
+    player,
+    aircraftCfg,
+    playerScale,
+    bankScaleX,
+    player.wingSweep || 0
+  );
+  const anchors = worldNozzles.trailAnchors;
 
   // Subtle theater wind drift makes hanging trails float naturally in the air
   const driftX = (wind && Number.isFinite(wind.vx) ? wind.vx * 0.26 : 0) * safeDt;
@@ -1588,7 +1600,8 @@ function mixProfileRgba(colA, colB, t, alpha) {
  */
 export function createJetTrailRegistry() {
   return {
-    entries: new Map()
+    entries: new Map(),
+    _tick: 0
   };
 }
 
@@ -1601,6 +1614,7 @@ export function resetJetTrailRegistry(registry) {
     resetAfterburnerTrails(entry.trailState);
   }
   registry.entries.clear();
+  registry._tick = 0;
 }
 
 /**
@@ -1625,12 +1639,12 @@ export function stepJetTrailRegistry(registry, jets, {
 } = {}) {
   if (!registry || !registry.entries) return registry;
   const list = Array.isArray(jets) ? jets : [];
-  const seenIds = new Set();
+  const tick = ((registry._tick || 0) + 1) | 0;
+  registry._tick = tick;
 
   for (let i = 0; i < list.length; i++) {
     const jet = list[i];
     if (!jet || jet.id == null) continue;
-    seenIds.add(jet.id);
 
     // Clear cleanly when jet is shot down
     if (!(jet.hp > 0)) {
@@ -1648,9 +1662,13 @@ export function stepJetTrailRegistry(registry, jets, {
         id: jet.id,
         trailState: createAfterburnerTrailState(),
         profile: TRAIL_PROFILES.tomcat_mach,
-        lastPlane: Number.isFinite(jet.plane) ? jet.plane : null
+        lastPlane: Number.isFinite(jet.plane) ? jet.plane : null,
+        _seenTick: tick,
+        _jetSample: { x: 0, y: 0, heading: 0, abActive: false, superActive: false, wingSweep: 0, plane: null }
       };
       registry.entries.set(jet.id, entry);
+    } else {
+      entry._seenTick = tick;
     }
 
     let acCfg = null;
@@ -1672,15 +1690,14 @@ export function stepJetTrailRegistry(registry, jets, {
       : (jet.abActive ? 1.0 : 0.0);
     const gNorm = Math.min(1, Math.abs(jet.bank || 0) * 1.15);
 
-    const jetSample = {
-      x: jet.x,
-      y: jet.y,
-      heading: jet.heading || 0,
-      abActive: Boolean(jet.abActive),
-      superActive: Boolean(jet.superActive),
-      wingSweep,
-      plane: Number.isFinite(jet.plane) ? jet.plane : null
-    };
+    const jetSample = entry._jetSample;
+    jetSample.x = jet.x;
+    jetSample.y = jet.y;
+    jetSample.heading = jet.heading || 0;
+    jetSample.abActive = Boolean(jet.abActive);
+    jetSample.superActive = Boolean(jet.superActive);
+    jetSample.wingSweep = wingSweep;
+    jetSample.plane = Number.isFinite(jet.plane) ? jet.plane : null;
 
     entry.profile = stepAfterburnerTrails(entry.trailState, {
       dt,
@@ -1698,10 +1715,9 @@ export function stepJetTrailRegistry(registry, jets, {
   }
 
   // Remove entries for jets no longer present in the roster
-  for (const id of registry.entries.keys()) {
-    if (!seenIds.has(id)) {
-      const stale = registry.entries.get(id);
-      if (stale) resetAfterburnerTrails(stale.trailState);
+  for (const [id, entry] of registry.entries) {
+    if (entry._seenTick !== tick) {
+      resetAfterburnerTrails(entry.trailState);
       registry.entries.delete(id);
     }
   }

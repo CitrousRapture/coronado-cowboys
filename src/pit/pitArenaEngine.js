@@ -123,13 +123,20 @@ function pickJetSprite(jet) {
   return (img && img.complete && img.naturalWidth > 0) ? img : null;
 }
 
+let _pitOceanGradCache = { ctx: null, W: 0, H: 0, grad: null };
+let _pitStormVigCache = { ctx: null, W: 0, H: 0, grad: null };
+const _pitRosterBuf = [];
+
 function drawIndianOceanSurface(ctx, W, H, camX, camY, elapsed) {
-  // Rich sunlit Indian Ocean deep turquoise-to-navy backdrop
-  const oceanGrad = ctx.createRadialGradient(W * 0.5, H * 0.35, 60, W * 0.5, H * 0.55, Math.max(W, H) * 0.85);
-  oceanGrad.addColorStop(0, '#0f4c6e');
-  oceanGrad.addColorStop(0.55, '#09304d');
-  oceanGrad.addColorStop(1, '#041628');
-  ctx.fillStyle = oceanGrad;
+  // Rich sunlit Indian Ocean deep turquoise-to-navy backdrop (cached per viewport size)
+  if (_pitOceanGradCache.ctx !== ctx || _pitOceanGradCache.W !== W || _pitOceanGradCache.H !== H || !_pitOceanGradCache.grad) {
+    const oceanGrad = ctx.createRadialGradient(W * 0.5, H * 0.35, 60, W * 0.5, H * 0.55, Math.max(W, H) * 0.85);
+    oceanGrad.addColorStop(0, '#0f4c6e');
+    oceanGrad.addColorStop(0.55, '#09304d');
+    oceanGrad.addColorStop(1, '#041628');
+    _pitOceanGradCache = { ctx, W, H, grad: oceanGrad };
+  }
+  ctx.fillStyle = _pitOceanGradCache.grad;
   ctx.fillRect(0, 0, W, H);
 
   // Subtle tactical ocean grid + scrolling sunlit wave whitecaps in world space
@@ -243,12 +250,13 @@ function drawTopDownCarrier(ctx, c, isSafe, elapsed = 0) {
   if (carImg && carImg.complete && carImg.naturalWidth > 0) {
     const drawH = 198;
     const drawW = Math.round(drawH * (carImg.naturalWidth / carImg.naturalHeight));
+    // Lightweight offset deck shadow (avoids expensive per-frame canvas shadowBlur Gaussian pass)
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.36)';
+    ctx.beginPath();
+    ctx.roundRect(-drawW * 0.44 + 7, -drawH * 0.46 + 9, drawW * 0.88, drawH * 0.92, 14);
+    ctx.fill();
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.shadowColor = 'rgba(2, 6, 23, 0.65)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetX = 6;
-    ctx.shadowOffsetY = 8;
     ctx.drawImage(carImg, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
 
@@ -407,16 +415,21 @@ function drawArenaJet(ctx, jet, isLocal, isAlly, isGhost, elapsed) {
   const accent = isLocal ? '#34d399' : (isAlly ? '#38bdf8' : '#f43f5e');
   if (sprite) {
     const size = 56;
+    if (!isLocal && !isAlly) {
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 29, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (isLocal && jet.overchargeTimer > 0) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     if (jet.hitFlash > 0) {
       ctx.filter = 'brightness(2.4) saturate(0.2)';
-    } else if (!isLocal && !isAlly) {
-      ctx.shadowColor = 'rgba(244, 63, 94, 0.55)';
-      ctx.shadowBlur = 10;
-    } else if (isLocal && jet.overchargeTimer > 0) {
-      ctx.shadowColor = 'rgba(250, 204, 21, 0.85)';
-      ctx.shadowBlur = 14;
     }
     drawBankedAircraftSprite(ctx, sprite, size, size, jet.bank || 0, { isNightOps: false });
     ctx.restore();
@@ -866,9 +879,13 @@ export function createPitArenaController({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Step world-space hanging trails for ALL active Pit fighters (local + AI/multiplayer)
-    const rosterJets = match.playerOrder.map((pid) => match.fighters[pid]).filter(Boolean);
-    stepJetTrailRegistry(pitTrailRegistry, rosterJets, {
+    // Step world-space hanging trails for ALL active Pit fighters (zero-GC reusable roster buffer)
+    _pitRosterBuf.length = 0;
+    for (let i = 0; i < match.playerOrder.length; i++) {
+      const f = match.fighters[match.playerOrder[i]];
+      if (f) _pitRosterBuf.push(f);
+    }
+    stepJetTrailRegistry(pitTrailRegistry, _pitRosterBuf, {
       dt,
       aircraftById: PIT_AIRCRAFT_BY_ID,
       getAircraftCfg: resolvePitAircraftCfg,
@@ -1034,14 +1051,20 @@ export function createPitArenaController({
     ctx.restore();
     ctx.restore();
 
-    // Pulsing crimson edge vignette when local fighter is outside the safe storm ring
+    // Pulsing crimson edge vignette when local fighter is outside the safe storm ring (cached per viewport)
     if (me && me.hp > 0 && !isInsidePitStormSafeZone(st, me.x, me.y)) {
+      if (_pitStormVigCache.ctx !== ctx || _pitStormVigCache.W !== W || _pitStormVigCache.H !== H || !_pitStormVigCache.grad) {
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.28, W * 0.5, H * 0.5, Math.max(W, H) * 0.68);
+        vig.addColorStop(0, 'rgba(244, 63, 94, 0)');
+        vig.addColorStop(1, 'rgba(225, 29, 72, 1)');
+        _pitStormVigCache = { ctx, W, H, grad: vig };
+      }
       const pulse = 0.22 + 0.14 * Math.sin(match.elapsed * 10);
-      const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.28, W * 0.5, H * 0.5, Math.max(W, H) * 0.68);
-      vig.addColorStop(0, 'rgba(244, 63, 94, 0)');
-      vig.addColorStop(1, `rgba(225, 29, 72, ${pulse.toFixed(3)})`);
-      ctx.fillStyle = vig;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = _pitStormVigCache.grad;
       ctx.fillRect(0, 0, W, H);
+      ctx.restore();
     } // end world transform
 
     // Off-screen Nearest Hostile Chevron

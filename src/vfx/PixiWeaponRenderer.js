@@ -771,6 +771,21 @@ export class PixiWeaponRenderer {
       active: true
     });
 
+    let hasSegments = false;
+    const ribbons = this.abTrailState && this.abTrailState.ribbons;
+    if (ribbons) {
+      for (let i = 0; i < ribbons.length; i++) {
+        if (ribbons[i].count >= 2) {
+          hasSegments = true;
+          break;
+        }
+      }
+    }
+    if (!hasSegments) {
+      this.abTrailMesh.visible = false;
+      return;
+    }
+
     const stats = writeTrailsToBuffers(
       this.abTrailState,
       profile,

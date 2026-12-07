@@ -2065,18 +2065,25 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
       drawIslandSplitBreakers(ctx, split, time, isNight);
     }
   }
-  const islandsById = new Map();
+  const islandsById = corridor._islandsByIdScratch || (corridor._islandsByIdScratch = new Map());
+  for (const arr of islandsById.values()) arr.length = 0;
   for (let i = iStart; i <= iEnd; i++) {
     const n = spine[i];
-    const rowIslands = n.islands || [];
+    const rowIslands = n.islands;
+    if (!rowIslands || !rowIslands.length) continue;
     for (let k = 0; k < rowIslands.length; k++) {
       const isl = rowIslands[k];
       if (isl.halfW <= 10) continue;
-      if (!islandsById.has(isl.id)) islandsById.set(isl.id, []);
-      islandsById.get(isl.id).push({ x: isl.x, y: n.y, halfW: isl.halfW });
+      let arr = islandsById.get(isl.id);
+      if (!arr) {
+        arr = [];
+        islandsById.set(isl.id, arr);
+      }
+      arr.push({ x: isl.x, y: n.y, halfW: isl.halfW });
     }
   }
   for (const ptsList of islandsById.values()) {
+    if (ptsList.length === 0) continue;
     drawBraidedIsland(ctx, ptsList, landPat, pal, surfPulse, playerPlane, isNearWall, time, camX, camY, parallaxScale, playerX, playerY);
   }
   if (Array.isArray(corridor.islandFortifications)) {
@@ -2096,22 +2103,31 @@ export function drawCorridorWorld(ctx, corridor, camX, camY, viewW, viewH, landP
 
   // 5. Custom Sprite-Rendered Offshore Oil Platforms, Breakout Flare Towers, Rim Radars & Searchlight Gantries
   const viewDiag = Math.hypot(viewW, viewH) * 0.72 + 320;
+  const viewDiagSq = viewDiag * viewDiag;
+  const flareDiagSq = (viewDiag + 120) * (viewDiag + 120);
   const lockedRadarId = tactics && tactics.samLockProgress > 0.04 ? tactics.lockedRadarId : null;
   if (Array.isArray(corridor.flareTowers)) {
     for (let i = 0; i < corridor.flareTowers.length; i++) {
       const tower = corridor.flareTowers[i];
-      if (!tower || Math.hypot(tower.x - camX, tower.y - camY) > viewDiag + 120) continue;
+      if (!tower) continue;
+      const dx = tower.x - camX;
+      const dy = tower.y - camY;
+      if (dx * dx + dy * dy > flareDiagSq) continue;
       drawFlareTowerProp(ctx, tower, time, isNight, camX, camY, parallaxScale);
     }
   }
   for (let i = 0; i < corridor.oilRigs.length; i++) {
     const rig = corridor.oilRigs[i];
-    if (Math.hypot(rig.x - camX, rig.y - camY) > viewDiag) continue;
+    const dx = rig.x - camX;
+    const dy = rig.y - camY;
+    if (dx * dx + dy * dy > viewDiagSq) continue;
     drawOilRigProp(ctx, rig, time, isNight, pal, oilRigImg, playerPlane);
   }
   for (let i = 0; i < corridor.rimRadars.length; i++) {
     const rad = corridor.rimRadars[i];
-    if (Math.hypot(rad.x - camX, rad.y - camY) > viewDiag) continue;
+    const dx = rad.x - camX;
+    const dy = rad.y - camY;
+    if (dx * dx + dy * dy > viewDiagSq) continue;
     drawRimRadarProp(ctx, rad, time, isNight, radarImg, playerPlane, lockedRadarId !== null && rad.id === lockedRadarId);
   }
   if (Array.isArray(corridor.searchlightGantries)) {
