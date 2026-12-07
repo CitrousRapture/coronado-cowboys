@@ -270,17 +270,40 @@ test('upgraded explode, sonicBoom, wingCrunch, and rwrLockWarn synthesize expect
     const rwr1Oscs = oscillators.slice(oscBeforeRwr1);
     assert.ok(rwr1Oscs.some((o) => o.type === 'square' && o.frequency.events.some((e) => e.op === 'set' && Math.abs(e.v - 2150) < 1)));
 
+    // 4b. Realistic ricochet(): steel impact ping + FM/AM tumbling Doppler whine + spark/air noise + 95ms throttle
+    const oscBeforeRic = oscillators.length;
+    const filtBeforeRic = filters.length;
+    const srcBeforeRic = bufferSources.length;
+    audio.ricochet();
+    const ricOscs = oscillators.slice(oscBeforeRic);
+    const ricFilts = filters.slice(filtBeforeRic);
+    const ricSrcs = bufferSources.slice(srcBeforeRic);
+    assert.ok(ricOscs.length >= 6, `ricochet should layer steel ping modes, whine carrier/overtone, and tumble LFO (got ${ricOscs.length})`);
+    assert.ok(ricOscs.some((o) => o.type === 'sawtooth'), 'ricochet should include a metallic overtone partial');
+    assert.ok(
+      ricOscs.some((o) => o.type === 'sine' && o.frequency.events.some((e) => e.op === 'set' && e.v >= 35 && e.v <= 62)),
+      'ricochet should include a 36..60Hz tumbling spin LFO'
+    );
+    assert.ok(ricFilts.filter((f) => f.type === 'bandpass').length >= 3, 'ricochet should bandpass-shape spark crack, whine, and air whiz');
+    assert.ok(ricSrcs.length >= 2, 'ricochet should layer spark-crack and receding air-whiz noise bursts');
+
+    const oscAfterRic = oscillators.length;
+    audio.ricochet();
+    assert.equal(oscillators.length, oscAfterRic, 'ricochet should rate-limit immediate back-to-back calls');
+
     // 5. Muted mode schedules zero nodes
     audio.setMuted(true);
     delete audio._sfxCd.sonicBoom;
     delete audio._sfxCd.wingCrunchHeavy;
     delete audio._sfxCd.rwrLockWarn;
+    delete audio._sfxCd.ricochet;
     const oscBeforeMute = oscillators.length;
     const srcBeforeMute = bufferSources.length;
     audio.explode(true);
     audio.sonicBoom();
     audio.wingCrunch(true);
     audio.rwrLockWarn(1.0);
+    audio.ricochet();
     assert.equal(oscillators.length, oscBeforeMute, 'Muted audio must not schedule oscillators');
     assert.equal(bufferSources.length, srcBeforeMute, 'Muted audio must not schedule buffer sources');
   } finally {

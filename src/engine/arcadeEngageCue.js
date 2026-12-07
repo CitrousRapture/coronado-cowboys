@@ -9,18 +9,18 @@
 //   and raises an unmistakable "ENGAGE...ENGAGE" tactical warning.
 
 export const ARCADE_ENGAGE_CUE_CFG = Object.freeze({
-  graceSec: 7.5,
-  escalateSpanSec: 18.0,
+  graceSec: 10.0,
+  flashBurstSec: 2.6,
+  reminderIntervalSec: 25.0,
+  burstUrgency: 0.28,
   baseEdgeAlpha: 0.33,
   baseBreathAmp: 0.03,
-  minFlashHz: 1.55,
-  maxFlashHz: 6.20,
+  flashHz: 2.20,
   outwardTransitDot: 0.60,
-  outwardTransitPreRate: 0.14,
-  outwardTransitWarnRate: 0.0,
+  outwardTransitPreRate: 0.12,
+  outwardTransitBurstDrain: 2.5,
   decayRate: 5.5,
-  alertBaseIntervalSec: 1.85,
-  alertMinIntervalSec: 0.55
+  alertCooldownSec: 3.0
 });
 
 function normAngleDiff(target, current) {
@@ -37,6 +37,10 @@ export function createArcadeEngageCueState() {
     vignetteAlpha: 0,
     inClearedZone: false,
     lingerSec: 0,
+    burstRemaining: 0,
+    nextReminderWait: 0,
+    remindersShown: 0,
+    burstPinged: false,
     urgency: 0,
     warningAlpha: 0,
     flashPhase: 0,
@@ -70,7 +74,8 @@ export function computeOutwardEdgePoint(W, H, outAng) {
 }
 
 /**
- * Steps the Arcade outward directional vignette and cleared-zone linger alert.
+ * Steps the Arcade outward directional vignette and periodic cleared-zone
+ * reminder cue (flashes briefly for ~2.6s every ~25s when not pushing outward).
  */
 export function stepArcadeEngageCue(cueState, {
   x = 0,
@@ -116,22 +121,48 @@ export function stepArcadeEngageCue(cueState, {
   const pushingOutward = outwardDot >= ARCADE_ENGAGE_CUE_CFG.outwardTransitDot;
 
   if (inClearedZone) {
-    if (pushingOutward) {
-      const rate = cueState.lingerSec < ARCADE_ENGAGE_CUE_CFG.graceSec
-        ? ARCADE_ENGAGE_CUE_CFG.outwardTransitPreRate
-        : ARCADE_ENGAGE_CUE_CFG.outwardTransitWarnRate;
-      cueState.lingerSec += safeDt * rate;
+    if (cueState.burstRemaining > 0) {
+      // Currently showing the brief ~2.6s ENGAGE reminder burst (drains faster if pilot turns outward)
+      const drainRate = pushingOutward ? ARCADE_ENGAGE_CUE_CFG.outwardTransitBurstDrain : 1.0;
+      cueState.burstRemaining = Math.max(0, cueState.burstRemaining - safeDt * drainRate);
+      if (cueState.burstRemaining <= 0) {
+        cueState.nextReminderWait = ARCADE_ENGAGE_CUE_CFG.reminderIntervalSec;
+        cueState.burstPinged = false;
+      }
+    } else if (cueState.remindersShown === 0) {
+      // Initial grace period before the first brief ENGAGE reminder
+      cueState.lingerSec += pushingOutward
+        ? safeDt * ARCADE_ENGAGE_CUE_CFG.outwardTransitPreRate
+        : safeDt;
+      if (!pushingOutward && cueState.lingerSec >= ARCADE_ENGAGE_CUE_CFG.graceSec) {
+        cueState.burstRemaining = ARCADE_ENGAGE_CUE_CFG.flashBurstSec;
+        cueState.remindersShown = 1;
+        cueState.burstPinged = false;
+        cueState.flashPhase = 0;
+      }
     } else {
-      cueState.lingerSec += safeDt;
+      // Quiet ~25s cooldown between brief reminder bursts (pauses while actively flying outward)
+      if (!pushingOutward) {
+        cueState.lingerSec += safeDt;
+        cueState.nextReminderWait = Math.max(0, cueState.nextReminderWait - safeDt);
+        if (cueState.nextReminderWait <= 0) {
+          cueState.burstRemaining = ARCADE_ENGAGE_CUE_CFG.flashBurstSec;
+          cueState.remindersShown += 1;
+          cueState.burstPinged = false;
+          cueState.flashPhase = 0;
+        }
+      }
     }
   } else {
     cueState.lingerSec = Math.max(0, cueState.lingerSec - safeDt * ARCADE_ENGAGE_CUE_CFG.decayRate * 4.0);
+    cueState.burstRemaining = 0;
+    cueState.nextReminderWait = 0;
+    cueState.remindersShown = 0;
+    cueState.burstPinged = false;
   }
 
-  const warningActive = Boolean(inClearedZone && cueState.lingerSec >= ARCADE_ENGAGE_CUE_CFG.graceSec);
-  const rawUrgency = warningActive
-    ? Math.min(1, (cueState.lingerSec - ARCADE_ENGAGE_CUE_CFG.graceSec) / ARCADE_ENGAGE_CUE_CFG.escalateSpanSec)
-    : 0;
+  const warningActive = Boolean(inClearedZone && cueState.burstRemaining > 0);
+  const rawUrgency = warningActive ? ARCADE_ENGAGE_CUE_CFG.burstUrgency : 0;
 
   if (active) {
     cueState.urgency = rawUrgency;
@@ -140,22 +171,21 @@ export function stepArcadeEngageCue(cueState, {
   }
 
   const targetWarnAlpha = warningActive ? 1.0 : 0.0;
-  const warnRate = warningActive ? 5.5 : 7.5;
+  const warnRate = warningActive ? 6.5 : 7.5;
   cueState.warningAlpha += (targetWarnAlpha - cueState.warningAlpha) * Math.min(1, safeDt * warnRate);
   if (cueState.warningAlpha < 0.004 && targetWarnAlpha === 0) cueState.warningAlpha = 0;
 
   let alertPing = false;
-  if (cueState.warningAlpha > 0.01 || cueState.urgency > 0.01) {
-    const flashHz = ARCADE_ENGAGE_CUE_CFG.minFlashHz +
-      cueState.urgency * (ARCADE_ENGAGE_CUE_CFG.maxFlashHz - ARCADE_ENGAGE_CUE_CFG.minFlashHz);
-    cueState.flashPhase = (cueState.flashPhase + safeDt * flashHz * Math.PI * 2) % (Math.PI * 2);
+  if (cueState.warningAlpha > 0.01 || warningActive) {
+    cueState.flashPhase = (cueState.flashPhase + safeDt * ARCADE_ENGAGE_CUE_CFG.flashHz * Math.PI * 2) % (Math.PI * 2);
     const wave = 0.5 + 0.5 * Math.sin(cueState.flashPhase);
-    cueState.pulse = Math.pow(wave, 1.35 - cueState.urgency * 0.45);
+    cueState.pulse = Math.pow(wave, 1.25);
 
-    if (warningActive && cueState.pulse > 0.86 && cueState.alertCooldown <= 0) {
+    // At most one polite cockpit ping per brief reminder burst
+    if (warningActive && !cueState.burstPinged && cueState.alertCooldown <= 0) {
       alertPing = true;
-      cueState.alertCooldown = ARCADE_ENGAGE_CUE_CFG.alertBaseIntervalSec -
-        cueState.urgency * (ARCADE_ENGAGE_CUE_CFG.alertBaseIntervalSec - ARCADE_ENGAGE_CUE_CFG.alertMinIntervalSec);
+      cueState.burstPinged = true;
+      cueState.alertCooldown = ARCADE_ENGAGE_CUE_CFG.alertCooldownSec;
     }
   } else {
     cueState.pulse = 0;

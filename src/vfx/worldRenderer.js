@@ -118,13 +118,17 @@ import { resolveTheaterGradeMode } from './PixiPostShaders.js';
 import {
   createAfterburnerTrailState,
   createDamageSmokeState,
+  createJetTrailRegistry,
   drawDamageSmokeRibbon2D,
   drawHangingTrail2D,
+  getJetTrailEntry,
   resetAfterburnerTrails,
   resetDamageSmokeState,
+  resetJetTrailRegistry,
   resolveAircraftNozzles,
   stepAfterburnerTrails,
-  stepDamageSmokeRibbon
+  stepDamageSmokeRibbon,
+  stepJetTrailRegistry
 } from './AfterburnerTrailSystem.js';
 import {
   createFlirRadarState,
@@ -196,9 +200,12 @@ export function createWorldRenderer(deps) {
   } = deps;
 
   const wingtipVortices = createWingtipVortexBuffer(24);
+  const wingmanVortices = Array.from({ length: 6 }, () => createWingtipVortexBuffer(18));
   const shellCasings = createShellCasingPool(40);
   const damageSmokeState = createDamageSmokeState();
   const fallbackTrailState = createAfterburnerTrailState();
+  const wingmanTrailRegistry = createJetTrailRegistry();
+  const _wingmanRoster = [];
   const flirRadarState = createFlirRadarState();
   let _flavorPrevHeading = null;
   let _flavorTurnRate = 0;
@@ -208,6 +215,7 @@ export function createWorldRenderer(deps) {
   let _flavorShellsSteppedId = -1;
   let _damageSmokeSteppedId = -1;
   let _fallbackTrailSteppedId = -1;
+  let _wingmanSteppedId = -1;
 
   function computePlayerBankScaleX(p) {
     if (!p) return 1;
@@ -227,9 +235,11 @@ export function createWorldRenderer(deps) {
 
   function resetFlavorVfx() {
     clearWingtipVortexBuffer(wingtipVortices);
+    for (let i = 0; i < wingmanVortices.length; i++) clearWingtipVortexBuffer(wingmanVortices[i]);
     shellCasings.items.length = 0;
     resetDamageSmokeState(damageSmokeState);
     resetAfterburnerTrails(fallbackTrailState);
+    resetJetTrailRegistry(wingmanTrailRegistry);
     resetFlirRadarState(flirRadarState);
     _flavorPrevHeading = null;
     _flavorTurnRate = 0;
@@ -340,7 +350,7 @@ export function createWorldRenderer(deps) {
     ctx.rotate(heading + Math.PI / 2);
     ctx.scale(scale * rollScaleX, scale);
 
-    const abOn = isSuper || (state && state.player && state.player.abActive && scale >= 0.8);
+    const abOn = isSuper || Boolean(state && state.player && state.player.abActive && state.mode === 'playing');
     const nozInfo = resolveAircraftNozzles(ac, wingSweep);
     const exY = nozInfo.exhaustY;
     const tPulse = state ? state.time : 0;
@@ -2215,6 +2225,47 @@ export function createWorldRenderer(deps) {
     if (p.weapons.wingman > 0 && !p.superActive) {
       const perp = p.heading + Math.PI / 2;
       const _acWing = getSelectedAircraftCfg();
+      const wingScale = sc * 0.62;
+      const wingBank = p.bank * 0.7;
+      const wingBankScaleX = computeBankTransform25D(wingBank).scaleX;
+      const isPlayingMode = state.mode === 'playing';
+      const _qPresW = typeof getActiveQualityPreset === 'function' ? getActiveQualityPreset() : null;
+      const drawWingVortices = isPlayingMode && (!_qPresW || _qPresW.id !== 'eco');
+
+      // Step scaled-down hanging afterburner / prop-wash / subsonic / gravitic trails once per frame
+      if (isPlayingMode && _acWing && _acWing.id !== 's4') {
+        if (_wingmanSteppedId !== _flavorFrameId) {
+          _wingmanSteppedId = _flavorFrameId;
+          _wingmanRoster.length = 0;
+          for (let i = 0; i < p.weapons.wingman; i++) {
+            const side = i % 2 === 0 ? -1 : 1;
+            const tier = Math.floor(i / 2) + 1;
+            const wx = p.x + Math.cos(perp) * (50 * tier * side) - Math.cos(p.heading) * (20 * tier);
+            const wy = p.y + Math.sin(perp) * (50 * tier * side) - Math.sin(p.heading) * (20 * tier);
+            _wingmanRoster.push({
+              id: `wing_${i}`,
+              hp: 100,
+              x: wx,
+              y: wy,
+              heading: p.heading,
+              abActive: Boolean(p.abActive),
+              superActive: false,
+              wingSweep: p.wingSweep,
+              bank: wingBank,
+              plane: p.plane,
+              hasNapalmWake: Boolean(state.relicOptSet && state.relicOptSet.napalm_wake)
+            });
+          }
+          stepJetTrailRegistry(wingmanTrailRegistry, _wingmanRoster, {
+            dt: _flavorFrameDt,
+            getAircraftCfg: () => _acWing,
+            scaleForJet: () => wingScale,
+            bankScaleForJet: () => wingBankScaleX,
+            wind: state.wind || null
+          });
+        }
+      }
+
       for (let i = 0; i < p.weapons.wingman; i++) {
         const side = i % 2 === 0 ? -1 : 1;
         const tier = Math.floor(i / 2) + 1;
@@ -2236,9 +2287,56 @@ export function createWorldRenderer(deps) {
           ctx.beginPath(); ctx.arc(ox, oy, orbR * 0.42, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         } else {
-          drawF14Tomcat(wx, wy, p.heading, sc * 0.62, p.bank * 0.7, p.rollTimer, p.wingSweep, false, 0, _acWing);
+          // Scaled-down wingman turn wingtip condensation vortices
+          if (drawWingVortices && i < wingmanVortices.length) {
+            updateAndDrawWingtipVortices(ctx, wingmanVortices[i], {
+              x: wx,
+              y: wy,
+              angle: p.heading,
+              dt: _flavorFrameDt,
+              gNorm: _flavorGLoad.norm,
+              abActive: Boolean(p.abActive),
+              superActive: false,
+              wingSpan: 22 * wingScale,
+              planeAlpha: 0.92,
+              isNight: Boolean(state.isNightOps),
+              scale: 0.62
+            });
+          }
+          // Scaled-down wingman hanging afterburner / prop-wash / subsonic trail
+          if (isPlayingMode) {
+            const wEntry = getJetTrailEntry(wingmanTrailRegistry, `wing_${i}`);
+            if (wEntry && wEntry.trailState) {
+              drawHangingTrail2D(ctx, wEntry.trailState, wEntry.profile, {
+                time: state.time,
+                alphaScale: 0.62,
+                widthScale: 0.78
+              });
+            }
+          }
+          drawF14Tomcat(wx, wy, p.heading, wingScale, wingBank, p.rollTimer, p.wingSweep, false, 0, _acWing);
+          if (isPlayingMode && _acWing && _acWing.exhaustKind !== 'propwash') {
+            drawMachVaporCone(ctx, {
+              x: wx,
+              y: wy,
+              heading: p.heading,
+              time: state.time,
+              abActive: Boolean(p.abActive),
+              superActive: false,
+              speedMult: 1.0,
+              abBurstTimer: p._abBurstTimer || 0,
+              sizeScale: 0.62
+            });
+          }
         }
       }
+      // Clear unused wingtip vortex buffers if wingman count shrunk
+      for (let i = p.weapons.wingman; i < wingmanVortices.length; i++) {
+        if (wingmanVortices[i].port.length > 0) clearWingtipVortexBuffer(wingmanVortices[i]);
+      }
+    } else if (wingmanTrailRegistry.entries.size > 0) {
+      resetJetTrailRegistry(wingmanTrailRegistry);
+      for (let i = 0; i < wingmanVortices.length; i++) clearWingtipVortexBuffer(wingmanVortices[i]);
     }
     const pDmgRatio = Math.max(0, Math.min(1, 1 - p.hp / Math.max(1, p.maxHp)));
     // Crisp Fighter-HUD Auto-Guns Range Ring (smoothly expands & dissolves when Manual Full-Screen Guns engage)
@@ -2895,6 +2993,10 @@ export function createWorldRenderer(deps) {
     if (!state || state.mode !== 'playing') {
       resetDamageSmokeState(damageSmokeState);
       resetAfterburnerTrails(fallbackTrailState);
+      resetJetTrailRegistry(wingmanTrailRegistry);
+      for (let i = 0; i < wingmanVortices.length; i++) {
+        if (wingmanVortices[i].port.length > 0) clearWingtipVortexBuffer(wingmanVortices[i]);
+      }
       resetFlirRadarState(flirRadarState);
       if (canvas.classList.contains('manual-aim-cursor')) {
         canvas.classList.remove('manual-aim-cursor');

@@ -37,17 +37,12 @@ test('Outward directional vignette tracks outward vector away from base and anch
   assert.ok(nwEdge.ex < 640 && nwEdge.ey < 360, 'NW outward vector anchors in upper-left edge region');
 });
 
-test('Lingering in a cleared zone escalates flash cadence and ENGAGE...ENGAGE urgency, then clears upon advancing', () => {
+test('Lingering in a cleared zone flashes ENGAGE briefly (~2.6s) every ~25s and clears upon advancing', () => {
   const cue = createArcadeEngageCueState();
   const dt = 1 / 30;
 
-  // Player cleared Zone 1 (frontierZone = 2) and is circling inside Zone 1 (tangent heading)
-  let sawPing = false;
-  let earlyPhaseStep = 0;
-  let latePhaseStep = 0;
-
-  // Step through grace period (7.5s) -> no warning yet
-  for (let i = 0; i < Math.floor((ARCADE_ENGAGE_CUE_CFG.graceSec - 0.5) / dt); i++) {
+  // Step through initial grace period (10s) -> no warning yet
+  for (let i = 0; i < Math.floor((ARCADE_ENGAGE_CUE_CFG.graceSec - 0.4) / dt); i++) {
     const res = stepArcadeEngageCue(cue, {
       x: 900,
       y: 0,
@@ -58,12 +53,13 @@ test('Lingering in a cleared zone escalates flash cadence and ENGAGE...ENGAGE ur
       active: true,
       dt
     });
-    assert.equal(res.warningActive, false, 'respects grace period before nagging');
+    assert.equal(res.warningActive, false, 'respects initial grace period before reminding');
   }
 
-  // Step into early warning (~9s total linger)
-  for (let i = 0; i < Math.ceil(2.0 / dt); i++) {
-    const prevPhase = cue.flashPhase;
+  // Cross grace threshold -> first brief ~2.6s ENGAGE flash burst triggers with 1 cockpit ping
+  let firstBurstActiveTicks = 0;
+  let firstBurstPings = 0;
+  for (let i = 0; i < Math.ceil((ARCADE_ENGAGE_CUE_CFG.flashBurstSec + 1.2) / dt); i++) {
     const res = stepArcadeEngageCue(cue, {
       x: 900,
       y: 0,
@@ -74,38 +70,56 @@ test('Lingering in a cleared zone escalates flash cadence and ENGAGE...ENGAGE ur
       active: true,
       dt
     });
-    if (res.alertPing) sawPing = true;
-    const dPhase = (cue.flashPhase - prevPhase + Math.PI * 2) % (Math.PI * 2);
-    if (i === Math.ceil(2.0 / dt) - 1) earlyPhaseStep = dPhase;
+    if (res.warningActive) firstBurstActiveTicks++;
+    if (res.alertPing) firstBurstPings++;
   }
+  const firstBurstSec = firstBurstActiveTicks * dt;
+  assert.ok(
+    firstBurstSec >= ARCADE_ENGAGE_CUE_CFG.flashBurstSec - 0.15 &&
+    firstBurstSec <= ARCADE_ENGAGE_CUE_CFG.flashBurstSec + 0.15,
+    `first ENGAGE burst lasts ~${ARCADE_ENGAGE_CUE_CFG.flashBurstSec}s (got ${firstBurstSec.toFixed(2)}s)`
+  );
+  assert.equal(firstBurstPings, 1, 'triggers exactly 1 polite ping for the first flash burst');
+  assert.ok(cue.warningAlpha < 0.05, 'ENGAGE note fades off cleanly after the brief burst');
 
-  assert.ok(cue.warningAlpha > 0.85, `ENGAGE...ENGAGE warning is visibly active (alpha=${cue.warningAlpha.toFixed(2)})`);
-  const earlyUrgency = cue.urgency;
-  assert.ok(earlyUrgency > 0.04 && earlyUrgency < 0.35, `early urgency is moderate (${earlyUrgency.toFixed(2)})`);
-
-  // Keep lingering another 16s -> urgency climbs sharply and flash frequency accelerates
-  for (let i = 0; i < Math.ceil(16.0 / dt); i++) {
-    const prevPhase = cue.flashPhase;
+  // Remain lingering for ~22s inside the 25s quiet interval -> warning must stay OFF
+  let quietActiveTicks = 0;
+  for (let i = 0; i < Math.floor((ARCADE_ENGAGE_CUE_CFG.reminderIntervalSec - 3.0) / dt); i++) {
     const res = stepArcadeEngageCue(cue, {
       x: 900,
       y: 0,
-      heading: -Math.PI, // flying back inward
+      heading: -Math.PI, // flying inward
       currentZoneLvl: 1,
       frontierZone: 2,
       nextZoneNM: 16,
       active: true,
       dt
     });
-    if (res.alertPing) sawPing = true;
-    const dPhase = (cue.flashPhase - prevPhase + Math.PI * 2) % (Math.PI * 2);
-    if (i === Math.ceil(16.0 / dt) - 1) latePhaseStep = dPhase;
+    if (res.warningActive) quietActiveTicks++;
   }
+  assert.equal(quietActiveTicks, 0, 'stays quiet during the ~25s cooldown between ENGAGE bursts');
 
-  assert.ok(cue.urgency > 0.9, `urgency escalates near maximum after prolonged linger (${cue.urgency.toFixed(2)})`);
-  assert.ok(latePhaseStep > earlyPhaseStep * 2.5, `flash rate accelerates insistently (${earlyPhaseStep.toFixed(3)} -> ${latePhaseStep.toFixed(3)} rad/tick)`);
-  assert.equal(sawPing, true, 'triggers cockpit alert pings while flashing');
+  // Step another 4.5s across the 25s mark -> second brief burst begins with 1 ping
+  let secondBurstSeen = false;
+  let secondBurstPings = 0;
+  for (let i = 0; i < Math.ceil(4.5 / dt); i++) {
+    const res = stepArcadeEngageCue(cue, {
+      x: 900,
+      y: 0,
+      heading: -Math.PI,
+      currentZoneLvl: 1,
+      frontierZone: 2,
+      nextZoneNM: 16,
+      active: true,
+      dt
+    });
+    if (res.warningActive) secondBurstSeen = true;
+    if (res.alertPing) secondBurstPings++;
+  }
+  assert.equal(secondBurstSeen, true, 'fires a second brief ENGAGE reminder after ~25s');
+  assert.equal(secondBurstPings, 1, 'fires exactly 1 ping for the second reminder burst');
 
-  // Player finally crosses into Zone 2 -> warning clears quickly while baseline outward vignette remains
+  // Player finally crosses into Zone 2 -> warning clears immediately while baseline outward vignette remains
   for (let i = 0; i < 45; i++) {
     stepArcadeEngageCue(cue, {
       x: 2400,
@@ -120,7 +134,8 @@ test('Lingering in a cleared zone escalates flash cadence and ENGAGE...ENGAGE ur
   }
   assert.equal(cue.inClearedZone, false);
   assert.equal(cue.urgency, 0, 'urgency resets immediately in active frontier zone');
-  assert.ok(cue.warningAlpha < 0.02, 'ENGAGE...ENGAGE warning fades out cleanly');
+  assert.equal(cue.burstRemaining, 0, 'active burst clears immediately on entering frontier zone');
+  assert.ok(cue.warningAlpha < 0.02, 'ENGAGE note fades out cleanly');
   assert.ok(cue.vignetteAlpha > 0.95, 'moderate outward red vignette remains present');
 });
 

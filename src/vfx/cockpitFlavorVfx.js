@@ -67,10 +67,12 @@ export function updateAndDrawWingtipVortices(ctx, buf, {
   superActive = false,
   wingSpan = 22,
   planeAlpha = 1,
-  isNight = false
+  isNight = false,
+  scale = 1.0
 } = {}) {
   if (!buf) return;
   const stepDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, 0.1);
+  const vScale = clamp(Number.isFinite(scale) ? scale : 1.0, 0.35, 1.5);
 
   // Decay existing trail segments
   const decayList = (arr) => {
@@ -98,8 +100,8 @@ export function updateAndDrawWingtipVortices(ctx, buf, {
     const ry = fx;
     // Swept wings narrow slightly under Mach/Afterburner
     const sweepSpan = wingSpan * (abActive || superActive ? 0.78 : 1.0);
-    const backOff = abActive || superActive ? 10 : 5;
-    const maxLife = 0.24 + emitStrength * 0.22;
+    const backOff = (abActive || superActive ? 10 : 5) * vScale;
+    const maxLife = (0.24 + emitStrength * 0.22) * (0.78 + 0.22 * vScale);
 
     const px = x - fx * backOff - rx * sweepSpan;
     const py = y - fy * backOff - ry * sweepSpan;
@@ -126,14 +128,14 @@ export function updateAndDrawWingtipVortices(ctx, buf, {
       // Skip teleport/wrap jumps
       if (Math.hypot(b.x - a.x, b.y - a.y) > 95) continue;
       const frac = clamp(b.life / Math.max(0.05, b.maxLife), 0, 1);
-      const alpha = frac * frac * b.strength * 0.44 * planeAlpha;
+      const alpha = frac * frac * b.strength * 0.44 * planeAlpha * (0.68 + 0.32 * vScale);
       if (alpha < 0.015) continue;
       ctx.strokeStyle = superActive
         ? `rgba(254, 240, 138, ${alpha.toFixed(3)})`
         : (isNight
             ? `rgba(186, 230, 253, ${alpha.toFixed(3)})`
             : `rgba(241, 245, 249, ${alpha.toFixed(3)})`);
-      ctx.lineWidth = Math.max(0.8, (1.2 + frac * 2.4) * (0.7 + b.strength * 0.4));
+      ctx.lineWidth = Math.max(0.65, (1.2 + frac * 2.4) * (0.7 + b.strength * 0.4) * vScale);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);

@@ -188,7 +188,7 @@ test('hanging afterburner trails linger in world space, drift with wind, break c
 
   // Advance past maxAge with throttle off: all ribbons expire cleanly to 0 quads
   player.abActive = false;
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 135; i++) {
     prof = stepAfterburnerTrails(state, { dt: 0.02, player, aircraftCfg: f14, playerScale: 1.0 });
   }
   const expiredStats = writeTrailsToBuffers(state, prof, bufs.positions, bufs.uvs, bufs.metas, bufs.indices);
@@ -323,7 +323,7 @@ test('collectTrailSegmentHits detects curved Napalm Wake hits, filters dead/wron
 
   // Advancing past maxAgeRatio stops burning aged-out wisps
   player.abActive = false;
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 105; i++) {
     stepAfterburnerTrails(state, { dt: 0.02, player, aircraftCfg: f14, playerScale: 1.0, hasNapalmWake: true });
   }
   const agedHits = collectTrailSegmentHits(state, [eOnCurve], {
@@ -547,7 +547,7 @@ test('per-jet Pit trail registry manages multi-jet histories, wind drift, thrott
   assert.equal(getJetTrailEntry(registry, 'ai_raptor'), null, 'dead jet trail entry cleared immediately');
 
   // Advance past maxAge with F-14 throttle off -> expires cleanly to 0 segments
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 135; i++) {
     stepJetTrailRegistry(registry, jets, { dt: 0.02, aircraftById: byId, wind });
   }
   assert.equal(hasActiveTrailSegments(f14Entry.trailState), false, 'hanging F-14 trail expires cleanly');

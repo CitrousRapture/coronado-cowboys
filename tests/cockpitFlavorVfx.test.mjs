@@ -68,6 +68,24 @@ test('wingtip vortices sample, taper, draw, and clear cleanly', () => {
   clearWingtipVortexBuffer(buf);
   assert.equal(buf.port.length, 0);
   assert.equal(buf.stbd.length, 0);
+
+  // Scaled-down wingman vortices
+  const wingBuf = createWingtipVortexBuffer(12);
+  const wingCtx = makeMockCtx();
+  for (let i = 0; i < 6; i++) {
+    updateAndDrawWingtipVortices(wingCtx, wingBuf, {
+      x: i * 10,
+      y: i * 5,
+      angle: 0.4,
+      dt: 0.02,
+      gNorm: 0.8,
+      abActive: true,
+      wingSpan: 13.6,
+      scale: 0.62
+    });
+  }
+  assert.ok(wingBuf.port.length >= 4 && wingBuf.stbd.length >= 4, 'scaled wingman vortices populate both wingtip buffers');
+  assert.ok(wingCtx.ops.includes('stroke'), 'scaled wingman vortices render cleanly');
 });
 
 test('shell casing pool caps items, steps physics, draws glinting rects, and expires cleanly', () => {

@@ -532,7 +532,8 @@ export function drawMachVaporCone(ctx, {
   abActive = false,
   superActive = false,
   speedMult = 1.0,
-  abBurstTimer = 0
+  abBurstTimer = 0,
+  sizeScale = 1.0
 } = {}) {
   if (!ctx) return;
   const cone = computeMachConeIntensity({
@@ -552,6 +553,9 @@ export function drawMachVaporCone(ctx, {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(heading + Math.PI * 0.5);
+  if (Number.isFinite(sizeScale) && sizeScale !== 1.0) {
+    ctx.scale(sizeScale, sizeScale);
+  }
 
   // 1. Subtle radial transonic vapor glow aura centered over mid-fuselage
   ctx.save();

@@ -1655,10 +1655,177 @@ export function createAudioManager(options = {}) {
       });
     },
     ricochet() {
-      if (!this._allowSfx('ricochet', 65)) return;
-      const base = 1650 + Math.random() * 520;
-      playTone(base, base * 0.42, 0.13, 'triangle', 0.11, 'sfx', 4200, 0, false);
-      playChime(base * 1.45, 0.08, 0.055, 'sine', 0);
+      if (!this._allowSfx('ricochet', 95)) return;
+      if (muted || !ensureContext()) return;
+      bakeNoiseBuffers();
+
+      const now = actx.currentTime;
+      // Randomize glancing angle, initial velocity, and end-over-end slug spin
+      const angleVar = Math.random();
+      const startHz = 1850 + angleVar * 1450;                 // 1850..3300 Hz initial scream
+      const peakHz = startHz * (1.10 + Math.random() * 0.08); // brief upward glancing shear bite
+      const endHz = 290 + Math.random() * 340;                // 290..630 Hz receding Doppler pitch
+      const whineDur = 0.21 + Math.random() * 0.13;           // 210..340 ms tumbling zip-away
+      const tumbleStartHz = 36 + Math.random() * 24;          // 36..60 Hz spin flutter
+      const tumbleEndHz = 13 + Math.random() * 9;             // drag slows slug tumble
+      const panVal = (Math.random() - 0.5) * 1.15;
+
+      // Dedicated voice bus with subtle stereo zip-away and open-air reverb
+      const outBus = actx.createGain();
+      outBus.gain.setValueAtTime(1.0, now);
+      if (typeof actx.createStereoPanner === 'function') {
+        const panner = actx.createStereoPanner();
+        const startPan = Math.max(-0.75, Math.min(0.75, panVal));
+        const endPan = Math.max(-0.88, Math.min(0.88, startPan + (startPan >= 0 ? 0.34 : -0.34)));
+        panner.pan.setValueAtTime(startPan, now);
+        panner.pan.linearRampToValueAtTime(endPan, now + whineDur);
+        outBus.connect(panner);
+        panner.connect(sfxBus);
+        if (sfxReverb) {
+          const wet = actx.createGain();
+          wet.gain.setValueAtTime(0.22, now);
+          panner.connect(wet);
+          wet.connect(sfxReverb);
+        }
+      } else {
+        outBus.connect(sfxBus);
+        if (sfxReverb) {
+          const wet = actx.createGain();
+          wet.gain.setValueAtTime(0.22, now);
+          outBus.connect(wet);
+          wet.connect(sfxReverb);
+        }
+      }
+
+      // 1. Hardened-steel impact "PING / CLINK" transient (inharmonic metal plate modes)
+      const steelRoot = 2650 + Math.random() * 1450;
+      const steelModes = [
+        { freq: steelRoot, endMul: 0.96, dur: 0.036, vol: 0.095 },
+        { freq: steelRoot * 1.58, endMul: 0.94, dur: 0.024, vol: 0.062 },
+        { freq: steelRoot * 2.31, endMul: 0.92, dur: 0.016, vol: 0.038 }
+      ];
+      for (const m of steelModes) {
+        const pOsc = actx.createOscillator();
+        const pGain = actx.createGain();
+        pOsc.type = 'sine';
+        pOsc.frequency.setValueAtTime(m.freq, now);
+        pOsc.frequency.exponentialRampToValueAtTime(Math.max(200, m.freq * m.endMul), now + m.dur);
+        pGain.gain.setValueAtTime(0.0001, now);
+        pGain.gain.linearRampToValueAtTime(m.vol, now + 0.0012);
+        pGain.gain.exponentialRampToValueAtTime(0.0001, now + m.dur);
+        pOsc.connect(pGain);
+        pGain.connect(outBus);
+        pOsc.start(now);
+        pOsc.stop(now + m.dur + 0.015);
+      }
+
+      // Sharp metallic spark-crack transient (high-Q bandpassed noise burst)
+      const crackSrc = actx.createBufferSource();
+      crackSrc.buffer = _bufWhite;
+      crackSrc.loop = true;
+      const crackBp = actx.createBiquadFilter();
+      crackBp.type = 'bandpass';
+      crackBp.Q.value = 3.8;
+      crackBp.frequency.setValueAtTime(4800 + Math.random() * 1400, now);
+      crackBp.frequency.exponentialRampToValueAtTime(2400, now + 0.022);
+      const crackGain = actx.createGain();
+      crackGain.gain.setValueAtTime(0.0001, now);
+      crackGain.gain.linearRampToValueAtTime(0.18, now + 0.001);
+      crackGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.024);
+      crackSrc.connect(crackBp);
+      crackBp.connect(crackGain);
+      crackGain.connect(outBus);
+      crackSrc.start(now, Math.random() * 0.7);
+      crackSrc.stop(now + 0.032);
+
+      // 2. Tumbling spinning-slug Doppler whine with decaying FM + AM spin warble
+      const whineStart = now + 0.004;
+      const biteTime = whineStart + 0.014;
+      const whineEnd = whineStart + whineDur;
+
+      const carrier = actx.createOscillator();
+      carrier.type = 'sine';
+      carrier.frequency.setValueAtTime(startHz, whineStart);
+      carrier.frequency.exponentialRampToValueAtTime(peakHz, biteTime);
+      carrier.frequency.exponentialRampToValueAtTime(endHz, whineEnd);
+
+      const overtone = actx.createOscillator();
+      overtone.type = 'sawtooth';
+      overtone.frequency.setValueAtTime(startHz * 1.49, whineStart);
+      overtone.frequency.exponentialRampToValueAtTime(peakHz * 1.49, biteTime);
+      overtone.frequency.exponentialRampToValueAtTime(endHz * 1.49, whineEnd);
+
+      const tumbleLfo = actx.createOscillator();
+      tumbleLfo.type = 'sine';
+      tumbleLfo.frequency.setValueAtTime(tumbleStartHz, whineStart);
+      tumbleLfo.frequency.exponentialRampToValueAtTime(tumbleEndHz, whineEnd);
+
+      const fmDepth = actx.createGain();
+      const fmHz = 135 + Math.random() * 115;
+      fmDepth.gain.setValueAtTime(fmHz, whineStart);
+      fmDepth.gain.exponentialRampToValueAtTime(fmHz * 0.22, whineEnd);
+      tumbleLfo.connect(fmDepth);
+      fmDepth.connect(carrier.frequency);
+      fmDepth.connect(overtone.frequency);
+
+      const carrierMix = actx.createGain();
+      carrierMix.gain.setValueAtTime(0.145, whineStart);
+      const overtoneMix = actx.createGain();
+      overtoneMix.gain.setValueAtTime(0.042, whineStart);
+
+      const whineBp = actx.createBiquadFilter();
+      whineBp.type = 'bandpass';
+      whineBp.Q.value = 2.6;
+      whineBp.frequency.setValueAtTime(Math.min(5400, startHz * 1.25), whineStart);
+      whineBp.frequency.exponentialRampToValueAtTime(Math.max(320, endHz * 1.35), whineEnd);
+
+      const whineEnv = actx.createGain();
+      whineEnv.gain.setValueAtTime(0.0001, whineStart);
+      whineEnv.gain.linearRampToValueAtTime(1.0, biteTime);
+      whineEnv.gain.exponentialRampToValueAtTime(0.28, whineStart + whineDur * 0.58);
+      whineEnv.gain.exponentialRampToValueAtTime(0.0001, whineEnd);
+
+      const amStage = actx.createGain();
+      amStage.gain.setValueAtTime(0.76, whineStart);
+      const amDepth = actx.createGain();
+      amDepth.gain.setValueAtTime(0.24, whineStart);
+      tumbleLfo.connect(amDepth);
+      amDepth.connect(amStage.gain);
+
+      carrier.connect(carrierMix);
+      overtone.connect(overtoneMix);
+      carrierMix.connect(whineBp);
+      overtoneMix.connect(whineBp);
+      whineBp.connect(whineEnv);
+      whineEnv.connect(amStage);
+      amStage.connect(outBus);
+
+      carrier.start(whineStart);
+      overtone.start(whineStart);
+      tumbleLfo.start(whineStart);
+      carrier.stop(whineEnd + 0.02);
+      overtone.stop(whineEnd + 0.02);
+      tumbleLfo.stop(whineEnd + 0.02);
+
+      // 3. Receding high-speed air-deflection whiz tail
+      const whizDur = whineDur * 0.72;
+      const whizSrc = actx.createBufferSource();
+      whizSrc.buffer = _bufWhite;
+      whizSrc.loop = true;
+      const whizBp = actx.createBiquadFilter();
+      whizBp.type = 'bandpass';
+      whizBp.Q.value = 2.2;
+      whizBp.frequency.setValueAtTime(Math.min(5600, startHz * 1.45), whineStart);
+      whizBp.frequency.exponentialRampToValueAtTime(Math.max(480, endHz * 1.6), whineStart + whizDur);
+      const whizGain = actx.createGain();
+      whizGain.gain.setValueAtTime(0.0001, whineStart);
+      whizGain.gain.linearRampToValueAtTime(0.055, whineStart + 0.012);
+      whizGain.gain.exponentialRampToValueAtTime(0.0001, whineStart + whizDur);
+      whizSrc.connect(whizBp);
+      whizBp.connect(whizGain);
+      whizGain.connect(outBus);
+      whizSrc.start(whineStart, Math.random() * 0.7);
+      whizSrc.stop(whineStart + whizDur + 0.02);
     },
     waterSplash() {
       if (!this._allowSfx('waterSplash', 300)) return;
