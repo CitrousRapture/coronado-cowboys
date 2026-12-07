@@ -2590,16 +2590,44 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || !state.midMissionDocked) { startGame(); return; }
         syncLivePlayerUpgrades();
         state.midMissionDocked = false;
-        state.trapGrace = 4.5;
+        state.trapGrace = 4.6;
         state.trapProgress = 0;
-        state.player.heading = -Math.PI / 2;
-        state.player.y = -48;
-        state.mode = 'playing';
+        state.launchTimer = 1.25;
+        const _ftRel = getFleetTurn();
+        state.player.x = -Math.sin(_ftRel) * -6;
+        state.player.y = Math.cos(_ftRel) * -6;
+        state.player.heading = -Math.PI / 2 + _ftRel;
+        state.player.bank = 0;
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        if (typeof manualAim !== 'undefined' && manualAim && typeof manualAim.clearTriggers === 'function') {
+          manualAim.clearTriggers();
+        }
+        state.player.abActive = false;
+        state.player.invuln = Math.max(state.player.invuln || 0, 2.0);
+        if (typeof AudioFX.setAfterburner === 'function') {
+          AudioFX.setAfterburner(false, { owner: 'flight' });
+        }
+        state.player.plane = 0;
+        state.player.visualPlane = 0;
+        state.catShot = {
+          rpm: 0.15,
+          dir: 1,
+          timer: 0,
+          fired: false,
+          shooterPose: 0,
+          grade: null,
+          targetPlane: 1,
+          isRelaunch: true
+        };
+        state.catClimbTargetPlane = 1;
+        state.catClimbTimer = 0;
+        state.mode = 'catshot';
         lastTime = null;
         simAccum = 0;
-        AudioFX.catapult();
-        // Keep live mission music playing seamlessly without restarting!
-        showBanner('⚡ LAUNCHED OFF THE DECK — MISSION CONTINUES!', 'border-emerald-400 text-emerald-200');
+        // Keep live mission music playing seamlessly while staging on Catapult 1!
+        showBanner('⚡ CATAPULT 1 READY • HIT SPACE / CLICK TO LAUNCH TO ANGELS 20!', 'border-emerald-400 text-emerald-200');
       }
 
 
@@ -3258,28 +3286,32 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         AudioFX.catapult();
         const _mTheme = getCurrentMap().theme;
-        if (_mTheme === 'ocean') {
-          AudioFX.playTrack('dangerzone', true, 'ocean');
-        } else {
-          AudioFX.playTrack(_mTheme, true, null);
-          if (_mTheme === 'coronado' && !profile.coronadoBriefed) {
-            profile.coronadoBriefed = true;
-            saveProfile();
-            setTimeout(() => {
-              if (state && state.mode === 'playing') {
-                queueInstructorNote(
-                  'viper',
-                  'UHF 243.0 • CDR "VIPER" — NASNI CORONADO',
-                  `"Welcome home to NAS North Island! You pulled Iceman out of the Indian Ocean—now train up in the F/A-18C Hornet. San Diego Bay and the coast are a 50/50 mix of MiGs and surface armor. Own both altitudes!"`,
-                  '★ LEVEL 2: CORONADO • F/A-18C HORNET HYBRID TRAINING ★',
-                  true
-                );
-              }
-            }, 950);
+        if (!cs.isRelaunch) {
+          if (_mTheme === 'ocean') {
+            AudioFX.playTrack('dangerzone', true, 'ocean');
+          } else {
+            AudioFX.playTrack(_mTheme, true, null);
+            if (_mTheme === 'coronado' && !profile.coronadoBriefed) {
+              profile.coronadoBriefed = true;
+              saveProfile();
+              setTimeout(() => {
+                if (state && state.mode === 'playing') {
+                  queueInstructorNote(
+                    'viper',
+                    'UHF 243.0 • CDR "VIPER" — NASNI CORONADO',
+                    `"Welcome home to NAS North Island! You pulled Iceman out of the Indian Ocean—now train up in the F/A-18C Hornet. San Diego Bay and the coast are a 50/50 mix of MiGs and surface armor. Own both altitudes!"`,
+                    '★ LEVEL 2: CORONADO • F/A-18C HORNET HYBRID TRAINING ★',
+                    true
+                  );
+                }
+              }, 950);
+            }
           }
+        } else {
+          AudioFX.pauseMusic(false);
         }
         state.mode = 'playing';
-        if (!tutorialWelcomeSent && !sessionUnlocks.altitude) {
+        if (!cs.isRelaunch && !tutorialWelcomeSent && !sessionUnlocks.altitude) {
           tutorialWelcomeSent = true;
           const _isHzLaunch = _mTheme === 'hormuz';
           setTimeout(() => {
@@ -3360,7 +3392,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!cs._deckInit) {
           cs._deckInit = true;
           if (typeof cs.targetPlane !== 'number') {
-            cs.targetPlane = (state.storyMode && state.storyMode.active && p.plane === 0) ? 0 : 1;
+            cs.targetPlane = (state.storyMode && state.storyMode.active && cs.forceHardDeck) ? 0 : 1;
           }
           p.plane = 0;
           p.visualPlane = 0;
@@ -5261,9 +5293,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           abActive: p.abActive || _activeSpeedBoostMult > 1.20,
           catClimbTimer: state.catClimbTimer || 0
         });
-        // On Sortie 1 (before Altitude Swap is unlocked), ease plane onto Hard Deck during close final approach!
-        if (!sessionUnlocks.altitude && _deckWeightTarget > 0.55 && p.plane !== 0 && !p.superActive) {
-          p.plane = 0;
+        // On Sortie 1 (before Altitude Swap is unlocked), ease plane onto Hard Deck during close final approach,
+        // and pop cleanly back up to Angels 20 if the pilot waves off or climbs out from the carrier!
+        if (!sessionUnlocks.altitude && !p.superActive && state.mode === 'playing' && !(state.catClimbTimer > 0)) {
+          if (_deckWeightTarget > 0.55 && p.plane !== 0) {
+            p.plane = 0;
+          } else if (_deckWeightTarget < 0.22 && p.plane === 0) {
+            p.plane = 1;
+          }
         }
 
         p.visualPlane += (p.plane - p.visualPlane) * Math.min(1, dt * 11);
@@ -8429,6 +8466,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (state.mode === 'catshot') {
           if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyW' || e.code === 'ArrowUp')) {
+            e.preventDefault();
             triggerCatapultShot();
           }
           return;

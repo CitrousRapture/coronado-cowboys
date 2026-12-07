@@ -121,3 +121,39 @@ test('stepAltitudeCameraState triggers opposing vertical camera kicks on Cloud P
   }
   assert.equal(sawClimbKick, true, 'crossing up into Angels 20 triggers negative upward lift kick');
 });
+
+test('drawCloudPunchVeil renders atmospheric cloud billows without straight-line streak segments', async () => {
+  const { drawCloudPunchVeil } = await import('../src/engine/altitudeCamera.js');
+  const makeCtx = () => {
+    let lineTos = 0;
+    let arcs = 0;
+    const grad = { addColorStop() {} };
+    return {
+      get lineTos() { return lineTos; },
+      get arcs() { return arcs; },
+      save() {},
+      restore() {},
+      beginPath() {},
+      fillRect() {},
+      fill() {},
+      stroke() {},
+      strokeText() {},
+      fillText() {},
+      moveTo() {},
+      lineTo() { lineTos++; },
+      arc() { arcs++; },
+      createRadialGradient() { return grad; },
+      createLinearGradient() { return grad; }
+    };
+  };
+
+  const ctxUp = makeCtx();
+  drawCloudPunchVeil(ctxUp, 960, 580, 0.72, 1, 1.2, false);
+  assert.equal(ctxUp.lineTos, 0, 'Sunbreak climb must not draw vertical streak lines');
+  assert.ok(ctxUp.arcs >= 12, 'Sunbreak climb keeps soft cloud billows and corona');
+
+  const ctxDown = makeCtx();
+  drawCloudPunchVeil(ctxDown, 960, 580, 0.72, -1, 1.2, false);
+  assert.equal(ctxDown.lineTos, 0, 'Cloud Plunge dive must not draw straight-line streak sticks');
+  assert.ok(ctxDown.arcs >= 14, 'Cloud Plunge dive keeps swelling cloud billows and shock ring');
+});

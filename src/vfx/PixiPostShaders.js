@@ -725,28 +725,22 @@ void main() {
     }
   }
 
-  // 5D. Sweeping Volumetric Diagonal Sunbeams / God-Rays (Panavision mode, boosted at Angels 20)
+  // 5D. Soft top-corner atmospheric warmth (Panavision mode, no harsh diagonal streak lines)
   if (isPanavision && gradeStrength > 0.05) {
-    float diag = screenUv.x * 0.82 - screenUv.y * 0.58;
-    float s1 = 0.5 + 0.5 * sin(diag * 15.0 - time * 0.24);
-    s1 *= s1; s1 *= s1;
-    float s2 = 0.5 + 0.5 * sin(diag * 25.0 + time * 0.16 + 1.4);
-    float s2sq = s2 * s2;
-    s2 = s2sq * s2sq * s2;
-    float cornerFade = smoothstep(1.05, 0.05, length(screenUv - vec2(0.86, 0.06)));
-    float godRay = (s1 * 0.62 + s2 * 0.38) * cornerFade * (0.58 + altBlend * 0.55);
-    vec3 rayCol = vec3(1.0, 0.84, 0.50);
+    float cornerWarmth = smoothstep(1.0, 0.05, length(screenUv - vec2(0.84, 0.04)));
+    cornerWarmth *= cornerWarmth;
+    vec3 warmCol = vec3(1.0, 0.84, 0.50);
     if (gradeMode > 0.5 && gradeMode < 1.5) {
-      rayCol = vec3(1.0, 0.66, 0.30);
+      warmCol = vec3(1.0, 0.66, 0.30);
     } else if (gradeMode > 1.5 && gradeMode < 2.5) {
-      rayCol = vec3(0.38, 0.84, 1.0);
-      godRay *= 0.72;
+      warmCol = vec3(0.38, 0.84, 1.0);
+      cornerWarmth *= 0.65;
     } else if (gradeMode > 4.5) {
-      rayCol = vec3(0.45, 0.96, 0.82);
+      warmCol = vec3(0.45, 0.96, 0.82);
     }
-    float rayA = godRay * 0.125 * gradeStrength;
-    fxRgb += rayCol * rayA;
-    fxAlpha = max(fxAlpha, rayA * 0.68);
+    float warmA = cornerWarmth * (0.045 + altBlend * 0.03) * gradeStrength;
+    fxRgb += warmCol * warmA;
+    fxAlpha = max(fxAlpha, warmA * 0.55);
   }
 
   // 5E. Anamorphic Horizontal 1986 Cinema Lens Streaks (Splash Flares + Mach / Shockwaves)

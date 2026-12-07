@@ -407,48 +407,6 @@ export function drawPacificCloudShadows(ctx, {
     }
   }
   ctx.fill();
-
-  // 2. Angels 20 diagonal golden-hour sun-shaft sheen (cool moonlit silver haze at Night)
-  if (playerPlane === 1) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const shaftCount = 3;
-    const spanW = vw * 1.15;
-    const spanH = vh * 1.15;
-    const baseTopY = camY - spanH * 0.58;
-    const baseBotY = camY + spanH * 0.58;
-
-    for (let s = 0; s < shaftCount; s++) {
-      const pulse = 0.72 + 0.28 * Math.sin(time * (0.42 + s * 0.14) + s * 2.1);
-      const sway = Math.sin(time * 0.18 + s * 1.7) * 46;
-      const offsetFrac = (s - 1) * 0.34;
-      const topX = camX + offsetFrac * spanW + 170 + sway;
-      const botX = topX - spanH * 0.44;
-      const halfBand = (82 + s * 22);
-
-      const grad = ctx.createLinearGradient(topX, baseTopY, botX, baseBotY);
-      if (isNight) {
-        grad.addColorStop(0, `rgba(186, 230, 253, ${(0.068 * pulse).toFixed(3)})`);
-        grad.addColorStop(0.52, `rgba(125, 211, 252, ${(0.042 * pulse).toFixed(3)})`);
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      } else {
-        grad.addColorStop(0, `rgba(254, 240, 138, ${(0.088 * pulse).toFixed(3)})`);
-        grad.addColorStop(0.50, `rgba(251, 191, 36, ${(0.046 * pulse).toFixed(3)})`);
-        grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-      }
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(topX - halfBand * 0.72, baseTopY);
-      ctx.lineTo(topX + halfBand * 0.72, baseTopY);
-      ctx.lineTo(botX + halfBand * 1.28, baseBotY);
-      ctx.lineTo(botX - halfBand * 1.28, baseBotY);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
   ctx.restore();
 }
 

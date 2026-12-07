@@ -143,7 +143,7 @@ test('drawOceanSwellsAndCaustics draws batched curved wave arcs and caustics wit
   }
 });
 
-test('drawPacificCloudShadows renders drifting cloud shadows and Angels 20 sun/moon shafts on ocean theme only', () => {
+test('drawPacificCloudShadows renders drifting cloud shadows on ocean theme without diagonal top-down streaks', () => {
   const ctxDay = createMockCtx();
   drawPacificCloudShadows(ctxDay, {
     camX: 400,
@@ -157,7 +157,7 @@ test('drawPacificCloudShadows renders drifting cloud shadows and Angels 20 sun/m
   });
   assert.equal(ctxDay.counts.fillRect || 0, 0, 'cloud shadows must not use fillRect');
   assert.ok((ctxDay.counts.ellipse || 0) >= 2, 'cloud shadows use soft elliptical silhouettes');
-  assert.ok((ctxDay.counts.createLinearGradient || 0) >= 3, 'Angels 20 draws diagonal golden-hour sun shafts');
+  assert.equal(ctxDay.counts.createLinearGradient || 0, 0, 'Angels 20 must not emit diagonal top-down streak bands');
 
   const ctxNight = createMockCtx();
   drawPacificCloudShadows(ctxNight, {
@@ -170,7 +170,8 @@ test('drawPacificCloudShadows renders drifting cloud shadows and Angels 20 sun/m
     playerPlane: 1,
     theme: 'ocean'
   });
-  assert.ok((ctxNight.counts.createLinearGradient || 0) >= 3, 'Night Ops Angels 20 draws moonlit silver haze shafts');
+  assert.ok((ctxNight.counts.ellipse || 0) >= 2, 'Night Ops still renders soft drifting cloud shadows');
+  assert.equal(ctxNight.counts.createLinearGradient || 0, 0, 'Night Ops must not emit diagonal top-down streak bands');
 
   const ctxHormuz = createMockCtx();
   drawPacificCloudShadows(ctxHormuz, {

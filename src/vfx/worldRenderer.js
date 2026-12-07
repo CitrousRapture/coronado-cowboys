@@ -2234,39 +2234,46 @@ export function createWorldRenderer(deps) {
       }
     }
     const pDmgRatio = Math.max(0, Math.min(1, 1 - p.hp / Math.max(1, p.maxHp)));
-    // Subtle Fighter-HUD Guns Range Cue (smoothly expands & dissolves when Manual Full-Screen Guns engage)
+    // Crisp Fighter-HUD Auto-Guns Range Ring (smoothly expands & dissolves when Manual Full-Screen Guns engage)
     const _aimWorld = manualAim.getState();
     if (state.mode === 'playing' && !p.superActive && _aimWorld.rangeRingFade > 0.01) {
       const { gunR: _baseGR } = getCombatRadii();
       const _tbGR = getAircraftTreeBonuses(getSelectedAircraftCfg().id);
       const _fade = _aimWorld.rangeRingFade;
       const _effGunR = _baseGR * (_tbGR.gunRangeMult || 1) + (1 - _fade) * 160;
-      const _inRange = _fade > 0.5 && state.enemies.some(en => en.hp > 0 && en.plane === p.plane && ((en.x - p.x) * (en.x - p.x) + (en.y - p.y) * (en.y - p.y)) <= (_effGunR + en.r) * (_effGunR + en.r));
+      const _inRange = _fade > 0.5 && state.enemies.some(en => en.hp > 0 && (en.plane === p.plane || en.dualPlaneTarget) && ((en.x - p.x) * (en.x - p.x) + (en.y - p.y) * (en.y - p.y)) <= (_effGunR + en.r) * (_effGunR + en.r));
       ctx.save();
       ctx.globalAlpha *= _fade;
-      ctx.strokeStyle = _inRange ? 'rgba(251, 191, 36, 0.34)' : 'rgba(52, 211, 153, 0.22)';
-      ctx.lineWidth = 1.35;
-      ctx.setLineDash([5, 6]);
-      // Calm screen-locked 4-corner brackets (zero distracting spin while banking!)
+      // 1. Full 360-degree tactical dashed Guns Ring so close-in Auto-Guns reach is unmistakable
+      ctx.strokeStyle = _inRange ? 'rgba(251, 191, 36, 0.58)' : 'rgba(52, 211, 153, 0.42)';
+      ctx.lineWidth = _inRange ? 2.0 : 1.75;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, _effGunR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // 2. Bolder screen-locked 4-corner framing arcs (calm, zero spin while banking)
+      ctx.strokeStyle = _inRange ? 'rgba(253, 224, 71, 0.85)' : 'rgba(110, 231, 183, 0.68)';
+      ctx.lineWidth = 2.4;
       for (let q = 0; q < 4; q++) {
         const midA = q * (Math.PI * 0.5) + Math.PI * 0.25;
         ctx.beginPath();
         ctx.arc(p.x, p.y, _effGunR, midA - 0.22, midA + 0.22);
         ctx.stroke();
       }
-      ctx.setLineDash([]);
-      // Tiny inward HUD range ticks at the 4 screen diagonals + subtle forward nose range pip
-      ctx.strokeStyle = _inRange ? 'rgba(251, 191, 36, 0.42)' : 'rgba(52, 211, 153, 0.26)';
+      // 3. Inward HUD range ticks at the 4 diagonals + crisp nose-heading pip on ring rim
+      ctx.strokeStyle = _inRange ? 'rgba(254, 240, 138, 0.90)' : 'rgba(167, 243, 208, 0.72)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       for (let q = 0; q < 4; q++) {
         const ta = q * (Math.PI * 0.5) + Math.PI * 0.25;
         const cx = Math.cos(ta), cy = Math.sin(ta);
-        ctx.moveTo(p.x + cx * (_effGunR - 5), p.y + cy * (_effGunR - 5));
+        ctx.moveTo(p.x + cx * (_effGunR - 7), p.y + cy * (_effGunR - 7));
         ctx.lineTo(p.x + cx * (_effGunR + 2), p.y + cy * (_effGunR + 2));
       }
       const _nx = Math.cos(p.heading), _ny = Math.sin(p.heading);
-      ctx.moveTo(p.x + _nx * (_effGunR - 6), p.y + _ny * (_effGunR - 6));
-      ctx.lineTo(p.x + _nx * (_effGunR + 3), p.y + _ny * (_effGunR + 3));
+      ctx.moveTo(p.x + _nx * (_effGunR - 8), p.y + _ny * (_effGunR - 8));
+      ctx.lineTo(p.x + _nx * (_effGunR + 4), p.y + _ny * (_effGunR + 4));
       ctx.stroke();
       ctx.restore();
     }

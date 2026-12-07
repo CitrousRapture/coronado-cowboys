@@ -296,11 +296,11 @@ export function drawAltitudeAtmosphereGrade(ctx, w, h, camAlt = 1, superActive =
 /**
  * Renders distinct directional altitude-transition shaders across the cockpit lens:
  * - UP (dir > 0, "SUNBREAK"): warm solar-gold/azure sky-break exposure lift, upper-third
- *   anamorphic sunbreak flare, shrinking/falling-away clouds, downward-streaming side climb
- *   ribbons, and a sliding upward ▲▲ ANGELS 20 peripheral chevron.
+ *   anamorphic sunbreak flare, shrinking/falling-away clouds, and a sliding upward
+ *   ▲▲ ANGELS 20 peripheral chevron.
  * - DOWN (dir < 0, "CLOUD PLUNGE"): cool deep ocean teal-indigo corner tunnel vignette,
  *   massively swelling cumulus billows rushing outward past corners, expanding vapor shock ring,
- *   outward canopy sea-mist streaks, and a sliding downward ▼▼ HARD DECK peripheral chevron.
+ *   and a sliding downward ▼▼ HARD DECK peripheral chevron.
  * Center combat lane alpha stays strictly clamped so enemy bullets and Weakspot Glints remain readable.
  */
 export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNightOps = false) {
@@ -377,26 +377,7 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
       ctx.fill();
     }
 
-    // 4. Downward-streaming peripheral climb ribbons along left & right outer edges (sells upward elevator speed!)
-    const ribbonCount = 14;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < ribbonCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const seed = ((i * 53) % 13) / 13;
-      const rx = side < 0 ? (w * (0.04 + seed * 0.15)) : (w * (0.81 + seed * 0.15));
-      const ry0 = ((seed * h * 1.15) + progress * h * 0.95) % (h + 140) - 90;
-      const rLen = 75 + (i % 3) * 42;
-      ctx.strokeStyle = i % 3 === 0
-        ? `rgba(${solarRim}, ${(ease * 0.64).toFixed(3)})`
-        : `rgba(${skyAzure}, ${(ease * 0.52).toFixed(3)})`;
-      ctx.lineWidth = i % 3 === 0 ? 3.0 : 1.8;
-      ctx.beginPath();
-      ctx.moveTo(rx, ry0);
-      ctx.lineTo(rx, ry0 + rLen);
-      ctx.stroke();
-    }
-
-    // 5. Peripheral Upward Altimeter Chevron (▲▲ ANGELS 20 sliding UP on right margin)
+    // 4. Peripheral Upward Altimeter Chevron (▲▲ ANGELS 20 sliding UP on right margin)
     const chX = w - 68;
     const chY = h * 0.56 - progress * 64;
     ctx.save();
@@ -459,24 +440,7 @@ export function drawCloudPunchVeil(ctx, w, h, alpha, dir = -1, time = 0, isNight
       ctx.fill();
     }
 
-    // 4. Radial outward canopy sea-mist dive streaks rushing toward screen corners
-    const streakCount = 26;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < streakCount; i++) {
-      const ang = (i / streakCount) * Math.PI * 2 + Math.sin(time * 3 + i) * 0.03;
-      const r0 = maxR * (0.30 + progress * 0.34) + (i % 4) * 16;
-      const r1 = r0 + 96 + (i % 3) * 44;
-      ctx.strokeStyle = i % 3 === 0
-        ? `rgba(${mistSilver}, ${(ease * 0.62).toFixed(3)})`
-        : `rgba(${sprayCyan}, ${(ease * 0.48).toFixed(3)})`;
-      ctx.lineWidth = i % 3 === 0 ? 3.2 : 1.8;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
-      ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
-      ctx.stroke();
-    }
-
-    // 5. Peripheral Downward Altimeter Chevron (▼▼ HARD DECK sliding DOWN on right margin)
+    // 4. Peripheral Downward Altimeter Chevron (▼▼ HARD DECK sliding DOWN on right margin)
     const chX = w - 68;
     const chY = h * 0.44 + progress * 64;
     ctx.save();
