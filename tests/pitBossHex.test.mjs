@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  PIT_BOSS_GRID,
   HEX_FACING_DIRS,
   offsetToAxial,
   axialToOffset,
@@ -16,34 +17,35 @@ import {
   intersectRulerCircleHexes,
   resolveRulerBlinkHex,
   createPitBossMap,
+  getDeploymentZoneBounds,
   hexToUnitPos
 } from '../src/pitboss/pitBossHex.js';
 
 test('hex offset <-> axial, neighbor steps, and pixel round-trip stay exact across odd and even rows', () => {
-  for (let row = 0; row < 11; row++) {
-    for (let col = 0; col < 15; col++) {
+  for (let row = 0; row < PIT_BOSS_GRID.rows; row++) {
+    for (let col = 0; col < PIT_BOSS_GRID.cols; col++) {
       const ax = offsetToAxial(col, row);
       const back = axialToOffset(ax.q, ax.r);
       assert.deepEqual(back, { col, row });
 
-      const px = hexToPixel(col, row, 32, 40, 50);
-      const picked = pixelToHex(px.x, px.y, 32, 40, 50);
+      const px = hexToPixel(col, row, 24, 40, 50);
+      const picked = pixelToHex(px.x, px.y, 24, 40, 50);
       assert.deepEqual(picked, { col, row });
     }
   }
 
   // Every facing direction moves exactly distance 1
   for (let dir = 0; dir < 6; dir++) {
-    const n = stepHexInDir(7, 5, dir);
-    assert.equal(hexDistance({ col: 7, row: 5 }, n), 1);
+    const n = stepHexInDir(14, 9, dir);
+    assert.equal(hexDistance({ col: 14, row: 9 }, n), 1);
   }
   assert.equal(HEX_FACING_DIRS.length, 6);
 });
 
 test('computeFlightEnvelope enforces minMove, maxMove, turnClicks, and board-edge safety', () => {
   const env = computeFlightEnvelope({
-    col: 7,
-    row: 5,
+    col: 14,
+    row: 9,
     facing: 0, // East
     minMove: 2,
     maxMove: 4,
@@ -54,14 +56,14 @@ test('computeFlightEnvelope enforces minMove, maxMove, turnClicks, and board-edg
   for (const dest of env.destinations.values()) {
     assert.ok(dest.steps >= 2 && dest.steps <= 4, `steps=${dest.steps} stays within [2, 4]`);
     assert.ok(dest.turnsUsed <= 2, `turnsUsed=${dest.turnsUsed} respects turnClicks`);
-    assert.ok(dest.col >= 0 && dest.col < 15 && dest.row >= 0 && dest.row < 11);
+    assert.ok(dest.col >= 0 && dest.col < PIT_BOSS_GRID.cols && dest.row >= 0 && dest.row < PIT_BOSS_GRID.rows);
     assert.equal(dest.path.length, dest.steps + 1);
   }
 
   // Edge safety: jet facing straight off East board edge still receives valid turn-away destinations
   const edgeEnv = computeFlightEnvelope({
-    col: 14,
-    row: 5,
+    col: PIT_BOSS_GRID.cols - 1,
+    row: 9,
     facing: 0,
     minMove: 2,
     maxMove: 4,
@@ -124,7 +126,14 @@ test('isTargetInFiringArc distinguishes nose, forward cone, and AC-130 port broa
   assert.equal(isTargetInFiringArc(shooter, { col: 5, row: 8 }, 'port_broadside'), false);
 
   const map = createPitBossMap('hormuz');
-  assert.equal(map.cols, 15);
-  assert.equal(map.rows, 11);
-  assert.ok(map.islands.length >= 5 && map.clouds.length >= 4 && map.carriers.length === 2);
+  assert.equal(map.cols, 28);
+  assert.equal(map.rows, 19);
+  assert.ok(map.islands.length >= 12 && map.clouds.length >= 8);
+  assert.equal(map.carriers.length, 2);
+  assert.equal(map.ships.length, 6);
+
+  const z1 = getDeploymentZoneBounds(map, 'p1');
+  const z2 = getDeploymentZoneBounds(map, 'p2');
+  assert.deepEqual(z1, { minCol: 0, maxCol: 7, minRow: 0, maxRow: 18 });
+  assert.deepEqual(z2, { minCol: 20, maxCol: 27, minRow: 0, maxRow: 18 });
 });

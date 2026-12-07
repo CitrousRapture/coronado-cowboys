@@ -8,12 +8,14 @@
 import {
   PIT_BOSS_GRID,
   HEX_FACING_DIRS,
+  normFacing,
   facingToRad,
   hexKey,
   hexToUnitPos,
   hexToPixel,
   computeFlightEnvelope,
-  bearingBetweenHexes
+  bearingBetweenHexes,
+  getDeploymentZoneBounds
 } from './pitBossHex.js';
 import {
   PIT_BOSS_LOANER_CARDS,
@@ -24,7 +26,10 @@ import {
   createPitBossMatch,
   getUnitEffectiveMoveLimits,
   computeAttackBreakdown,
-  resolvePitBossTurn
+  resolvePitBossTurn,
+  movePieceInPlacement,
+  applyPlacementPreset,
+  commitPlacementPhase
 } from './pitBossEngine.js';
 import { computePitBossAiOrders } from './pitBossAi.js';
 import {
@@ -120,7 +125,16 @@ export function createPitBossController({
   let opponentCommittedAsync = false;
   let matchState = null;
 
-  // Plotting state
+  // Plotting, Placement & CIC Scope Pan/Zoom state
+  const cicViewport = { zoom: 1.0, panX: 0, panY: 0 };
+  let isPanningCic = false;
+  let panStartX = 0;
+  let panStartY = 0;
+  let panOrigX = 0;
+  let panOrigY = 0;
+  let panMovedDist = 0;
+  let selectedPlacementPiece = null; // { kind: 'ship' | 'unit', id: string }
+  let placementNotice = '';
   let selectedUnitId = null;
   let selectedEnvelope = null;
   let draftOrders = {};
@@ -268,6 +282,36 @@ export function createPitBossController({
     return view === 'board' && Boolean(replayActive || peekOcean);
   }
 
+  function isPlacementPhase() {
+    return Boolean(matchState && matchState.phase === 'placement' && matchState.status === 'active');
+  }
+
+  function initPlacementSelection() {
+    placementNotice = '';
+    if (!matchState) {
+      selectedPlacementPiece = null;
+      return;
+    }
+    const ships = (matchState.map && Array.isArray(matchState.map.ships) ? matchState.map.ships : [])
+      .filter((s) => s.side === playerSide);
+    if (ships.length > 0) {
+      selectedPlacementPiece = { kind: 'ship', id: ships[0].id };
+      return;
+    }
+    const unit = matchState.units.find((u) => u.alive && u.side === playerSide);
+    selectedPlacementPiece = unit ? { kind: 'unit', id: unit.id } : null;
+  }
+
+  function setCicZoom(nextZoom, resetPanIfOne = true) {
+    cicViewport.zoom = Math.max(1.0, Math.min(2.4, Math.round(nextZoom * 100) / 100));
+    if (resetPanIfOne && cicViewport.zoom <= 1.01) {
+      cicViewport.zoom = 1.0;
+      cicViewport.panX = 0;
+      cicViewport.panY = 0;
+    }
+    updateBoardChromeLabels();
+  }
+
   function updateHookedTrackTelemetry() {
     if (!rootEl) return;
     const el = rootEl.querySelector('#pbHookedTrackTelemetry');
@@ -280,25 +324,35 @@ export function createPitBossController({
       return;
     }
 
+    const allShips = (matchState.map && Array.isArray(matchState.map.ships))
+      ? matchState.map.ships
+      : ((matchState.map && Array.isArray(matchState.map.carriers)) ? matchState.map.carriers : []);
+
     const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
-    const lockedHostile = selOrd && selOrd.targetUnitId
+    const lockedHostile = (!isPlacementPhase() && selOrd && selOrd.targetUnitId)
       ? matchState.units.find((u) => u.id === selOrd.targetUnitId && u.alive)
       : null;
     const hoveredUnit = hoverHex
       ? matchState.units.find((u) => u.alive && u.col === hoverHex.col && u.row === hoverHex.row)
       : null;
-    const hoveredCarrier = (!hoveredUnit && hoverHex && matchState.map && Array.isArray(matchState.map.carriers))
-      ? matchState.map.carriers.find((c) => c.col === hoverHex.col && c.row === hoverHex.row)
+    const hoveredShip = (!hoveredUnit && hoverHex)
+      ? allShips.find((s) => s.col === hoverHex.col && s.row === hoverHex.row)
+      : null;
+    const selPlacement = isPlacementPhase() && selectedPlacementPiece
+      ? (selectedPlacementPiece.kind === 'ship'
+        ? allShips.find((s) => s.id === selectedPlacementPiece.id)
+        : matchState.units.find((u) => u.id === selectedPlacementPiece.id && u.alive))
       : null;
     const selFriendly = selectedUnitId
       ? matchState.units.find((u) => u.id === selectedUnitId && u.alive)
       : null;
 
-    const hooked = hoveredUnit || hoveredCarrier || lockedHostile || selFriendly;
+    const hooked = hoveredUnit || hoveredShip || lockedHostile || selPlacement || selFriendly;
     let text = 'LINK 11 STANDBY • HOVER OR LOCK CONTACT';
     if (hooked) {
-      const carriers = (matchState.map && Array.isArray(matchState.map.carriers)) ? matchState.map.carriers : [];
-      const ownCar = carriers.find((c) => c.side === playerSide) || { col: playerSide === 'p2' ? 14 : 0, row: 5 };
+      const ownCar = allShips.find((c) => c.side === playerSide && (c.radarHub || c.shipClass === 'carrier'))
+        || allShips.find((c) => c.side === playerSide)
+        || { col: playerSide === 'p2' ? 25 : 2, row: 9 };
       const origU = hexToUnitPos(ownCar.col, ownCar.row);
       const tgtU = hexToUnitPos(hooked.col, hooked.row);
       const dx = tgtU.x - origU.x;
@@ -321,7 +375,7 @@ export function createPitBossController({
             : (cls === 'hostile_surface'
               ? 'HOSTILE SRF'
               : (cls === 'friendly_surface' ? 'FRIENDLY SRF' : 'UNKNOWN/JAM')));
-        const name = hooked.sheet ? hooked.sheet.callsign : (isHostile ? 'RED CTF' : 'CVN-65');
+        const name = hooked.sheet ? hooked.sheet.callsign : (hooked.shortName || hooked.label || (isHostile ? 'RED CTF' : 'CVN-65'));
         const altTag = hooked.sheet ? (hooked.altitude === 1 ? 'F20' : 'F01') : 'SRF';
         text = `HOOK TN ${tn} • ${clsLabel} • ${name} • ${altTag} • ${brgDeg}°T • ${distNm} NM`;
       }
@@ -348,6 +402,7 @@ export function createPitBossController({
     const decayBtn = rootEl.querySelector('#pbRadarDecayBtn');
     const clutterBtn = rootEl.querySelector('#pbRadarClutterBtn');
     const symBtn = rootEl.querySelector('#pbRadarSymBtn');
+    const zoomResetBtn = rootEl.querySelector('#pbZoomResetBtn');
 
     if (cicDeck) {
       cicDeck.style.transform = dipped ? 'translateY(-104%)' : 'translateY(0)';
@@ -360,7 +415,9 @@ export function createPitBossController({
     if (theaterBadge) {
       theaterBadge.textContent = replayActive
         ? '🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS'
-        : '🌊 INDIAN OCEAN THEATER • SQUADRON HOLDING STATION';
+        : (isPlacementPhase()
+          ? '⚓ INDIAN OCEAN THEATER • PRE-SORTIE TASK FORCE PREVIEW'
+          : '🌊 INDIAN OCEAN THEATER • SQUADRON HOLDING STATION');
     }
     if (camBtn) {
       camBtn.textContent = camAuto ? 'CAM: AUTO' : 'CAM: WIDE';
@@ -433,6 +490,9 @@ export function createPitBossController({
         symBtn.textContent = 'SYM: HYBRID';
         symBtn.className = `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`;
       }
+    }
+    if (zoomResetBtn) {
+      zoomResetBtn.textContent = `${cicViewport.zoom.toFixed(1)}×`;
     }
     updateHookedTrackTelemetry();
   }
@@ -662,6 +722,9 @@ export function createPitBossController({
     hasCommittedAsync = false;
     opponentCommittedAsync = false;
     queuedOpeningTurns = [];
+    cicViewport.zoom = 1.0;
+    cicViewport.panX = 0;
+    cicViewport.panY = 0;
     matchState = createPitBossMatch({
       format: setupFormat,
       p1Cards,
@@ -669,13 +732,15 @@ export function createPitBossController({
       p1Name,
       p2Name: 'CIC TACTICAL AI',
       mapTheme: setupTheme,
-      seed: Date.now() & 0x7fffffff
+      seed: Date.now() & 0x7fffffff,
+      startInPlacement: true
     });
     view = 'board';
     replayActive = false;
     lastReplayBeforeUnits = null;
     resetOceanStageFx(oceanFx);
     resetCicPhosphorState(cicPhosphorState);
+    initPlacementSelection();
     initDraftOrdersForTurn();
     updateShellVisibility();
     updateBoardChromeLabels();
@@ -844,12 +909,95 @@ export function createPitBossController({
     }
   }
 
+  function lockDeploymentAndStartCombat() {
+    if (!matchState || !isPlacementPhase()) return;
+    commitPlacementPhase(matchState, playerSide);
+    placementNotice = '';
+    initDraftOrdersForTurn();
+    if (audio && audio.armed) audio.armed();
+    updateBoardChromeLabels();
+    renderSidebar();
+  }
+
   function handleBoardClick(e, targetCanvas, targetLayout) {
     if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
+    if (panMovedDist > 7) return; // Ignore click immediately after a pan drag
     if (matchMode === 'async' && hasCommittedAsync) return;
     const rect = targetCanvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
+
+    // 0. Pre-Match Task Force Placement Mode (reposition Ships & Aircraft inside Deployment Zone!)
+    if (isPlacementPhase()) {
+      const clickedHex = pickHexAtPixel(px, py, targetLayout);
+      if (!clickedHex) return;
+
+      const ownShips = (matchState.map && Array.isArray(matchState.map.ships) ? matchState.map.ships : [])
+        .filter((s) => s.side === playerSide);
+      const shipHere = ownShips.find((s) => s.col === clickedHex.col && s.row === clickedHex.row);
+      const unitHere = matchState.units.find(
+        (u) => u.alive && u.side === playerSide && u.col === clickedHex.col && u.row === clickedHex.row
+      );
+
+      // Clicking a friendly ship or aircraft selects it (if both occupy same hex, toggle between them!)
+      if (shipHere && unitHere) {
+        const pickUnit = selectedPlacementPiece && selectedPlacementPiece.kind === 'ship' && selectedPlacementPiece.id === shipHere.id;
+        selectedPlacementPiece = pickUnit
+          ? { kind: 'unit', id: unitHere.id }
+          : { kind: 'ship', id: shipHere.id };
+        placementNotice = '';
+        if (audio && audio.click) audio.click();
+        renderSidebar();
+        return;
+      }
+      if (shipHere && (!selectedPlacementPiece || selectedPlacementPiece.kind !== 'ship' || selectedPlacementPiece.id !== shipHere.id)) {
+        selectedPlacementPiece = { kind: 'ship', id: shipHere.id };
+        placementNotice = '';
+        if (audio && audio.click) audio.click();
+        renderSidebar();
+        return;
+      }
+      if (unitHere && (!selectedPlacementPiece || selectedPlacementPiece.kind !== 'unit' || selectedPlacementPiece.id !== unitHere.id)) {
+        selectedPlacementPiece = { kind: 'unit', id: unitHere.id };
+        placementNotice = '';
+        if (audio && audio.click) audio.click();
+        renderSidebar();
+        return;
+      }
+
+      // Otherwise move the selected piece to the clicked deployment hex!
+      if (selectedPlacementPiece) {
+        const res = movePieceInPlacement(matchState, playerSide, {
+          pieceKind: selectedPlacementPiece.kind,
+          pieceId: selectedPlacementPiece.id,
+          col: clickedHex.col,
+          row: clickedHex.row
+        });
+        if (res.ok) {
+          placementNotice = '';
+          if (selectedPlacementPiece.kind === 'ship' && res.piece && res.piece.radarHub) {
+            // Re-seed phosphor sweep cleanly around moved AN/SPS-67 carrier hub
+            resetCicPhosphorState(cicPhosphorState);
+          }
+          if (audio && audio.click) audio.click();
+        } else {
+          const z = getDeploymentZoneBounds(matchState.map, playerSide);
+          if (res.reason === 'ship_blocked_by_island') {
+            placementNotice = 'Surface ships require open water (cannot park on islands/shoals).';
+          } else if (res.reason === 'outside_deployment_zone') {
+            placementNotice = `Stay inside your Deployment Zone (Cols ${z.minCol}..${z.maxCol}).`;
+          } else if (res.reason === 'hex_occupied_by_ship') {
+            placementNotice = 'Hex already occupied by another Task Force vessel.';
+          } else if (res.reason === 'hex_occupied_by_unit') {
+            placementNotice = 'Hex already occupied by another friendly aircraft.';
+          } else {
+            placementNotice = 'Invalid placement hex.';
+          }
+        }
+        renderSidebar();
+      }
+      return;
+    }
 
     // 1. If actively aiming Free-Ruler Special, click pins the angle & distance!
     if (rulerAimMode && selectedUnitId && activeRulerPreview) {
@@ -913,6 +1061,21 @@ export function createPitBossController({
   }
 
   function cycleSelectedFacing(delta) {
+    if (isPlacementPhase() && selectedPlacementPiece && matchState) {
+      const ships = (matchState.map && Array.isArray(matchState.map.ships)) ? matchState.map.ships : [];
+      const piece = selectedPlacementPiece.kind === 'ship'
+        ? ships.find((s) => s.id === selectedPlacementPiece.id && s.side === playerSide)
+        : matchState.units.find((u) => u.id === selectedPlacementPiece.id && u.side === playerSide && u.alive);
+      if (!piece) return;
+      movePieceInPlacement(matchState, playerSide, {
+        pieceKind: selectedPlacementPiece.kind,
+        pieceId: selectedPlacementPiece.id,
+        facing: normFacing((piece.facing || 0) + delta)
+      });
+      if (audio && audio.click) audio.click();
+      renderSidebar();
+      return;
+    }
     if (!selectedUnitId || !selectedEnvelope || !draftOrders[selectedUnitId]) return;
     const ord = draftOrders[selectedUnitId];
     const list = selectedEnvelope.byHex.get(hexKey(ord.destCol, ord.destRow));
@@ -1112,12 +1275,15 @@ export function createPitBossController({
     const hdrMeta = rootEl.querySelector('#pbHeaderMeta');
     if (hdrMeta) {
       const codeTag = asyncMatchCode ? ` • CODE ${asyncMatchCode}` : ' • SOLO AI';
-      hdrMeta.textContent = `${matchState.formatLabel} • TURN ${matchState.turn}/${matchState.maxTurns}${codeTag} • BLUE ${matchState.p1BV} BV vs RED ${matchState.p2BV} BV`;
+      const phaseTag = isPlacementPhase()
+        ? `DEPLOY PHASE • ${matchState.map.cols}x${matchState.map.rows} CHART`
+        : `TURN ${matchState.turn}/${matchState.maxTurns}`;
+      hdrMeta.textContent = `${matchState.formatLabel} • ${phaseTag}${codeTag} • BLUE ${matchState.p1BV} BV vs RED ${matchState.p2BV} BV`;
     }
 
     const replayBtn = rootEl.querySelector('#pbReplayLastBtn');
     if (replayBtn) {
-      replayBtn.classList.toggle('hidden', !matchState.lastReplay || replayActive);
+      replayBtn.classList.toggle('hidden', !matchState.lastReplay || replayActive || isPlacementPhase());
     }
     const skipBtn = rootEl.querySelector('#pbSkipReplayBtn');
     if (skipBtn) {
@@ -1126,6 +1292,198 @@ export function createPitBossController({
 
     const sideEl = rootEl.querySelector('#pitBossSidebar');
     if (!sideEl) return;
+
+    // PRE-MATCH PLACEMENT MODE SIDEBAR (Prefilled Task Force Ships + Aircraft!)
+    if (isPlacementPhase()) {
+      const ownShips = (matchState.map && Array.isArray(matchState.map.ships) ? matchState.map.ships : [])
+        .filter((s) => s.side === playerSide);
+      const ownUnits = matchState.units.filter((u) => u.side === playerSide && u.alive);
+      if (!selectedPlacementPiece) initPlacementSelection();
+      const selKind = selectedPlacementPiece ? selectedPlacementPiece.kind : 'ship';
+      const selId = selectedPlacementPiece ? selectedPlacementPiece.id : null;
+      const selShip = selKind === 'ship' ? ownShips.find((s) => s.id === selId) : null;
+      const selAir = selKind === 'unit' ? ownUnits.find((u) => u.id === selId) : null;
+      const zone = getDeploymentZoneBounds(matchState.map, playerSide);
+
+      sideEl.innerHTML = `
+        <div class="rounded-lg p-3 bg-[#070b13]/95 border border-[#36ff70]/55 shadow-[inset_0_1px_0_rgba(54,255,112,0.16)] flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="font-arcade text-[9.5px] font-black tracking-widest text-[#8affaa]">⚓ TASK FORCE DEPLOYMENT</div>
+              <div class="text-[9.5px] text-slate-300 mt-0.5">Prefilled &amp; ready. Click any ship or jet, then click a hex in Cols ${zone.minCol}-${zone.maxCol}.</div>
+            </div>
+            <span class="px-1.5 py-0.5 rounded bg-[#042410] border border-[#36ff70]/70 font-arcade text-[8px] font-black text-[#9effb9] whitespace-nowrap">${matchState.map.cols}×${matchState.map.rows}</span>
+          </div>
+
+          <div>
+            <div class="font-arcade text-[8px] font-black tracking-widest text-[#ffaa5c] mb-1">SURFACE TASK GROUP (${ownShips.length} SHIPS)</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              ${ownShips.map((s) => {
+                const picked = selKind === 'ship' && selId === s.id;
+                const hLbl = HEX_FACING_DIRS[normFacing(s.facing || 0)].label;
+                return `
+                  <button type="button" data-pb-place-ship="${esc(s.id)}" class="px-1.5 py-1.5 rounded border font-arcade text-[8px] font-black text-left cursor-pointer transition ${
+                    picked
+                      ? 'bg-[#2a0c04] border-[#ff5d1f] text-[#ffc48c] shadow-[0_0_10px_rgba(255,93,31,0.34)]'
+                      : 'bg-[#080d18] border-blue-900/75 text-slate-300 hover:border-[#ff7c3a]/70'
+                  }">
+                    <div class="truncate">${esc(s.shortName || s.label)}</div>
+                    <div class="text-[7px] text-[#7be89c] font-bold">(${s.col},${s.row}) ${hLbl}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <div>
+            <div class="font-arcade text-[8px] font-black tracking-widest text-blue-300 mb-1">CARRIER AIR WING (${ownUnits.length} AIRCRAFT)</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              ${ownUnits.map((u) => {
+                const picked = selKind === 'unit' && selId === u.id;
+                const hLbl = HEX_FACING_DIRS[normFacing(u.facing || 0)].label;
+                return `
+                  <button type="button" data-pb-place-unit="${esc(u.id)}" class="px-2 py-1.5 rounded border font-arcade text-[8px] font-black text-left cursor-pointer transition ${
+                    picked
+                      ? 'bg-[#2a0c04] border-[#ff5d1f] text-[#ffc48c] shadow-[0_0_10px_rgba(255,93,31,0.34)]'
+                      : 'bg-[#080d18] border-blue-900/75 text-slate-300 hover:border-blue-400/70'
+                  }">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="truncate">${esc(u.sheet.callsign)}</span>
+                      <span class="text-[7px] ${u.altitude === 1 ? 'text-sky-300' : 'text-amber-300'}">${u.altitude === 1 ? 'A20' : 'DCK'}</span>
+                    </div>
+                    <div class="text-[7px] text-slate-400 font-bold">${esc(u.sheet.aircraftId.toUpperCase())} • (${u.col},${u.row}) ${hLbl}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          ${selShip || selAir ? `
+            <div class="p-2 rounded bg-[#050d1c] border border-blue-500/35 flex flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-arcade text-[9.5px] font-black text-white truncate">
+                  ${selShip ? `⚓ ${esc(selShip.label)}` : `✈ ${esc(selAir.sheet.callsign)} • ${esc(selAir.sheet.aircraftName)}`}
+                </div>
+                <span class="font-arcade text-[7.5px] font-black text-[#8affaa] whitespace-nowrap">
+                  TN ${formatNtdsTrackNumber(selShip || selAir, playerSide)}
+                </span>
+              </div>
+              <div class="text-[8.5px] text-blue-200/85">
+                ${selShip
+                  ? `${esc(selShip.roleLabel || 'SURFACE VESSEL')} • Open water hexes only`
+                  : `${esc(selAir.sheet.role)} • May stage over ships or islands`}
+              </div>
+              <div class="flex items-center gap-1.5 pt-0.5">
+                <button id="pbPlaceRotLeftBtn" type="button" title="Rotate Heading Left (Q)" class="flex-1 py-1 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/75 font-arcade text-[8.5px] font-black text-blue-200 cursor-pointer">↺ HDG (Q)</button>
+                <button id="pbPlaceRotRightBtn" type="button" title="Rotate Heading Right (E)" class="flex-1 py-1 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/75 font-arcade text-[8.5px] font-black text-blue-200 cursor-pointer">↻ HDG (E)</button>
+                ${selAir ? `
+                  <button id="pbPlaceAltBtn" type="button" class="flex-1 py-1 rounded border font-arcade text-[8px] font-black cursor-pointer ${
+                    selAir.altitude === 1
+                      ? 'bg-[#091c3a] border-blue-400/75 text-blue-200'
+                      : 'bg-[#2a1104] border-[#ff7c1f]/80 text-[#ffc48c]'
+                  }">${selAir.altitude === 1 ? '▲ ANG 20' : '▼ DECK'}</button>
+                ` : ''}
+              </div>
+            </div>
+          ` : ''}
+
+          ${placementNotice ? `
+            <div class="px-2 py-1.5 rounded bg-[#260904] border border-[#ff4d22]/75 font-arcade text-[8px] text-[#ffa88f]">
+              ⚠ ${esc(placementNotice)}
+            </div>
+          ` : ''}
+
+          <div class="grid grid-cols-3 gap-1.5">
+            <button id="pbPresetDefaultBtn" type="button" class="py-1.5 px-1.5 rounded bg-[#091224] hover:bg-[#112242] border border-blue-500/45 font-arcade text-[7.5px] font-black text-blue-200 cursor-pointer">↺ DEFAULT</button>
+            <button id="pbPresetForwardBtn" type="button" class="py-1.5 px-1.5 rounded bg-[#241004] hover:bg-[#361806] border border-[#ff7c1f]/70 font-arcade text-[7.5px] font-black text-[#ffc48c] cursor-pointer">⇶ FWD CAP</button>
+            <button id="pbPresetScreenedBtn" type="button" class="py-1.5 px-1.5 rounded bg-[#062013] hover:bg-[#09321d] border border-[#36ff70]/60 font-arcade text-[7.5px] font-black text-[#9effb9] cursor-pointer">⛨ SCREEN</button>
+          </div>
+        </div>
+
+        <button id="pbLockDeploymentBtn" type="button" class="w-full py-2.5 px-3 rounded-lg font-arcade text-[10.5px] font-black tracking-widest border bg-[#083b1a] hover:bg-[#0d5426] border-[#3dff74] text-[#d6ffe1] shadow-[0_0_16px_rgba(54,255,112,0.34)] transition cursor-pointer">
+          ✓ LOCK DEPLOYMENT &amp; START TURN 1
+        </button>
+
+        <div style="background-color: #100602; background-image: linear-gradient(rgba(255, 96, 26, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 96, 26, 0.10) 1px, transparent 1px); background-size: 100% 22px, 44px 100%;" class="flex-1 min-h-[110px] rounded-lg p-2.5 border border-[#ff601a]/55 shadow-[inset_0_0_20px_rgba(255,78,20,0.14)] flex flex-col overflow-hidden">
+          <div class="flex items-center justify-between pb-1 mb-1.5 border-b border-[#ff6b1a]/45">
+            <span class="font-arcade text-[8.5px] font-black tracking-widest text-[#ffaa5c]">CIC STATUS BOARD // PRE-SORTIE</span>
+            <span class="font-arcade text-[7px] font-black tracking-widest text-[#ff5e2b]">CASE III • EDGE-LIT</span>
+          </div>
+          <div class="flex-1 overflow-y-auto space-y-1 pr-1 font-mono text-[9.5px] leading-snug text-[#ffe1bd]">
+            <div class="px-1.5 py-1 rounded bg-[#1a0903]/75 border-l-2 border-[#3dff74]">
+              <span class="font-arcade text-[7.5px] text-[#ff9f47] mr-1">[DEPLOY]</span>Board expanded to ${matchState.map.cols}×${matchState.map.rows} (${matchState.map.cols * 2} NM wide). Scroll wheel or +/- to zoom scope, drag to pan!
+            </div>
+            ${matchState.combatLog.slice(-6).reverse().map((entry) => `
+              <div class="px-1.5 py-1 rounded bg-[#1a0903]/75 border-l-2 border-blue-400">
+                <span class="font-arcade text-[7.5px] text-[#ff9f47] mr-1">[T${entry.turn} ${esc(entry.beat)}]</span>${esc(entry.text)}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      sideEl.querySelectorAll('[data-pb-place-ship]').forEach((b) => {
+        b.addEventListener('click', () => {
+          selectedPlacementPiece = { kind: 'ship', id: b.getAttribute('data-pb-place-ship') };
+          placementNotice = '';
+          if (audio && audio.click) audio.click();
+          renderSidebar();
+        });
+      });
+      sideEl.querySelectorAll('[data-pb-place-unit]').forEach((b) => {
+        b.addEventListener('click', () => {
+          selectedPlacementPiece = { kind: 'unit', id: b.getAttribute('data-pb-place-unit') };
+          placementNotice = '';
+          if (audio && audio.click) audio.click();
+          renderSidebar();
+        });
+      });
+      const rL = sideEl.querySelector('#pbPlaceRotLeftBtn');
+      if (rL) rL.addEventListener('click', () => cycleSelectedFacing(-1));
+      const rR = sideEl.querySelector('#pbPlaceRotRightBtn');
+      if (rR) rR.addEventListener('click', () => cycleSelectedFacing(1));
+      const altP = sideEl.querySelector('#pbPlaceAltBtn');
+      if (altP && selAir) {
+        altP.addEventListener('click', () => {
+          movePieceInPlacement(matchState, playerSide, {
+            pieceKind: 'unit',
+            pieceId: selAir.id,
+            altitude: selAir.altitude === 1 ? 0 : 1
+          });
+          if (audio && audio.click) audio.click();
+          renderSidebar();
+        });
+      }
+      const pDef = sideEl.querySelector('#pbPresetDefaultBtn');
+      if (pDef) pDef.addEventListener('click', () => {
+        applyPlacementPreset(matchState, playerSide, 'default');
+        resetCicPhosphorState(cicPhosphorState);
+        placementNotice = '';
+        if (audio && audio.click) audio.click();
+        renderSidebar();
+      });
+      const pFwd = sideEl.querySelector('#pbPresetForwardBtn');
+      if (pFwd) pFwd.addEventListener('click', () => {
+        applyPlacementPreset(matchState, playerSide, 'forward_cap');
+        resetCicPhosphorState(cicPhosphorState);
+        placementNotice = '';
+        if (audio && audio.click) audio.click();
+        renderSidebar();
+      });
+      const pScr = sideEl.querySelector('#pbPresetScreenedBtn');
+      if (pScr) pScr.addEventListener('click', () => {
+        applyPlacementPreset(matchState, playerSide, 'screened');
+        resetCicPhosphorState(cicPhosphorState);
+        placementNotice = '';
+        if (audio && audio.click) audio.click();
+        renderSidebar();
+      });
+      const lockBtn = sideEl.querySelector('#pbLockDeploymentBtn');
+      if (lockBtn) lockBtn.addEventListener('click', lockDeploymentAndStartCombat);
+
+      updateHookedTrackTelemetry();
+      return;
+    }
 
     const friendlies = matchState.units.filter((u) => u.side === playerSide);
     const selUnit = matchState.units.find((u) => u.id === selectedUnitId && u.alive && u.side === playerSide)
@@ -1492,9 +1850,10 @@ export function createPitBossController({
       const dipped = isDippedIntoTheater();
 
       const sharedUi = {
-        mode: replayActive ? 'replay' : 'plot',
+        mode: replayActive ? 'replay' : (isPlacementPhase() ? 'placement' : 'plot'),
         playerSide,
         selectedUnitId,
+        selectedPlacementPiece,
         selectedTargetUnitId: selOrd ? selOrd.targetUnitId : null,
         selectedEnvelope,
         draftOrders,
@@ -1507,6 +1866,7 @@ export function createPitBossController({
         replayEventProgress: activeEvt ? Math.min(1, replayEventTimer / activeDur) : 0,
         peekMode: peekOcean,
         camAuto,
+        cicViewport,
         cicPhosphorState,
         cicRadarSettings,
         cicRadarMode: cicRadarSettings.phosphorMode,
@@ -1640,8 +2000,13 @@ export function createPitBossController({
                   <button id="pbRadarDecayBtn" type="button" title="Cycle CRT Phosphor Persistence Decay" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">DECAY: MED</button>
                   <button id="pbRadarClutterBtn" type="button" title="Cycle STC Sea &amp; Rain Clutter Gain" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">STC: MED</button>
                   <button id="pbRadarSymBtn" type="button" title="Cycle Hybrid / Pure NTDS Link 11 / Raw Radar Video" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">SYM: HYBRID</button>
+                  <span class="inline-flex items-center rounded border border-slate-700/90 bg-[#080d18] overflow-hidden ml-0.5">
+                    <button id="pbZoomOutBtn" type="button" title="Zoom Scope Out" class="px-1.5 py-1 hover:bg-[#121e36] font-arcade text-[8px] font-black text-blue-200 cursor-pointer">−</button>
+                    <button id="pbZoomResetBtn" type="button" title="Reset Scope Zoom (1.0x Full Chart)" class="px-1.5 py-1 hover:bg-[#121e36] border-x border-slate-700/80 font-arcade text-[8px] font-black text-[#ffb978] tabular-nums cursor-pointer">1.0×</button>
+                    <button id="pbZoomInBtn" type="button" title="Zoom Scope In (Drag to Pan)" class="px-1.5 py-1 hover:bg-[#121e36] font-arcade text-[8px] font-black text-blue-200 cursor-pointer">+</button>
+                  </span>
                 </div>
-                <div id="pbHookedTrackTelemetry" class="font-mono text-[9.5px] font-bold tracking-wider text-[#8affaa] bg-[#031308] border border-[#36ff70]/45 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
+                <div id="pbHookedTrackTelemetry" class="font-mono text-[9px] font-bold tracking-wider text-[#8affaa] bg-[#031308] border border-[#36ff70]/45 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
               </div>
             </div>
             <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
@@ -1654,7 +2019,42 @@ export function createPitBossController({
     canvasEl = rootEl.querySelector('#pitBossCanvas');
     ctx = canvasEl ? canvasEl.getContext('2d') : null;
     if (canvasEl) {
-      canvasEl.addEventListener('pointermove', (e) => handleBoardPointerMove(e, canvasEl, lastCicLayout));
+      canvasEl.addEventListener('pointerdown', (e) => {
+        if (cicViewport.zoom > 1.01) {
+          isPanningCic = true;
+          panStartX = e.clientX;
+          panStartY = e.clientY;
+          panOrigX = cicViewport.panX;
+          panOrigY = cicViewport.panY;
+          panMovedDist = 0;
+        } else {
+          panMovedDist = 0;
+        }
+      });
+      canvasEl.addEventListener('pointermove', (e) => {
+        if (isPanningCic) {
+          const dx = e.clientX - panStartX;
+          const dy = e.clientY - panStartY;
+          panMovedDist = Math.max(panMovedDist, Math.hypot(dx, dy));
+          if (panMovedDist > 5) {
+            cicViewport.panX = panOrigX + dx;
+            cicViewport.panY = panOrigY + dy;
+            return;
+          }
+        }
+        handleBoardPointerMove(e, canvasEl, lastCicLayout);
+      });
+      const endPan = () => {
+        isPanningCic = false;
+      };
+      canvasEl.addEventListener('pointerup', endPan);
+      canvasEl.addEventListener('pointerleave', endPan);
+      canvasEl.addEventListener('wheel', (e) => {
+        if (!matchState || replayActive) return;
+        e.preventDefault();
+        const step = e.deltaY < 0 ? 0.25 : -0.25;
+        setCicZoom(cicViewport.zoom + step);
+      }, { passive: false });
       canvasEl.addEventListener('click', (e) => handleBoardClick(e, canvasEl, lastCicLayout));
     }
 
@@ -1687,6 +2087,18 @@ export function createPitBossController({
     rootEl.querySelector('#pbRadarSymBtn').addEventListener('click', () => {
       cycleRadarSetting(cicRadarSettings, 'symbologyMode');
       updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbZoomOutBtn').addEventListener('click', () => {
+      setCicZoom(cicViewport.zoom - 0.35);
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbZoomResetBtn').addEventListener('click', () => {
+      setCicZoom(1.0, true);
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbZoomInBtn').addEventListener('click', () => {
+      setCicZoom(cicViewport.zoom + 0.35);
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbPeekOceanBtn').addEventListener('click', () => {
@@ -1749,7 +2161,10 @@ export function createPitBossController({
     launchSoloAiMatch,
     getState: () => ({
       view,
+      phase: matchState ? matchState.phase : null,
       peekOcean,
+      cicViewport: { ...cicViewport },
+      selectedPlacementPiece,
       cicRadarMode: cicRadarSettings.phosphorMode,
       cicRadarSettings: { ...cicRadarSettings },
       cicPhosphorEnabled: cicRadarSettings.phosphorMode !== 'dim',

@@ -49,15 +49,19 @@ function createMockCanvasCtx() {
   };
 }
 
-test('computeBoardLayout fits compact corner CIC radar minimap cleanly without clipping 15x11 grid', () => {
+test('computeBoardLayout fits compact corner CIC radar minimap cleanly without clipping 28x19 grid and supports pan/zoom', () => {
   const compact = computeBoardLayout(236, 134);
   assert.equal(compact.isCompact, true);
-  assert.ok(compact.hexSize >= 6.0 && compact.hexSize <= 18, `compact hexSize=${compact.hexSize}`);
-  assert.ok(compact.boardW <= 236 && compact.boardH <= 134, 'entire 15x11 grid fits inside corner radar minimap');
+  assert.ok(compact.hexSize >= 3.5 && compact.hexSize <= 18, `compact hexSize=${compact.hexSize}`);
+  assert.ok(compact.boardW <= 236 && compact.boardH <= 134, 'entire 28x19 grid fits inside corner radar minimap');
 
   const hero = computeBoardLayout(920, 700);
   assert.equal(hero.isCompact, false);
   assert.ok(hero.hexSize > compact.hexSize);
+
+  const zoomed = computeBoardLayout(920, 700, 28, 19, { zoom: 1.8, panX: 120, panY: -60 });
+  assert.ok(zoomed.hexSize > hero.hexSize * 1.7);
+  assert.ok(zoomed.bezel.w === hero.bezel.w && zoomed.bezel.h === hero.bezel.h, 'CRT bezel frame stays pinned while zooming');
 });
 
 test('CIC player-side AN/SPS-48E P39 phosphor sweep paints hostile aircraft and carrier returns over full revolution', () => {

@@ -33,14 +33,16 @@ import {
   intersectRulerCircleHexes,
   resolveRulerBlinkHex,
   createPitBossMap,
-  getHexTerrainInfo
+  getHexTerrainInfo,
+  getDeploymentZoneBounds,
+  createDefaultTaskForceShips
 } from './pitBossHex.js';
 import { buildPitBossDatasheet, getDefaultLoanerSquad } from './pitBossUnits.js';
 
 export const PIT_BOSS_FORMATS = Object.freeze({
-  '1v1': Object.freeze({ id: '1v1', label: '1v1 ACE DUEL', unitsPerSide: 1, maxTurns: 12 }),
-  '2v2': Object.freeze({ id: '2v2', label: '2v2 ELEMENT CLASH', unitsPerSide: 2, maxTurns: 14 }),
-  '4v4': Object.freeze({ id: '4v4', label: '4v4 SQUADRON DROP', unitsPerSide: 4, maxTurns: 18 })
+  '1v1': Object.freeze({ id: '1v1', label: '1v1 ACE DUEL', unitsPerSide: 1, maxTurns: 16 }),
+  '2v2': Object.freeze({ id: '2v2', label: '2v2 ELEMENT CLASH', unitsPerSide: 2, maxTurns: 18 }),
+  '4v4': Object.freeze({ id: '4v4', label: '4v4 SQUADRON DROP', unitsPerSide: 4, maxTurns: 22 })
 });
 
 export function createSeededRng(seed) {
@@ -65,16 +67,26 @@ export function roll2D6(rng) {
   };
 }
 
-function getStartingSlots(format, side) {
+function getStartingSlots(format, side, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
   const count = format === '1v1' ? 1 : (format === '4v4' ? 4 : 2);
+  const midR = Math.floor(rows / 2);
+  const rowsList = count === 1
+    ? [midR]
+    : (count === 2
+      ? [Math.max(2, midR - 3), Math.min(rows - 3, midR + 3)]
+      : [
+          Math.max(1, midR - 5),
+          Math.max(2, midR - 2),
+          Math.min(rows - 3, midR + 2),
+          Math.min(rows - 2, midR + 5)
+        ]);
+  const zone = getDeploymentZoneBounds({ cols, rows }, side);
   if (side === 'p1') {
-    const col = 2;
-    const rows = count === 1 ? [5] : (count === 2 ? [3, 7] : [2, 4, 6, 8]);
-    return rows.map((row) => ({ col, row, facing: 0 })); // Facing East (+X)
+    const col = Math.max(zone.minCol + 1, zone.maxCol - 1);
+    return rowsList.map((row) => ({ col, row, facing: 0 })); // Facing East (+X)
   }
-  const col = 12;
-  const rows = count === 1 ? [5] : (count === 2 ? [3, 7] : [2, 4, 6, 8]);
-  return rows.map((row) => ({ col, row, facing: 3 })); // Facing West (-X)
+  const col = Math.min(zone.maxCol - 1, zone.minCol + 1);
+  return rowsList.map((row) => ({ col, row, facing: 3 })); // Facing West (-X)
 }
 
 function createUnitInstance(card, side, idx, slot) {
@@ -113,8 +125,200 @@ function createUnitInstance(card, side, idx, slot) {
   };
 }
 
+function syncMapCarriersFromShips(map) {
+  if (!map || !Array.isArray(map.ships)) return;
+  map.carriers = map.ships.filter((s) => s.shipClass === 'carrier');
+}
+
 /**
- * Creates a fresh Pit Boss tabletop match state ready for Turn 1 plotting.
+ * Validates moving a friendly ship or aircraft to (col, row) during Pre-Match Deployment.
+ * Surface ships require open water hexes free of other ships; aircraft may deploy over ships or islands.
+ */
+export function validatePiecePlacement(state, side, { pieceKind, pieceId, col, row }) {
+  if (!state || !state.map) return { valid: false, reason: 'invalid_state' };
+  const { cols, rows } = state.map;
+  if (!isHexInBounds(col, row, cols, rows)) {
+    return { valid: false, reason: 'out_of_bounds' };
+  }
+  const zone = getDeploymentZoneBounds(state.map, side);
+  if (col < zone.minCol || col > zone.maxCol || row < zone.minRow || row > zone.maxRow) {
+    return { valid: false, reason: 'outside_deployment_zone' };
+  }
+
+  if (pieceKind === 'ship') {
+    const info = getHexTerrainInfo(state.map, col, row);
+    if (info.isIsland) {
+      return { valid: false, reason: 'ship_blocked_by_island' };
+    }
+    const ships = Array.isArray(state.map.ships) ? state.map.ships : [];
+    const clash = ships.find((s) => s.id !== pieceId && s.col === col && s.row === row);
+    if (clash) {
+      return { valid: false, reason: 'hex_occupied_by_ship' };
+    }
+    return { valid: true, reason: null };
+  }
+
+  // Aircraft placement
+  const clashUnit = (state.units || []).find(
+    (u) => u.alive && u.side === side && u.id !== pieceId && u.col === col && u.row === row
+  );
+  if (clashUnit) {
+    return { valid: false, reason: 'hex_occupied_by_unit' };
+  }
+  return { valid: true, reason: null };
+}
+
+/**
+ * Applies a validated ship or aircraft position/heading/altitude change during Placement Mode.
+ */
+export function movePieceInPlacement(state, side, { pieceKind, pieceId, col, row, facing, altitude }) {
+  if (!state || !state.map) return { ok: false, reason: 'invalid_state' };
+
+  if (pieceKind === 'ship') {
+    const ships = Array.isArray(state.map.ships) ? state.map.ships : [];
+    const ship = ships.find((s) => s.id === pieceId && s.side === side);
+    if (!ship) return { ok: false, reason: 'piece_not_found' };
+    const nextCol = Number.isInteger(col) ? col : ship.col;
+    const nextRow = Number.isInteger(row) ? row : ship.row;
+    const check = validatePiecePlacement(state, side, { pieceKind: 'ship', pieceId, col: nextCol, row: nextRow });
+    if (!check.valid) return { ok: false, reason: check.reason };
+    ship.col = nextCol;
+    ship.row = nextRow;
+    if (facing !== undefined) ship.facing = normFacing(facing);
+    syncMapCarriersFromShips(state.map);
+    return { ok: true, piece: ship };
+  }
+
+  const unit = (state.units || []).find((u) => u.id === pieceId && u.side === side && u.alive);
+  if (!unit) return { ok: false, reason: 'piece_not_found' };
+  const nextCol = Number.isInteger(col) ? col : unit.col;
+  const nextRow = Number.isInteger(row) ? row : unit.row;
+  const check = validatePiecePlacement(state, side, { pieceKind: 'unit', pieceId, col: nextCol, row: nextRow });
+  if (!check.valid) return { ok: false, reason: check.reason };
+  unit.col = nextCol;
+  unit.row = nextRow;
+  if (facing !== undefined) unit.facing = normFacing(facing);
+  if (altitude === 0 || altitude === 1) unit.altitude = altitude;
+  return { ok: true, piece: unit };
+}
+
+/**
+ * Applies a quick tactical formation preset ('default' | 'forward_cap' | 'screened')
+ * for a side's ships and aircraft during Pre-Match Deployment.
+ */
+export function applyPlacementPreset(state, side = 'p1', presetId = 'default') {
+  if (!state || !state.map) return false;
+  const { cols, rows } = state.map;
+  const zone = getDeploymentZoneBounds(state.map, side);
+  const midR = Math.floor(rows / 2);
+  const defaultFacing = side === 'p1' ? 0 : 3;
+  const dirSign = side === 'p1' ? 1 : -1;
+  const edgeCol = side === 'p1' ? zone.maxCol : zone.minCol;
+  const backCol = side === 'p1' ? Math.min(2, zone.maxCol) : Math.max(zone.minCol, cols - 3);
+
+  const ships = (state.map.ships || []).filter((s) => s.side === side);
+  const units = (state.units || []).filter((u) => u.side === side && u.alive);
+
+  const placeShipSafely = (ship, desiredCol, desiredRow, facing = defaultFacing) => {
+    const candidates = [
+      [desiredCol, desiredRow],
+      [desiredCol, Math.max(1, desiredRow - 1)],
+      [desiredCol, Math.min(rows - 2, desiredRow + 1)],
+      [desiredCol - dirSign, desiredRow],
+      [backCol, midR]
+    ];
+    for (const [c, r] of candidates) {
+      const res = movePieceInPlacement(state, side, { pieceKind: 'ship', pieceId: ship.id, col: c, row: r, facing });
+      if (res.ok) return true;
+    }
+    return false;
+  };
+
+  if (presetId === 'forward_cap') {
+    const car = ships.find((s) => s.shipClass === 'carrier');
+    const cr = ships.find((s) => s.shipClass === 'cruiser');
+    const fr = ships.find((s) => s.shipClass === 'frigate');
+    if (car) placeShipSafely(car, backCol + dirSign, midR);
+    if (cr) placeShipSafely(cr, edgeCol - dirSign * 2, Math.max(2, midR - 4));
+    if (fr) placeShipSafely(fr, edgeCol, Math.min(rows - 3, midR + 3));
+    const slots = getStartingSlots(state.format, side, cols, rows);
+    units.forEach((u, i) => {
+      const sl = slots[i % slots.length];
+      movePieceInPlacement(state, side, {
+        pieceKind: 'unit',
+        pieceId: u.id,
+        col: edgeCol,
+        row: sl.row,
+        facing: defaultFacing,
+        altitude: 1
+      });
+    });
+    return true;
+  }
+
+  if (presetId === 'screened') {
+    const car = ships.find((s) => s.shipClass === 'carrier');
+    const cr = ships.find((s) => s.shipClass === 'cruiser');
+    const fr = ships.find((s) => s.shipClass === 'frigate');
+    if (car) placeShipSafely(car, backCol, midR);
+    if (cr) placeShipSafely(cr, backCol + dirSign * 2, Math.max(2, midR - 2));
+    if (fr) placeShipSafely(fr, backCol + dirSign * 2, Math.min(rows - 3, midR + 2));
+    const slots = getStartingSlots(state.format, side, cols, rows);
+    units.forEach((u, i) => {
+      const sl = slots[i % slots.length];
+      movePieceInPlacement(state, side, {
+        pieceKind: 'unit',
+        pieceId: u.id,
+        col: backCol + dirSign * 3,
+        row: sl.row,
+        facing: defaultFacing,
+        altitude: i % 2 === 0 ? 1 : 0
+      });
+    });
+    return true;
+  }
+
+  // Default balanced Task Group formation
+  const defaults = createDefaultTaskForceShips(cols, rows).filter((s) => s.side === side);
+  ships.forEach((ship) => {
+    const d = defaults.find((x) => x.id === ship.id || x.shipClass === ship.shipClass);
+    if (d) placeShipSafely(ship, d.col, d.row, d.facing);
+  });
+  const slots = getStartingSlots(state.format, side, cols, rows);
+  units.forEach((u, i) => {
+    const sl = slots[i % slots.length];
+    movePieceInPlacement(state, side, {
+      pieceKind: 'unit',
+      pieceId: u.id,
+      col: sl.col,
+      row: sl.row,
+      facing: sl.facing,
+      altitude: 1
+    });
+  });
+  return true;
+}
+
+/**
+ * Locks pre-match Task Force placement and enters Turn 1 WEGO combat plotting.
+ */
+export function commitPlacementPhase(state, side = 'p1') {
+  if (!state) return state;
+  if (state.phase !== 'combat') {
+    state.phase = 'combat';
+    const ships = (state.map && Array.isArray(state.map.ships) ? state.map.ships : []).filter((s) => s.side === side);
+    const shipSummary = ships.map((s) => `${s.shortName || s.label}(${s.col},${s.row})`).join(' • ');
+    state.combatLog.push({
+      turn: 1,
+      beat: 'DEPLOY',
+      text: `TASK FORCE LOCKED${shipSummary ? ` • ${shipSummary}` : ''} • WEAPONS FREE FOR TURN 1!`
+    });
+  }
+  return state;
+}
+
+/**
+ * Creates a fresh Pit Boss tabletop match state ready for Pre-Match Placement or Turn 1 plotting.
  */
 export function createPitBossMatch({
   format = '2v2',
@@ -123,10 +327,12 @@ export function createPitBossMatch({
   p1Name = 'BLUE SQUADRON',
   p2Name = 'RED AGGRESSORS',
   mapTheme = 'pacific',
-  seed = 19860516
+  seed = 19860516,
+  startInPlacement = false
 } = {}) {
   const fmt = PIT_BOSS_FORMATS[format] || PIT_BOSS_FORMATS['2v2'];
   const need = fmt.unitsPerSide;
+  const map = createPitBossMap(mapTheme);
 
   const normalizeSquad = (rawCards, side) => {
     const defaults = getDefaultLoanerSquad(fmt.id, side);
@@ -139,8 +345,8 @@ export function createPitBossMatch({
 
   const blueCards = normalizeSquad(p1Cards, 'p1');
   const redCards = normalizeSquad(p2Cards, 'p2');
-  const p1Slots = getStartingSlots(fmt.id, 'p1');
-  const p2Slots = getStartingSlots(fmt.id, 'p2');
+  const p1Slots = getStartingSlots(fmt.id, 'p1', map.cols, map.rows);
+  const p2Slots = getStartingSlots(fmt.id, 'p2', map.cols, map.rows);
 
   const units = [
     ...blueCards.map((c, i) => createUnitInstance(c, 'p1', i, p1Slots[i])),
@@ -151,11 +357,12 @@ export function createPitBossMatch({
   const p2BV = units.filter((u) => u.side === 'p2').reduce((s, u) => s + u.sheet.bv, 0);
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     format: fmt.id,
     formatLabel: fmt.label,
     maxTurns: fmt.maxTurns,
     turn: 1,
+    phase: startInPlacement ? 'placement' : 'combat', // 'placement' | 'combat'
     status: 'active', // 'active' | 'finished'
     winnerSide: null,
     endReason: null,
@@ -164,14 +371,14 @@ export function createPitBossMatch({
     p2Name: String(p2Name || 'RED AGGRESSORS').slice(0, 28),
     p1BV,
     p2BV,
-    map: createPitBossMap(mapTheme),
+    map,
     units,
     napalmHexes: [], // [{ col, row, ownerSide, turnsLeft, damage }]
     combatLog: [
       {
         turn: 0,
         beat: 'SETUP',
-        text: `CIC BOARD LIVE • ${fmt.label} • BLUE ${p1BV} BV vs RED ${p2BV} BV`
+        text: `CIC BOARD LIVE (${map.cols}x${map.rows}) • ${fmt.label} • BLUE ${p1BV} BV vs RED ${p2BV} BV`
       }
     ],
     lastReplay: null

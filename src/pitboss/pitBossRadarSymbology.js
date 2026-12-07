@@ -84,9 +84,17 @@ export function resolveSps67Dynamics(settings) {
 export function formatNtdsTrackNumber(unitOrCarrier, playerSide = 'p1') {
   if (!unitOrCarrier) return '0000';
   const isHostile = unitOrCarrier.side !== playerSide;
-  const isCarrier = !unitOrCarrier.sheet;
-  if (isCarrier) {
-    return isHostile ? '4001' : '0001';
+  const isSurface = !unitOrCarrier.sheet;
+  if (isSurface) {
+    const cls = unitOrCarrier.shipClass || 'carrier';
+    if (cls === 'cruiser') return isHostile ? '4002' : '0002';
+    if (cls === 'frigate') return isHostile ? '4003' : '0003';
+    if (cls === 'carrier') return isHostile ? '4001' : '0001';
+    const rawS = String(unitOrCarrier.id || '4');
+    let sh = 0;
+    for (let i = 0; i < rawS.length; i++) sh = ((sh * 17) + rawS.charCodeAt(i)) & 0x3f;
+    const baseS = isHostile ? 0o4004 : 0o0004;
+    return (baseS + (sh % 28)).toString(8).padStart(4, '0');
   }
   const rawId = String(unitOrCarrier.id || '0');
   let hash = 0;

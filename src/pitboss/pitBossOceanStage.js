@@ -1018,7 +1018,7 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
   // Base overview zoom frames the entire Carrier-to-Carrier Indian Ocean theater cleanly,
   // while Battle Chess replay smoothly dips right down into ~0.88x-1.08x real arcade scale!
   const fitZoom = Math.min(W / metrics.worldW, H / metrics.worldH);
-  const overviewZoom = Math.max(0.36, Math.min(0.75, fitZoom * 1.06));
+  const overviewZoom = Math.max(0.22, Math.min(0.75, fitZoom * 1.06));
   let targetCamX = metrics.worldW * 0.5;
   let targetCamY = metrics.worldH * 0.5;
   let targetZoom = overviewZoom;
@@ -1199,7 +1199,7 @@ function drawCoralAtollOrRig(ctx, p, r, island, isHormuz, time) {
 
 function drawCarrierStrikeGroup(ctx, p, carrier, time) {
   const isBlue = carrier.side === 'p1';
-  const heading = isBlue ? 0 : Math.PI;
+  const heading = Number.isFinite(carrier.facing) ? facingToRad(carrier.facing) : (isBlue ? 0 : Math.PI);
   const carImg = getOceanSprite('assets/sprite_carrier.png');
   const escImg = getOceanSprite('assets/sprite_escort.png');
 
@@ -1237,12 +1237,10 @@ function drawCarrierStrikeGroup(ctx, p, carrier, time) {
   }
   ctx.globalAlpha = 1;
 
-  // 2. Full 4-ship Destroyer Escort Screen flanking the carrier!
+  // 2. Plane-guard destroyer escorts flanking the carrier!
   const escorts = [
     { x: 56, y: -135 },
-    { x: 56, y: 135 },
-    { x: -110, y: -158 },
-    { x: -110, y: 158 }
+    { x: 56, y: 135 }
   ];
   for (const esc of escorts) {
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
@@ -1284,6 +1282,56 @@ function drawCarrierStrikeGroup(ctx, p, carrier, time) {
   } else {
     ctx.fillStyle = isBlue ? '#475569' : '#881337';
     ctx.fillRect(-cw * 0.32, -ch * 0.45, cw * 0.64, ch * 0.90);
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawSurfaceEscortShip(ctx, p, ship, time) {
+  const isBlue = ship.side === 'p1';
+  const isCruiser = ship.shipClass === 'cruiser';
+  const heading = Number.isFinite(ship.facing) ? facingToRad(ship.facing) : (isBlue ? 0 : Math.PI);
+  const escImg = getOceanSprite('assets/sprite_escort.png');
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(heading);
+  ctx.translate(Math.sin(time * 1.1 + ship.col + ship.row) * 3.0, 0);
+
+  const wakeLen = isCruiser ? 220 : 175;
+  const wakeGrad = ctx.createLinearGradient(-40, 0, -40 - wakeLen, 0);
+  wakeGrad.addColorStop(0, 'rgba(224, 242, 254, 0.50)');
+  wakeGrad.addColorStop(0.5, 'rgba(125, 211, 252, 0.22)');
+  wakeGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = wakeGrad;
+  ctx.beginPath();
+  ctx.moveTo(-36, isCruiser ? -16 : -12);
+  ctx.lineTo(-36 - wakeLen, isCruiser ? -44 : -34);
+  ctx.lineTo(-36 - wakeLen, isCruiser ? 44 : 34);
+  ctx.lineTo(-36, isCruiser ? 16 : 12);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(Math.PI * 0.5);
+  const sw = isCruiser ? 64 : 50;
+  const sh = isCruiser ? 132 : 104;
+  if (escImg) {
+    drawSpriteSilhouetteShadow(ctx, escImg, {
+      x: 0,
+      y: 0,
+      w: sw,
+      h: sh,
+      offsetX: 7,
+      offsetY: 9,
+      shadowScale: 0.98,
+      alpha: 0.34
+    });
+    ctx.drawImage(escImg, -sw * 0.5, -sh * 0.5, sw, sh);
+  } else {
+    ctx.fillStyle = isBlue ? '#64748b' : '#9f1239';
+    ctx.fillRect(-sw * 0.28, -sh * 0.44, sw * 0.56, sh * 0.88);
   }
   ctx.restore();
 
@@ -2076,10 +2124,15 @@ export function renderPitBossOceanStage(ctx, W, H, state, ui, fx, dt = 0.016, ti
     drawCoralAtollOrRig(ctx, p, metrics.hexSize * 0.92, isl, isHormuz, time);
   }
 
-  // 5. Full-Scale USS Enterprise CVN-65 & Task Force Red Carrier Strike Groups!
-  for (const car of (state.map.carriers || [])) {
-    const p = theaterHexToWorld(car.col, car.row, metrics);
-    drawCarrierStrikeGroup(ctx, p, car, time);
+  // 5. Full-Scale USS Enterprise CVN-65, Aegis Cruisers, Radar Picket Frigates & Red Task Group!
+  const oceanShips = Array.isArray(state.map.ships) ? state.map.ships : (state.map.carriers || []);
+  for (const ship of oceanShips) {
+    const p = theaterHexToWorld(ship.col, ship.row, metrics);
+    if ((ship.shipClass || 'carrier') === 'carrier') {
+      drawCarrierStrikeGroup(ctx, p, ship, time);
+    } else {
+      drawSurfaceEscortShip(ctx, p, ship, time);
+    }
   }
 
   // 6. Burning Napalm Sea Slicks

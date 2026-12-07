@@ -7,8 +7,8 @@
 // (lines, cones, splash circles, and blink vectors) intersecting hex cells live.
 
 export const PIT_BOSS_GRID = Object.freeze({
-  cols: 15,
-  rows: 11,
+  cols: 28,
+  rows: 19,
   nmPerHex: 2.0
 });
 
@@ -466,8 +466,121 @@ export function resolveRulerBlinkHex({
 }
 
 /**
- * Generates a balanced, symmetric 15 x 11 1986 Naval CIC sea-chart theater
- * with Carrier Task Force anchors, rocky reef/island cover (Hard Deck), and storm cloud banks (Angels 20).
+ * Returns the legal pre-match deployment column/row bounds for a side.
+ * On the 28 x 19 theater, Blue deploys in cols 0..7 and Red in cols 20..27.
+ */
+export function getDeploymentZoneBounds(map, side = 'p1') {
+  const cols = (map && map.cols) || PIT_BOSS_GRID.cols;
+  const rows = (map && map.rows) || PIT_BOSS_GRID.rows;
+  const depth = Math.min(8, Math.max(4, Math.floor(cols * 0.29)));
+  if (side === 'p2') {
+    return {
+      minCol: Math.max(0, cols - depth),
+      maxCol: cols - 1,
+      minRow: 0,
+      maxRow: rows - 1
+    };
+  }
+  return {
+    minCol: 0,
+    maxCol: Math.min(cols - 1, depth - 1),
+    minRow: 0,
+    maxRow: rows - 1
+  };
+}
+
+export function createDefaultTaskForceShips(cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
+  const midR = Math.floor(rows / 2); // 9 on 19-row board
+  const upR = Math.max(2, midR - 3);
+  const dnR = Math.min(rows - 3, midR + 3);
+  const p1CarCol = Math.min(2, Math.floor(cols * 0.1));
+  const p2CarCol = Math.max(cols - 3, cols - 1 - p1CarCol);
+
+  return [
+    {
+      id: 'p1_s0',
+      side: 'p1',
+      shipClass: 'carrier',
+      col: p1CarCol,
+      row: midR,
+      facing: 0,
+      label: 'CVN-65 ENTERPRISE',
+      shortName: 'CVN-65',
+      hullCode: 'CVN-65',
+      roleLabel: 'AN/SPS-67 RADAR HUB',
+      radarHub: true
+    },
+    {
+      id: 'p1_s1',
+      side: 'p1',
+      shipClass: 'cruiser',
+      col: Math.min(p1CarCol + 2, cols - 1),
+      row: upR,
+      facing: 0,
+      label: 'CG-52 BUNKER HILL',
+      shortName: 'CG-52',
+      hullCode: 'CG-52',
+      roleLabel: 'AEGIS CRUISER',
+      radarHub: false
+    },
+    {
+      id: 'p1_s2',
+      side: 'p1',
+      shipClass: 'frigate',
+      col: Math.min(p1CarCol + 3, cols - 1),
+      row: dnR,
+      facing: 0,
+      label: 'FFG-46 RENTZ',
+      shortName: 'FFG-46',
+      hullCode: 'FFG-46',
+      roleLabel: 'RADAR PICKET FRIGATE',
+      radarHub: false
+    },
+    {
+      id: 'p2_s0',
+      side: 'p2',
+      shipClass: 'carrier',
+      col: p2CarCol,
+      row: midR,
+      facing: 3,
+      label: 'CV-01 KUZNETSOV',
+      shortName: 'RED CV',
+      hullCode: 'CV-01',
+      roleLabel: 'HOSTILE FLAGSHIP',
+      radarHub: true
+    },
+    {
+      id: 'p2_s1',
+      side: 'p2',
+      shipClass: 'cruiser',
+      col: Math.max(0, p2CarCol - 2),
+      row: upR,
+      facing: 3,
+      label: 'CGN-099 KIROV',
+      shortName: 'KIROV',
+      hullCode: 'CGN-99',
+      roleLabel: 'BATTLECRUISER',
+      radarHub: false
+    },
+    {
+      id: 'p2_s2',
+      side: 'p2',
+      shipClass: 'frigate',
+      col: Math.max(0, p2CarCol - 3),
+      row: dnR,
+      facing: 3,
+      label: 'FFG-712 KRIVAK',
+      shortName: 'KRIVAK',
+      hullCode: 'FFG-712',
+      roleLabel: 'ESCORT FRIGATE',
+      radarHub: false
+    }
+  ];
+}
+
+/**
+ * Generates a spacious, symmetric 28 x 19 (56 NM x 33 NM) 1986 Naval CIC sea-chart
+ * with 3-ship Carrier Task Groups per side, island chains (Hard Deck), and storm fronts (Angels 20).
  */
 export function createPitBossMap(theme = 'pacific') {
   const cols = PIT_BOSS_GRID.cols;
@@ -476,35 +589,61 @@ export function createPitBossMap(theme = 'pacific') {
 
   const islands = isHormuz
     ? [
-        { col: 4, row: 2, name: 'QESHM SHOAL' },
-        { col: 5, row: 2, name: 'QESHM SHOAL' },
-        { col: 10, row: 8, name: 'TUNB REEF' },
-        { col: 9, row: 8, name: 'TUNB REEF' },
-        { col: 7, row: 5, name: 'SIRRI RIG' },
-        { col: 6, row: 9, name: 'ABU MUSA' },
-        { col: 8, row: 1, name: 'LARAK ROCK' }
+        { col: 3, row: 2, name: 'WEST SHOAL' },
+        { col: 4, row: 16, name: 'SOUTH REEF' },
+        { col: 8, row: 3, name: 'QESHM RIDGE' },
+        { col: 9, row: 3, name: 'QESHM RIDGE' },
+        { col: 10, row: 4, name: 'QESHM POINT' },
+        { col: 9, row: 15, name: 'ABU MUSA' },
+        { col: 10, row: 15, name: 'ABU MUSA' },
+        { col: 12, row: 6, name: 'SIRRI RIG' },
+        { col: 13, row: 9, name: 'TUNB REEF' },
+        { col: 14, row: 9, name: 'TUNB REEF' },
+        { col: 15, row: 12, name: 'SASSAN RIG' },
+        { col: 17, row: 3, name: 'LARAK ROCK' },
+        { col: 18, row: 3, name: 'LARAK ROCK' },
+        { col: 19, row: 4, name: 'HORMUZ SHOAL' },
+        { col: 18, row: 14, name: 'KHASAB REEF' },
+        { col: 19, row: 15, name: 'KHASAB REEF' },
+        { col: 23, row: 2, name: 'EAST SHOAL' },
+        { col: 24, row: 16, name: 'OMAN REEF' }
       ]
     : [
-        { col: 5, row: 3, name: 'CORAL ATOLL' },
-        { col: 9, row: 7, name: 'SOUTH REEF' },
-        { col: 7, row: 5, name: 'RADAR BUOY' },
-        { col: 4, row: 8, name: 'WEST SHOAL' },
-        { col: 10, row: 2, name: 'EAST SHOAL' }
+        { col: 3, row: 3, name: 'WEST ATOLL' },
+        { col: 4, row: 15, name: 'SOUTH SHOAL' },
+        { col: 9, row: 5, name: 'CORAL ATOLL' },
+        { col: 10, row: 5, name: 'CORAL ATOLL' },
+        { col: 8, row: 13, name: 'DIEGO REEF' },
+        { col: 11, row: 10, name: 'CHAGOS SHOAL' },
+        { col: 13, row: 9, name: 'RADAR BUOY' },
+        { col: 14, row: 9, name: 'RADAR BUOY' },
+        { col: 14, row: 3, name: 'NORTH SEAMOUNT' },
+        { col: 13, row: 15, name: 'SOUTH SEAMOUNT' },
+        { col: 16, row: 8, name: 'EAST SHOAL' },
+        { col: 17, row: 13, name: 'MALDIVE REEF' },
+        { col: 18, row: 13, name: 'MALDIVE REEF' },
+        { col: 19, row: 5, name: 'EAST ATOLL' },
+        { col: 23, row: 3, name: 'FAR SHOAL' },
+        { col: 24, row: 15, name: 'FAR REEF' }
       ];
 
   const clouds = [
-    { col: 6, row: 2 },
-    { col: 7, row: 2 },
-    { col: 7, row: 8 },
-    { col: 8, row: 8 },
-    { col: 3, row: 5 },
-    { col: 11, row: 5 }
+    { col: 6, row: 4 },
+    { col: 7, row: 4 },
+    { col: 11, row: 2 },
+    { col: 12, row: 2 },
+    { col: 12, row: 11 },
+    { col: 13, row: 12 },
+    { col: 15, row: 7 },
+    { col: 16, row: 7 },
+    { col: 15, row: 16 },
+    { col: 16, row: 16 },
+    { col: 20, row: 14 },
+    { col: 21, row: 14 }
   ];
 
-  const carriers = [
-    { side: 'p1', col: 0, row: 5, label: 'CVN-65 ENTERPRISE' },
-    { side: 'p2', col: 14, row: 5, label: 'TASK FORCE RED' }
-  ];
+  const ships = createDefaultTaskForceShips(cols, rows);
+  const carriers = ships.filter((s) => s.shipClass === 'carrier');
 
   return {
     theme: isHormuz ? 'hormuz' : 'pacific',
@@ -513,19 +652,25 @@ export function createPitBossMap(theme = 'pacific') {
     rows,
     islands,
     clouds,
+    ships,
     carriers
   };
 }
 
 export function getHexTerrainInfo(map, col, row) {
-  if (!map) return { isIsland: false, isCloud: false, isCarrier: false };
+  if (!map) return { isIsland: false, isCloud: false, isCarrier: false, isShip: false };
   const isIsland = Array.isArray(map.islands) && map.islands.some((h) => h.col === col && h.row === row);
   const isCloud = Array.isArray(map.clouds) && map.clouds.some((h) => h.col === col && h.row === row);
+  const allShips = Array.isArray(map.ships) ? map.ships : (Array.isArray(map.carriers) ? map.carriers : []);
+  const ship = allShips.find((h) => h.col === col && h.row === row) || null;
   const carrier = Array.isArray(map.carriers) ? map.carriers.find((h) => h.col === col && h.row === row) : null;
   return {
     isIsland,
     isCloud,
     isCarrier: Boolean(carrier),
-    carrierSide: carrier ? carrier.side : null
+    carrierSide: carrier ? carrier.side : null,
+    isShip: Boolean(ship),
+    shipId: ship ? ship.id : null,
+    shipSide: ship ? ship.side : null
   };
 }

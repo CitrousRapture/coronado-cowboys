@@ -20,7 +20,8 @@ import {
   intersectRulerConeHexes,
   intersectRulerCircleHexes,
   resolveRulerBlinkHex,
-  unitDistanceBetweenHexes
+  unitDistanceBetweenHexes,
+  getDeploymentZoneBounds
 } from './pitBossHex.js';
 import {
   FLIR_RADAR_SWEEP_RPS,
@@ -90,30 +91,73 @@ export function resetCicPhosphorState(st) {
 }
 
 /**
- * Computes responsive board geometry so the full 15 x 11 CIC hex table sits
- * centered inside any canvas viewport with crisp padding for HUD rails.
+ * Computes responsive board geometry so the full 28 x 19 CIC hex table sits
+ * centered inside any canvas viewport at zoom=1.0, and pans/zooms smoothly
+ * inside the clipped CRT glass when zoomed in.
  */
-export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
+export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows, viewport = null) {
   const isCompact = W < 540 || H < 330;
-  const padX = isCompact ? Math.max(8, W * 0.025) : Math.max(26, Math.min(48, W * 0.04));
-  const padY = isCompact ? Math.max(8, H * 0.04) : Math.max(22, Math.min(40, H * 0.045));
+  const padX = isCompact ? Math.max(6, W * 0.025) : Math.max(22, Math.min(44, W * 0.036));
+  const padY = isCompact ? Math.max(6, H * 0.035) : Math.max(22, Math.min(36, H * 0.042));
   const availW = Math.max(100, W - padX * 2);
-  const availH = Math.max(80, H - padY * 2);
+  const availH = Math.max(70, H - padY * 2);
 
   // Total board width = (cols + 0.5) * sqrt(3) * hexSize
   // Total board height = (rows * 1.5 + 0.5) * hexSize
   const sizeByW = availW / ((cols + 0.5) * SQRT3);
   const sizeByH = availH / (rows * 1.5 + 0.5);
-  const hexSize = Math.max(6.0, Math.min(40, Math.min(sizeByW, sizeByH)));
+  const minHex = isCompact ? 3.5 : 8.0;
+  const baseHexSize = Math.max(minHex, Math.min(40, Math.min(sizeByW, sizeByH)));
+  const baseSpacing = SQRT3 * baseHexSize;
+  const baseBoardW = (cols - 0.5) * baseSpacing + baseSpacing;
+  const baseBoardH = (rows - 1) * (1.5 * baseHexSize) + 2 * baseHexSize;
+  const baseOriginX = (W - baseBoardW) * 0.5 + baseSpacing * 0.5;
+  const baseOriginY = (H - baseBoardH) * 0.5 + baseHexSize;
 
+  const zoom = (!isCompact && viewport && Number.isFinite(viewport.zoom))
+    ? Math.max(1.0, Math.min(2.6, viewport.zoom))
+    : 1.0;
+
+  const hexSize = baseHexSize * zoom;
   const spacing = SQRT3 * hexSize;
   const boardW = (cols - 0.5) * spacing + spacing;
   const boardH = (rows - 1) * (1.5 * hexSize) + 2 * hexSize;
 
-  const originX = (W - boardW) * 0.5 + spacing * 0.5;
-  const originY = (H - boardH) * 0.5 + hexSize;
+  // Fixed CRT glass bezel bounds so zooming never shifts the matte-steel console frame!
+  const bezel = {
+    x: isCompact ? Math.max(4, baseOriginX - baseSpacing * 0.56) : Math.max(12, baseOriginX - baseSpacing * 0.62),
+    y: isCompact ? Math.max(4, baseOriginY - baseHexSize * 1.12) : Math.max(18, baseOriginY - baseHexSize * 1.18),
+    w: Math.min(W - (isCompact ? 8 : 24), baseBoardW + baseSpacing * 0.24),
+    h: Math.min(H - (isCompact ? 8 : 26), baseBoardH + baseHexSize * 0.36)
+  };
 
-  return { hexSize, spacing, originX, originY, boardW, boardH, cols, rows, isCompact };
+  // Clamp pan cleanly so the board stays reachable inside the CRT bezel
+  const maxPanX = Math.max(0, (boardW - bezel.w) * 0.5 + spacing * 0.8);
+  const maxPanY = Math.max(0, (boardH - bezel.h) * 0.5 + hexSize * 1.2);
+  const rawPanX = (!isCompact && viewport && Number.isFinite(viewport.panX)) ? viewport.panX : 0;
+  const rawPanY = (!isCompact && viewport && Number.isFinite(viewport.panY)) ? viewport.panY : 0;
+  const panX = zoom > 1.001 ? Math.max(-maxPanX, Math.min(maxPanX, rawPanX)) : 0;
+  const panY = zoom > 1.001 ? Math.max(-maxPanY, Math.min(maxPanY, rawPanY)) : 0;
+
+  const originX = (W - boardW) * 0.5 + spacing * 0.5 + panX;
+  const originY = (H - boardH) * 0.5 + hexSize + panY;
+
+  return {
+    hexSize,
+    baseHexSize,
+    spacing,
+    originX,
+    originY,
+    boardW,
+    boardH,
+    cols,
+    rows,
+    isCompact,
+    zoom,
+    panX,
+    panY,
+    bezel
+  };
 }
 
 export function unitPosToPixel(ux, uy, layout) {
@@ -149,10 +193,16 @@ function traceHexPath(ctx, cx, cy, r) {
 }
 
 function getPlayerRadarOriginUnit(map, playerSide = 'p1') {
+  const ships = (map && Array.isArray(map.ships)) ? map.ships : [];
   const carriers = (map && Array.isArray(map.carriers)) ? map.carriers : [];
-  const ownCarrier = carriers.find((c) => c.side === playerSide) || carriers[0];
-  if (ownCarrier) return hexToUnitPos(ownCarrier.col, ownCarrier.row);
-  return hexToUnitPos(playerSide === 'p2' ? 14 : 0, 5);
+  const ownHub = ships.find((s) => s.side === playerSide && (s.radarHub || s.shipClass === 'carrier'))
+    || carriers.find((c) => c.side === playerSide)
+    || ships[0]
+    || carriers[0];
+  if (ownHub) return hexToUnitPos(ownHub.col, ownHub.row);
+  const cols = (map && map.cols) || PIT_BOSS_GRID.cols;
+  const rows = (map && map.rows) || PIT_BOSS_GRID.rows;
+  return hexToUnitPos(playerSide === 'p2' ? cols - 3 : 2, Math.floor(rows / 2));
 }
 
 function getResolvedRadarSettings(ui) {
@@ -293,10 +343,10 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
   const radarPx = unitPosToPixel(radarU.x, radarU.y, layout);
 
   ctx.save();
-  const bx = layout.originX - layout.spacing * 0.62;
-  const by = layout.originY - layout.hexSize * 1.18;
-  const bw = layout.boardW + layout.spacing * 0.24;
-  const bh = layout.boardH + layout.hexSize * 0.36;
+  const bx = layout.bezel ? layout.bezel.x : (layout.originX - layout.spacing * 0.62);
+  const by = layout.bezel ? layout.bezel.y : (layout.originY - layout.hexSize * 1.18);
+  const bw = layout.bezel ? layout.bezel.w : (layout.boardW + layout.spacing * 0.24);
+  const bh = layout.bezel ? layout.bezel.h : (layout.boardH + layout.hexSize * 0.36);
 
   // Deep curved CRT phosphor glass tube interior!
   const glassGrad = ctx.createRadialGradient(
@@ -321,11 +371,11 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
 
   const sweepNorm = sweepInfo ? sweepInfo.currSweepNorm : computeFlirSweepNorm(time, dyn.rps || FLIR_RADAR_SWEEP_RPS);
   const sweepAng = sweepNorm * TAU;
-  const maxSweepR = Math.hypot(bw, bh) * 1.05;
+  const maxSweepR = Math.hypot(Math.max(bw, layout.boardW), Math.max(bh, layout.boardH)) * 1.1;
   const activeRps = dyn.rps || FLIR_RADAR_SWEEP_RPS;
 
   // 1. Concentric razor-sharp AN/SPS-67 hairline range rings + 5-degree bearing ticks!
-  const ringHexSteps = [3, 6, 9, 12, 15];
+  const ringHexSteps = [3, 6, 9, 12, 15, 18, 21, 24, 27];
   ctx.strokeStyle = theme.ringStroke;
   ctx.lineWidth = 1;
   for (const hs of ringHexSteps) {
@@ -334,7 +384,7 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
     ctx.arc(radarPx.x, radarPx.y, rr, 0, TAU);
     ctx.stroke();
 
-    if (!layout.isCompact && theme.isLit && (hs === 6 || hs === 12)) {
+    if (!layout.isCompact && theme.isLit && (hs % 6 === 0 && hs <= 24)) {
       ctx.strokeStyle = `rgba(${theme.rgb}, 0.26)`;
       ctx.lineWidth = 0.85;
       for (let deg = 0; deg < 360; deg += 5) {
@@ -351,7 +401,7 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
       ctx.lineWidth = 1;
     }
 
-    if (!layout.isCompact && hs <= 12) {
+    if (!layout.isCompact && hs <= 24 && hs % 6 === 0) {
       const labelX = radarPx.x + (playerSide === 'p2' ? -rr : rr);
       ctx.fillStyle = theme.textDim;
       ctx.font = '700 7.5px Orbitron, monospace';
@@ -776,16 +826,18 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time,
     });
   }
 
-  // Evaluate hostile Carrier Task Force as high-RCS surface return!
-  for (const car of (state.map.carriers || [])) {
-    if (car.side === playerSide) continue;
-    const cu = hexToUnitPos(car.col, car.row);
-    evalContact(`car:${car.col},${car.row}`, cu.x, cu.y, {
-      rcs: 'carrier',
+  // Evaluate all hostile naval vessels (Carrier Flagship + Cruiser + Frigate) as high-RCS surface returns!
+  const allShips = Array.isArray(state.map.ships) ? state.map.ships : (state.map.carriers || []);
+  for (const ship of allShips) {
+    if (ship.side === playerSide) continue;
+    const cu = hexToUnitPos(ship.col, ship.row);
+    const isCar = (ship.shipClass || 'carrier') === 'carrier';
+    evalContact(`ship:${ship.id || `${ship.col},${ship.row}`}`, cu.x, cu.y, {
+      rcs: isCar ? 'carrier' : 'heavy',
       isHostile: true,
       isPainted: false,
-      facingRad: car.side === 'p2' ? Math.PI : 0,
-      maxAge: 3.65
+      facingRad: Number.isFinite(ship.facing) ? facingToRad(ship.facing) : (ship.side === 'p2' ? Math.PI : 0),
+      maxAge: isCar ? 3.65 : 3.25
     });
   }
 
@@ -891,7 +943,8 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
   const theme = resolveCicRadarTheme(ui);
   const islandSet = new Set((map.islands || []).map((h) => hexKey(h.col, h.row)));
   const cloudSet = new Set((map.clouds || []).map((h) => hexKey(h.col, h.row)));
-  const carrierByKey = new Map((map.carriers || []).map((c) => [hexKey(c.col, c.row), c]));
+  const allShips = Array.isArray(map.ships) ? map.ships : (map.carriers || []);
+  const shipByKey = new Map(allShips.map((s) => [hexKey(s.col, s.row), s]));
   const napalmByKey = new Map((napalmHexes || []).map((n) => [hexKey(n.col, n.row), n]));
 
   const r = layout.hexSize;
@@ -902,65 +955,69 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
       const k = hexKey(col, row);
       const isIsland = islandSet.has(k);
       const isCloud = cloudSet.has(k);
-      const carrier = carrierByKey.get(k);
+      const ship = shipByKey.get(k);
       const napalm = napalmByKey.get(k);
 
-      traceHexPath(ctx, p.x, p.y, r - 0.8);
+      traceHexPath(ctx, p.x, p.y, r - 0.65);
 
       if (isIsland) {
         ctx.fillStyle = map.theme === 'hormuz' ? 'rgba(120, 74, 42, 0.48)' : theme.islandFill;
         ctx.fill();
         ctx.strokeStyle = map.theme === 'hormuz' ? 'rgba(245, 158, 11, 0.48)' : theme.islandStroke;
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.1;
         ctx.stroke();
 
         // Inner topographic contour ring
         traceHexPath(ctx, p.x, p.y, r * 0.56);
         ctx.strokeStyle = map.theme === 'hormuz' ? 'rgba(251, 191, 36, 0.35)' : `rgba(${theme.brightRgb}, 0.28)`;
-        ctx.lineWidth = 0.95;
+        ctx.lineWidth = 0.85;
         ctx.stroke();
 
-        if (r >= 19) {
+        if (r >= 15.5) {
           ctx.fillStyle = theme.textBright;
-          ctx.font = `700 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
+          ctx.font = `700 ${Math.max(6, Math.round(r * 0.27))}px Orbitron, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('DECK +1', p.x, p.y);
+          ctx.fillText(r >= 20 ? 'DECK +1' : 'SHOAL', p.x, p.y);
         }
       } else {
-        const showCarrierTint = carrier && symMode !== 'ntds' && !(symMode === 'raw' && carrier.side !== playerSide);
-        ctx.fillStyle = showCarrierTint
-          ? (carrier.side === 'p1' ? 'rgba(14, 116, 144, 0.22)' : 'rgba(159, 18, 57, 0.22)')
+        const showShipTint = ship && symMode !== 'ntds' && !(symMode === 'raw' && ship.side !== playerSide);
+        ctx.fillStyle = showShipTint
+          ? (ship.side === 'p1' ? 'rgba(14, 116, 144, 0.22)' : 'rgba(159, 18, 57, 0.22)')
           : theme.hexFill;
         ctx.fill();
         ctx.strokeStyle = theme.hexStroke;
-        ctx.lineWidth = 0.85;
+        ctx.lineWidth = 0.75;
         ctx.stroke();
       }
 
-      if (carrier && symMode !== 'ntds' && !(symMode === 'raw' && carrier.side !== playerSide)) {
-        const carImg = getCachedSprite('assets/sprite_carrier.png');
+      if (ship && symMode !== 'ntds' && !(symMode === 'raw' && ship.side !== playerSide)) {
+        const isCar = (ship.shipClass || 'carrier') === 'carrier';
+        const shipImg = getCachedSprite(isCar ? 'assets/sprite_carrier.png' : 'assets/sprite_escort.png');
+        const headingRad = Number.isFinite(ship.facing) ? facingToRad(ship.facing) : (ship.side === 'p1' ? 0 : Math.PI);
         ctx.save();
         ctx.translate(p.x, p.y);
-        ctx.rotate(carrier.side === 'p1' ? Math.PI * 0.5 : -Math.PI * 0.5);
-        ctx.globalAlpha = 0.55;
-        if (carImg) {
-          const cw = r * 0.85;
-          const ch = r * 1.45;
-          ctx.drawImage(carImg, -cw * 0.5, -ch * 0.5, cw, ch);
+        ctx.rotate(headingRad + Math.PI * 0.5);
+        ctx.globalAlpha = isCar ? 0.68 : 0.72;
+        if (shipImg) {
+          const cw = r * (isCar ? 0.92 : (ship.shipClass === 'cruiser' ? 0.68 : 0.56));
+          const ch = r * (isCar ? 1.56 : (ship.shipClass === 'cruiser' ? 1.32 : 1.12));
+          ctx.drawImage(shipImg, -cw * 0.5, -ch * 0.5, cw, ch);
         } else {
-          ctx.fillStyle = carrier.side === 'p1' ? '#38bdf8' : '#fb7185';
-          ctx.fillRect(-r * 0.2, -r * 0.45, r * 0.4, r * 0.9);
+          ctx.fillStyle = ship.side === 'p1' ? '#38bdf8' : '#fb7185';
+          const w = r * (isCar ? 0.40 : 0.28);
+          const h = r * (isCar ? 0.92 : 0.72);
+          ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
         }
         ctx.restore();
       }
 
       if (isCloud) {
         ctx.save();
-        const drift = Math.sin(time * 0.9 + col + row) * 2.2;
-        const cg = ctx.createRadialGradient(p.x + drift, p.y, 2, p.x + drift, p.y, r * 0.85);
-        cg.addColorStop(0, 'rgba(224, 242, 254, 0.26)');
-        cg.addColorStop(0.65, 'rgba(148, 163, 184, 0.14)');
+        const drift = Math.sin(time * 0.9 + col + row) * 2.0;
+        const cg = ctx.createRadialGradient(p.x + drift, p.y, 1.5, p.x + drift, p.y, r * 0.85);
+        cg.addColorStop(0, 'rgba(224, 242, 254, 0.25)');
+        cg.addColorStop(0.65, 'rgba(148, 163, 184, 0.13)');
         cg.addColorStop(1, 'rgba(148, 163, 184, 0)');
         ctx.fillStyle = cg;
         ctx.beginPath();
@@ -969,7 +1026,7 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
 
         if (r >= 19) {
           ctx.fillStyle = 'rgba(224, 242, 254, 0.58)';
-          ctx.font = `700 ${Math.max(7, Math.round(r * 0.22))}px Orbitron, sans-serif`;
+          ctx.font = `700 ${Math.max(6.5, Math.round(r * 0.24))}px Orbitron, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('ANG20 +1', p.x, p.y + r * 0.35);
@@ -983,17 +1040,17 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
         ctx.fillStyle = `rgba(249, 115, 22, ${(0.24 * pulse).toFixed(3)})`;
         ctx.fill();
         ctx.strokeStyle = `rgba(251, 191, 36, ${(0.68 * pulse).toFixed(3)})`;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.fillStyle = '#fef08a';
-        ctx.font = `900 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
+        ctx.font = `900 ${Math.max(6.5, Math.round(r * 0.26))}px Orbitron, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(`🔥 ${napalm.turnsLeft}T`, p.x, p.y);
       }
 
-      // Faint CIC hex coordinate micro-label on alternate hexes
-      if ((col + row) % 3 === 0 && !isIsland && !carrier && !napalm && r >= 22) {
+      // Faint CIC hex coordinate micro-label when zoomed in
+      if ((col + row) % 3 === 0 && !isIsland && !ship && !napalm && r >= 22) {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.19)';
         ctx.font = '600 7px monospace';
         ctx.textAlign = 'center';
@@ -1002,6 +1059,87 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
       }
     }
   }
+}
+
+function drawPlacementZoneOverlay(ctx, layout, state, ui, time) {
+  if (!ui || ui.mode !== 'placement') return;
+  const playerSide = ui.playerSide || 'p1';
+  const zone = getDeploymentZoneBounds(state.map, playerSide);
+  const r = layout.hexSize;
+  const islandSet = new Set((state.map.islands || []).map((h) => hexKey(h.col, h.row)));
+  const selPiece = ui.selectedPlacementPiece || null;
+  const isShipSelected = Boolean(selPiece && selPiece.kind === 'ship');
+  const pulse = 0.65 + 0.35 * Math.sin(time * 4.2);
+
+  ctx.save();
+  for (let row = zone.minRow; row <= zone.maxRow; row++) {
+    for (let col = zone.minCol; col <= zone.maxCol; col++) {
+      const p = hexToPixel(col, row, r, layout.originX, layout.originY);
+      const isIsland = islandSet.has(hexKey(col, row));
+      traceHexPath(ctx, p.x, p.y, r - 0.9);
+      if (isShipSelected && isIsland) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = `rgba(54, 255, 112, ${(0.048 + 0.018 * pulse).toFixed(4)})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.18 + 0.06 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Glowing dashed deployment frontier boundary line
+  const borderCol = playerSide === 'p2' ? zone.minCol - 0.25 : zone.maxCol + 0.75;
+  const topPx = unitPosToPixel(borderCol, -0.45, layout);
+  const botPx = unitPosToPixel(borderCol, layout.rows * (SQRT3 * 0.5) + 0.1, layout);
+  ctx.strokeStyle = `rgba(54, 255, 112, ${(0.62 + 0.25 * pulse).toFixed(3)})`;
+  ctx.lineWidth = 2.0;
+  ctx.setLineDash([8, 5]);
+  ctx.beginPath();
+  ctx.moveTo(topPx.x, topPx.y);
+  ctx.lineTo(botPx.x, botPx.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Hover drop preview inside deployment zone
+  if (ui.hoverHex && selPiece) {
+    const hc = ui.hoverHex.col;
+    const hr = ui.hoverHex.row;
+    const inZone = hc >= zone.minCol && hc <= zone.maxCol && hr >= zone.minRow && hr <= zone.maxRow;
+    const blocked = !inZone || (isShipSelected && islandSet.has(hexKey(hc, hr)));
+    const hp = hexToPixel(hc, hr, r, layout.originX, layout.originY);
+    traceHexPath(ctx, hp.x, hp.y, r * 0.92);
+    ctx.fillStyle = blocked ? 'rgba(239, 68, 68, 0.24)' : 'rgba(54, 255, 112, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = blocked ? '#f87171' : '#54ff88';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+  }
+
+  // Highlight selected Ship with a crisp glowing beacon ring during placement
+  if (isShipSelected && Array.isArray(state.map.ships)) {
+    const sh = state.map.ships.find((s) => s.id === selPiece.id);
+    if (sh) {
+      const sp = hexToPixel(sh.col, sh.row, r, layout.originX, layout.originY);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r * 0.92, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(253, 224, 71, ${(0.38 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r * 1.12, 0, TAU);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
 }
 
 function drawFlightEnvelopeAndPaths(ctx, layout, state, ui, time) {
@@ -1357,34 +1495,36 @@ function drawAircraftToken(ctx, layout, unit, {
   }
   ctx.restore();
 
-  // Altitude badge (top-right) & status pips (top-left) — shown in full CIC view
-  if (r >= 19) {
+  // Altitude badge (top-right) & status pips (top-left) — shown cleanly at 28x19 overview and zoomed views
+  if (r >= 13.5) {
     const altTxt = altitude === 1 ? 'A20' : 'DCK';
-    ctx.font = `900 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, sans-serif`;
+    const badgeW = r >= 19 ? 22 : 18;
+    const badgeH = r >= 19 ? 11 : 9.5;
+    ctx.font = `900 ${Math.max(6.5, Math.round(r * 0.28))}px Orbitron, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(r * 0.22, -r * 0.78, 22, 11, 3);
+    ctx.roundRect(r * 0.20, -r * 0.82, badgeW, badgeH, 2.5);
     ctx.fill();
     ctx.fillStyle = altitude === 1 ? '#7dd3fc' : '#fbbf24';
-    ctx.fillText(altTxt, r * 0.22 + 11, -r * 0.78 + 5.8);
+    ctx.fillText(altTxt, r * 0.20 + badgeW * 0.5, -r * 0.82 + badgeH * 0.53);
 
     if (unit.statuses.painted > 0 || unit.statuses.jammed > 0 || unit.crits.starboardFlameout) {
       const stTxt = unit.statuses.jammed > 0 ? 'JAM' : (unit.statuses.painted > 0 ? 'PNT' : 'SMK');
       const stCol = unit.statuses.jammed > 0 ? '#c084fc' : (unit.statuses.painted > 0 ? '#34d399' : '#f97316');
       ctx.fillStyle = 'rgba(2, 6, 23, 0.90)';
       ctx.beginPath();
-      ctx.roundRect(-r * 0.78, -r * 0.78, 23, 11, 3);
+      ctx.roundRect(-r * 0.82, -r * 0.82, badgeW + 1, badgeH, 2.5);
       ctx.fill();
       ctx.fillStyle = stCol;
-      ctx.fillText(stTxt, -r * 0.78 + 11.5, -r * 0.78 + 5.8);
+      ctx.fillText(stTxt, -r * 0.82 + (badgeW + 1) * 0.5, -r * 0.82 + badgeH * 0.53);
     }
   }
 
   // Callsign + Hull bar underneath token
-  const bw = Math.max(r < 19 ? 18 : 30, r * 1.25);
-  const bh = r < 19 ? 3 : 4;
+  const bw = Math.max(r < 14 ? 16 : 24, r * 1.28);
+  const bh = r < 14 ? 2.5 : 3.5;
   const by = r * 0.68;
   const hpRatio = Math.max(0, Math.min(1, hull / Math.max(1, maxHull)));
   ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
@@ -1392,10 +1532,12 @@ function drawAircraftToken(ctx, layout, unit, {
   ctx.fillStyle = hpRatio > 0.5 ? '#34d399' : (hpRatio > 0.25 ? '#fbbf24' : '#f43f5e');
   ctx.fillRect(-bw * 0.5, by, bw * hpRatio, bh);
 
-  if (r >= 19) {
+  if (r >= 13.5) {
     ctx.fillStyle = '#f8fafc';
-    ctx.font = `800 ${Math.max(7.5, Math.round(r * 0.24))}px Orbitron, sans-serif`;
-    ctx.fillText(unit.sheet.callsign.slice(0, 8), 0, by + 11);
+    ctx.font = `800 ${Math.max(6.8, Math.round(r * 0.30))}px Orbitron, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(unit.sheet.callsign.slice(0, 9), 0, by + (r >= 19 ? 10 : 8.5));
   }
 
   ctx.restore();
@@ -1442,7 +1584,7 @@ function drawHybridNtdsTag(ctx, layout, unit, {
     facingRad,
     speedScale: (unit.sheet.maxMove || 4) / 4.5,
     altitude: unit.altitude,
-    radius: Math.max(11, r * 0.78),
+    radius: Math.max(10, r * 0.78),
     rgb,
     brightRgb,
     alpha: isSelected || isTargeted ? 0.78 : 0.48,
@@ -1452,34 +1594,46 @@ function drawHybridNtdsTag(ctx, layout, unit, {
     showLabels: false
   });
 
-  // Crisp 4-digit octal Link 11 Track Number stamped neatly right of medallion
-  if (!layout.isCompact && r >= 19) {
+  // Crisp 4-digit octal Link 11 Track Number stamped neatly beside medallion
+  if (!layout.isCompact && r >= 13.5) {
+    const flipLeft = unit.col >= layout.cols - 3;
     ctx.save();
-    ctx.font = `700 ${Math.max(7, Math.round(r * 0.24))}px Orbitron, monospace`;
-    ctx.textAlign = 'left';
+    ctx.font = `700 ${Math.max(6.5, Math.round(r * 0.28))}px Orbitron, monospace`;
     ctx.textBaseline = 'middle';
-    const lx = px + r * 0.74;
-    const ly = py + r * 0.14;
     const tag = `TN ${trackNumber}`;
-    const tw = ctx.measureText(tag).width + 6;
-    ctx.fillStyle = 'rgba(2, 8, 6, 0.80)';
-    ctx.beginPath();
-    ctx.roundRect(lx - 2, ly - 5.5, tw, 11, 2.5);
-    ctx.fill();
-    ctx.fillStyle = `rgba(${brightRgb}, 0.92)`;
-    ctx.fillText(tag, lx + 1, ly + 0.5);
+    const tw = ctx.measureText(tag).width + 5;
+    const ly = py + r * 0.14;
+    if (flipLeft) {
+      const lx = px - r * 0.78 - tw;
+      ctx.fillStyle = 'rgba(2, 8, 6, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(lx, ly - 5, tw, 10, 2.5);
+      ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = `rgba(${brightRgb}, 0.92)`;
+      ctx.fillText(tag, lx + 2.5, ly + 0.5);
+    } else {
+      const lx = px + r * 0.76;
+      ctx.fillStyle = 'rgba(2, 8, 6, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(lx - 2, ly - 5, tw, 10, 2.5);
+      ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = `rgba(${brightRgb}, 0.92)`;
+      ctx.fillText(tag, lx + 0.5, ly + 0.5);
+    }
     ctx.restore();
   }
 }
 
 /**
  * Main render pass for the Pit Boss CIC Plotting Board Canvas.
- * Handles both live Order Plotting (with flight envelope + interactive Brass Free-Ruler)
- * and Beat-by-Beat Animated WEGO Replay Playback.
+ * Handles Pre-Match Placement Mode, live Order Plotting (with flight envelope +
+ * interactive Brass Free-Ruler + pan/zoom), and Beat-by-Beat Animated WEGO Replays.
  */
 export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
   if (!ctx || !state || !state.map) return null;
-  const layout = computeBoardLayout(W, H, state.map.cols, state.map.rows);
+  const layout = computeBoardLayout(W, H, state.map.cols, state.map.rows, ui && ui.cicViewport);
   const settings = getResolvedRadarSettings(ui);
   const dyn = resolveSps67Dynamics(settings);
   const theme = resolveCicRadarTheme(ui);
@@ -1488,16 +1642,30 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
   const sweepInfo = advanceCicSweepPhase(ui && ui.cicPhosphorState, time, dyn);
 
   drawNauticalBackdrop(ctx, W, H, layout, state.map, time, ui, state, sweepInfo);
+
+  // Clip all tactical hexes, ships, aircraft, rulers & placement overlays strictly inside CRT glass bezel!
+  ctx.save();
+  if (layout.bezel) {
+    ctx.beginPath();
+    ctx.rect(layout.bezel.x, layout.bezel.y, layout.bezel.w, layout.bezel.h);
+    ctx.clip();
+  }
+
   drawHexTerrainAndGrid(ctx, layout, state.map, state.napalmHexes, time, ui);
-  drawFlightEnvelopeAndPaths(ctx, layout, state, ui, time);
+
+  if (ui.mode === 'placement') {
+    drawPlacementZoneOverlay(ctx, layout, state, ui, time);
+  } else {
+    drawFlightEnvelopeAndPaths(ctx, layout, state, ui, time);
+  }
 
   // Active interactive Free-Ruler Preview (when plotting a special ability)
-  if (ui.mode !== 'replay' && ui.activeRulerPreview) {
+  if (ui.mode === 'plot' && ui.activeRulerPreview) {
     drawFreeRulerOverlay(ctx, layout, state, ui.activeRulerPreview, time, true);
   }
 
   // Also show locked-in ruler preview for any unit whose order already uses its ruler special
-  if (ui.mode !== 'replay' && ui.draftOrders && !ui.activeRulerPreview) {
+  if (ui.mode === 'plot' && ui.draftOrders && !ui.activeRulerPreview) {
     const selUnit = state.units.find((u) => u.id === ui.selectedUnitId && u.alive);
     const selOrd = selUnit && ui.draftOrders[selUnit.id];
     if (selOrd && selOrd.useRulerSpecial && selUnit.sheet.rulerSpecial) {
@@ -1634,42 +1802,54 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
   // Draw luminous P39 / Amber CRT phosphor radar returns + 4-pip breadcrumb trails excited by the sweep!
   stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time, sweepInfo);
 
-  // Draw NTDS Link 11 Surface Symbols for Carrier Task Forces (in Hybrid and Pure NTDS modes)
-  if (symMode !== 'raw' && Array.isArray(state.map.carriers)) {
-    for (const car of state.map.carriers) {
-      const cp = hexToPixel(car.col, car.row, layout.hexSize, layout.originX, layout.originY);
-      const isHostileCar = car.side !== playerSide;
-      const carRgb = symMode === 'ntds'
+  // Draw NTDS Link 11 Surface Symbols for ALL naval vessels (Carrier, Cruiser, Frigate)
+  const allShips = Array.isArray(state.map.ships) ? state.map.ships : (state.map.carriers || []);
+  const selShipId = (ui.mode === 'placement' && ui.selectedPlacementPiece && ui.selectedPlacementPiece.kind === 'ship')
+    ? ui.selectedPlacementPiece.id
+    : null;
+  if (symMode !== 'raw' && allShips.length > 0) {
+    for (const ship of allShips) {
+      const sp = hexToPixel(ship.col, ship.row, layout.hexSize, layout.originX, layout.originY);
+      const isHostileShip = ship.side !== playerSide;
+      const isCar = (ship.shipClass || 'carrier') === 'carrier';
+      const isShipSel = ship.id && ship.id === selShipId;
+      const isShipHov = Boolean(ui.hoverHex && ship.col === ui.hoverHex.col && ship.row === ui.hoverHex.row);
+      const shipRgb = symMode === 'ntds'
         ? theme.rgb
-        : (isHostileCar ? '255, 118, 72' : theme.rgb);
-      const carBright = symMode === 'ntds'
+        : (isHostileShip ? '255, 118, 72' : theme.rgb);
+      const shipBright = symMode === 'ntds'
         ? theme.brightRgb
-        : (isHostileCar ? '255, 204, 178' : theme.brightRgb);
+        : (isHostileShip ? '255, 204, 178' : theme.brightRgb);
       drawNtdsTrackSymbol(ctx, {
-        x: cp.x,
-        y: cp.y,
-        trackClass: classifyNtdsTrack(car, playerSide),
-        trackNumber: formatNtdsTrackNumber(car, playerSide),
-        facingRad: car.side === 'p2' ? Math.PI : 0,
-        speedScale: 0.45,
+        x: sp.x,
+        y: sp.y,
+        trackClass: classifyNtdsTrack(ship, playerSide),
+        trackNumber: formatNtdsTrackNumber(ship, playerSide),
+        facingRad: Number.isFinite(ship.facing) ? facingToRad(ship.facing) : (ship.side === 'p2' ? Math.PI : 0),
+        speedScale: isCar ? 0.45 : 0.60,
         altitude: 0,
-        radius: Math.max(9, layout.hexSize * (symMode === 'ntds' ? 0.50 : 0.36)),
-        rgb: carRgb,
-        brightRgb: carBright,
-        alpha: symMode === 'ntds' ? 0.95 : 0.72,
-        showLabels: !layout.isCompact,
-        callsign: car.side === playerSide ? 'CVN-65' : 'RED CTF',
-        labelSide: car.col >= layout.cols - 2 ? 'left' : 'right'
+        radius: Math.max(8, layout.hexSize * (symMode === 'ntds' ? (isCar ? 0.56 : 0.48) : (isCar ? 0.42 : 0.36))),
+        rgb: shipRgb,
+        brightRgb: shipBright,
+        alpha: symMode === 'ntds' ? 0.95 : (isShipSel ? 0.96 : 0.78),
+        isHooked: isShipSel || isShipHov,
+        showLabels: !layout.isCompact && layout.hexSize >= 12,
+        callsign: ship.shortName || (ship.side === playerSide ? 'CVN-65' : 'RED CTF'),
+        labelSide: ship.col >= layout.cols - 3 ? 'left' : 'right'
       });
     }
   }
 
   // Draw all alive aircraft according to operator Symbology Mode ('hybrid' | 'ntds' | 'raw')
+  const selUnitIdForHighlight = ui.mode === 'placement'
+    ? (ui.selectedPlacementPiece && ui.selectedPlacementPiece.kind === 'unit' ? ui.selectedPlacementPiece.id : null)
+    : (ui.mode !== 'replay' ? ui.selectedUnitId : null);
+
   for (const unit of state.units) {
     const pose = poseByUnit.get(unit.id);
     if (!pose || !pose.alive) continue;
-    const isSel = ui.mode !== 'replay' && unit.id === ui.selectedUnitId;
-    const isTgt = ui.mode !== 'replay' && ui.selectedTargetUnitId === unit.id;
+    const isSel = Boolean(selUnitIdForHighlight && unit.id === selUnitIdForHighlight);
+    const isTgt = ui.mode === 'plot' && ui.selectedTargetUnitId === unit.id;
     const isHov = Boolean(ui.hoverHex && unit.col === ui.hoverHex.col && unit.row === ui.hoverHex.row);
     const isHostile = unit.side !== playerSide;
     const trackClass = classifyNtdsTrack(unit, playerSide);
@@ -1679,7 +1859,7 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
       // Pure 1986 NTDS / Link 11 CRT vector symbology (matching SPA-25G / OJ-194 console!)
       const symRgb = theme.rgb;
       const symBright = theme.brightRgb;
-      const symR = Math.max(11, layout.hexSize * 0.50);
+      const symR = Math.max(9.5, layout.hexSize * 0.55);
 
       if (isSel) {
         const selPulse = 0.55 + 0.45 * Math.sin(time * 6);
@@ -1709,7 +1889,7 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
         isPainted: Boolean(unit.statuses && unit.statuses.painted > 0),
         showLabels: !layout.isCompact,
         callsign: unit.sheet.callsign,
-        labelSide: unit.col >= layout.cols - 2 ? 'left' : 'right'
+        labelSide: unit.col >= layout.cols - 3 ? 'left' : 'right'
       });
 
       if (!layout.isCompact) {
@@ -1720,11 +1900,9 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
 
     if (symMode === 'raw' && isHostile) {
       // Pure RAW AN/SPS-67 Radar Video on hostiles: hide sprites & NTDS tags!
-      // Hostiles appear strictly as curved PPI phosphor echoes + breadcrumb pips (or ESM strobes in EMCON).
-      // Only draw a subtle raw EBL/VRM hook reticle if the operator locked this contact!
       if (isTgt || isHov) {
         ctx.save();
-        const hr = Math.max(10, layout.hexSize * 0.52);
+        const hr = Math.max(10, layout.hexSize * 0.58);
         ctx.strokeStyle = isTgt
           ? `rgba(255, 118, 56, 0.85)`
           : `rgba(${theme.brightRgb}, 0.45)`;
@@ -1767,6 +1945,30 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
       });
     }
   }
+
+  // Subtle translucent top-center CRT guidance pill during Pre-Match Placement Mode
+  if (ui.mode === 'placement' && !layout.isCompact && layout.bezel) {
+    const pill = 'PRE-SORTIE DEPLOYMENT • CLICK SHIP OR AIRCRAFT THEN CLICK ZONE HEX • Q/E ROTATE';
+    ctx.save();
+    ctx.font = '800 8.5px Orbitron, monospace';
+    const pw = ctx.measureText(pill).width + 20;
+    const px = layout.bezel.x + layout.bezel.w * 0.5;
+    const py = layout.bezel.y + 18;
+    ctx.fillStyle = 'rgba(3, 18, 9, 0.88)';
+    ctx.strokeStyle = 'rgba(54, 255, 112, 0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(px - pw * 0.5, py - 9, pw, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#a8ffc0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pill, px, py + 0.5);
+    ctx.restore();
+  }
+
+  ctx.restore(); // end bezel clip
 
   return layout;
 }

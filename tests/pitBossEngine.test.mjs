@@ -5,7 +5,11 @@ import {
   createPitBossMatch,
   computeAttackBreakdown,
   resolvePitBossTurn,
-  createSeededRng
+  createSeededRng,
+  validatePiecePlacement,
+  movePieceInPlacement,
+  applyPlacementPreset,
+  commitPlacementPhase
 } from '../src/pitboss/pitBossEngine.js';
 import {
   buildPitBossDatasheet,
@@ -102,6 +106,45 @@ test('computeAttackBreakdown applies BattleTech range, TMM, altitude, AWACS pain
   assert.equal(painted.valid, true);
   assert.ok(painted.modifiers.some((mod) => mod.label === 'AWACS PAINT' && mod.val === -1));
   assert.ok(painted.modifiers.some((mod) => mod.label === 'TMM(4)' && mod.val === 2));
+});
+
+test('Pre-Match Placement Mode validates ship & aircraft positioning, presets, carrier sync, and combat transition', () => {
+  const m = createPitBossMatch({ format: '2v2', mapTheme: 'pacific', seed: 1986, startInPlacement: true });
+  assert.equal(m.phase, 'placement');
+  assert.equal(m.map.cols, 28);
+  assert.equal(m.map.rows, 19);
+  assert.equal(m.map.ships.length, 6);
+
+  // Moving carrier to open water inside Blue deployment zone succeeds and syncs map.carriers
+  const movedCar = movePieceInPlacement(m, 'p1', { pieceKind: 'ship', pieceId: 'p1_s0', col: 1, row: 7, facing: 5 });
+  assert.equal(movedCar.ok, true);
+  assert.equal(m.map.carriers.find((c) => c.side === 'p1').col, 1);
+  assert.equal(m.map.carriers.find((c) => c.side === 'p1').row, 7);
+
+  // Ships are blocked on island hexes inside deployment zone (Pacific West Atoll is at 3,3)
+  const islandBlocked = validatePiecePlacement(m, 'p1', { pieceKind: 'ship', pieceId: 'p1_s1', col: 3, row: 3 });
+  assert.equal(islandBlocked.valid, false);
+  assert.equal(islandBlocked.reason, 'ship_blocked_by_island');
+
+  // Aircraft CAN stage over islands or friendly ships inside deployment zone, but NOT outside col 7
+  const airOverIsland = movePieceInPlacement(m, 'p1', { pieceKind: 'unit', pieceId: 'p1_u0', col: 3, row: 3, altitude: 0 });
+  assert.equal(airOverIsland.ok, true);
+  assert.equal(m.units.find((u) => u.id === 'p1_u0').altitude, 0);
+
+  const outsideZone = validatePiecePlacement(m, 'p1', { pieceKind: 'unit', pieceId: 'p1_u0', col: 12, row: 9 });
+  assert.equal(outsideZone.valid, false);
+  assert.equal(outsideZone.reason, 'outside_deployment_zone');
+
+  // Formation presets move ships & aircraft cleanly
+  assert.equal(applyPlacementPreset(m, 'p1', 'forward_cap'), true);
+  assert.equal(m.units.find((u) => u.id === 'p1_u0').col, 7);
+  assert.equal(applyPlacementPreset(m, 'p1', 'screened'), true);
+  assert.equal(applyPlacementPreset(m, 'p1', 'default'), true);
+
+  // Locking deployment enters combat phase and records DEPLOY log
+  commitPlacementPhase(m, 'p1');
+  assert.equal(m.phase, 'combat');
+  assert.ok(m.combatLog.some((e) => e.beat === 'DEPLOY'));
 });
 
 test('Tactical AI plays complete multi-turn 2v2 Pit Boss matches cleanly to decision without throwing', () => {
