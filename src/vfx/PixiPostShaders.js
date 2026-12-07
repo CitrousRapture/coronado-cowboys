@@ -834,17 +834,22 @@ void main() {
     fxAlpha = max(fxAlpha, gEdge * gEdge * gForce * 0.34);
   }
 
-  // 5J. Mach / Afterburner radial speed-tunnel vignette + cyan/gold chromatic edge energy
+  // 5J. Mach / Afterburner peripheral outward-rushing supersonic speed-tunnel needles
   if (machWarp > 0.02) {
     float ang = atan(fromCenter.y, fromCenter.x);
-    float rBase = 0.5 + 0.5 * sin(ang * 28.0 + time * 14.0);
-    float rays = rBase * rBase * rBase;
-    float streakMask = edge * edge * machWarp;
-    float sA = streakMask * (0.14 + rays * 0.22);
-    vec3 machCol = mix(vec3(0.22, 0.85, 1.0), vec3(1.0, 0.82, 0.28), rays * 0.5 + superGlow * 0.5);
+    float rimMask = smoothstep(0.36, 0.90, edgeLen);
+    float fineA = pow(0.5 + 0.5 * sin(ang * 74.0 + 1.3), 6.0);
+    float fineB = pow(0.5 + 0.5 * sin(ang * 118.0 - 0.7), 8.0);
+    float pulseA = 0.5 + 0.5 * sin(edgeLen * 22.0 - time * 30.0 + sin(ang * 19.0) * 3.0);
+    float pulseB = 0.5 + 0.5 * sin(edgeLen * 32.0 - time * 42.0 + cos(ang * 29.0) * 3.0);
+    float needles = fineA * pulseA + fineB * pulseB * 0.85;
+    float streakMask = rimMask * rimMask * machWarp;
+    float sA = streakMask * (0.045 + needles * 0.16);
+    vec3 machCol = mix(vec3(0.36, 0.88, 1.0), vec3(0.95, 0.98, 1.0), clamp(needles * 0.75, 0.0, 1.0));
+    if (superGlow > 0.05) machCol = mix(machCol, vec3(1.0, 0.86, 0.42), superGlow * 0.65);
     if (isFlir) machCol = vec3(0.35, 1.0, 0.78);
     fxRgb += machCol * sA;
-    fxAlpha = max(fxAlpha, clamp(streakMask * 0.24, 0.0, 0.42));
+    fxAlpha = max(fxAlpha, clamp(streakMask * (0.10 + needles * 0.14), 0.0, 0.30));
   }
 
   // 5K. Inverted Super State radial overdrive rim glow

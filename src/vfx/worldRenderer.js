@@ -2325,7 +2325,7 @@ export function createWorldRenderer(deps) {
               superActive: false,
               speedMult: 1.0,
               abBurstTimer: p._abBurstTimer || 0,
-              sizeScale: 0.62
+              sizeScale: wingScale
             });
           }
         }
@@ -2468,7 +2468,8 @@ export function createWorldRenderer(deps) {
         abActive: Boolean(p.abActive),
         superActive: Boolean(p.superActive),
         speedMult: _curMachSpeedMult,
-        abBurstTimer: p._abBurstTimer || 0
+        abBurstTimer: p._abBurstTimer || 0,
+        sizeScale: sc
       });
     }
     const haloR = 32 * sc;

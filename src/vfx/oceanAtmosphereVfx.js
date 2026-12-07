@@ -521,8 +521,8 @@ export function drawHardDeckDownwash(ctx, {
 }
 
 /**
- * Draws the iconic Prandtl-Glauert transonic/supersonic vapor cone hugging the
- * mid-fuselage & wings, plus crisp twin wingtip vortex condensation ribbons.
+ * Draws a razor-swept supersonic Mach bow-shock V-wedge hugging the nose &
+ * swept wings, racing aft slipstream shear needles, and taut wingtip threads.
  */
 export function drawMachVaporCone(ctx, {
   x = 0,
@@ -544,11 +544,18 @@ export function drawMachVaporCone(ctx, {
   });
   if (cone.alpha <= 0.04) return;
 
-  const sc = 0.68 + cone.scale * 0.42;
-  const shimmer = 0.88 + 0.12 * Math.sin(time * 28.0);
-  const pulse = 0.92 + 0.08 * Math.cos(time * 19.0);
-  const a = cone.alpha * shimmer;
-  const ringA = cone.ringAlpha * pulse;
+  const sc = 0.76 + cone.scale * 0.34;
+  const shimmer = 0.90 + 0.10 * Math.sin(time * 34.0);
+  const pulse = 0.92 + 0.08 * Math.cos(time * 24.0);
+  const scaleVis = Number.isFinite(sizeScale) && sizeScale < 0.78 ? 0.72 : 1.0;
+  const a = cone.alpha * shimmer * scaleVis;
+  const ringA = cone.ringAlpha * pulse * scaleVis;
+
+  // Acute supersonic Mach bow-shock geometry (~26 deg swept-back Schlieren shock wave)
+  const apexY = -33 * sc;
+  const tailY = 74 * sc;
+  const outerHalfW = 54 * sc;
+  const innerHalfW = 30 * sc;
 
   ctx.save();
   ctx.translate(x, y);
@@ -557,107 +564,207 @@ export function drawMachVaporCone(ctx, {
     ctx.scale(sizeScale, sizeScale);
   }
 
-  // 1. Subtle radial transonic vapor glow aura centered over mid-fuselage
+  // 1. Tight stagnation compression glow right around the nose pitot tip (fuselage stays crystal clear)
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const auraR = 42 * sc;
-  const auraG = ctx.createRadialGradient(0, 2, 4, 0, 6, auraR);
+  const tipR = 13 * sc;
+  const tipG = ctx.createRadialGradient(0, apexY + 3 * sc, 0.5, 0, apexY + 5 * sc, tipR);
   if (superActive) {
-    auraG.addColorStop(0, `rgba(255, 253, 240, ${(a * 0.34).toFixed(3)})`);
-    auraG.addColorStop(0.55, `rgba(186, 230, 253, ${(a * 0.22).toFixed(3)})`);
-    auraG.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    tipG.addColorStop(0, `rgba(255, 254, 240, ${(a * 0.68).toFixed(3)})`);
+    tipG.addColorStop(0.45, `rgba(253, 224, 71, ${(a * 0.28).toFixed(3)})`);
+    tipG.addColorStop(1, 'rgba(56, 189, 248, 0)');
   } else {
-    auraG.addColorStop(0, `rgba(240, 249, 255, ${(a * 0.28).toFixed(3)})`);
-    auraG.addColorStop(0.55, `rgba(125, 211, 252, ${(a * 0.18).toFixed(3)})`);
-    auraG.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    tipG.addColorStop(0, `rgba(255, 255, 255, ${(a * 0.64).toFixed(3)})`);
+    tipG.addColorStop(0.42, `rgba(125, 211, 252, ${(a * 0.28).toFixed(3)})`);
+    tipG.addColorStop(1, 'rgba(56, 189, 248, 0)');
   }
-  ctx.fillStyle = auraG;
+  ctx.fillStyle = tipG;
   ctx.beginPath();
-  ctx.arc(0, 6, auraR, 0, Math.PI * 2);
+  ctx.arc(0, apexY + 5 * sc, tipR, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
 
-  // 2. Layered parabolic Prandtl-Glauert cloud collar (3 nested translucent shells)
-  const layers = [
-    { apexY: -12 * sc, baseY: 16 * sc, halfW: 36 * sc, fill: superActive ? `rgba(224, 242, 254, ${(a * 0.26).toFixed(3)})` : `rgba(186, 230, 253, ${(a * 0.24).toFixed(3)})` },
-    { apexY: -8 * sc,  baseY: 13 * sc, halfW: 30 * sc, fill: `rgba(240, 249, 255, ${(a * 0.36).toFixed(3)})` },
-    { apexY: -4 * sc,  baseY: 10 * sc, halfW: 23 * sc, fill: `rgba(255, 255, 255, ${(a * 0.44).toFixed(3)})` }
-  ];
+  // 2. Smoothly dissolving hollow swept Schlieren shock-wave flanks (fades to 0 before tailY -> zero hard corners)
+  const flankGrad = ctx.createLinearGradient(0, apexY, 0, tailY * 0.86);
+  if (superActive) {
+    flankGrad.addColorStop(0.0, `rgba(255, 251, 235, ${(a * 0.34).toFixed(3)})`);
+    flankGrad.addColorStop(0.28, `rgba(186, 230, 253, ${(a * 0.18).toFixed(3)})`);
+    flankGrad.addColorStop(0.65, `rgba(56, 189, 248, ${(a * 0.06).toFixed(3)})`);
+    flankGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+  } else {
+    flankGrad.addColorStop(0.0, `rgba(224, 242, 254, ${(a * 0.30).toFixed(3)})`);
+    flankGrad.addColorStop(0.30, `rgba(125, 211, 252, ${(a * 0.16).toFixed(3)})`);
+    flankGrad.addColorStop(0.66, `rgba(56, 189, 248, ${(a * 0.05).toFixed(3)})`);
+    flankGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+  }
 
-  for (let l = 0; l < layers.length; l++) {
-    const lay = layers[l];
-    const flutter = Math.sin(time * 24 + l * 1.9) * 1.4;
-    const hw = lay.halfW + flutter;
-    ctx.fillStyle = lay.fill;
+  for (const side of [-1, 1]) {
+    const flutter = Math.sin(time * 32 + side * 1.3) * 0.75;
+    ctx.fillStyle = flankGrad;
     ctx.beginPath();
-    ctx.moveTo(0, lay.apexY);
-    ctx.quadraticCurveTo(hw * 0.72, lay.apexY + (lay.baseY - lay.apexY) * 0.35, hw, lay.baseY);
-    // Slightly concave aft vapor skirt hugging the wings
-    ctx.quadraticCurveTo(0, lay.baseY - 5.5 * sc, -hw, lay.baseY);
-    ctx.quadraticCurveTo(-hw * 0.72, lay.apexY + (lay.baseY - lay.apexY) * 0.35, 0, lay.apexY);
+    ctx.moveTo(0, apexY);
+    ctx.quadraticCurveTo(
+      side * (outerHalfW * 0.36 + flutter),
+      apexY + (tailY - apexY) * 0.32,
+      side * (outerHalfW + flutter),
+      tailY
+    );
+    ctx.lineTo(side * innerHalfW, tailY);
+    ctx.quadraticCurveTo(
+      side * (innerHalfW * 0.38),
+      apexY + (tailY - apexY) * 0.38,
+      0,
+      apexY + 9 * sc
+    );
     ctx.closePath();
     ctx.fill();
   }
 
-  // 3. Crisp luminous Mach shock-ring rim along the vapor cone skirt
-  const rimW = 35 * sc;
-  const rimY = 14 * sc;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
+  // 3. Soft swept wing-leading-edge condensation wisps (organic shear mist dissolving smoothly aft)
+  const wingApexY = -9 * sc;
+  const wingTailY = 56 * sc;
+  const wingHalfW = 40 * sc;
+  const wingGrad = ctx.createLinearGradient(0, wingApexY, 0, wingTailY * 0.84);
+  wingGrad.addColorStop(0.0, `rgba(240, 249, 255, ${(a * 0.24).toFixed(3)})`);
+  wingGrad.addColorStop(0.42, `rgba(186, 230, 253, ${(a * 0.11).toFixed(3)})`);
+  wingGrad.addColorStop(1.0, 'rgba(125, 211, 252, 0)');
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = wingGrad;
+    ctx.beginPath();
+    ctx.moveTo(side * 6 * sc, wingApexY);
+    ctx.quadraticCurveTo(side * (wingHalfW * 0.56), wingApexY + (wingTailY - wingApexY) * 0.38, side * wingHalfW, wingTailY);
+    ctx.lineTo(side * (wingHalfW * 0.62), wingTailY);
+    ctx.quadraticCurveTo(side * (wingHalfW * 0.34), wingApexY + (wingTailY - wingApexY) * 0.44, side * 7 * sc, wingApexY + 10 * sc);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 4. Layered aerodynamic Schlieren bow-shock wave (wide soft refraction halo + crisp curved nose front)
+  const haloGrad = ctx.createLinearGradient(0, apexY, 0, tailY * 0.85);
+  haloGrad.addColorStop(0.0, `rgba(56, 189, 248, ${(ringA * 0.32).toFixed(3)})`);
+  haloGrad.addColorStop(0.38, `rgba(99, 179, 237, ${(ringA * 0.18).toFixed(3)})`);
+  haloGrad.addColorStop(0.76, `rgba(56, 189, 248, ${(ringA * 0.05).toFixed(3)})`);
+  haloGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+
+  const edgeGrad = ctx.createLinearGradient(0, apexY, 0, tailY * 0.80);
+  edgeGrad.addColorStop(0.0, superActive ? `rgba(255, 253, 240, ${(ringA * 0.88).toFixed(3)})` : `rgba(255, 255, 255, ${(ringA * 0.86).toFixed(3)})`);
+  edgeGrad.addColorStop(0.28, superActive ? `rgba(254, 240, 138, ${(ringA * 0.58).toFixed(3)})` : `rgba(186, 230, 253, ${(ringA * 0.62).toFixed(3)})`);
+  edgeGrad.addColorStop(0.68, `rgba(56, 189, 248, ${(ringA * 0.18).toFixed(3)})`);
+  edgeGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+
   ctx.lineCap = 'round';
-  ctx.strokeStyle = superActive
-    ? `rgba(254, 249, 195, ${(ringA * 0.82).toFixed(3)})`
-    : `rgba(224, 242, 254, ${(ringA * 0.85).toFixed(3)})`;
-  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+
+  // Wide soft atmospheric density-compression halo along the Mach cone
+  ctx.strokeStyle = haloGrad;
+  ctx.lineWidth = 5.4;
   ctx.beginPath();
-  ctx.moveTo(-rimW, rimY);
-  ctx.quadraticCurveTo(0, rimY - 12 * sc, rimW, rimY);
+  ctx.moveTo(-outerHalfW, tailY);
+  ctx.quadraticCurveTo(-outerHalfW * 0.34, apexY + (tailY - apexY) * 0.30, -2.6 * sc, apexY + 1.2 * sc);
+  ctx.quadraticCurveTo(0, apexY - 0.8 * sc, 2.6 * sc, apexY + 1.2 * sc);
+  ctx.quadraticCurveTo(outerHalfW * 0.34, apexY + (tailY - apexY) * 0.30, outerHalfW, tailY);
   ctx.stroke();
 
-  // Secondary razor-fine cyan shock front shimmer
-  ctx.strokeStyle = `rgba(125, 211, 252, ${(ringA * 0.58).toFixed(3)})`;
-  ctx.lineWidth = 1.25;
+  // Crisp luminous bow-shock crest with aerodynamic curved nose stagnation arc
+  ctx.strokeStyle = edgeGrad;
+  ctx.lineWidth = 1.45;
   ctx.beginPath();
-  ctx.moveTo(-rimW * 1.08, rimY + 3.5);
-  ctx.quadraticCurveTo(0, rimY - 8.5 * sc, rimW * 1.08, rimY + 3.5);
+  ctx.moveTo(-outerHalfW * 0.96, tailY * 0.94);
+  ctx.quadraticCurveTo(-outerHalfW * 0.33, apexY + (tailY - apexY) * 0.30, -2.2 * sc, apexY + 1.2 * sc);
+  ctx.quadraticCurveTo(0, apexY - 0.6 * sc, 2.2 * sc, apexY + 1.2 * sc);
+  ctx.quadraticCurveTo(outerHalfW * 0.33, apexY + (tailY - apexY) * 0.30, outerHalfW * 0.96, tailY * 0.94);
   ctx.stroke();
+
+  // Soft secondary aerodynamic shear sheen off the swept wing leading edges
+  const wingEdgeGrad = ctx.createLinearGradient(0, wingApexY, 0, wingTailY * 0.82);
+  wingEdgeGrad.addColorStop(0.0, `rgba(224, 242, 254, ${(ringA * 0.44).toFixed(3)})`);
+  wingEdgeGrad.addColorStop(0.50, `rgba(125, 211, 252, ${(ringA * 0.16).toFixed(3)})`);
+  wingEdgeGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+  ctx.strokeStyle = wingEdgeGrad;
+  ctx.lineWidth = 2.0;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * 6 * sc, wingApexY);
+    ctx.quadraticCurveTo(side * (wingHalfW * 0.54), wingApexY + (wingTailY - wingApexY) * 0.38, side * wingHalfW, wingTailY);
+    ctx.stroke();
+  }
+
+  // 5. High-velocity aft-whipping slipstream speed needles racing backward past the jet!
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const lane = Math.floor(i / 2); // 0 = outer shock cone, 1 = mid slipstream, 2 = inner wing shear
+    const p = (time * (9.2 + lane * 2.1) + i * 0.29) % 1.0;
+    const pHead = p;
+    const pTail = Math.min(1.0, p + 0.32);
+    const fade = Math.sin(p * Math.PI) * a;
+    if (fade <= 0.03) continue;
+
+    const baseX = lane === 0 ? outerHalfW * 0.92 : (lane === 1 ? outerHalfW * 0.68 : wingHalfW * 0.78);
+    const y0 = lane === 0 ? apexY + 5 * sc : (lane === 1 ? apexY + 14 * sc : wingApexY + 4 * sc);
+    const y1 = lane === 0 ? tailY + 18 * sc : (lane === 1 ? tailY + 24 * sc : wingTailY + 18 * sc);
+    const xHead = side * (baseX * (0.12 + pHead * 0.88));
+    const yHead = y0 + (y1 - y0) * pHead;
+    const xTail = side * (baseX * (0.12 + pTail * 0.88));
+    const yTail = y0 + (y1 - y0) * pTail;
+
+    ctx.strokeStyle = superActive
+      ? `rgba(254, 249, 195, ${(fade * 0.78).toFixed(3)})`
+      : `rgba(224, 242, 254, ${(fade * 0.76).toFixed(3)})`;
+    ctx.lineWidth = lane === 0 ? 1.3 : 0.95;
+    ctx.beginPath();
+    ctx.moveTo(xHead, yHead);
+    ctx.lineTo(xTail, yTail);
+    ctx.stroke();
+  }
+
+  // 6. Ignition sound-barrier breakthrough wave sweeping rapidly aft on AB punch
+  if (abBurstTimer > 0.01) {
+    const bp = 1.0 - clamp(abBurstTimer / 0.35, 0, 1);
+    const burstFade = (1.0 - bp) * (0.35 + 0.65 * Math.sin(bp * Math.PI));
+    const bY = apexY + 6 * sc + bp * (tailY - apexY + 14 * sc);
+    const bW = (16 + bp * 46) * sc;
+    ctx.strokeStyle = superActive
+      ? `rgba(254, 240, 138, ${(burstFade * 0.82).toFixed(3)})`
+      : `rgba(240, 249, 255, ${(burstFade * 0.80).toFixed(3)})`;
+    ctx.lineWidth = 2.6 * (1.0 - bp * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(-bW, bY + 22 * sc);
+    ctx.quadraticCurveTo(0, bY - 6 * sc, bW, bY + 22 * sc);
+    ctx.stroke();
+  }
   ctx.restore();
 
-  // 4. Crisp twin wingtip vortex condensation ribbons streaming aft
-  const tipX = 25 * sc;
-  const tipStartY = 12 * sc;
-  const ribbonLen = 38 + cone.scale * 28;
+  // 7. Long, taut, needle-straight supersonic wingtip shear threads fading cleanly aft
+  const tipX = 21 * sc;
+  const tipStartY = 8 * sc;
+  const ribbonLen = (72 + cone.scale * 48) * sc;
   ctx.save();
   ctx.lineCap = 'round';
+  const tipOuterGrad = ctx.createLinearGradient(0, tipStartY, 0, tipStartY + ribbonLen);
+  tipOuterGrad.addColorStop(0.0, `rgba(186, 230, 253, ${(a * 0.38).toFixed(3)})`);
+  tipOuterGrad.addColorStop(0.50, `rgba(125, 211, 252, ${(a * 0.16).toFixed(3)})`);
+  tipOuterGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0)');
+
+  const tipCoreGrad = ctx.createLinearGradient(0, tipStartY, 0, tipStartY + ribbonLen * 0.82);
+  tipCoreGrad.addColorStop(0.0, `rgba(255, 255, 255, ${(a * 0.68).toFixed(3)})`);
+  tipCoreGrad.addColorStop(0.48, `rgba(224, 242, 254, ${(a * 0.26).toFixed(3)})`);
+  tipCoreGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+
   for (const side of [-1, 1]) {
     const sx = side * tipX;
-    const sway1 = Math.sin(time * 22 + side * 1.4) * 2.6;
-    const sway2 = Math.cos(time * 18 - side * 1.1) * 4.2;
+    const buzz = Math.sin(time * 44 + side * 2.1) * 0.45;
 
-    // Outer soft condensation sheath
-    ctx.strokeStyle = `rgba(186, 230, 253, ${(a * 0.44).toFixed(3)})`;
-    ctx.lineWidth = 3.0;
+    ctx.strokeStyle = tipOuterGrad;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.moveTo(sx, tipStartY);
-    ctx.quadraticCurveTo(
-      sx + side * 3.5 + sway1,
-      tipStartY + ribbonLen * 0.48,
-      sx + side * 6.5 + sway2,
-      tipStartY + ribbonLen
-    );
+    ctx.lineTo(sx + side * 3.4 * sc + buzz, tipStartY + ribbonLen);
     ctx.stroke();
 
-    // Crisp bright inner vortex core thread
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(a * 0.72).toFixed(3)})`;
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = tipCoreGrad;
+    ctx.lineWidth = 0.95;
     ctx.beginPath();
     ctx.moveTo(sx, tipStartY);
-    ctx.quadraticCurveTo(
-      sx + side * 2.8 + sway1 * 0.7,
-      tipStartY + ribbonLen * 0.45,
-      sx + side * 5.0 + sway2 * 0.7,
-      tipStartY + ribbonLen * 0.84
-    );
+    ctx.lineTo(sx + side * 2.2 * sc + buzz * 0.5, tipStartY + ribbonLen * 0.82);
     ctx.stroke();
   }
   ctx.restore();
