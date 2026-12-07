@@ -300,3 +300,84 @@ test('boss Phase 2 glint randomizes across the boss sprite silhouette and format
   }
   assert.ok(chosenPlanes.size >= 3, `formation glint randomizes across planes in the formation (got ${chosenPlanes.size})`);
 });
+
+test('screen-space optical glint cue flashes briefly (~140ms) centered on the glint without opaque full-screen wash', async () => {
+  const {
+    computeWeakspotGlintScreenCueEnvelope,
+    drawWeakspotGlintScreenCue
+  } = await import('../src/engine/weakspotGlint.js');
+
+  const baseAct = {
+    target: { id: 'boss_1', type: 'boss', x: 120, y: -80, r: 80, hp: 2000, plane: 1, angle: 0 },
+    plane: 1,
+    anchorKind: 'boss_hull',
+    subsystem: null,
+    localFwd: 10,
+    localRight: 0,
+    windupSec: 0.13,
+    peakSec: 0.78,
+    graceAfterSec: 0.18,
+    totalSec: 1.09,
+    x: 130,
+    y: -80
+  };
+
+  // Inactive during windup and after cueSec elapses
+  assert.equal(computeWeakspotGlintScreenCueEnvelope({ ...baseAct, elapsed: 0.05 }).active, false);
+  assert.equal(computeWeakspotGlintScreenCueEnvelope({ ...baseAct, elapsed: 0.30 }).active, false);
+
+  // Peaks crisp right after windupSec (~20ms in)
+  const peak = computeWeakspotGlintScreenCueEnvelope({ ...baseAct, elapsed: 0.15 });
+  assert.equal(peak.active, true);
+  assert.ok(peak.env > 0.9, `expected peak env > 0.9, got ${peak.env}`);
+
+  // Draws additive radial sheen + anamorphic streak centered at projected screen coords (sx, sy)
+  const radialCenters = [];
+  const alphas = [];
+  let fillCalls = 0;
+  let usedComposite = null;
+  const recordStop = (_stop, color) => {
+    const m = /rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/.exec(color);
+    if (m) alphas.push(Number(m[1]));
+  };
+  const mockCtx = {
+    globalCompositeOperation: 'source-over',
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    fill() {
+      fillCalls++;
+      usedComposite = this.globalCompositeOperation;
+    },
+    createRadialGradient(x0, y0) {
+      radialCenters.push([x0, y0]);
+      return { addColorStop: recordStop };
+    },
+    createLinearGradient() {
+      return { addColorStop: recordStop };
+    }
+  };
+
+  const st = createWeakspotGlintState();
+  st.active = { ...baseAct, elapsed: 0.15 };
+  drawWeakspotGlintScreenCue(mockCtx, st, { W: 1280, H: 720, camX: 0, camY: 0, angelsVis: 1.0 });
+
+  assert.equal(usedComposite, 'lighter', 'screen glint cue uses additive light blending');
+  assert.equal(fillCalls, 4, 'draws radial sheen + outer streak + inner core filament + vertical pinpoint');
+  assert.equal(radialCenters.length, 1);
+  // Target at (120, -80) with angle=0, localFwd=10 -> world (130, -80) -> screen (770, 280)
+  assert.ok(Math.abs(radialCenters[0][0] - 770) < 0.5, `radial sheen centered on sx=770 (got ${radialCenters[0][0]})`);
+  assert.ok(Math.abs(radialCenters[0][1] - 280) < 0.5, `radial sheen centered on sy=280 (got ${radialCenters[0][1]})`);
+  const maxAlpha = Math.max(...alphas);
+  assert.ok(maxAlpha > 0.12 && maxAlpha <= 0.25, `keeps translucent optical cue strictly subtle (maxAlpha=${maxAlpha})`);
+
+  // Draws nothing when altitude layer is occluded
+  fillCalls = 0;
+  drawWeakspotGlintScreenCue(mockCtx, st, { W: 1280, H: 720, camX: 0, camY: 0, angelsVis: 0.0 });
+  assert.equal(fillCalls, 0);
+});
+

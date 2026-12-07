@@ -85,7 +85,7 @@ import {
   drawArcadeSoftBoundaryOverlay
 } from '../engine/arcadeSoftBoundary.js';
 import { drawArcadeEngageCueOverlay } from '../engine/arcadeEngageCue.js';
-import { drawWeakspotGlintWorld } from '../engine/weakspotGlint.js';
+import { drawWeakspotGlintWorld, drawWeakspotGlintScreenCue } from '../engine/weakspotGlint.js';
 import {
   THEATER_PALETTES,
   SAFE_ZONE_PX,
@@ -3386,6 +3386,16 @@ export function createWorldRenderer(deps) {
     // Screen-space Super Plane golden vignette (cached offscreen!)
     if (p.superActive) {
       BgCache.blitSuperVignette();
+    }
+    // Brief (~140ms) translucent Panavision anamorphic glint cue centered over active weakspot spark
+    if (state.mode === 'playing') {
+      drawWeakspotGlintScreenCue(ctx, weakspotGlint, {
+        W,
+        H,
+        camX: state.camX,
+        camY: state.camY,
+        angelsVis: computeAngelsLayerVisibility(altCam.camAlt, p.superActive)
+      });
     }
 
     // Always-on Home Bearing Beacon back to home base

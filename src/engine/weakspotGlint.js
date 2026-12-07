@@ -20,6 +20,7 @@ export const WEAKSPOT_GLINT_CFG = Object.freeze({
   minClusterEnemies: 3,
   windupSec: 0.13,
   preHitGraceSec: 0.06,
+  screenCueSec: 0.14,
   peakSec: 0.78,
   graceAfterSec: 0.18,
   pipperHitRadiusPx: 58,
@@ -869,3 +870,135 @@ export function drawWeakspotGlintWorld(ctx, glintState, time = 0, angelsVis = 1.
 
   ctx.restore();
 }
+
+/**
+ * Computes the normalized [0..1] optical envelope and sweep progress for the
+ * brief (~140ms) screen-space anamorphic glint cue triggered right as a glint peaks.
+ */
+export function computeWeakspotGlintScreenCueEnvelope(act, cueSec = WEAKSPOT_GLINT_CFG.screenCueSec) {
+  if (!act) return { active: false, u: 0, env: 0 };
+  const dur = Math.max(0.04, Number(cueSec) || WEAKSPOT_GLINT_CFG.screenCueSec);
+  const peakElapsed = (Number(act.elapsed) || 0) - (Number(act.windupSec) || 0);
+  if (peakElapsed < 0 || peakElapsed > dur) {
+    return { active: false, u: 0, env: 0 };
+  }
+  const u = Math.max(0, Math.min(1, peakElapsed / dur));
+  const riseFrac = 0.14; // ~20ms crisp optical snap-in, ~120ms silky decay
+  const env = u < riseFrac
+    ? Math.sin((u / riseFrac) * Math.PI * 0.5)
+    : Math.pow(1 - (u - riseFrac) / (1 - riseFrac), 1.85);
+  return { active: env > 0.005, u, env: Math.max(0, Math.min(1, env)) };
+}
+
+/**
+ * Draws a brief (~140ms) translucent Panavision anamorphic light-streak and faint
+ * golden radial sheen centered directly over the glint's screen position so the
+ * player's eye snaps immediately to the target without obscuring bullets or HUD.
+ */
+export function drawWeakspotGlintScreenCue(ctx, glintState, {
+  W = 1280,
+  H = 720,
+  camX = 0,
+  camY = 0,
+  angelsVis = 1.0
+} = {}) {
+  if (!ctx || !glintState || !glintState.active) return;
+  const act = glintState.active;
+  if (!syncWeakspotGlintWorldPos(act)) return;
+
+  const planeVis = (act.plane === 1 && !act.target.dualPlaneTarget) ? angelsVis : 1.0;
+  if (planeVis <= 0.005) return;
+
+  const { active, u, env: rawEnv } = computeWeakspotGlintScreenCueEnvelope(act);
+  if (!active) return;
+
+  const sx = W * 0.5 + (act.x - camX);
+  const sy = H * 0.5 + (act.y - camY);
+  // Skip if glint is completely outside the viewport margin
+  if (sx < -W * 0.25 || sx > W * 1.25 || sy < -H * 0.25 || sy > H * 1.25) return;
+
+  const bossBoost = act.target && act.target.type === 'boss' ? 1.1 : 0.96;
+  const env = Math.min(1.0, rawEnv * planeVis * bossBoost);
+  if (env <= 0.005) return;
+
+  const maxSpan = Math.max(W, H);
+  const sweepEase = 1 - Math.pow(1 - u, 2.2);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // 1. Faint centered golden radial sheen (strictly capped around ~10% alpha so bullets stay crisp)
+  const sheenR = Math.max(180, maxSpan * (0.28 + 0.16 * sweepEase));
+  const sheenGrad = ctx.createRadialGradient(sx, sy, 2, sx, sy, sheenR);
+  sheenGrad.addColorStop(0, `rgba(255, 252, 232, ${(0.135 * env).toFixed(3)})`);
+  sheenGrad.addColorStop(0.18, `rgba(254, 240, 138, ${(0.092 * env).toFixed(3)})`);
+  sheenGrad.addColorStop(0.52, `rgba(251, 191, 36, ${(0.032 * env).toFixed(3)})`);
+  sheenGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = sheenGrad;
+  ctx.beginPath();
+  ctx.arc(sx, sy, sheenR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Translucent Panavision anamorphic horizontal light-streak sweeping outward from (sx, sy)
+  const maxHorizDist = Math.max(sx, W - sx, W * 0.55);
+  const reachX = maxHorizDist * (0.34 + 0.86 * sweepEase);
+
+  // Soft cyan-to-gold optical sheath (tapered diamond across the full row)
+  const sheathHalfH = (15 - 6 * u) * (act.target && act.target.type === 'boss' ? 1.08 : 0.95);
+  const sheathGrad = ctx.createLinearGradient(sx - reachX, sy, sx + reachX, sy);
+  sheathGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+  sheathGrad.addColorStop(0.22, `rgba(125, 211, 252, ${(0.105 * env).toFixed(3)})`);
+  sheathGrad.addColorStop(0.45, `rgba(254, 240, 138, ${(0.155 * env).toFixed(3)})`);
+  sheathGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.185 * env).toFixed(3)})`);
+  sheathGrad.addColorStop(0.55, `rgba(254, 240, 138, ${(0.155 * env).toFixed(3)})`);
+  sheathGrad.addColorStop(0.78, `rgba(125, 211, 252, ${(0.105 * env).toFixed(3)})`);
+  sheathGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = sheathGrad;
+  ctx.beginPath();
+  ctx.moveTo(sx - reachX, sy);
+  ctx.lineTo(sx, sy - sheathHalfH);
+  ctx.lineTo(sx + reachX, sy);
+  ctx.lineTo(sx, sy + sheathHalfH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Razor-thin central anamorphic filament (~19-20% peak opacity)
+  const coreHalfH = 2.4 + 1.2 * (1 - u);
+  const coreGrad = ctx.createLinearGradient(sx - reachX, sy, sx + reachX, sy);
+  coreGrad.addColorStop(0, 'rgba(125, 211, 252, 0)');
+  coreGrad.addColorStop(0.26, `rgba(186, 230, 253, ${(0.13 * env).toFixed(3)})`);
+  coreGrad.addColorStop(0.46, `rgba(254, 249, 195, ${(0.195 * env).toFixed(3)})`);
+  coreGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.22 * env).toFixed(3)})`);
+  coreGrad.addColorStop(0.54, `rgba(254, 249, 195, ${(0.195 * env).toFixed(3)})`);
+  coreGrad.addColorStop(0.74, `rgba(186, 230, 253, ${(0.13 * env).toFixed(3)})`);
+  coreGrad.addColorStop(1, 'rgba(125, 211, 252, 0)');
+  ctx.fillStyle = coreGrad;
+  ctx.beginPath();
+  ctx.moveTo(sx - reachX, sy);
+  ctx.lineTo(sx, sy - coreHalfH);
+  ctx.lineTo(sx + reachX, sy);
+  ctx.lineTo(sx, sy + coreHalfH);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. Delicate vertical pinpoint cross-hairline so the eye locks both X and Y immediately
+  const reachY = H * (0.15 + 0.16 * sweepEase);
+  const vertHalfW = 1.9 + 0.9 * (1 - u);
+  const vertGrad = ctx.createLinearGradient(sx, sy - reachY, sx, sy + reachY);
+  vertGrad.addColorStop(0, 'rgba(254, 240, 138, 0)');
+  vertGrad.addColorStop(0.42, `rgba(254, 249, 195, ${(0.115 * env).toFixed(3)})`);
+  vertGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.15 * env).toFixed(3)})`);
+  vertGrad.addColorStop(0.58, `rgba(254, 249, 195, ${(0.115 * env).toFixed(3)})`);
+  vertGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+  ctx.fillStyle = vertGrad;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - reachY);
+  ctx.lineTo(sx + vertHalfW, sy);
+  ctx.lineTo(sx, sy + reachY);
+  ctx.lineTo(sx - vertHalfW, sy);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
