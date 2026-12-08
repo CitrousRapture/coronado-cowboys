@@ -105,6 +105,10 @@ import {
   drawMachVaporCone
 } from './oceanAtmosphereVfx.js';
 import {
+  getSharedSeaScapeEngine,
+  isOceanTheaterTheme
+} from './seaScapeEngine.js';
+import {
   computeCockpitGLoad,
   createWingtipVortexBuffer,
   clearWingtipVortexBuffer,
@@ -962,121 +966,155 @@ export function createWorldRenderer(deps) {
     }
   }
 
+  const arcadeSeaScape = getSharedSeaScapeEngine('arcade', {
+    renderScale: 0.72,
+    maxWidth: 1152,
+    maxHeight: 648,
+    worldToSea: 0.028
+  });
+
   function drawWorldOceanAndCarrier(distNM, threat) {
     const state = getState();
     const { W, H, viewW, viewH } = getViewport();
     const p = state.player;
-    // Cached full-screen ocean gradient + golden-hour sunset glow & striped disc (1 blit!)
-    BgCache.blitBackdrop(threat, p.superActive);
+    const curMap = getCurrentMap();
+    const _curMapTh = curMap.theme || 'ocean';
+    const _csgSteam = (curMap.baseType !== 'airbase') ? 54 : 0;
+    const _w = state.wind || { offsetX: 0, offsetY: 0, knots: 18 };
+    const _isOceanTheater = isOceanTheaterTheme(_curMapTh);
+
+    // WebGL2 Procedural Sea-Scape Engine for all Ocean & Coastal Theaters (with automatic Canvas 2D fallback)
+    // Skip rendering the occluded Arcade ocean while the full-screen Pit Boss overlay owns the GPU!
+    const _pbOverlay = typeof document !== 'undefined' ? document.getElementById('pitBossOverlay') : null;
+    const _pitBossOccluding = Boolean(_pbOverlay && !_pbOverlay.classList.contains('hidden'));
+    let usedWebGLSea = false;
+    if (_isOceanTheater && !_pitBossOccluding) {
+      usedWebGLSea = arcadeSeaScape.renderToCanvas2D(ctx, W, H, {
+        pixelW: viewW,
+        pixelH: viewH,
+        camX: state.camX,
+        camY: state.camY,
+        viewWorldH: H,
+        time: state.time,
+        theme: _curMapTh,
+        distNM,
+        threatLvl: threat ? threat.lvl : 0,
+        isNight: !!(state.isNightOps && !p.superActive),
+        usesRingZones: curMap.usesRingZones !== false,
+        altBlend: (!p.superActive && p.plane >= 1) ? 1.0 : 0.0,
+        windKnots: _w.knots || 18,
+        steamOffX: _csgSteam > 0 ? (_w.steamOffX || 0) : 0,
+        steamOffY: _csgSteam > 0 ? (_w.steamOffY || 0) : 0
+      });
+      if (usedWebGLSea && p.superActive) {
+        ctx.fillStyle = 'rgba(48, 16, 108, 0.22)';
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    if (!usedWebGLSea) {
+      // Land theaters (Miramar, China Lake, Area 51) or Canvas 2D fallback ocean backdrop
+      BgCache.blitBackdrop(threat, p.superActive);
+    }
 
     // Enter World Space!
     ctx.save();
     ctx.translate(W * 0.5 - state.camX, H * 0.5 - state.camY);
 
-    // Pre-baked Seamless 2-Layer Living Ocean Swells & Sunlit Shimmer (for Ocean & Coastal Theaters!)
-    // On Carrier Theaters, the ocean streams continuously southward (+Y) so USS Enterprise & the Strike Group constantly steam forward at 30 knots!
-    const _curMapTh = getCurrentMap().theme;
-    const _csgSteam = (getCurrentMap().baseType !== 'airbase') ? 54 : 0;
-    const _w = state.wind || { offsetX: 0, offsetY: 0, knots: 18 };
-    if (_curMapTh !== 'miramar' && _curMapTh !== 'chinalake' && _curMapTh !== 'area51' && FXCache.oceanTile) {
-      if (!FXCache._oceanPat) FXCache._oceanPat = ctx.createPattern(FXCache.oceanTile, 'repeat');
-      if (!FXCache._shimmerPat) FXCache._shimmerPat = ctx.createPattern(FXCache.oceanShimmerTile, 'repeat');
-      const vw = W + 260, vh = H + 260;
-      const vx0 = state.camX - vw * 0.5, vy0 = state.camY - vh * 0.5;
-      const _stX = _csgSteam > 0 ? (_w.steamOffX || 0) : 0;
-      const _stY = _csgSteam > 0 ? (_w.steamOffY || 0) : 0;
-      // Layer 1: Rolling deep cobalt-teal ocean swells driven by global wind + into-the-wind Strike Group headway
-      const ox1 = ((_w.offsetX * 0.55 + _stX) % 256 + 256) % 256;
-      const oy1 = ((_w.offsetY * 0.55 + _stY) % 256 + 256) % 256;
-      ctx.save();
-      ctx.translate(ox1, oy1);
-      ctx.globalAlpha = 0.68;
-      ctx.fillStyle = FXCache._oceanPat;
-      ctx.fillRect(vx0 - ox1, vy0 - oy1, vw, vh);
-      ctx.restore();
-      // Layer 2: Sunlit turquoise wave-crest caustics rolling slightly faster with the breeze
-      const ox2 = ((_w.offsetX * 0.72 + _stX * 1.12 - state.time * 4) % 256 + 256) % 256;
-      const oy2 = ((_w.offsetY * 0.72 + _stY * 1.12) % 256 + 256) % 256;
-      ctx.save();
-      ctx.translate(ox2, oy2);
-      ctx.globalAlpha = 0.52;
-      ctx.fillStyle = FXCache._shimmerPat;
-      ctx.fillRect(vx0 - ox2, vy0 - oy2, vw, vh);
-      ctx.restore();
-    }
-
-    // Organic fractal whitecaps & sea-foam layer driven directly by global wind + gust intensity!
-    const tile = 96;
-    const startX = Math.floor((state.camX - W * 0.6) / tile) * tile;
-    const endX = state.camX + W * 0.6 + tile;
-    const startY = Math.floor((state.camY - H * 0.6) / tile) * tile;
-    const endY = state.camY + H * 0.6 + tile;
-    const _pal = getActivePalette();
-    if (_curMapTh !== 'miramar' && _curMapTh !== 'chinalake' && _curMapTh !== 'area51' && FXCache.oceanFoamTile) {
-      if (!FXCache._foamPat) FXCache._foamPat = ctx.createPattern(FXCache.oceanFoamTile, 'repeat');
-      const vw = W + 260, vh = H + 260;
-      const vx0 = state.camX - vw * 0.5, vy0 = state.camY - vh * 0.5;
-      const _stFX = _csgSteam > 0 ? (_w.steamOffX || 0) * 1.24 : 0;
-      const _stFY = _csgSteam > 0 ? (_w.steamOffY || 0) * 1.24 : 0;
-      const fx = ((_w.offsetX * 1.15 + _stFX) % 256 + 256) % 256;
-      const fy = ((_w.offsetY * 1.15 + _stFY) % 256 + 256) % 256;
-      const windFoamBoost = Math.max(-0.10, Math.min(0.22, (_w.knots - 20) * 0.022));
-      ctx.save();
-      ctx.translate(fx, fy);
-      ctx.globalAlpha = Math.min(0.80, 0.48 + windFoamBoost + 0.10 * Math.sin(state.time * 1.4));
-      ctx.fillStyle = FXCache._foamPat;
-      ctx.fillRect(vx0 - fx, vy0 - fy, vw, vh);
-      ctx.restore();
-    }
-
-    // ★ BOLD 1986 MIDNIGHT CARRIER OPS OCEAN & MOONLIGHT VEIL (Drawn OVER daytime ocean tiles so the midnight sea is unmistakable!)
-    if (state.isNightOps && !p.superActive) {
-      const vwN = W + 320, vhN = H + 320;
-      const vxN = state.camX - vwN * 0.5, vyN = state.camY - vhN * 0.5;
-      ctx.fillStyle = 'rgba(1, 3, 14, 0.91)';
-      ctx.fillRect(vxN, vyN, vwN, vhN);
-      // Cached offscreen silver-cyan moonlight ocean sheen
-      const moonSpr = getMoonSheenSprite();
-      if (moonSpr) {
-        const moonR = Math.max(W, H) * 0.64;
-        const moonWX = state.camX + Math.sin(state.time * 0.28) * 48;
-        const moonWY = state.camY - H * 0.14;
-        ctx.drawImage(moonSpr, moonWX - moonR, moonWY - moonR, moonR * 2, moonR * 2);
+    if (!usedWebGLSea) {
+      // Fallback 2-Layer Living Ocean Swells & Sunlit Shimmer when WebGL2 is unavailable
+      if (_curMapTh !== 'miramar' && _curMapTh !== 'chinalake' && _curMapTh !== 'area51' && FXCache.oceanTile) {
+        if (!FXCache._oceanPat) FXCache._oceanPat = ctx.createPattern(FXCache.oceanTile, 'repeat');
+        if (!FXCache._shimmerPat) FXCache._shimmerPat = ctx.createPattern(FXCache.oceanShimmerTile, 'repeat');
+        const vw = W + 260, vh = H + 260;
+        const vx0 = state.camX - vw * 0.5, vy0 = state.camY - vh * 0.5;
+        const _stX = _csgSteam > 0 ? (_w.steamOffX || 0) : 0;
+        const _stY = _csgSteam > 0 ? (_w.steamOffY || 0) : 0;
+        const ox1 = ((_w.offsetX * 0.55 + _stX) % 256 + 256) % 256;
+        const oy1 = ((_w.offsetY * 0.55 + _stY) % 256 + 256) % 256;
+        ctx.save();
+        ctx.translate(ox1, oy1);
+        ctx.globalAlpha = 0.68;
+        ctx.fillStyle = FXCache._oceanPat;
+        ctx.fillRect(vx0 - ox1, vy0 - oy1, vw, vh);
+        ctx.restore();
+        const ox2 = ((_w.offsetX * 0.72 + _stX * 1.12 - state.time * 4) % 256 + 256) % 256;
+        const oy2 = ((_w.offsetY * 0.72 + _stY * 1.12) % 256 + 256) % 256;
+        ctx.save();
+        ctx.translate(ox2, oy2);
+        ctx.globalAlpha = 0.52;
+        ctx.fillStyle = FXCache._shimmerPat;
+        ctx.fillRect(vx0 - ox2, vy0 - oy2, vw, vh);
+        ctx.restore();
       }
-    } else {
-      // Cached offscreen golden-hour sunlit water sheen across the upper Pacific horizon
-      const sunSpr = getSunSheenSprite();
-      if (sunSpr) {
-        const sunR = Math.max(W, H) * 0.66;
-        const sunWX = state.camX + Math.sin(state.time * 0.14) * 34;
-        const sunWY = state.camY - H * 0.18;
-        ctx.drawImage(sunSpr, sunWX - sunR, sunWY - sunR, sunR * 2, sunR * 2);
-      }
-    }
 
-    // Theater-tuned curved ocean swell crests, delicate sunlit caustics & sweeping Pacific cloud shadows
-    const _curOceanTheme = getCurrentMap().theme || 'ocean';
-    drawOceanSwellsAndCaustics(ctx, {
-      startX,
-      endX,
-      startY,
-      endY,
-      tile,
-      time: state.time,
-      isNight: state.isNightOps,
-      theme: _curOceanTheme,
-      glintColor: state.isNightOps ? 'rgba(125, 211, 252, 0.34)' : _pal.glint
-    });
-    drawPacificCloudShadows(ctx, {
-      camX: state.camX,
-      camY: state.camY,
-      viewW,
-      viewH,
-      time: state.time,
-      isNight: state.isNightOps,
-      playerPlane: p.plane,
-      theme: _curOceanTheme
-    });
+      const tile = 96;
+      const startX = Math.floor((state.camX - W * 0.6) / tile) * tile;
+      const endX = state.camX + W * 0.6 + tile;
+      const startY = Math.floor((state.camY - H * 0.6) / tile) * tile;
+      const endY = state.camY + H * 0.6 + tile;
+      const _pal = getActivePalette();
+      if (_curMapTh !== 'miramar' && _curMapTh !== 'chinalake' && _curMapTh !== 'area51' && FXCache.oceanFoamTile) {
+        if (!FXCache._foamPat) FXCache._foamPat = ctx.createPattern(FXCache.oceanFoamTile, 'repeat');
+        const vw = W + 260, vh = H + 260;
+        const vx0 = state.camX - vw * 0.5, vy0 = state.camY - vh * 0.5;
+        const _stFX = _csgSteam > 0 ? (_w.steamOffX || 0) * 1.24 : 0;
+        const _stFY = _csgSteam > 0 ? (_w.steamOffY || 0) * 1.24 : 0;
+        const fx = ((_w.offsetX * 1.15 + _stFX) % 256 + 256) % 256;
+        const fy = ((_w.offsetY * 1.15 + _stFY) % 256 + 256) % 256;
+        const windFoamBoost = Math.max(-0.10, Math.min(0.22, (_w.knots - 20) * 0.022));
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.globalAlpha = Math.min(0.80, 0.48 + windFoamBoost + 0.10 * Math.sin(state.time * 1.4));
+        ctx.fillStyle = FXCache._foamPat;
+        ctx.fillRect(vx0 - fx, vy0 - fy, vw, vh);
+        ctx.restore();
+      }
+
+      if (state.isNightOps && !p.superActive) {
+        const vwN = W + 320, vhN = H + 320;
+        const vxN = state.camX - vwN * 0.5, vyN = state.camY - vhN * 0.5;
+        ctx.fillStyle = 'rgba(1, 3, 14, 0.91)';
+        ctx.fillRect(vxN, vyN, vwN, vhN);
+        const moonSpr = getMoonSheenSprite();
+        if (moonSpr) {
+          const moonR = Math.max(W, H) * 0.64;
+          const moonWX = state.camX + Math.sin(state.time * 0.28) * 48;
+          const moonWY = state.camY - H * 0.14;
+          ctx.drawImage(moonSpr, moonWX - moonR, moonWY - moonR, moonR * 2, moonR * 2);
+        }
+      } else {
+        const sunSpr = getSunSheenSprite();
+        if (sunSpr) {
+          const sunR = Math.max(W, H) * 0.66;
+          const sunWX = state.camX + Math.sin(state.time * 0.14) * 34;
+          const sunWY = state.camY - H * 0.18;
+          ctx.drawImage(sunSpr, sunWX - sunR, sunWY - sunR, sunR * 2, sunR * 2);
+        }
+      }
+
+      drawOceanSwellsAndCaustics(ctx, {
+        startX,
+        endX,
+        startY,
+        endY,
+        tile,
+        time: state.time,
+        isNight: state.isNightOps,
+        theme: _curMapTh,
+        glintColor: state.isNightOps ? 'rgba(125, 211, 252, 0.34)' : _pal.glint
+      });
+      drawPacificCloudShadows(ctx, {
+        camX: state.camX,
+        camY: state.camY,
+        viewW,
+        viewH,
+        time: state.time,
+        isNight: state.isNightOps,
+        playerPlane: p.plane,
+        theme: _curMapTh
+      });
+    }
 
     // Nautical Threat Rings (only show unlocked corridors!) + Glowing AWACS ROE Boundary Ring
     const _dfOcean = getDevFlags();
@@ -1087,7 +1125,6 @@ export function createWorldRenderer(deps) {
     const _viewDiag = Math.hypot(W, H) * 0.6 + 60;
     const _ringRads = [SAFE_ZONE_PX, 2240, 5040, 10640];
     const _ringCols = ['rgba(74,222,128,0.16)', 'rgba(56,189,248,0.15)', 'rgba(250,204,21,0.16)', 'rgba(244,63,94,0.2)'];
-    const curMap = getCurrentMap();
     if (curMap.usesRingZones !== false) {
       ctx.setLineDash([14, 14]); ctx.lineWidth = 2;
       for (let idx = 0; idx < 4; idx++) {

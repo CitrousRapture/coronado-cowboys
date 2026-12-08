@@ -38,6 +38,7 @@ import {
   drawHardDeckDownwash,
   drawMachVaporCone
 } from '../vfx/oceanAtmosphereVfx.js';
+import { getSharedSeaScapeEngine } from '../vfx/seaScapeEngine.js';
 import {
   computeAltitudeShadowStyle,
   drawSpriteSilhouetteShadow,
@@ -2075,48 +2076,75 @@ export function renderPitBossOceanStage(ctx, W, H, state, ui, fx, dt = 0.016, ti
     stepOceanTheaterFx(fx, dt, W, H, metrics, state, { ...ui, time }, poseByUnit);
   }
 
-  // 1. Screen-space authentic Level 1 Indian Ocean gradient + golden sunset disc
-  drawIndianOceanSkyAndSea(ctx, W, H, state.map, time);
-
-  // 2. Enter world-space cinema camera transform!
+  // 1. Enter world-space cinema camera parameters!
   const camX = fx ? fx.camX : metrics.worldW * 0.5;
   const camY = fx ? fx.camY : metrics.worldH * 0.5;
   const camZoom = fx ? fx.camZoom : 0.55;
   const shX = (fx && fx.shakeTime > 0) ? (Math.random() - 0.5) * 2 * fx.shakeMag : 0;
   const shY = (fx && fx.shakeTime > 0) ? (Math.random() - 0.5) * 2 * fx.shakeMag : 0;
+  const safeZoom = Math.max(0.25, camZoom);
+  const viewWorldW = W / safeZoom;
+  const viewWorldH = H / safeZoom;
+  const isHormuz = state.map.theme === 'hormuz';
 
+  // WebGL2 Procedural Sea-Scape Engine (locked 1:1 to theater pan, zoom, and shake; auto Canvas 2D fallback)
+  const pitSeaScape = getSharedSeaScapeEngine('pitboss', {
+    renderScale: 0.72,
+    maxWidth: 1152,
+    maxHeight: 648,
+    worldToSea: 0.020
+  });
+  const altBlend = Math.max(0, Math.min(1, (0.95 - camZoom) / 0.48));
+  const usedWebGLSea = pitSeaScape.renderToCanvas2D(ctx, W, H, {
+    pixelW: W,
+    pixelH: H,
+    camX: camX - shX / safeZoom,
+    camY: camY - shY / safeZoom,
+    viewWorldH,
+    time,
+    dt,
+    theme: isHormuz ? 'hormuz' : 'ocean',
+    isNight: Boolean(state.map.isNight || state.isNightOps),
+    usesRingZones: false,
+    altBlend,
+    windKnots: 18
+  });
+
+  if (!usedWebGLSea) {
+    drawIndianOceanSkyAndSea(ctx, W, H, state.map, time);
+  }
+
+  // 2. Enter world-space cinema camera transform!
   ctx.save();
   ctx.translate(W * 0.5 + shX, H * 0.5 + shY);
   ctx.scale(camZoom, camZoom);
   ctx.translate(-camX, -camY);
 
-  const viewWorldW = W / Math.max(0.25, camZoom);
-  const viewWorldH = H / Math.max(0.25, camZoom);
-
-  // 3. Real Level 1 Indian Ocean swells, sunlit caustics & drifting cloud shadows!
-  const isHormuz = state.map.theme === 'hormuz';
-  const pal = isHormuz ? THEATER_PALETTES.hormuz : THEATER_PALETTES.ocean;
-  drawOceanSwellsAndCaustics(ctx, {
-    startX: camX - viewWorldW * 0.65,
-    endX: camX + viewWorldW * 0.65,
-    startY: camY - viewWorldH * 0.65,
-    endY: camY + viewWorldH * 0.65,
-    tile: 136,
-    time,
-    isNight: false,
-    theme: isHormuz ? 'hormuz' : 'ocean',
-    glintColor: pal.glint
-  });
-  drawPacificCloudShadows(ctx, {
-    camX,
-    camY,
-    viewW: viewWorldW,
-    viewH: viewWorldH,
-    time,
-    isNight: false,
-    playerPlane: 1,
-    theme: 'ocean'
-  });
+  // 3. Fallback Canvas 2D swells & cloud shadows only when WebGL2 is unavailable
+  if (!usedWebGLSea) {
+    const pal = isHormuz ? THEATER_PALETTES.hormuz : THEATER_PALETTES.ocean;
+    drawOceanSwellsAndCaustics(ctx, {
+      startX: camX - viewWorldW * 0.65,
+      endX: camX + viewWorldW * 0.65,
+      startY: camY - viewWorldH * 0.65,
+      endY: camY + viewWorldH * 0.65,
+      tile: 136,
+      time,
+      isNight: false,
+      theme: isHormuz ? 'hormuz' : 'ocean',
+      glintColor: pal.glint
+    });
+    drawPacificCloudShadows(ctx, {
+      camX,
+      camY,
+      viewW: viewWorldW,
+      viewH: viewWorldH,
+      time,
+      isNight: false,
+      playerPlane: 1,
+      theme: 'ocean'
+    });
+  }
 
   // 4. Organic Coral Atolls & Sea Platforms
   for (const isl of (state.map.islands || [])) {
