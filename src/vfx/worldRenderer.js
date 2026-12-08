@@ -108,6 +108,7 @@ import {
   getSharedSeaScapeEngine,
   isOceanTheaterTheme
 } from './seaScapeEngine.js';
+import { createStormLightningController } from './stormLightningVfx.js';
 import {
   computeCockpitGLoad,
   createWingtipVortexBuffer,
@@ -972,6 +973,7 @@ export function createWorldRenderer(deps) {
     maxHeight: 648,
     worldToSea: 0.028
   });
+  const arcadeStormLightning = createStormLightningController();
 
   function drawWorldOceanAndCarrier(distNM, threat) {
     const state = getState();
@@ -982,11 +984,30 @@ export function createWorldRenderer(deps) {
     const _csgSteam = (curMap.baseType !== 'airbase') ? 54 : 0;
     const _w = state.wind || { offsetX: 0, offsetY: 0, knots: 18 };
     const _isOceanTheater = isOceanTheaterTheme(_curMapTh);
+    const _isNightOcean = !!(state.isNightOps && !p.superActive);
+    const _altBlend = (!p.superActive && p.plane >= 1) ? 1.0 : 0.0;
+    const _usesRings = curMap.usesRingZones !== false;
 
     // WebGL2 Procedural Sea-Scape Engine for all Ocean & Coastal Theaters (with automatic Canvas 2D fallback)
     // Skip rendering the occluded Arcade ocean while the full-screen Pit Boss overlay owns the GPU!
     const _pbOverlay = typeof document !== 'undefined' ? document.getElementById('pitBossOverlay') : null;
     const _pitBossOccluding = Boolean(_pbOverlay && !_pbOverlay.classList.contains('hidden'));
+    const _stormFlash = (_isOceanTheater && !_pitBossOccluding)
+      ? arcadeStormLightning.step({
+          time: state.time,
+          camX: state.camX,
+          camY: state.camY,
+          W,
+          H,
+          theme: _curMapTh,
+          distNM,
+          threatLvl: threat ? threat.lvl : 0,
+          isNight: _isNightOcean,
+          usesRingZones: _usesRings,
+          altBlend: _altBlend
+        })
+      : { flashPos: [0, 0], flashAmt: 0, flashCol: [0.72, 0.90, 1.00] };
+
     let usedWebGLSea = false;
     if (_isOceanTheater && !_pitBossOccluding) {
       usedWebGLSea = arcadeSeaScape.renderToCanvas2D(ctx, W, H, {
@@ -999,12 +1020,15 @@ export function createWorldRenderer(deps) {
         theme: _curMapTh,
         distNM,
         threatLvl: threat ? threat.lvl : 0,
-        isNight: !!(state.isNightOps && !p.superActive),
-        usesRingZones: curMap.usesRingZones !== false,
-        altBlend: (!p.superActive && p.plane >= 1) ? 1.0 : 0.0,
+        isNight: _isNightOcean,
+        usesRingZones: _usesRings,
+        altBlend: _altBlend,
         windKnots: _w.knots || 18,
         steamOffX: _csgSteam > 0 ? (_w.steamOffX || 0) : 0,
-        steamOffY: _csgSteam > 0 ? (_w.steamOffY || 0) : 0
+        steamOffY: _csgSteam > 0 ? (_w.steamOffY || 0) : 0,
+        flashPos: _stormFlash.flashPos,
+        flashAmt: _stormFlash.flashAmt,
+        flashCol: _stormFlash.flashCol
       });
       if (usedWebGLSea && p.superActive) {
         ctx.fillStyle = 'rgba(48, 16, 108, 0.22)';
@@ -1020,6 +1044,11 @@ export function createWorldRenderer(deps) {
     // Enter World Space!
     ctx.save();
     ctx.translate(W * 0.5 - state.camX, H * 0.5 - state.camY);
+
+    // Draw world-anchored Z3/Z4 forked lightning bolts & sheet arcs right above the illuminated sea
+    if (_isOceanTheater && !_pitBossOccluding && _stormFlash.flashAmt > 0.005) {
+      arcadeStormLightning.drawWorld(ctx, { H });
+    }
 
     if (!usedWebGLSea) {
       // Fallback 2-Layer Living Ocean Swells & Sunlit Shimmer when WebGL2 is unavailable

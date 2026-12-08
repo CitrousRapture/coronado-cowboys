@@ -244,6 +244,9 @@ const FRAG_SRC = `#version 300 es
   uniform vec3 uSpec;
   uniform vec3 uFoam;
   uniform vec3 uHaze;
+  uniform vec2 uFlashPos;
+  uniform float uFlashAmt;
+  uniform vec3 uFlashCol;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -499,6 +502,23 @@ const FRAG_SRC = `#version 300 es
     col = mix(col, crispSurf, clamp(whitecaps * 0.86 + rollerLip * 0.92, 0.0, 0.92));
     col += mix(crispSurf, uSpec * 1.2, 0.20) * spindrift * 0.88;
 
+    // Localized 3D Storm Lightning point-light illumination off real wave normals & breaking surf
+    if (uFlashAmt > 0.002) {
+      vec2 dFlash = uFlashPos - centered;
+      float dist2 = dot(dFlash, dFlash);
+      float localFalloff = exp(-dist2 * 2.15);
+      float skyFill = exp(-dist2 * 0.42) * 0.22;
+      vec3 Lf = normalize(vec3(dFlash, 0.46));
+      vec3 Hf = normalize(Lf + V);
+      float ndlF = clamp(dot(N, Lf), 0.0, 1.0);
+      float ndhF = max(dot(N, Hf), 0.0);
+      float ndhMicroF = max(dot(Nmicro, Hf), 0.0);
+      float specF = pow(ndhF, 26.0) * 1.45 + pow(ndhMicroF, 88.0) * 2.25 * mix(1.0, 0.14, uAltBlend);
+      float surfBoost = 1.0 + (whitecaps + rollerLip) * 1.05;
+      vec3 boltLight = uFlashCol * uFlashAmt * (localFalloff * (0.48 * ndlF * surfBoost + specF) + skyFill * (0.30 + 0.55 * crestT));
+      col += boltLight;
+    }
+
     float edgeVig = smoothstep(0.30, 1.20, length(centered));
     col = mix(col, uHaze, clamp(uHazeAmt * 0.34 + uAltBlend * 0.28 + edgeVig * 0.10, 0.0, 0.54));
     col = col / (col + vec3(0.85)) * 1.52;
@@ -621,7 +641,8 @@ export function createSeaScapeEngine({
         'uRes', 'uCam', 'uViewWorldH', 'uWorldToSea', 'uTime',
         'uSeaState', 'uFoamAmt', 'uGlintAmt', 'uAltBlend', 'uStyle',
         'uWindAngle', 'uHazeAmt', 'uWhitecapAmt', 'uRollerAmt',
-        'uDeep', 'uMid', 'uCrest', 'uSpec', 'uFoam', 'uHaze'
+        'uDeep', 'uMid', 'uCrest', 'uSpec', 'uFoam', 'uHaze',
+        'uFlashPos', 'uFlashAmt', 'uFlashCol'
       ].forEach((name) => {
         uniforms[name] = gl.getUniformLocation(prog, name);
       });
@@ -677,6 +698,9 @@ export function createSeaScapeEngine({
     steamOffX = 0,
     steamOffY = 0,
     seaScaleMult = 1.0,
+    flashPos = null,
+    flashAmt = 0,
+    flashCol = null,
     snap = false
   } = {}) {
     if (!ctx || drawW <= 0 || drawH <= 0) return false;
@@ -765,6 +789,13 @@ export function createSeaScapeEngine({
     gl.uniform3fv(uniforms.uSpec, smooth.spec);
     gl.uniform3fv(uniforms.uFoam, smooth.foam);
     gl.uniform3fv(uniforms.uHaze, smooth.haze);
+    const fx = flashPos && flashPos.length >= 2 ? flashPos[0] : 0;
+    const fy = flashPos && flashPos.length >= 2 ? flashPos[1] : 0;
+    const fAmt = Number(flashAmt) > 0 ? Number(flashAmt) : 0;
+    const fCol = flashCol && flashCol.length >= 3 ? flashCol : [0.72, 0.90, 1.00];
+    gl.uniform2f(uniforms.uFlashPos, fx, fy);
+    gl.uniform1f(uniforms.uFlashAmt, fAmt);
+    gl.uniform3fv(uniforms.uFlashCol, fCol);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     const prevSmooth = ctx.imageSmoothingEnabled;
