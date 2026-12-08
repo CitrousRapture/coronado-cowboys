@@ -114,8 +114,11 @@ export function computePitBossAiOrders(match, aiSide = 'p2', rng = Math.random) 
     const endDist = unitDistanceBetweenHexes(finalDest, focus);
     const weapon = pickBestWeapon(u, endDist);
 
-    // Choose altitude strategically (Angels 20 for diving advantage; Hard Deck if low HP & island nearby)
-    const desiredAlt = (u.sheet.timeTrait.id === 'ghost_vector' || endDist > 2.5) ? 1 : (u.hull < u.maxHull * 0.4 ? 0 : 1);
+    // Choose altitude strategically (Su-24 Fencers hug Hard Deck to sneak under radar; fighters hold Angels 20)
+    const isSeaSkimmer = u.sheet && String(u.sheet.aircraftName || '').toUpperCase().includes('SU-24');
+    const desiredAlt = isSeaSkimmer
+      ? 0
+      : ((u.sheet.timeTrait.id === 'ghost_vector' || endDist > 2.5) ? 1 : (u.hull < u.maxHull * 0.4 ? 0 : 1));
 
     // Evaluate Free-Ruler Special Template if off cooldown
     let useRulerSpecial = false;

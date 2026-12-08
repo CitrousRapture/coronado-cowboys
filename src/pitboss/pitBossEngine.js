@@ -44,6 +44,10 @@ import {
   computeLockedFlightEnvelope,
   formatFormationBonusSummary
 } from './pitBossFormations.js';
+import {
+  getCampaignMission,
+  updateMatchFogOfWar
+} from './pitBossCampaign.js';
 
 export const PIT_BOSS_FORMATS = Object.freeze({
   '1v1': Object.freeze({ id: '1v1', label: '1v1 ACE DUEL', unitsPerSide: 1, maxTurns: 16 }),
@@ -104,7 +108,7 @@ function createUnitInstance(card, side, idx, slot) {
     col: slot.col,
     row: slot.row,
     facing: slot.facing,
-    altitude: 1, // 0 = Hard Deck, 1 = Angels 20
+    altitude: (slot.altitude === 0 || slot.altitude === 1) ? slot.altitude : 1, // 0 = Hard Deck, 1 = Angels 20
     hull: sheet.maxHull,
     maxHull: sheet.maxHull,
     alive: true,
@@ -319,6 +323,7 @@ export function commitPlacementPhase(state, side = 'p1') {
       beat: 'DEPLOY',
       text: `TASK FORCE LOCKED${shipSummary ? ` • ${shipSummary}` : ''} • WEAPONS FREE FOR TURN 1!`
     });
+    updateMatchFogOfWar(state);
   }
   return state;
 }
@@ -330,15 +335,33 @@ export function createPitBossMatch({
   format = '2v2',
   p1Cards = null,
   p2Cards = null,
+  p1Units = null,
+  p2Units = null,
   p1Name = 'BLUE SQUADRON',
   p2Name = 'RED AGGRESSORS',
   mapTheme = 'pacific',
+  cols = null,
+  rows = null,
+  ships = null,
+  islands = null,
+  clouds = null,
+  mapTitle = null,
+  maxTurns = null,
+  fogOfWarEnabled = false,
+  campaign = null,
   seed = 19860516,
   startInPlacement = false
 } = {}) {
   const fmt = PIT_BOSS_FORMATS[format] || PIT_BOSS_FORMATS['2v2'];
   const need = fmt.unitsPerSide;
-  const map = createPitBossMap(mapTheme);
+  const map = createPitBossMap(mapTheme, {
+    cols: Number.isInteger(cols) ? cols : undefined,
+    rows: Number.isInteger(rows) ? rows : undefined,
+    ships: Array.isArray(ships) ? ships : undefined,
+    islands: Array.isArray(islands) ? islands : undefined,
+    clouds: Array.isArray(clouds) ? clouds : undefined,
+    title: mapTitle || undefined
+  });
 
   const normalizeSquad = (rawCards, side) => {
     const defaults = getDefaultLoanerSquad(fmt.id, side);
@@ -349,24 +372,31 @@ export function createPitBossMatch({
     return list;
   };
 
-  const blueCards = normalizeSquad(p1Cards, 'p1');
-  const redCards = normalizeSquad(p2Cards, 'p2');
-  const p1Slots = getStartingSlots(fmt.id, 'p1', map.cols, map.rows);
-  const p2Slots = getStartingSlots(fmt.id, 'p2', map.cols, map.rows);
-
-  const units = [
-    ...blueCards.map((c, i) => createUnitInstance(c, 'p1', i, p1Slots[i])),
-    ...redCards.map((c, i) => createUnitInstance(c, 'p2', i, p2Slots[i]))
-  ];
+  let units;
+  if (Array.isArray(p1Units) && Array.isArray(p2Units)) {
+    units = [
+      ...p1Units.map((spec, i) => createUnitInstance(spec.card, 'p1', i, spec)),
+      ...p2Units.map((spec, i) => createUnitInstance(spec.card, 'p2', i, spec))
+    ];
+  } else {
+    const blueCards = normalizeSquad(p1Cards, 'p1');
+    const redCards = normalizeSquad(p2Cards, 'p2');
+    const p1Slots = getStartingSlots(fmt.id, 'p1', map.cols, map.rows);
+    const p2Slots = getStartingSlots(fmt.id, 'p2', map.cols, map.rows);
+    units = [
+      ...blueCards.map((c, i) => createUnitInstance(c, 'p1', i, p1Slots[i])),
+      ...redCards.map((c, i) => createUnitInstance(c, 'p2', i, p2Slots[i]))
+    ];
+  }
 
   const p1BV = units.filter((u) => u.side === 'p1').reduce((s, u) => s + u.sheet.bv, 0);
   const p2BV = units.filter((u) => u.side === 'p2').reduce((s, u) => s + u.sheet.bv, 0);
 
-  return {
-    schemaVersion: 2,
-    format: fmt.id,
-    formatLabel: fmt.label,
-    maxTurns: fmt.maxTurns,
+  const state = {
+    schemaVersion: 3,
+    format: campaign ? `${units.filter((u) => u.side === 'p1').length}v${units.filter((u) => u.side === 'p2').length}` : fmt.id,
+    formatLabel: campaign ? `${campaign.code} • ${campaign.title}` : fmt.label,
+    maxTurns: Number.isInteger(maxTurns) ? maxTurns : fmt.maxTurns,
     turn: 1,
     phase: startInPlacement ? 'placement' : 'combat', // 'placement' | 'combat'
     status: 'active', // 'active' | 'finished'
@@ -377,6 +407,9 @@ export function createPitBossMatch({
     p2Name: String(p2Name || 'RED AGGRESSORS').slice(0, 28),
     p1BV,
     p2BV,
+    fogOfWarEnabled: Boolean(fogOfWarEnabled),
+    fogOfWar: null,
+    campaign: campaign ? { ...campaign } : null,
     map,
     units,
     napalmHexes: [], // [{ col, row, ownerSide, turnsLeft, damage }]
@@ -384,11 +417,53 @@ export function createPitBossMatch({
       {
         turn: 0,
         beat: 'SETUP',
-        text: `CIC BOARD LIVE (${map.cols}x${map.rows}) • ${fmt.label} • BLUE ${p1BV} BV vs RED ${p2BV} BV`
+        text: campaign
+          ? `${campaign.code} ${campaign.title} (${map.cols}x${map.rows}, ${map.cols * PIT_BOSS_GRID.nmPerHex} NM) • FOG OF WAR LIVE • ${campaign.objective}`
+          : `CIC BOARD LIVE (${map.cols}x${map.rows}) • ${fmt.label} • BLUE ${p1BV} BV vs RED ${p2BV} BV`
       }
     ],
     lastReplay: null
   };
+
+  updateMatchFogOfWar(state);
+  return state;
+}
+
+/**
+ * Launches one of the 3 single-player 1986 USN vs Soviet Navy campaign missions
+ * on the expanded 48x32 (96 NM) theater with Visual + Radar Fog of War active.
+ */
+export function createCampaignMatch(missionId, { seed = 19860516, startInPlacement = false } = {}) {
+  const m = getCampaignMission(missionId);
+  return createPitBossMatch({
+    format: '4v4',
+    p1Units: m.p1Units,
+    p2Units: m.p2Units,
+    p1Name: m.p1Name,
+    p2Name: m.p2Name,
+    mapTheme: m.mapTheme,
+    cols: m.cols,
+    rows: m.rows,
+    ships: m.ships,
+    islands: m.islands,
+    clouds: m.clouds,
+    mapTitle: m.theater,
+    maxTurns: m.maxTurns,
+    fogOfWarEnabled: true,
+    campaign: {
+      missionId: m.id,
+      index: m.index,
+      code: m.code,
+      title: m.title,
+      subtitle: m.subtitle,
+      theater: m.theater,
+      briefing: m.briefing,
+      objective: m.objective,
+      matchupSummary: m.matchupSummary
+    },
+    seed,
+    startInPlacement
+  });
 }
 
 export function getUnitEffectiveMoveLimits(unit, useAfterburner = false, formationBonus = null) {
@@ -1312,7 +1387,8 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     }
   }
 
-  // Recompute live Hex-Edge Formations post-movement so snapped flights boost Beat 2.5 & Beat 3 combat!
+  // Recompute live Hex-Edge Formations & Visual/Radar Fog of War post-movement!
+  updateMatchFogOfWar(next);
   const formationsPostMove = computeSideFormations(next.units);
   for (const pack of formationsPostMove.packs) {
     const names = pack.members.map((m) => m.sheet.callsign).join('+');
@@ -1602,6 +1678,8 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
   } else {
     next.turn += 1;
   }
+
+  updateMatchFogOfWar(next);
 
   const replay = {
     turn: turnNum,

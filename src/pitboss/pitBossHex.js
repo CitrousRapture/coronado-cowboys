@@ -472,7 +472,9 @@ export function resolveRulerBlinkHex({
 export function getDeploymentZoneBounds(map, side = 'p1') {
   const cols = (map && map.cols) || PIT_BOSS_GRID.cols;
   const rows = (map && map.rows) || PIT_BOSS_GRID.rows;
-  const depth = Math.min(8, Math.max(4, Math.floor(cols * 0.29)));
+  const depth = cols >= 40
+    ? Math.min(18, Math.max(8, Math.floor(cols * 0.36)))
+    : Math.min(8, Math.max(4, Math.floor(cols * 0.29)));
   if (side === 'p2') {
     return {
       minCol: Math.max(0, cols - depth),
@@ -490,11 +492,13 @@ export function getDeploymentZoneBounds(map, side = 'p1') {
 }
 
 export function createDefaultTaskForceShips(cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows) {
-  const midR = Math.floor(rows / 2); // 9 on 19-row board
-  const upR = Math.max(2, midR - 3);
-  const dnR = Math.min(rows - 3, midR + 3);
-  const p1CarCol = Math.min(2, Math.floor(cols * 0.1));
-  const p2CarCol = Math.max(cols - 3, cols - 1 - p1CarCol);
+  const midR = Math.floor(rows / 2); // 9 on 19-row board, 16 on 32-row board
+  const flankSpread = rows >= 28 ? 5 : 3;
+  const upR = Math.max(2, midR - flankSpread);
+  const dnR = Math.min(rows - 3, midR + flankSpread);
+  const p1CarCol = cols >= 40 ? 3 : Math.min(2, Math.floor(cols * 0.1));
+  const p2CarCol = cols >= 40 ? cols - 4 : Math.max(cols - 3, cols - 1 - p1CarCol);
+  const escLead = cols >= 40 ? 3 : 2;
 
   return [
     {
@@ -508,33 +512,42 @@ export function createDefaultTaskForceShips(cols = PIT_BOSS_GRID.cols, rows = PI
       shortName: 'CVN-65',
       hullCode: 'CVN-65',
       roleLabel: 'AN/SPS-67 RADAR HUB',
-      radarHub: true
+      radarHub: true,
+      radarNm: 34,
+      visNm: 9,
+      rcs: 5.0
     },
     {
       id: 'p1_s1',
       side: 'p1',
       shipClass: 'cruiser',
-      col: Math.min(p1CarCol + 2, cols - 1),
+      col: Math.min(p1CarCol + escLead, cols - 1),
       row: upR,
       facing: 0,
       label: 'CG-52 BUNKER HILL',
       shortName: 'CG-52',
       hullCode: 'CG-52',
       roleLabel: 'AEGIS CRUISER',
-      radarHub: false
+      radarHub: false,
+      radarNm: 38,
+      visNm: 9,
+      rcs: 3.8
     },
     {
       id: 'p1_s2',
       side: 'p1',
       shipClass: 'frigate',
-      col: Math.min(p1CarCol + 3, cols - 1),
+      col: Math.min(p1CarCol + escLead + 1, cols - 1),
       row: dnR,
       facing: 0,
       label: 'FFG-46 RENTZ',
       shortName: 'FFG-46',
       hullCode: 'FFG-46',
       roleLabel: 'RADAR PICKET FRIGATE',
-      radarHub: false
+      radarHub: false,
+      radarNm: 26,
+      visNm: 8,
+      rcs: 2.8
     },
     {
       id: 'p2_s0',
@@ -543,51 +556,62 @@ export function createDefaultTaskForceShips(cols = PIT_BOSS_GRID.cols, rows = PI
       col: p2CarCol,
       row: midR,
       facing: 3,
-      label: 'CV-01 KUZNETSOV',
-      shortName: 'RED CV',
-      hullCode: 'CV-01',
-      roleLabel: 'HOSTILE FLAGSHIP',
-      radarHub: true
+      label: 'CVHG-01 MINSK',
+      shortName: 'MINSK',
+      hullCode: 'CVHG-01',
+      roleLabel: 'SOVIET CARRIER FLAGSHIP',
+      radarHub: true,
+      radarNm: 32,
+      visNm: 9,
+      rcs: 5.0
     },
     {
       id: 'p2_s1',
       side: 'p2',
       shipClass: 'cruiser',
-      col: Math.max(0, p2CarCol - 2),
+      col: Math.max(0, p2CarCol - escLead),
       row: upR,
       facing: 3,
       label: 'CGN-099 KIROV',
       shortName: 'KIROV',
       hullCode: 'CGN-99',
       roleLabel: 'BATTLECRUISER',
-      radarHub: false
+      radarHub: false,
+      radarNm: 36,
+      visNm: 9,
+      rcs: 3.8
     },
     {
       id: 'p2_s2',
       side: 'p2',
       shipClass: 'frigate',
-      col: Math.max(0, p2CarCol - 3),
+      col: Math.max(0, p2CarCol - escLead - 1),
       row: dnR,
       facing: 3,
-      label: 'FFG-712 KRIVAK',
-      shortName: 'KRIVAK',
-      hullCode: 'FFG-712',
-      roleLabel: 'ESCORT FRIGATE',
-      radarHub: false
+      label: 'DDG-402 UDALOY',
+      shortName: 'UDALOY',
+      hullCode: 'DDG-402',
+      roleLabel: 'ESCORT DESTROYER',
+      radarHub: false,
+      radarNm: 26,
+      visNm: 8,
+      rcs: 2.8
     }
   ];
 }
 
 /**
- * Generates a spacious, symmetric 28 x 19 (56 NM x 33 NM) 1986 Naval CIC sea-chart
- * with 3-ship Carrier Task Groups per side, island chains (Hard Deck), and storm fronts (Angels 20).
+ * Generates a symmetric 1986 Naval CIC sea-chart (defaults to 28 x 19; campaign
+ * theaters use spacious 48 x 32 / 96 NM x 64 NM layouts with far-flank carriers).
  */
-export function createPitBossMap(theme = 'pacific') {
-  const cols = PIT_BOSS_GRID.cols;
-  const rows = PIT_BOSS_GRID.rows;
+export function createPitBossMap(theme = 'pacific', opts = {}) {
+  const cols = Number.isInteger(opts.cols) && opts.cols >= 12 ? opts.cols : PIT_BOSS_GRID.cols;
+  const rows = Number.isInteger(opts.rows) && opts.rows >= 10 ? opts.rows : PIT_BOSS_GRID.rows;
   const isHormuz = theme === 'hormuz';
+  const scaleX = cols / PIT_BOSS_GRID.cols;
+  const scaleY = rows / PIT_BOSS_GRID.rows;
 
-  const islands = isHormuz
+  const baseIslands = isHormuz
     ? [
         { col: 3, row: 2, name: 'WEST SHOAL' },
         { col: 4, row: 16, name: 'SOUTH REEF' },
@@ -627,7 +651,7 @@ export function createPitBossMap(theme = 'pacific') {
         { col: 24, row: 15, name: 'FAR REEF' }
       ];
 
-  const clouds = [
+  const baseClouds = [
     { col: 6, row: 4 },
     { col: 7, row: 4 },
     { col: 11, row: 2 },
@@ -642,12 +666,33 @@ export function createPitBossMap(theme = 'pacific') {
     { col: 21, row: 14 }
   ];
 
-  const ships = createDefaultTaskForceShips(cols, rows);
+  const islands = Array.isArray(opts.islands)
+    ? opts.islands.map((h) => ({ ...h }))
+    : (cols === PIT_BOSS_GRID.cols && rows === PIT_BOSS_GRID.rows
+      ? baseIslands
+      : baseIslands.map((h) => ({
+          col: Math.max(1, Math.min(cols - 2, Math.round(h.col * scaleX))),
+          row: Math.max(1, Math.min(rows - 2, Math.round(h.row * scaleY))),
+          name: h.name
+        })));
+
+  const clouds = Array.isArray(opts.clouds)
+    ? opts.clouds.map((h) => ({ ...h }))
+    : (cols === PIT_BOSS_GRID.cols && rows === PIT_BOSS_GRID.rows
+      ? baseClouds
+      : baseClouds.map((h) => ({
+          col: Math.max(1, Math.min(cols - 2, Math.round(h.col * scaleX))),
+          row: Math.max(1, Math.min(rows - 2, Math.round(h.row * scaleY)))
+        })));
+
+  const ships = Array.isArray(opts.ships)
+    ? opts.ships.map((s) => ({ ...s }))
+    : createDefaultTaskForceShips(cols, rows);
   const carriers = ships.filter((s) => s.shipClass === 'carrier');
 
   return {
-    theme: isHormuz ? 'hormuz' : 'pacific',
-    title: isHormuz ? 'STRAIT OF HORMUZ • CIC CHART 86-B' : 'INDIAN OCEAN • ENTERPRISE CIC CHART 86-A',
+    theme: isHormuz ? 'hormuz' : (theme || 'pacific'),
+    title: opts.title || (isHormuz ? 'STRAIT OF HORMUZ • CIC CHART 86-B' : 'INDIAN OCEAN • ENTERPRISE CIC CHART 86-A'),
     cols,
     rows,
     islands,

@@ -491,6 +491,7 @@ export function buildPitBossDatasheet(card) {
     weapons,
     timeTrait: profile.timeTrait,
     rulerSpecial: profile.rulerSpecial,
+    rcs: Number.isFinite(safeCard.rcs) ? safeCard.rcs : undefined,
     powerScore: safeCard.powerScore || computeCardPowerScore(safeCard),
     hexEdges: ensureCardHexEdges(safeCard)
   };

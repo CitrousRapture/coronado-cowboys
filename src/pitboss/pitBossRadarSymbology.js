@@ -14,7 +14,8 @@ export const SPS67_RADAR_MODES = Object.freeze({
   EMISSION: Object.freeze(['15rpm', '30rpm', 'emcon']),
   PERSISTENCE: Object.freeze(['short', 'med', 'long']),
   CLUTTER: Object.freeze(['low', 'med', 'high']),
-  SYMBOLOGY: Object.freeze(['hybrid', 'ntds', 'raw'])
+  SYMBOLOGY: Object.freeze(['hybrid', 'ntds', 'raw']),
+  HEX_GRID: Object.freeze(['faint', 'off', 'on'])
 });
 
 export function createCicRadarSettings(overrides = {}) {
@@ -23,18 +24,26 @@ export function createCicRadarSettings(overrides = {}) {
     emissionMode: overrides.emissionMode || '15rpm', // '15rpm' | '30rpm' | 'emcon'
     persistence: overrides.persistence || 'med',     // 'short' | 'med' | 'long'
     clutterGain: overrides.clutterGain || 'med',     // 'low' | 'med' | 'high'
-    symbologyMode: overrides.symbologyMode || 'hybrid' // 'hybrid' | 'ntds' | 'raw'
+    symbologyMode: overrides.symbologyMode || 'hybrid', // 'hybrid' | 'ntds' | 'raw'
+    hexGridMode: overrides.hexGridMode || 'faint',   // 'faint' | 'off' | 'on'
+    ftcOn: Boolean(overrides.ftcOn),                 // Fast Time Constant rain/storm clutter filter
+    fogOfWar: overrides.fogOfWar !== false           // Visual + Radar Fog of War toggle
   };
 }
 
 export function cycleRadarSetting(settings, key) {
   if (!settings) return null;
+  if (key === 'ftcOn' || key === 'fogOfWar') {
+    settings[key] = !settings[key];
+    return settings[key];
+  }
   const listByKey = {
     phosphorMode: SPS67_RADAR_MODES.PHOSPHOR,
     emissionMode: SPS67_RADAR_MODES.EMISSION,
     persistence: SPS67_RADAR_MODES.PERSISTENCE,
     clutterGain: SPS67_RADAR_MODES.CLUTTER,
-    symbologyMode: SPS67_RADAR_MODES.SYMBOLOGY
+    symbologyMode: SPS67_RADAR_MODES.SYMBOLOGY,
+    hexGridMode: SPS67_RADAR_MODES.HEX_GRID
   };
   const list = listByKey[key];
   if (!list) return settings[key];

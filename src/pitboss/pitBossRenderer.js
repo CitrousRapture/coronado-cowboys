@@ -45,9 +45,86 @@ import {
   previewCandidateFormationLinks,
   isValidHexEdgesArray
 } from './pitBossFormations.js';
+import {
+  getUnitSensorSpec,
+  getShipSensorSpec,
+  getContactVisibility,
+  evaluateSideSensors
+} from './pitBossCampaign.js';
 
 const TAU = Math.PI * 2;
 const _spriteCache = new Map();
+const CRT_NOISE_SZ = 256;
+const _crtStaticFrames = { amber: null, green: null, dim: null };
+let _fowMaskCanvas = null;
+let _fowMaskCtx = null;
+
+function getCrtStaticFrames(mode = 'amber') {
+  if (typeof document === 'undefined') return null;
+  const key = mode === 'green' ? 'green' : (mode === 'dim' ? 'dim' : 'amber');
+  if (_crtStaticFrames[key]) return _crtStaticFrames[key];
+  const palette = key === 'amber'
+    ? { core: [255, 250, 148], mid: [255, 168, 0], glow: [255, 86, 0] }
+    : (key === 'green'
+      ? { core: [224, 255, 184], mid: [46, 255, 82], glow: [0, 255, 42] }
+      : { core: [200, 232, 255], mid: [82, 168, 224], glow: [36, 112, 180] });
+
+  let seed = key === 'amber' ? 0x19860516 : (key === 'green' ? 0x19860911 : 0x19861124);
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const frames = [];
+  for (let f = 0; f < 12; f++) {
+    const c = document.createElement('canvas');
+    c.width = CRT_NOISE_SZ;
+    c.height = CRT_NOISE_SZ;
+    const nctx = c.getContext('2d');
+    if (!nctx) continue;
+    const img = nctx.createImageData(CRT_NOISE_SZ, CRT_NOISE_SZ);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = rand();
+      if (v > 0.972) {
+        d[i] = palette.core[0];
+        d[i + 1] = palette.core[1];
+        d[i + 2] = palette.core[2];
+        d[i + 3] = Math.round(135 + (v - 0.972) * 4200);
+      } else if (v > 0.84) {
+        d[i] = palette.mid[0];
+        d[i + 1] = palette.mid[1];
+        d[i + 2] = palette.mid[2];
+        d[i + 3] = Math.round(28 + (v - 0.84) * 340);
+      } else if (v > 0.54) {
+        d[i] = palette.glow[0];
+        d[i + 1] = palette.glow[1];
+        d[i + 2] = palette.glow[2];
+        d[i + 3] = 16;
+      } else {
+        d[i + 3] = 0;
+      }
+    }
+    nctx.putImageData(img, 0, 0);
+    frames.push(c);
+  }
+  _crtStaticFrames[key] = frames;
+  return frames;
+}
+
+function getFowMaskLayer(w, h) {
+  if (typeof document === 'undefined') return null;
+  if (!_fowMaskCanvas) {
+    _fowMaskCanvas = document.createElement('canvas');
+    _fowMaskCtx = _fowMaskCanvas.getContext('2d');
+  }
+  const rw = Math.max(1, Math.round(w));
+  const rh = Math.max(1, Math.round(h));
+  if (_fowMaskCanvas.width !== rw || _fowMaskCanvas.height !== rh) {
+    _fowMaskCanvas.width = rw;
+    _fowMaskCanvas.height = rh;
+  }
+  return { canvas: _fowMaskCanvas, ctx: _fowMaskCtx };
+}
 
 function getCachedSprite(path) {
   if (!path || typeof Image === 'undefined') return null;
@@ -113,7 +190,7 @@ export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_B
   // Total board height = (rows * 1.5 + 0.5) * hexSize
   const sizeByW = availW / ((cols + 0.5) * SQRT3);
   const sizeByH = availH / (rows * 1.5 + 0.5);
-  const minHex = isCompact ? 3.5 : 8.0;
+  const minHex = isCompact ? 3.0 : 5.5;
   const baseHexSize = Math.max(minHex, Math.min(40, Math.min(sizeByW, sizeByH)));
   const baseSpacing = SQRT3 * baseHexSize;
   const baseBoardW = (cols - 0.5) * baseSpacing + baseSpacing;
@@ -122,7 +199,7 @@ export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_B
   const baseOriginY = (H - baseBoardH) * 0.5 + baseHexSize;
 
   const zoom = (!isCompact && viewport && Number.isFinite(viewport.zoom))
-    ? Math.max(1.0, Math.min(2.6, viewport.zoom))
+    ? Math.max(1.0, Math.min(3.2, viewport.zoom))
     : 1.0;
 
   const hexSize = baseHexSize * zoom;
@@ -255,73 +332,94 @@ function advanceCicSweepPhase(st, time, dyn) {
 function resolveCicRadarTheme(ui) {
   const settings = getResolvedRadarSettings(ui);
   const mode = settings.phosphorMode || 'green';
+  const gridMode = settings.hexGridMode || 'faint';
+  const hexAlpha = gridMode === 'off' ? 0 : (gridMode === 'on' ? 0.16 : 0.045);
+
   if (mode === 'amber') {
     return {
       mode: 'amber',
       isLit: true,
-      label: 'AN/SPS-67(V)1 // AMBER FILTER',
-      decayLabel: 'P7 AMBER',
-      glass0: '#190a02',
-      glass1: '#0d0501',
-      glass2: '#050200',
-      rgb: '255, 132, 32',
-      brightRgb: '255, 224, 156',
-      coreRgb: '255, 244, 214',
-      hexStroke: 'rgba(255, 138, 42, 0.13)',
-      hexFill: 'rgba(18, 8, 2, 0.24)',
-      ringStroke: 'rgba(255, 136, 38, 0.20)',
-      rayStroke: 'rgba(255, 124, 28, 0.08)',
-      textDim: 'rgba(255, 178, 96, 0.68)',
-      textBright: 'rgba(255, 212, 148, 0.88)',
-      bezelBorder: 'rgba(255, 107, 26, 0.44)',
-      islandFill: 'rgba(124, 58, 18, 0.42)',
-      islandStroke: 'rgba(255, 148, 48, 0.50)'
+      hexGridMode: gridMode,
+      hexAlpha,
+      label: 'SPA-25G // P19 AMBER TUBE',
+      decayLabel: 'P19 AMBER',
+      glass0: '#421700',
+      glass1: '#200a00',
+      glass2: '#090200',
+      fowTint: 'rgba(10, 3, 0, 0.72)',
+      glowRgb: '255, 86, 0',
+      rgb: '255, 168, 0',
+      brightRgb: '255, 232, 74',
+      coreRgb: '255, 248, 128',
+      hexStroke: `rgba(255, 168, 0, ${hexAlpha})`,
+      hexFill: 'rgba(16, 5, 0, 0.06)',
+      ringGlow: 'rgba(255, 84, 0, 0.42)',
+      ringStroke: 'rgba(255, 228, 48, 0.80)',
+      rayStroke: 'rgba(255, 134, 0, 0.14)',
+      sensorEdge: 'rgba(255, 206, 28, 0.44)',
+      textDim: 'rgba(255, 192, 64, 0.74)',
+      textBright: 'rgba(255, 242, 118, 0.94)',
+      bezelBorder: 'rgba(255, 118, 18, 0.56)',
+      islandFill: 'rgba(138, 56, 8, 0.42)',
+      islandStroke: 'rgba(255, 166, 28, 0.58)'
     };
   }
   if (mode === 'dim') {
     return {
       mode: 'dim',
       isLit: false,
+      hexGridMode: gridMode,
+      hexAlpha,
       label: 'AN/SPS-67(V)1 // NIGHT WATCH DIM',
       decayLabel: 'VIDEO DIM',
       glass0: '#061524',
       glass1: '#040e19',
       glass2: '#02070e',
+      fowTint: 'rgba(2, 6, 14, 0.74)',
+      glowRgb: '56, 189, 248',
       rgb: '74, 222, 128',
       brightRgb: '167, 243, 208',
       coreRgb: '220, 252, 231',
-      hexStroke: 'rgba(56, 189, 248, 0.15)',
-      hexFill: 'rgba(10, 18, 34, 0.24)',
-      ringStroke: 'rgba(56, 189, 248, 0.10)',
-      rayStroke: 'rgba(56, 189, 248, 0.045)',
-      textDim: 'rgba(148, 163, 184, 0.50)',
-      textBright: 'rgba(186, 230, 253, 0.72)',
+      hexStroke: `rgba(56, 189, 248, ${hexAlpha})`,
+      hexFill: 'rgba(10, 18, 34, 0.10)',
+      ringGlow: 'rgba(56, 189, 248, 0.14)',
+      ringStroke: 'rgba(56, 189, 248, 0.24)',
+      rayStroke: 'rgba(56, 189, 248, 0.06)',
+      sensorEdge: 'rgba(125, 211, 252, 0.34)',
+      textDim: 'rgba(148, 163, 184, 0.56)',
+      textBright: 'rgba(186, 230, 253, 0.80)',
       bezelBorder: 'rgba(255, 90, 31, 0.34)',
       islandFill: 'rgba(30, 82, 76, 0.46)',
       islandStroke: 'rgba(52, 211, 153, 0.38)'
     };
   }
-  // Default: Authentic vivid P39 Phosphor Green AN/SPS-67 / SPA-25G tube glass (matching image.png!)
+  // Max-saturation P39 Phosphor Green AN/SPS-67 / SPA-25G tube glass
   return {
     mode: 'green',
     isLit: true,
-    label: 'AN/SPS-67(V)1 // P39 PHOSPHOR',
-    decayLabel: 'P39 PHOSPHOR',
-    glass0: '#041a0b',
-    glass1: '#020f06',
-    glass2: '#010602',
-    rgb: '54, 255, 112',
-    brightRgb: '168, 255, 192',
-    coreRgb: '228, 255, 236',
-    hexStroke: 'rgba(54, 255, 112, 0.12)',
-    hexFill: 'rgba(3, 14, 7, 0.26)',
-    ringStroke: 'rgba(54, 255, 112, 0.21)',
-    rayStroke: 'rgba(54, 255, 112, 0.08)',
-    textDim: 'rgba(92, 255, 142, 0.66)',
-    textBright: 'rgba(176, 255, 202, 0.90)',
-    bezelBorder: 'rgba(255, 76, 28, 0.44)',
-    islandFill: 'rgba(14, 72, 34, 0.44)',
-    islandStroke: 'rgba(64, 255, 128, 0.48)'
+    hexGridMode: gridMode,
+    hexAlpha,
+    label: 'SPA-25G // P39 GREEN TUBE',
+    decayLabel: 'P39 GREEN',
+    glass0: '#063210',
+    glass1: '#031a08',
+    glass2: '#000702',
+    fowTint: 'rgba(1, 6, 2, 0.76)',
+    glowRgb: '0, 255, 42',
+    rgb: '46, 255, 82',
+    brightRgb: '148, 255, 134',
+    coreRgb: '216, 255, 156',
+    hexStroke: `rgba(48, 255, 88, ${hexAlpha})`,
+    hexFill: 'rgba(2, 12, 4, 0.06)',
+    ringGlow: 'rgba(0, 255, 48, 0.36)',
+    ringStroke: 'rgba(124, 255, 116, 0.78)',
+    rayStroke: 'rgba(24, 255, 72, 0.13)',
+    sensorEdge: 'rgba(108, 255, 128, 0.40)',
+    textDim: 'rgba(92, 255, 132, 0.72)',
+    textBright: 'rgba(202, 255, 174, 0.94)',
+    bezelBorder: 'rgba(42, 255, 92, 0.48)',
+    islandFill: 'rgba(10, 74, 28, 0.44)',
+    islandStroke: 'rgba(64, 255, 118, 0.56)'
   };
 }
 
@@ -381,42 +479,54 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
   const maxSweepR = Math.hypot(Math.max(bw, layout.boardW), Math.max(bh, layout.boardH)) * 1.1;
   const activeRps = dyn.rps || FLIR_RADAR_SWEEP_RPS;
 
-  // 1. Concentric razor-sharp AN/SPS-67 hairline range rings + 5-degree bearing ticks!
-  const ringHexSteps = [3, 6, 9, 12, 15, 18, 21, 24, 27];
-  ctx.strokeStyle = theme.ringStroke;
-  ctx.lineWidth = 1;
+  // 1. Blazing double-pass SPA-25G concentric range rings with molten halation bloom!
+  const ringHexSteps = layout.cols >= 40 ? [5, 10, 15, 20, 30, 40] : [3, 6, 9, 12, 15, 18, 21, 24, 27];
+  const lblAng = -34 * (Math.PI / 180);
+  ctx.save();
+  if (theme.isLit) ctx.globalCompositeOperation = 'lighter';
   for (const hs of ringHexSteps) {
     const rr = hs * layout.spacing;
+    if (theme.isLit && theme.ringGlow) {
+      ctx.strokeStyle = theme.ringGlow;
+      ctx.lineWidth = layout.isCompact ? 2.4 : 4.0;
+      ctx.beginPath();
+      ctx.arc(radarPx.x, radarPx.y, rr, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = theme.ringStroke;
+    ctx.lineWidth = theme.isLit ? 1.25 : 0.95;
     ctx.beginPath();
     ctx.arc(radarPx.x, radarPx.y, rr, 0, TAU);
     ctx.stroke();
 
-    if (!layout.isCompact && theme.isLit && (hs % 6 === 0 && hs <= 24)) {
-      ctx.strokeStyle = `rgba(${theme.rgb}, 0.26)`;
+    if (!layout.isCompact && theme.isLit && (layout.cols >= 40 ? hs <= 30 : (hs % 6 === 0 && hs <= 24))) {
+      ctx.strokeStyle = `rgba(${theme.rgb}, 0.28)`;
       ctx.lineWidth = 0.85;
       for (let deg = 0; deg < 360; deg += 5) {
         const a = ((deg - 90) * Math.PI) / 180;
         const isMajor = deg % 30 === 0;
         const isMid = deg % 10 === 0;
-        const tickLen = isMajor ? 7 : (isMid ? 4.2 : 2.2);
+        const tickLen = isMajor ? 6.5 : (isMid ? 4.0 : 2.0);
         ctx.beginPath();
         ctx.moveTo(radarPx.x + Math.cos(a) * (rr - tickLen), radarPx.y + Math.sin(a) * (rr - tickLen));
         ctx.lineTo(radarPx.x + Math.cos(a) * rr, radarPx.y + Math.sin(a) * rr);
         ctx.stroke();
       }
-      ctx.strokeStyle = theme.ringStroke;
-      ctx.lineWidth = 1;
     }
 
-    if (!layout.isCompact && hs <= 24 && hs % 6 === 0) {
-      const labelX = radarPx.x + (playerSide === 'p2' ? -rr : rr);
-      ctx.fillStyle = theme.textDim;
-      ctx.font = '700 7.5px Orbitron, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(`${hs * 2} NM`, labelX, radarPx.y - 4);
+    if (!layout.isCompact && (layout.cols >= 40 || (hs <= 24 && hs % 6 === 0))) {
+      const lx = radarPx.x + Math.cos(playerSide === 'p2' ? (Math.PI - lblAng) : lblAng) * rr;
+      const ly = radarPx.y + Math.sin(lblAng) * rr;
+      if (lx > bx + 18 && lx < bx + bw - 36 && ly > by + 18 && ly < by + bh - 18) {
+        ctx.fillStyle = theme.textBright;
+        ctx.font = '700 8px Orbitron, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`${hs * 2} NM`, lx + 4, ly - 2);
+      }
     }
   }
+  ctx.restore();
 
   // 2. Crisp 30-degree radial bearing spokes + true naval azimuth stamps (000..330)
   ctx.strokeStyle = theme.rayStroke;
@@ -428,11 +538,11 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
     ctx.lineTo(radarPx.x + Math.cos(a) * maxSweepR, radarPx.y + Math.sin(a) * maxSweepR);
     ctx.stroke();
     if (!layout.isCompact && theme.isLit) {
-      const lblR = 9 * layout.spacing + 13;
+      const lblR = (layout.cols >= 40 ? 10 : 9) * layout.spacing + 14;
       const lx = radarPx.x + Math.cos(a) * lblR;
       const ly = radarPx.y + Math.sin(a) * lblR;
       if (lx > bx + 26 && lx < bx + bw - 26 && ly > by + 16 && ly < by + bh - 14) {
-        ctx.fillStyle = `rgba(${theme.rgb}, 0.44)`;
+        ctx.fillStyle = `rgba(${theme.rgb}, 0.46)`;
         ctx.font = '700 7px Orbitron, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -443,18 +553,19 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
 
   // 3. Own-ship Heading Flasher (thin luminous forward line along own carrier bow heading)
   const headAng = playerSide === 'p2' ? Math.PI : 0;
-  ctx.strokeStyle = `rgba(${theme.brightRgb}, ${theme.isLit ? 0.28 : 0.14})`;
+  ctx.strokeStyle = `rgba(${theme.brightRgb}, ${theme.isLit ? 0.30 : 0.14})`;
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(radarPx.x, radarPx.y);
   ctx.lineTo(radarPx.x + Math.cos(headAng) * maxSweepR, radarPx.y + Math.sin(headAng) * maxSweepR);
   ctx.stroke();
 
-  // 4. Raw AN/SPS-67 Phosphor Radar Video Returns (Islands, Rain Squall Clouds & STC Sea Clutter!)
+  // 4. Raw AN/SPS-67 Phosphor Radar Video Returns (Islands, Storm Squalls w/ FTC, & Molten STC Sea Clutter!)
   if (theme.isLit && !dyn.isEmcon) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const rScale = Math.max(0.45, layout.hexSize / 28);
+    const rScale = Math.max(0.50, layout.hexSize / 24);
+    const ftcOn = Boolean(settings.ftcOn);
 
     // 4a. Grainy raw phosphor land-mass video speckles painted on islands/atolls as beam passes!
     for (const isl of (map.islands || [])) {
@@ -481,47 +592,74 @@ function drawNauticalBackdrop(ctx, W, H, layout, map, time, ui, state, sweepInfo
       }
     }
 
-    // 4b. Tropical Indian Ocean storm-cloud rain-cell radar clutter (attenuated by STC!)
-    if (!layout.isCompact && dyn.clutterMult >= 0.65) {
+    // 4b. Granular glowing storm-squall return banks (FTC filters out solid interior into leading edges!)
+    if (!layout.isCompact) {
       for (const cld of (map.clouds || [])) {
         const cu = hexToUnitPos(cld.col, cld.row);
         const bNorm = computeTargetBearingNorm(cu.x - radarU.x, cu.y - radarU.y);
         const lag = (sweepNorm - bNorm + 1) % 1;
         const ageSec = lag / activeRps;
-        const { flash, persist } = computePhosphorDecay(ageSec, 2.4 * dyn.persistScale);
+        const { flash, persist } = computePhosphorDecay(ageSec, 2.8 * dyn.persistScale);
         if (persist <= 0.05 && flash <= 0.05) continue;
         const cp = unitPosToPixel(cu.x, cu.y, layout);
+        if (!ftcOn && theme.glowRgb) {
+          const hazeR = layout.hexSize * 1.35;
+          const sg = ctx.createRadialGradient(cp.x, cp.y, 1, cp.x, cp.y, hazeR);
+          sg.addColorStop(0, `rgba(${theme.glowRgb}, ${(0.22 * (0.4 + 0.6 * persist)).toFixed(3)})`);
+          sg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(cp.x, cp.y, hazeR, 0, TAU);
+          ctx.fill();
+        }
         const seed = cld.col * 73 + cld.row * 29;
-        const drops = Math.round(10 * dyn.clutterMult);
+        const drops = Math.round((ftcOn ? 6 : 16) * Math.max(0.65, dyn.clutterMult));
         for (let k = 0; k < drops; k++) {
           const ang = seededSpsNoise(seed + k * 4.3) * TAU;
-          const dist = (0.15 + 0.85 * seededSpsNoise(seed + k * 6.7)) * layout.hexSize;
+          const radFrac = ftcOn ? (0.72 + 0.25 * seededSpsNoise(seed + k * 6.7)) : (0.10 + 0.88 * seededSpsNoise(seed + k * 6.7));
+          const dist = radFrac * layout.hexSize * 1.1;
           const sx = cp.x + Math.cos(ang) * dist;
           const sy = cp.y + Math.sin(ang) * dist;
-          const a = Math.min(0.36, (0.10 * persist + 0.16 * flash) * dyn.clutterMult);
-          ctx.fillStyle = `rgba(${theme.rgb}, ${a.toFixed(3)})`;
-          ctx.fillRect(sx, sy, 2.6 * rScale, 1.4 * rScale);
+          const crackle = 0.45 + 0.55 * seededSpsNoise(seed + k * 11.3 + Math.floor(time * 24));
+          const a = Math.min(0.68, (0.20 * persist + 0.34 * flash) * crackle * Math.max(0.7, dyn.clutterMult));
+          ctx.fillStyle = (k % 5 === 0 && !ftcOn)
+            ? `rgba(${theme.coreRgb}, ${a.toFixed(3)})`
+            : `rgba(${theme.rgb}, ${a.toFixed(3)})`;
+          ctx.fillRect(sx, sy, 2.2 * rScale, 1.8 * rScale);
         }
       }
     }
 
-    // 4c. Authentic AN/SPS-67 close-range sea-clutter return ring governed by STC gain!
+    // 4c. Authentic AN/SPS-67 molten close-range sea-clutter return bloom governed by STC gain!
     if (!layout.isCompact) {
-      const seaCount = dyn.clutterSpecks;
+      const seaRadius = (layout.cols >= 40 ? dyn.clutterRadiusHex * 1.65 : dyn.clutterRadiusHex) * layout.spacing;
+      if (theme.glowRgb && dyn.clutterMult > 0.35) {
+        const coreHaze = ctx.createRadialGradient(radarPx.x, radarPx.y, 2, radarPx.x, radarPx.y, seaRadius * 0.75);
+        coreHaze.addColorStop(0, `rgba(${theme.glowRgb}, ${(0.34 * Math.min(1.2, dyn.clutterMult)).toFixed(3)})`);
+        coreHaze.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = coreHaze;
+        ctx.beginPath();
+        ctx.arc(radarPx.x, radarPx.y, seaRadius * 0.75, 0, TAU);
+        ctx.fill();
+      }
+      const seaCount = Math.round(dyn.clutterSpecks * 2.2);
       for (let k = 0; k < seaCount; k++) {
         const ang = seededSpsNoise(1986 + k * 3.9) * TAU;
-        const distHex = 0.35 + Math.pow(seededSpsNoise(4201 + k * 7.1), 1.4) * dyn.clutterRadiusHex;
+        const distFrac = Math.pow(seededSpsNoise(4201 + k * 7.1), 1.65);
+        const rr = (0.25 * layout.spacing) + distFrac * seaRadius;
         const bNorm = computeTargetBearingNorm(Math.cos(ang), Math.sin(ang));
         const lag = (sweepNorm - bNorm + 1) % 1;
         const ageSec = lag / activeRps;
-        const { flash, persist } = computePhosphorDecay(ageSec, 1.85 * dyn.persistScale);
+        const { flash, persist } = computePhosphorDecay(ageSec, 2.1 * dyn.persistScale);
         if (persist <= 0.05 && flash <= 0.05) continue;
-        const rr = distHex * layout.spacing;
         const sx = radarPx.x + Math.cos(ang) * rr;
         const sy = radarPx.y + Math.sin(ang) * rr;
-        const a = Math.min(0.54, (0.15 * persist + 0.25 * flash) * dyn.clutterMult * Math.max(0.15, 1 - distHex / (dyn.clutterRadiusHex + 0.7)));
-        ctx.fillStyle = `rgba(${theme.rgb}, ${a.toFixed(3)})`;
-        ctx.fillRect(sx, sy, 2.3 * rScale, 1.5 * rScale);
+        const crackle = 0.4 + 0.6 * seededSpsNoise(9100 + k * 13.7 + Math.floor(time * 24));
+        const a = Math.min(0.84, (0.22 * persist + 0.38 * flash) * crackle * dyn.clutterMult * Math.max(0.20, 1 - distFrac * 0.85));
+        ctx.fillStyle = distFrac < 0.28 && k % 3 === 0
+          ? `rgba(${theme.coreRgb}, ${a.toFixed(3)})`
+          : `rgba(${theme.rgb}, ${a.toFixed(3)})`;
+        ctx.fillRect(sx, sy, 2.2 * rScale, 1.7 * rScale);
       }
     }
     ctx.restore();
@@ -817,13 +955,17 @@ function stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time,
     if (st.returns.length > 72) st.returns.shift();
   };
 
-  // Evaluate all alive aircraft
+  // Evaluate all alive aircraft (skipping hostile aircraft hidden inside Fog of War!)
   for (const u of state.units) {
     const pose = poseByUnit.get(u.id);
     if (!pose || !pose.alive) continue;
-    const up = pixelToUnitPos(pose.x, pose.y, layout);
     const isHostile = u.side !== playerSide;
-    const isHeavy = u.sheet.aircraftId === 'ac130' || u.sheet.aircraftId === 'a6' || u.sheet.aircraftId === 'e2c';
+    if (isHostile && ui.mode !== 'replay') {
+      const vis = getContactVisibility(state, u, playerSide, settings);
+      if (!vis.detected) continue;
+    }
+    const up = pixelToUnitPos(pose.x, pose.y, layout);
+    const isHeavy = u.sheet.aircraftId === 'ac130' || u.sheet.aircraftId === 'a6' || u.sheet.aircraftId === 'e2c' || (u.sheet.rcs && u.sheet.rcs >= 1.4);
     evalContact(`u:${u.id}`, up.x, up.y, {
       rcs: isHeavy ? 'heavy' : 'fighter',
       isHostile,
@@ -989,13 +1131,18 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
         }
       } else {
         const showShipTint = ship && symMode !== 'ntds' && !(symMode === 'raw' && ship.side !== playerSide);
-        ctx.fillStyle = showShipTint
-          ? (ship.side === 'p1' ? 'rgba(14, 116, 144, 0.22)' : 'rgba(159, 18, 57, 0.22)')
-          : theme.hexFill;
-        ctx.fill();
-        ctx.strokeStyle = theme.hexStroke;
-        ctx.lineWidth = 0.75;
-        ctx.stroke();
+        if (showShipTint) {
+          ctx.fillStyle = ship.side === 'p1' ? 'rgba(14, 116, 144, 0.22)' : 'rgba(159, 18, 57, 0.22)';
+          ctx.fill();
+        } else if (theme.hexAlpha > 0) {
+          ctx.fillStyle = theme.hexFill;
+          ctx.fill();
+        }
+        if (theme.hexAlpha > 0) {
+          ctx.strokeStyle = theme.hexStroke;
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        }
       }
 
       if (ship && symMode !== 'ntds' && !(symMode === 'raw' && ship.side !== playerSide)) {
@@ -1019,7 +1166,7 @@ function drawHexTerrainAndGrid(ctx, layout, map, napalmHexes, time, ui) {
         ctx.restore();
       }
 
-      if (isCloud) {
+      if (isCloud && !theme.isLit) {
         ctx.save();
         const drift = Math.sin(time * 0.9 + col + row) * 2.0;
         const cg = ctx.createRadialGradient(p.x + drift, p.y, 1.5, p.x + drift, p.y, r * 0.85);
@@ -1279,7 +1426,13 @@ function drawFormationLinkConduit(ctx, xA, yA, xB, yB, colorId, r, time, { isPre
  * and nearby friendly snap candidates (preserving crisp P39 AN/SPS-67 clarity).
  */
 function drawFormationLinksAndEdges(ctx, layout, state, ui, poseByUnit, time, selUnitId) {
-  const formations = computeSideFormations(state.units);
+  const settings = getResolvedRadarSettings(ui);
+  const playerSide = (ui && ui.playerSide) || 'p1';
+  const fowActive = Boolean(state.fogOfWarEnabled && settings.fogOfWar !== false && ui.mode !== 'replay');
+  const visibleUnits = fowActive
+    ? state.units.filter((u) => u.side === playerSide || getContactVisibility(state, u, playerSide, settings).identified)
+    : state.units;
+  const formations = computeSideFormations(visibleUnits);
   const r = layout.hexSize;
   const pulse = 0.82 + 0.18 * Math.sin(time * 5.2);
 
@@ -2093,11 +2246,138 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
     }
   }
 
-  // Draw luminous P39 / Amber CRT phosphor radar returns + 4-pip breadcrumb trails excited by the sweep!
+  // 6b. Live Visual + Radar Fog of War Veil, Sensor Perimeters & Decaying LKP Ghosts
+  const fowActive = Boolean(state.fogOfWarEnabled && settings.fogOfWar !== false && ui.mode !== 'replay');
+  const nmToPx = layout.spacing / PIT_BOSS_GRID.nmPerHex;
+  const allShips = Array.isArray(state.map.ships) ? state.map.ships : (state.map.carriers || []);
+
+  if (fowActive && layout.bezel) {
+    const bx = layout.bezel.x;
+    const by = layout.bezel.y;
+    const bw = layout.bezel.w;
+    const bh = layout.bezel.h;
+    const mask = getFowMaskLayer(bw, bh);
+    const isEmcon = Boolean(dyn.isEmcon);
+    if (mask && mask.ctx) {
+      const fctx = mask.ctx;
+      fctx.globalCompositeOperation = 'source-over';
+      fctx.clearRect(0, 0, mask.canvas.width, mask.canvas.height);
+      fctx.fillStyle = theme.fowTint || 'rgba(10, 3, 0, 0.72)';
+      fctx.fillRect(0, 0, mask.canvas.width, mask.canvas.height);
+
+      fctx.globalCompositeOperation = 'destination-out';
+      const punchCircle = (cx, cy, rPx) => {
+        if (rPx <= 2) return;
+        const g = fctx.createRadialGradient(cx, cy, rPx * 0.68, cx, cy, rPx);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        fctx.fillStyle = g;
+        fctx.beginPath();
+        fctx.arc(cx, cy, rPx, 0, TAU);
+        fctx.fill();
+      };
+
+      for (const s of allShips) {
+        if (s.side !== playerSide) continue;
+        const sp = hexToPixel(s.col, s.row, layout.hexSize, layout.originX, layout.originY);
+        const spec = getShipSensorSpec(s);
+        punchCircle(sp.x - bx, sp.y - by, spec.visNm * nmToPx);
+        if (!isEmcon) punchCircle(sp.x - bx, sp.y - by, spec.radarNm * nmToPx);
+      }
+
+      for (const u of state.units) {
+        if (!u.alive || u.side !== playerSide) continue;
+        const pose = poseByUnit.get(u.id);
+        if (!pose) continue;
+        const spec = getUnitSensorSpec(u);
+        const ux = pose.x - bx;
+        const uy = pose.y - by;
+        punchCircle(ux, uy, spec.visNm * nmToPx);
+        const radarOk = !isEmcon && !(u.statuses && u.statuses.jammed > 0) && !(u.crits && u.crits.radarLoss > 0);
+        if (!radarOk) continue;
+        const rPx = spec.radarNm * nmToPx;
+        if (spec.coneDeg >= 360) {
+          punchCircle(ux, uy, rPx);
+        } else {
+          const halfRad = (spec.coneDeg * 0.5) * (Math.PI / 180);
+          const g = fctx.createRadialGradient(ux, uy, rPx * 0.52, ux, uy, rPx);
+          g.addColorStop(0, 'rgba(0,0,0,1)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          fctx.fillStyle = g;
+          fctx.beginPath();
+          fctx.moveTo(ux, uy);
+          fctx.arc(ux, uy, rPx, pose.facingRad - halfRad, pose.facingRad + halfRad);
+          fctx.closePath();
+          fctx.fill();
+        }
+      }
+
+      ctx.drawImage(mask.canvas, bx, by, bw, bh);
+    }
+
+    // Crisp dashed electron-beam sensor coverage perimeters for AWACS & fighter nose cones
+    if (!layout.isCompact && !isEmcon) {
+      ctx.save();
+      if (theme.isLit) ctx.globalCompositeOperation = 'lighter';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = theme.sensorEdge || `rgba(${theme.rgb}, 0.36)`;
+      for (const u of state.units) {
+        if (!u.alive || u.side !== playerSide) continue;
+        const pose = poseByUnit.get(u.id);
+        if (!pose) continue;
+        const spec = getUnitSensorSpec(u);
+        const rPx = spec.radarNm * nmToPx;
+        if (spec.coneDeg >= 360) {
+          ctx.beginPath();
+          ctx.arc(pose.x, pose.y, rPx, 0, TAU);
+          ctx.stroke();
+        } else {
+          const halfRad = (spec.coneDeg * 0.5) * (Math.PI / 180);
+          ctx.beginPath();
+          ctx.moveTo(pose.x, pose.y);
+          ctx.arc(pose.x, pose.y, rPx, pose.facingRad - halfRad, pose.facingRad + halfRad);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Decaying LKP (Last Known Position) dashed markers for enemy aircraft that slipped into Fog of War
+    const sideIntel = (state.fogOfWar && state.fogOfWar[playerSide]) || evaluateSideSensors(state, playerSide, { radarSettings: settings });
+    if (sideIntel && sideIntel.lkpByUnitId && symMode !== 'raw') {
+      ctx.save();
+      for (const [uid, lkp] of Object.entries(sideIntel.lkpByUnitId)) {
+        const contact = sideIntel.contacts && sideIntel.contacts[uid];
+        if (contact && contact.detected) continue;
+        const unitAlive = state.units.some((u) => u.id === uid && u.alive);
+        if (!unitAlive) continue;
+        const turnAge = Math.max(0, (state.turn || 1) - (lkp.turnSeen || 1));
+        const alpha = Math.max(0.22, 0.62 - turnAge * 0.14);
+        const lp = hexToPixel(lkp.col, lkp.row, layout.hexSize, layout.originX, layout.originY);
+        ctx.strokeStyle = `rgba(${theme.rgb}, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(${theme.brightRgb}, ${alpha.toFixed(3)})`;
+        ctx.setLineDash([2, 2]);
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(lp.x - 5, lp.y - 5, 10, 10);
+        ctx.setLineDash([]);
+        if (!layout.isCompact) {
+          ctx.font = '700 8px Orbitron, monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lkp.callsign ? `LKP ${lkp.callsign}` : 'LKP', lp.x + 8, lp.y);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // Draw luminous P19 Amber / P39 Green CRT phosphor radar returns + 4-pip breadcrumb trails excited by the sweep!
   stepAndDrawCicPhosphorReturns(ctx, layout, state, ui, poseByUnit, time, sweepInfo);
 
-  // Draw NTDS Link 11 Surface Symbols for ALL naval vessels (Carrier, Cruiser, Frigate)
-  const allShips = Array.isArray(state.map.ships) ? state.map.ships : (state.map.carriers || []);
+  // Draw NTDS Link 11 Surface Symbols for ALL naval vessels (huge RCS -> ALWAYS visible on radar!)
   const selShipId = (ui.mode === 'placement' && ui.selectedPlacementPiece && ui.selectedPlacementPiece.kind === 'ship')
     ? ui.selectedPlacementPiece.id
     : null;
@@ -2108,10 +2388,10 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
       const isCar = (ship.shipClass || 'carrier') === 'carrier';
       const isShipSel = ship.id && ship.id === selShipId;
       const isShipHov = Boolean(ui.hoverHex && ship.col === ui.hoverHex.col && ship.row === ui.hoverHex.row);
-      const shipRgb = symMode === 'ntds'
+      const shipRgb = symMode === 'ntds' || theme.mode === 'amber'
         ? theme.rgb
         : (isHostileShip ? '255, 118, 72' : theme.rgb);
-      const shipBright = symMode === 'ntds'
+      const shipBright = symMode === 'ntds' || theme.mode === 'amber'
         ? theme.brightRgb
         : (isHostileShip ? '255, 204, 178' : theme.brightRgb);
       drawNtdsTrackSymbol(ctx, {
@@ -2122,24 +2402,24 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
         facingRad: Number.isFinite(ship.facing) ? facingToRad(ship.facing) : (ship.side === 'p2' ? Math.PI : 0),
         speedScale: isCar ? 0.45 : 0.60,
         altitude: 0,
-        radius: Math.max(8, layout.hexSize * (symMode === 'ntds' ? (isCar ? 0.56 : 0.48) : (isCar ? 0.42 : 0.36))),
+        radius: Math.max(layout.isCompact ? 7 : 10.5, layout.hexSize * (symMode === 'ntds' ? (isCar ? 0.64 : 0.54) : (isCar ? 0.50 : 0.42))),
         rgb: shipRgb,
         brightRgb: shipBright,
-        alpha: symMode === 'ntds' ? 0.95 : (isShipSel ? 0.96 : 0.78),
+        alpha: symMode === 'ntds' ? 0.96 : (isShipSel ? 0.96 : 0.88),
         isHooked: isShipSel || isShipHov,
-        showLabels: !layout.isCompact && layout.hexSize >= 12,
+        showLabels: !layout.isCompact && layout.hexSize >= 7.5,
         callsign: ship.shortName || (ship.side === playerSide ? 'CVN-65' : 'RED CTF'),
-        labelSide: ship.col >= layout.cols - 3 ? 'left' : 'right'
+        labelSide: ship.col >= layout.cols - 6 ? 'left' : 'right'
       });
     }
   }
 
-  // Draw all alive aircraft according to operator Symbology Mode ('hybrid' | 'ntds' | 'raw')
+  // Draw all alive aircraft according to Fog of War status & operator Symbology Mode ('hybrid' | 'ntds' | 'raw')
   const selUnitIdForHighlight = ui.mode === 'placement'
     ? (ui.selectedPlacementPiece && ui.selectedPlacementPiece.kind === 'unit' ? ui.selectedPlacementPiece.id : null)
     : (ui.mode !== 'replay' ? ui.selectedUnitId : null);
 
-  // Draw glowing Formation Link conduits & contextual 6-edge colored Hex Key rings
+  // Draw glowing Formation Link conduits & contextual 6-edge colored Hex Key rings (only for visible units!)
   const activeFormations = drawFormationLinksAndEdges(ctx, layout, state, ui, poseByUnit, time, selUnitIdForHighlight);
 
   for (const unit of state.units) {
@@ -2149,14 +2429,23 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
     const isTgt = ui.mode === 'plot' && ui.selectedTargetUnitId === unit.id;
     const isHov = Boolean(ui.hoverHex && unit.col === ui.hoverHex.col && unit.row === ui.hoverHex.row);
     const isHostile = unit.side !== playerSide;
-    const trackClass = classifyNtdsTrack(unit, playerSide);
-    const trackNumber = formatNtdsTrackNumber(unit, playerSide);
 
-    if (symMode === 'ntds') {
-      // Pure 1986 NTDS / Link 11 CRT vector symbology (matching SPA-25G / OJ-194 console!)
+    // Visual + Radar Fog of War visibility gate for hostile aircraft
+    const vis = (isHostile && fowActive)
+      ? getContactVisibility(state, unit, playerSide, settings)
+      : { status: isHostile ? 'identified' : 'friendly', detected: true, identified: true };
+    if (isHostile && fowActive && !vis.detected) continue;
+
+    const isBogey = Boolean(isHostile && fowActive && !vis.identified);
+    const trackClass = isBogey ? 'unknown_jammed' : classifyNtdsTrack(unit, playerSide);
+    const trackNumber = formatNtdsTrackNumber(unit, playerSide);
+    const displayCallsign = isBogey ? `BOGEY ${trackNumber.slice(-3)}` : unit.sheet.callsign;
+
+    if (symMode === 'ntds' || isBogey) {
+      // Pure 1986 NTDS / Link 11 CRT vector symbology (and ALWAYS used for unidentified Radar Bogeys!)
       const symRgb = theme.rgb;
       const symBright = theme.brightRgb;
-      const symR = Math.max(9.5, layout.hexSize * 0.55);
+      const symR = Math.max(layout.isCompact ? 7 : 10.5, layout.hexSize * 0.62);
 
       if (isSel) {
         const selPulse = 0.55 + 0.45 * Math.sin(time * 6);
@@ -2180,16 +2469,16 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
         radius: symR,
         rgb: symRgb,
         brightRgb: symBright,
-        alpha: isSel || isTgt ? 0.98 : 0.90,
+        alpha: isSel || isTgt ? 0.98 : (isBogey ? 0.84 : 0.92),
         isHooked: isSel || isHov,
         isLocked: isTgt,
         isPainted: Boolean(unit.statuses && unit.statuses.painted > 0),
         showLabels: !layout.isCompact,
-        callsign: unit.sheet.callsign,
-        labelSide: unit.col >= layout.cols - 3 ? 'left' : 'right'
+        callsign: displayCallsign,
+        labelSide: unit.col >= layout.cols - 5 ? 'left' : 'right'
       });
 
-      if (!layout.isCompact) {
+      if (!layout.isCompact && !isBogey) {
         drawNtdsUnitHullBar(ctx, pose.x, pose.y, symR, pose.hull, unit.maxHull, symRgb);
       }
       continue;
@@ -2199,7 +2488,7 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
       // Pure RAW AN/SPS-67 Radar Video on hostiles: hide sprites & NTDS tags!
       if (isTgt || isHov) {
         ctx.save();
-        const hr = Math.max(10, layout.hexSize * 0.58);
+        const hr = Math.max(10, layout.hexSize * 0.60);
         ctx.strokeStyle = isTgt
           ? `rgba(255, 118, 56, 0.85)`
           : `rgba(${theme.brightRgb}, 0.45)`;
@@ -2246,6 +2535,52 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
   // Float crisp Formation Shape badges (PAIR / VIC / ECHELON / DIAMOND) cleanly over joined packs
   drawFormationPackBadges(ctx, layout, activeFormations, poseByUnit);
 
+  // 7. TRUE 60Hz RANDOM WHITE-NOISE CRT STATIC & RADIAL RF NOISE FLECKS (zero scrolling pattern!)
+  if (theme.isLit && layout.bezel) {
+    const bx = layout.bezel.x;
+    const by = layout.bezel.y;
+    const bw = layout.bezel.w;
+    const bh = layout.bezel.h;
+    const frames = getCrtStaticFrames(theme.mode);
+    if (frames && frames.length > 0) {
+      const frameImg = frames[Math.floor(Math.random() * frames.length)];
+      const rx = Math.floor(Math.random() * CRT_NOISE_SZ);
+      const ry = Math.floor(Math.random() * CRT_NOISE_SZ);
+      const flipX = Math.random() < 0.5 ? 1 : -1;
+      const flipY = Math.random() < 0.5 ? 1 : -1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = layout.isCompact ? 0.24 : 0.36;
+      ctx.translate(flipX < 0 ? (bx + bw) : bx, flipY < 0 ? (by + bh) : by);
+      ctx.scale(flipX, flipY);
+      for (let gx = -rx; gx < bw; gx += CRT_NOISE_SZ) {
+        for (let gy = -ry; gy < bh; gy += CRT_NOISE_SZ) {
+          ctx.drawImage(frameImg, gx, gy);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Spontaneous tangential RF static flecks crackling across the PPI glass
+    if (!layout.isCompact) {
+      const radarU = getPlayerRadarOriginUnit(state.map, playerSide);
+      const radarPx = unitPosToPixel(radarU.x, radarU.y, layout);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(${theme.coreRgb}, 0.34)`;
+      ctx.lineWidth = 1.0;
+      for (let b = 0; b < 30; b++) {
+        const rr = 22 + Math.random() * (bw * 0.92);
+        const aa = (Math.random() - 0.5) * Math.PI * 1.1;
+        const arcLen = 0.004 + Math.random() * 0.011;
+        ctx.beginPath();
+        ctx.arc(radarPx.x, radarPx.y, rr, aa, aa + arcLen);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   // Subtle translucent top-center CRT guidance pill during Pre-Match Placement Mode
   if (ui.mode === 'placement' && !layout.isCompact && layout.bezel) {
     const pill = 'PRE-SORTIE DEPLOYMENT • CLICK SHIP OR AIRCRAFT THEN CLICK ZONE HEX • Q/E ROTATE';
@@ -2254,14 +2589,14 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
     const pw = ctx.measureText(pill).width + 20;
     const px = layout.bezel.x + layout.bezel.w * 0.5;
     const py = layout.bezel.y + 18;
-    ctx.fillStyle = 'rgba(3, 18, 9, 0.88)';
-    ctx.strokeStyle = 'rgba(54, 255, 112, 0.65)';
+    ctx.fillStyle = 'rgba(20, 7, 0, 0.90)';
+    ctx.strokeStyle = theme.bezelBorder;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.roundRect(px - pw * 0.5, py - 9, pw, 18, 4);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#a8ffc0';
+    ctx.fillStyle = theme.textBright;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(pill, px, py + 0.5);

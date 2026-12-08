@@ -24,6 +24,7 @@ import {
 } from './pitBossUnits.js';
 import {
   createPitBossMatch,
+  createCampaignMatch,
   getUnitEffectiveMoveLimits,
   computeAttackBreakdown,
   resolvePitBossTurn,
@@ -31,6 +32,14 @@ import {
   applyPlacementPreset,
   commitPlacementPhase
 } from './pitBossEngine.js';
+import {
+  PIT_BOSS_CAMPAIGN_MISSIONS,
+  getNextCampaignMission,
+  getContactVisibility,
+  updateMatchFogOfWar,
+  loadCampaignProgress,
+  markCampaignMissionCleared
+} from './pitBossCampaign.js';
 import { computePitBossAiOrders } from './pitBossAi.js';
 import {
   renderPitBossBoard,
@@ -112,7 +121,13 @@ export function createPitBossController({
   // Layered Theater Dip-Down & Player-Side AN/SPS-67 CIC Phosphor Radar controls
   let peekOcean = false;
   let camAuto = true;
-  const cicRadarSettings = createCicRadarSettings();
+  const cicRadarSettings = createCicRadarSettings({
+    phosphorMode: 'amber',
+    persistence: 'long',
+    hexGridMode: 'faint',
+    ftcOn: false,
+    fogOfWar: true
+  });
   let lastHookTelemetryText = '';
   let replayHoldTimer = 0;
   const oceanFx = createOceanStageFx();
@@ -313,7 +328,10 @@ export function createPitBossController({
 
     const formations = computeSideFormations(matchState.units, playerSide);
     const friendlies = matchState.units.filter((u) => u.alive && u.side === playerSide);
-    const hostiles = matchState.units.filter((u) => u.alive && u.side !== playerSide);
+    const hostiles = matchState.units.filter((u) => {
+      if (!u.alive || u.side === playerSide) return false;
+      return getContactVisibility(matchState, u, playerSide, cicRadarSettings).detected;
+    });
     for (const u of friendlies) {
       const formBonus = formations.byUnitId.get(u.id) || null;
       const limits = getUnitEffectiveMoveLimits(u, false, formBonus);
@@ -479,11 +497,16 @@ export function createPitBossController({
       : ((matchState.map && Array.isArray(matchState.map.carriers)) ? matchState.map.carriers : []);
 
     const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
+    const isVisibleTrack = (u) => {
+      if (!u || !u.alive) return false;
+      if (u.side === playerSide) return true;
+      return getContactVisibility(matchState, u, playerSide, cicRadarSettings).detected;
+    };
     const lockedHostile = (!isPlacementPhase() && selOrd && selOrd.targetUnitId)
-      ? matchState.units.find((u) => u.id === selOrd.targetUnitId && u.alive)
+      ? matchState.units.find((u) => u.id === selOrd.targetUnitId && isVisibleTrack(u))
       : null;
     const hoveredUnit = hoverHex
-      ? matchState.units.find((u) => u.alive && u.col === hoverHex.col && u.row === hoverHex.row)
+      ? matchState.units.find((u) => u.col === hoverHex.col && u.row === hoverHex.row && isVisibleTrack(u))
       : null;
     const hoveredShip = (!hoveredUnit && hoverHex)
       ? allShips.find((s) => s.col === hoverHex.col && s.row === hoverHex.row)
@@ -510,11 +533,19 @@ export function createPitBossController({
       const distNm = (Math.hypot(dx, dy) * PIT_BOSS_GRID.nmPerHex).toFixed(1);
       const brgDeg = String(Math.round(((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360) % 360).padStart(3, '0');
       const isHostile = hooked.side !== playerSide;
+      const visInfo = (hooked.sheet && isHostile)
+        ? getContactVisibility(matchState, hooked, playerSide, cicRadarSettings)
+        : { detected: true, identified: true };
+      const isBogey = Boolean(hooked.sheet && isHostile && !visInfo.identified);
 
       if (cicRadarSettings.symbologyMode === 'raw' && isHostile) {
         text = cicRadarSettings.emissionMode === 'emcon'
           ? `ESM STROBE • BRG ${brgDeg}°T • PASSIVE DF • UNCORRELATED`
           : `RAW ECHO • BRG ${brgDeg}°T • ${distNm} NM • UNCORRELATED`;
+      } else if (isBogey) {
+        const tn = formatNtdsTrackNumber(hooked, playerSide);
+        const altTag = hooked.altitude === 1 ? 'F20' : 'F01';
+        text = `HOOK TN ${tn} • UNID RADAR BOGEY • ${altTag} • ${brgDeg}°T • ${distNm} NM • CLOSE TO ID`;
       } else {
         const tn = formatNtdsTrackNumber(hooked, playerSide);
         const cls = classifyNtdsTrack(hooked, playerSide);
@@ -552,6 +583,9 @@ export function createPitBossController({
     const decayBtn = rootEl.querySelector('#pbRadarDecayBtn');
     const clutterBtn = rootEl.querySelector('#pbRadarClutterBtn');
     const symBtn = rootEl.querySelector('#pbRadarSymBtn');
+    const gridBtn = rootEl.querySelector('#pbRadarGridBtn');
+    const ftcBtn = rootEl.querySelector('#pbRadarFtcBtn');
+    const fowBtn = rootEl.querySelector('#pbRadarFowBtn');
     const zoomResetBtn = rootEl.querySelector('#pbZoomResetBtn');
 
     if (cicDeck) {
@@ -564,10 +598,10 @@ export function createPitBossController({
     }
     if (theaterBadge) {
       theaterBadge.textContent = replayActive
-        ? '🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS'
+        ? '🎬 OCEAN THEATER • LIVE BATTLE CHESS'
         : (isPlacementPhase()
-          ? '⚓ INDIAN OCEAN THEATER • PRE-SORTIE TASK FORCE PREVIEW'
-          : '🌊 INDIAN OCEAN THEATER • SQUADRON HOLDING STATION');
+          ? '⚓ OCEAN THEATER • PRE-SORTIE TASK FORCE PREVIEW'
+          : '🌊 OCEAN THEATER • SQUADRON HOLDING STATION');
     }
     if (camBtn) {
       camBtn.textContent = camAuto ? 'CAM: AUTO' : 'CAM: WIDE';
@@ -584,61 +618,74 @@ export function createPitBossController({
     if (radarBtn) {
       const pMode = cicRadarSettings.phosphorMode;
       if (pMode === 'green') {
-        radarBtn.textContent = '◎ SPS-67: P39 GRN';
-        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]';
+        radarBtn.textContent = '◎ P39 GREEN';
+        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#04240d] hover:bg-[#073815] border border-[#22ff5a] font-arcade text-[9px] font-black text-[#c8ffad] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(34,255,90,0.34)]';
       } else if (pMode === 'amber') {
-        radarBtn.textContent = '◎ SPS-67: AMBER';
-        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#240d03] hover:bg-[#331405] border border-[#ff7c1f]/85 font-arcade text-[9px] font-black text-[#ffc482] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(255,124,31,0.32)]';
+        radarBtn.textContent = '◎ P19 AMBER';
+        radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#4a1800] hover:bg-[#662300] border border-[#ff9d00] font-arcade text-[9px] font-black text-[#fff275] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(255,118,0,0.42)]';
       } else {
-        radarBtn.textContent = '◎ SPS-67: DIM';
+        radarBtn.textContent = '◎ NIGHT DIM';
         radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#090e18] hover:bg-[#11192a] border border-slate-600/80 font-arcade text-[9px] font-black text-slate-400 cursor-pointer whitespace-nowrap';
       }
       radarBtn.classList.toggle('hidden', view !== 'board');
     }
 
     const baseSw = 'px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap transition';
+    const isAmber = cicRadarSettings.phosphorMode === 'amber';
+    const litSw = isAmber
+      ? `${baseSw} bg-[#4a1900] hover:bg-[#632200] border-[#ff9d00] text-[#fff275] shadow-[0_0_8px_rgba(255,110,0,0.35)]`
+      : `${baseSw} bg-[#062a11] hover:bg-[#093d19] border-[#22ff5a]/85 text-[#c8ffad] shadow-[0_0_8px_rgba(34,255,90,0.28)]`;
+    const dimSw = `${baseSw} bg-[#141210] hover:bg-[#221e1a] border-[#423a30] text-[#c4b9a8]`;
+
+    if (gridBtn) {
+      const gm = cicRadarSettings.hexGridMode || 'faint';
+      gridBtn.textContent = `GRID: ${gm.toUpperCase()}`;
+      gridBtn.className = gm === 'on' ? litSw : dimSw;
+    }
+    if (ftcBtn) {
+      ftcBtn.textContent = cicRadarSettings.ftcOn ? 'FTC: ON' : 'FTC: OFF';
+      ftcBtn.className = cicRadarSettings.ftcOn ? litSw : dimSw;
+    }
+    if (fowBtn) {
+      const hasFow = Boolean(matchState && matchState.fogOfWarEnabled);
+      fowBtn.classList.toggle('hidden', !hasFow);
+      fowBtn.textContent = cicRadarSettings.fogOfWar ? 'FOW: LIVE' : 'FOW: OFF';
+      fowBtn.className = cicRadarSettings.fogOfWar ? litSw : dimSw;
+    }
     if (emissionBtn) {
       const em = cicRadarSettings.emissionMode;
       if (em === 'emcon') {
         emissionBtn.textContent = 'ANT: EMCON';
-        emissionBtn.className = `${baseSw} bg-[#2b0b04] hover:bg-[#3e1005] border-[#ff521b] text-[#ffbc94] shadow-[0_0_10px_rgba(255,82,27,0.34)]`;
+        emissionBtn.className = `${baseSw} bg-[#5a1400] hover:bg-[#751a00] border-[#ff521b] text-[#ffea78] shadow-[0_0_10px_rgba(255,82,27,0.40)]`;
       } else if (em === '30rpm') {
         emissionBtn.textContent = 'ANT: 30 RPM';
-        emissionBtn.className = `${baseSw} bg-[#062413] hover:bg-[#09361d] border-[#36ff70]/85 text-[#9effb9] shadow-[0_0_10px_rgba(54,255,112,0.24)]`;
+        emissionBtn.className = litSw;
       } else {
         emissionBtn.textContent = 'ANT: 15 RPM';
-        emissionBtn.className = `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`;
+        emissionBtn.className = dimSw;
       }
     }
     if (decayBtn) {
       const dc = cicRadarSettings.persistence;
       decayBtn.textContent = `DECAY: ${dc.toUpperCase()}`;
-      decayBtn.className = dc === 'long'
-        ? `${baseSw} bg-[#062413] hover:bg-[#09361d] border-[#36ff70]/80 text-[#9effb9]`
-        : (dc === 'short'
-          ? `${baseSw} bg-[#241004] hover:bg-[#341806] border-[#ff8024]/75 text-[#ffc994]`
-          : `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`);
+      decayBtn.className = dc === 'long' ? litSw : dimSw;
     }
     if (clutterBtn) {
       const cl = cicRadarSettings.clutterGain;
       clutterBtn.textContent = `STC: ${cl.toUpperCase()}`;
-      clutterBtn.className = cl === 'high'
-        ? `${baseSw} bg-[#241004] hover:bg-[#341806] border-[#ff8024]/80 text-[#ffc994]`
-        : (cl === 'low'
-          ? `${baseSw} bg-[#091224] hover:bg-[#10203d] border-slate-600 text-slate-300`
-          : `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`);
+      clutterBtn.className = cl === 'high' ? litSw : dimSw;
     }
     if (symBtn) {
       const sm = cicRadarSettings.symbologyMode;
       if (sm === 'ntds') {
         symBtn.textContent = 'SYM: NTDS';
-        symBtn.className = `${baseSw} bg-[#062413] hover:bg-[#09361d] border-[#36ff70]/85 text-[#9effb9] shadow-[0_0_10px_rgba(54,255,112,0.24)]`;
+        symBtn.className = litSw;
       } else if (sm === 'raw') {
-        symBtn.textContent = 'SYM: RAW VIDEO';
-        symBtn.className = `${baseSw} bg-[#2b0b04] hover:bg-[#3e1005] border-[#ff5d1f] text-[#ffc494] shadow-[0_0_10px_rgba(255,93,31,0.32)]`;
+        symBtn.textContent = 'SYM: RAW';
+        symBtn.className = `${baseSw} bg-[#5a1400] hover:bg-[#751a00] border-[#ff5d1f] text-[#ffea78]`;
       } else {
         symBtn.textContent = 'SYM: HYBRID';
-        symBtn.className = `${baseSw} bg-[#091224] hover:bg-[#10203d] border-blue-400/60 text-blue-200`;
+        symBtn.className = dimSw;
       }
     }
     if (zoomResetBtn) {
@@ -692,6 +739,9 @@ export function createPitBossController({
     replayData = null;
     replayBannerText = '';
     oceanFx.triggeredEventKey = null;
+    if (matchState && matchState.campaign && matchState.status === 'finished' && matchState.winnerSide === playerSide) {
+      markCampaignMissionCleared(matchState.campaign.missionId);
+    }
     initDraftOrdersForTurn();
     updateBoardChromeLabels();
     renderSidebar();
@@ -896,6 +946,35 @@ export function createPitBossController({
     updateBoardChromeLabels();
     renderSidebar();
     startLoop();
+  }
+
+  function launchCampaignMission(missionId) {
+    matchMode = 'ai';
+    asyncMatchCode = null;
+    playerSide = 'p1';
+    hasCommittedAsync = false;
+    opponentCommittedAsync = false;
+    queuedOpeningTurns = [];
+    cicViewport.zoom = 1.0;
+    cicViewport.panX = 0;
+    cicViewport.panY = 0;
+    cicRadarSettings.fogOfWar = true;
+    matchState = createCampaignMatch(missionId, {
+      seed: Date.now() & 0x7fffffff,
+      startInPlacement: false
+    });
+    updateMatchFogOfWar(matchState, cicRadarSettings);
+    view = 'board';
+    replayActive = false;
+    lastReplayBeforeUnits = null;
+    resetOceanStageFx(oceanFx);
+    resetCicPhosphorState(cicPhosphorState);
+    initDraftOrdersForTurn();
+    updateShellVisibility();
+    updateBoardChromeLabels();
+    renderSidebar();
+    startLoop();
+    if (audio && audio.armed) audio.armed();
   }
 
   async function hostAsyncServerMatch() {
@@ -1179,8 +1258,11 @@ export function createPitBossController({
       return;
     }
 
-    // 3. Clicking an enemy unit locks it as primary target for selected unit
-    const enemyHere = matchState.units.find((u) => u.alive && u.side !== playerSide && u.col === clickedHex.col && u.row === clickedHex.row);
+    // 3. Clicking a spotted enemy unit (Identified or Radar Bogey) locks it as primary target
+    const enemyHere = matchState.units.find((u) => {
+      if (!u.alive || u.side === playerSide || u.col !== clickedHex.col || u.row !== clickedHex.row) return false;
+      return getContactVisibility(matchState, u, playerSide, cicRadarSettings).detected;
+    });
     if (enemyHere && selectedUnitId && draftOrders[selectedUnitId]) {
       draftOrders[selectedUnitId].targetUnitId = enemyHere.id;
       if (audio && audio.armed) audio.armed();
@@ -1260,9 +1342,49 @@ export function createPitBossController({
     const chosenItems = pool.filter((p) => selectedSquadIds.includes(p.card.id));
     const totalBV = chosenItems.reduce((s, p) => s + p.sheet.bv, 0);
     const sess = typeof getPilotSession === 'function' ? getPilotSession() : null;
+    const campProg = loadCampaignProgress();
+    const clearedSet = new Set(campProg.clearedIds || []);
+
+    const campaignCardsHtml = PIT_BOSS_CAMPAIGN_MISSIONS.map((m) => {
+      const cleared = clearedSet.has(m.id);
+      return `
+        <div class="rounded-lg p-3 bg-[#120702]/95 border ${cleared ? 'border-[#36ff70]/75' : 'border-[#ff8c00]/70'} shadow-[inset_0_0_16px_rgba(255,102,0,0.12)] flex flex-col justify-between gap-2">
+          <div>
+            <div class="flex items-center justify-between gap-1.5 mb-1">
+              <span class="px-1.5 py-0.5 rounded bg-[#2d1002] border border-[#ff9d00]/80 font-arcade text-[8px] font-black text-[#fff078] tracking-widest">${esc(m.code)} • 96 NM FOW</span>
+              ${cleared
+                ? '<span class="px-1.5 py-0.5 rounded bg-[#052911] border border-[#36ff70] font-arcade text-[8px] font-black text-[#9effb9]">✓ CLEARED</span>'
+                : `<span class="font-arcade text-[7.5px] font-bold text-[#ffbe76]">${m.p1Units.length}v${m.p2Units.length} • ${m.maxTurns}T</span>`}
+            </div>
+            <div class="font-stencil text-base text-[#fff2a6] tracking-wide leading-tight">${esc(m.title)}</div>
+            <div class="text-[10px] text-[#ffcf8c] font-semibold mt-0.5">${esc(m.subtitle)}</div>
+            <div class="text-[9.5px] text-amber-100/80 leading-snug mt-1.5">${esc(m.briefing)}</div>
+            <div class="mt-1.5 px-2 py-1 rounded bg-[#0a0401] border border-[#ff8c00]/35 font-mono text-[8.5px] text-[#ffd47a]">${esc(m.matchupSummary)}</div>
+          </div>
+          <button type="button" data-pb-campaign="${esc(m.id)}" class="w-full py-2 px-2.5 rounded bg-[#4d1a00] hover:bg-[#6b2600] border border-[#ff9d00] font-arcade text-[9.5px] font-black tracking-wider text-[#fff275] cursor-pointer shadow-[0_0_12px_rgba(255,112,0,0.34)] transition">
+            ${cleared ? `↻ REPLAY ${esc(m.code)}` : `▶ LAUNCH ${esc(m.code)}`}
+          </button>
+        </div>
+      `;
+    }).join('');
 
     host.innerHTML = `
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full overflow-y-auto pr-1">
+      <div class="flex flex-col gap-3 h-full overflow-y-auto pr-1">
+        <!-- 3-MISSION 1986 USN vs SOVIET NAVY SINGLE-PLAYER CAMPAIGN -->
+        <div class="rounded-lg p-3.5 bg-[#0c0602]/95 border border-[#ff8c00]/70 shadow-[inset_0_1px_0_rgba(255,196,90,0.16),0_0_24px_rgba(255,96,0,0.12)]">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <div class="font-arcade text-[9.5px] font-black tracking-widest text-[#ffaa33]">★ 1986 NORTH ATLANTIC CAMPAIGN // USN vs SOVIET NAVY (${clearedSet.size}/3 CLEARED)</div>
+              <div class="text-[10.5px] text-amber-100/85">Expanded 48×32 (96 NM) ocean theaters with live Visual + Radar Fog of War, persistent contact ID, permanent ship signatures, and P19 Amber / P39 Green CRT scope.</div>
+            </div>
+            <span class="px-2.5 py-1 rounded bg-[#2a0e00] border border-[#ff9d00]/80 font-arcade text-[9px] font-black text-[#fff275] whitespace-nowrap">SOLO CAMPAIGN</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            ${campaignCardsHtml}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-7 flex flex-col gap-3">
           <div class="rounded-lg p-3.5 bg-[#070b13]/95 border border-blue-500/35 shadow-[inset_0_1px_0_rgba(96,165,250,0.14)]">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1386,10 +1508,16 @@ export function createPitBossController({
             <div class="mt-1">• <b>Hex + Free Ruler:</b> Click highlighted hexes to plot flight curves (re-click to pivot facing). Click <b>⚡ FREE RULER</b> to sweep brass lines, cones, or splash circles across any angle!</div>
           </div>
         </div>
+        </div>
       </div>
     `;
 
     // Wire lobby events
+    host.querySelectorAll('[data-pb-campaign]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        launchCampaignMission(btn.getAttribute('data-pb-campaign'));
+      });
+    });
     host.querySelectorAll('[data-pb-format]').forEach((btn) => {
       btn.addEventListener('click', () => {
         setupFormat = btn.getAttribute('data-pb-format');
@@ -1690,9 +1818,16 @@ export function createPitBossController({
       rebuildSelectedEnvelope();
     }
     const ord = selUnit ? draftOrders[selUnit.id] : null;
-    const targetUnit = ord && ord.targetUnitId
+    const rawTarget = ord && ord.targetUnitId
       ? matchState.units.find((u) => u.id === ord.targetUnitId && u.alive)
       : null;
+    const targetVis = rawTarget
+      ? getContactVisibility(matchState, rawTarget, playerSide, cicRadarSettings)
+      : { detected: false, identified: false };
+    const targetUnit = (rawTarget && targetVis.detected) ? rawTarget : null;
+    const targetDisplayName = targetUnit
+      ? (targetVis.identified ? targetUnit.sheet.callsign : `BOGEY ${formatNtdsTrackNumber(targetUnit, playerSide).slice(-3)}`)
+      : '';
 
     const allLiveFormations = computeSideFormations(matchState.units);
     const selFormCtx = selUnit ? getUnitFormationContext(selUnit.id) : { bonus: null, pack: null, members: [], isLocked: false };
@@ -1714,7 +1849,7 @@ export function createPitBossController({
         tnPreviewHtml = `
           <div class="p-2 rounded bg-[#031309] border border-[#36ff70]/55 text-[9.5px] shadow-[inset_0_0_12px_rgba(54,255,112,0.12)]">
             <div class="flex items-center justify-between font-arcade font-black">
-              <span class="text-[#8affaa]">LOCK: ${esc(targetUnit.sheet.callsign)} (${brk.distNM} NM)</span>
+              <span class="text-[#8affaa]">LOCK: ${esc(targetDisplayName)} (${brk.distNM} NM)</span>
               <span class="text-[#ffaa4c]">2D6 TN ${brk.totalTN}+ (${pct}%)${dmgTag}</span>
             </div>
             <div class="text-[8.5px] text-[#6ed68d]/85 mt-0.5">${esc(mods)}</div>
@@ -1723,19 +1858,40 @@ export function createPitBossController({
       } else {
         tnPreviewHtml = `
           <div class="p-2 rounded bg-[#1c0705] border border-[#ff4d22]/60 text-[9px] font-arcade text-[#ff9375]">
-            LOCK ${esc(targetUnit.sheet.callsign)}: ${esc(brk.reason.replace(/_/g, ' ').toUpperCase())} (ADJUST HEX / FACING OR USE FREE RULER!)
+            LOCK ${esc(targetDisplayName)}: ${esc(brk.reason.replace(/_/g, ' ').toUpperCase())} (ADJUST HEX / FACING OR USE FREE RULER!)
           </div>
         `;
       }
     }
 
+    const nextCampMission = (matchState.campaign && matchState.winnerSide === playerSide)
+      ? getNextCampaignMission(matchState.campaign.missionId)
+      : null;
+
     const finishedBanner = matchState.status === 'finished' ? `
-      <div class="p-3 rounded-lg bg-[#240b03]/95 border-2 border-[#ff6b1a] text-center shadow-[0_0_18px_rgba(255,107,26,0.3)]">
-        <div class="font-stencil text-xl text-[#ffd28a]">
-          ${matchState.winnerSide === playerSide ? '★ VICTORY • AIR SUPERIORITY!' : (matchState.winnerSide === 'draw' ? 'DRAW • BINGO FUEL' : 'SQUADRON SPLASHED')}
+      <div class="p-3 rounded-lg bg-[#240b03]/95 border-2 border-[#ff8c00] text-center shadow-[0_0_18px_rgba(255,107,26,0.34)]">
+        <div class="font-stencil text-xl text-[#fff08a]">
+          ${matchState.winnerSide === playerSide ? '★ VICTORY • MISSION ACCOMPLISHED!' : (matchState.winnerSide === 'draw' ? 'DRAW • BINGO FUEL' : 'SQUADRON SPLASHED')}
         </div>
         <div class="font-arcade text-[9px] text-orange-100/85 mt-0.5">${esc(matchState.endReason || '')}</div>
-        <button id="pbPlayAgainBtn" type="button" class="mt-2 px-3 py-1.5 rounded bg-[#072c14] hover:bg-[#0c401e] border border-[#36ff70] font-arcade text-[9.5px] font-black text-[#a8ffc0] cursor-pointer">NEW SORTIE</button>
+        <div class="flex items-center justify-center gap-2 mt-2">
+          ${nextCampMission ? `<button id="pbNextMissionBtn" type="button" data-next-mission="${esc(nextCampMission.id)}" class="px-3 py-1.5 rounded bg-[#4d1a00] hover:bg-[#6b2600] border border-[#ff9d00] font-arcade text-[9.5px] font-black text-[#fff275] cursor-pointer shadow-[0_0_12px_rgba(255,118,0,0.4)]">▶ NEXT: ${esc(nextCampMission.code)}</button>` : ''}
+          <button id="pbPlayAgainBtn" type="button" class="px-3 py-1.5 rounded bg-[#072c14] hover:bg-[#0c401e] border border-[#36ff70] font-arcade text-[9.5px] font-black text-[#a8ffc0] cursor-pointer">${matchState.campaign ? 'CAMPAIGN HQ' : 'NEW SORTIE'}</button>
+        </div>
+      </div>
+    ` : '';
+
+    const sideIntel = matchState.fogOfWar && matchState.fogOfWar[playerSide];
+    const enemyShipsCount = (matchState.map && Array.isArray(matchState.map.ships))
+      ? matchState.map.ships.filter((s) => s.side !== playerSide).length
+      : 0;
+    const campaignBanner = matchState.campaign ? `
+      <div class="px-2.5 py-2 rounded bg-[#140702]/95 border border-[#ff8c00]/65 flex flex-col gap-1 shadow-[inset_0_0_12px_rgba(255,102,0,0.12)]">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-arcade text-[8.5px] font-black tracking-widest text-[#ffba49]">${esc(matchState.campaign.code)} • ${esc(matchState.campaign.title)}</span>
+          ${sideIntel ? `<span class="font-mono text-[8.5px] font-bold text-[#fff275] tabular-nums">ID:${sideIntel.identifiedCount} · BGY:${sideIntel.bogeyCount} · SHP:${enemyShipsCount}</span>` : ''}
+        </div>
+        <div class="text-[9px] text-amber-100/85 leading-snug">${esc(matchState.campaign.objective)}</div>
       </div>
     ` : '';
 
@@ -1796,6 +1952,7 @@ export function createPitBossController({
 
     sideEl.innerHTML = `
       ${finishedBanner}
+      ${campaignBanner}
       ${asyncBanner}
       <div class="flex flex-wrap gap-1.5">${unitTabs}</div>
 
@@ -2030,6 +2187,13 @@ export function createPitBossController({
     const syncBtn = sideEl.querySelector('#pbSyncBoardBtn');
     if (syncBtn && asyncMatchCode) syncBtn.addEventListener('click', () => openAsyncMatch(asyncMatchCode));
 
+    const nextMissionBtn = sideEl.querySelector('#pbNextMissionBtn');
+    if (nextMissionBtn) {
+      nextMissionBtn.addEventListener('click', () => {
+        launchCampaignMission(nextMissionBtn.getAttribute('data-next-mission'));
+      });
+    }
+
     const playAgainBtn = sideEl.querySelector('#pbPlayAgainBtn');
     if (playAgainBtn) {
       playAgainBtn.addEventListener('click', () => {
@@ -2241,20 +2405,23 @@ export function createPitBossController({
               <div class="relative flex-1 min-h-0">
                 <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
               </div>
-              <div id="pbSps67ControlStrip" class="shrink-0 px-2.5 py-1.5 bg-[#05080f] border-t border-[#ff5d1f]/40 flex flex-wrap items-center justify-between gap-2">
+              <div id="pbSps67ControlStrip" class="shrink-0 px-2.5 py-1.5 bg-[#0a0806] border-t border-[#ff8c00]/45 flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="font-arcade text-[7.5px] font-black tracking-widest text-[#ff884d] mr-0.5 whitespace-nowrap">SPS-67:</span>
-                  <button id="pbRadarEmissionBtn" type="button" title="Cycle Antenna RPM / EMCON Passive ESM" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">ANT: 15 RPM</button>
-                  <button id="pbRadarDecayBtn" type="button" title="Cycle CRT Phosphor Persistence Decay" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">DECAY: MED</button>
+                  <span class="font-arcade text-[7.5px] font-black tracking-widest text-[#ffaa33] mr-0.5 whitespace-nowrap">SPA-25G:</span>
+                  <button id="pbRadarGridBtn" type="button" title="Toggle Faint / Off / On Hex Grid" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">GRID: FAINT</button>
                   <button id="pbRadarClutterBtn" type="button" title="Cycle STC Sea &amp; Rain Clutter Gain" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">STC: MED</button>
+                  <button id="pbRadarFtcBtn" type="button" title="Toggle FTC Rain Squall Edge Filter" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">FTC: OFF</button>
                   <button id="pbRadarSymBtn" type="button" title="Cycle Hybrid / Pure NTDS Link 11 / Raw Radar Video" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">SYM: HYBRID</button>
-                  <span class="inline-flex items-center rounded border border-slate-700/90 bg-[#080d18] overflow-hidden ml-0.5">
-                    <button id="pbZoomOutBtn" type="button" title="Zoom Scope Out" class="px-1.5 py-1 hover:bg-[#121e36] font-arcade text-[8px] font-black text-blue-200 cursor-pointer">−</button>
-                    <button id="pbZoomResetBtn" type="button" title="Reset Scope Zoom (1.0x Full Chart)" class="px-1.5 py-1 hover:bg-[#121e36] border-x border-slate-700/80 font-arcade text-[8px] font-black text-[#ffb978] tabular-nums cursor-pointer">1.0×</button>
-                    <button id="pbZoomInBtn" type="button" title="Zoom Scope In (Drag to Pan)" class="px-1.5 py-1 hover:bg-[#121e36] font-arcade text-[8px] font-black text-blue-200 cursor-pointer">+</button>
+                  <button id="pbRadarEmissionBtn" type="button" title="Cycle Antenna RPM / EMCON Passive ESM" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">ANT: 15 RPM</button>
+                  <button id="pbRadarDecayBtn" type="button" title="Cycle CRT Phosphor Persistence Decay" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">DECAY: LONG</button>
+                  <button id="pbRadarFowBtn" type="button" title="Toggle Visual + Radar Fog of War" class="hidden px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">FOW: LIVE</button>
+                  <span class="inline-flex items-center rounded border border-[#423a30] bg-[#141210] overflow-hidden ml-0.5">
+                    <button id="pbZoomOutBtn" type="button" title="Zoom Scope Out" class="px-1.5 py-1 hover:bg-[#262019] font-arcade text-[8px] font-black text-amber-200 cursor-pointer">−</button>
+                    <button id="pbZoomResetBtn" type="button" title="Reset Scope Zoom (1.0x Full Chart)" class="px-1.5 py-1 hover:bg-[#262019] border-x border-[#423a30] font-arcade text-[8px] font-black text-[#fff275] tabular-nums cursor-pointer">1.0×</button>
+                    <button id="pbZoomInBtn" type="button" title="Zoom Scope In (Drag to Pan)" class="px-1.5 py-1 hover:bg-[#262019] font-arcade text-[8px] font-black text-amber-200 cursor-pointer">+</button>
                   </span>
                 </div>
-                <div id="pbHookedTrackTelemetry" class="font-mono text-[9px] font-bold tracking-wider text-[#8affaa] bg-[#031308] border border-[#36ff70]/45 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
+                <div id="pbHookedTrackTelemetry" class="font-mono text-[9px] font-bold tracking-wider text-[#fff275] bg-[#140802] border border-[#ff8c00]/50 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
               </div>
             </div>
             <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
@@ -2317,9 +2484,30 @@ export function createPitBossController({
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
+    rootEl.querySelector('#pbRadarGridBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'hexGridMode');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbRadarFtcBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'ftcOn');
+      if (matchState) updateMatchFogOfWar(matchState, cicRadarSettings);
+      updateBoardChromeLabels();
+      renderSidebar();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbRadarFowBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'fogOfWar');
+      if (matchState) updateMatchFogOfWar(matchState, cicRadarSettings);
+      updateBoardChromeLabels();
+      renderSidebar();
+      if (audio && audio.click) audio.click();
+    });
     rootEl.querySelector('#pbRadarEmissionBtn').addEventListener('click', () => {
       cycleRadarSetting(cicRadarSettings, 'emissionMode');
+      if (matchState) updateMatchFogOfWar(matchState, cicRadarSettings);
       updateBoardChromeLabels();
+      renderSidebar();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbRadarDecayBtn').addEventListener('click', () => {
@@ -2329,7 +2517,9 @@ export function createPitBossController({
     });
     rootEl.querySelector('#pbRadarClutterBtn').addEventListener('click', () => {
       cycleRadarSetting(cicRadarSettings, 'clutterGain');
+      if (matchState) updateMatchFogOfWar(matchState, cicRadarSettings);
       updateBoardChromeLabels();
+      renderSidebar();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbRadarSymBtn').addEventListener('click', () => {
@@ -2369,6 +2559,7 @@ export function createPitBossController({
       peekOcean = false;
       view = 'lobby';
       updateShellVisibility();
+      renderLobby();
       refreshAsyncMatchList();
     });
     rootEl.querySelector('#pbReplayLastBtn').addEventListener('click', () => {
@@ -2407,6 +2598,7 @@ export function createPitBossController({
     open,
     close,
     launchSoloAiMatch,
+    launchCampaignMission,
     getState: () => ({
       view,
       phase: matchState ? matchState.phase : null,
