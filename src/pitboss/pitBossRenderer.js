@@ -181,22 +181,31 @@ export function resetCicPhosphorState(st) {
  */
 export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_BOSS_GRID.rows, viewport = null) {
   const isCompact = W < 540 || H < 330;
-  const padX = isCompact ? Math.max(6, W * 0.025) : Math.max(22, Math.min(44, W * 0.036));
-  const padY = isCompact ? Math.max(6, H * 0.035) : Math.max(22, Math.min(36, H * 0.042));
-  const availW = Math.max(100, W - padX * 2);
-  const availH = Math.max(70, H - padY * 2);
+  // Fixed CRT glass bezel spans the full radar canvas container with zero dead letterbox bars!
+  const bezelPadX = isCompact ? 4 : 8;
+  const bezelTop = isCompact ? 4 : 18;
+  const bezelBot = isCompact ? 4 : 8;
+  const bezel = {
+    x: bezelPadX,
+    y: bezelTop,
+    w: Math.max(80, W - bezelPadX * 2),
+    h: Math.max(60, H - bezelTop - bezelBot)
+  };
+
+  const innerPadX = isCompact ? 3 : 10;
+  const innerPadY = isCompact ? 3 : 8;
+  const availW = Math.max(70, bezel.w - innerPadX * 2);
+  const availH = Math.max(50, bezel.h - innerPadY * 2);
 
   // Total board width = (cols + 0.5) * sqrt(3) * hexSize
   // Total board height = (rows * 1.5 + 0.5) * hexSize
   const sizeByW = availW / ((cols + 0.5) * SQRT3);
   const sizeByH = availH / (rows * 1.5 + 0.5);
   const minHex = isCompact ? 3.0 : 5.5;
-  const baseHexSize = Math.max(minHex, Math.min(40, Math.min(sizeByW, sizeByH)));
+  const baseHexSize = Math.max(minHex, Math.min(56, Math.min(sizeByW, sizeByH)));
   const baseSpacing = SQRT3 * baseHexSize;
   const baseBoardW = (cols - 0.5) * baseSpacing + baseSpacing;
   const baseBoardH = (rows - 1) * (1.5 * baseHexSize) + 2 * baseHexSize;
-  const baseOriginX = (W - baseBoardW) * 0.5 + baseSpacing * 0.5;
-  const baseOriginY = (H - baseBoardH) * 0.5 + baseHexSize;
 
   const zoom = (!isCompact && viewport && Number.isFinite(viewport.zoom))
     ? Math.max(1.0, Math.min(3.2, viewport.zoom))
@@ -207,15 +216,7 @@ export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_B
   const boardW = (cols - 0.5) * spacing + spacing;
   const boardH = (rows - 1) * (1.5 * hexSize) + 2 * hexSize;
 
-  // Fixed CRT glass bezel bounds so zooming never shifts the matte-steel console frame!
-  const bezel = {
-    x: isCompact ? Math.max(4, baseOriginX - baseSpacing * 0.56) : Math.max(12, baseOriginX - baseSpacing * 0.62),
-    y: isCompact ? Math.max(4, baseOriginY - baseHexSize * 1.12) : Math.max(18, baseOriginY - baseHexSize * 1.18),
-    w: Math.min(W - (isCompact ? 8 : 24), baseBoardW + baseSpacing * 0.24),
-    h: Math.min(H - (isCompact ? 8 : 26), baseBoardH + baseHexSize * 0.36)
-  };
-
-  // Clamp pan cleanly so the board stays reachable inside the CRT bezel
+  // Clamp pan cleanly so the board stays reachable inside the full-viewport CRT bezel
   const maxPanX = Math.max(0, (boardW - bezel.w) * 0.5 + spacing * 0.8);
   const maxPanY = Math.max(0, (boardH - bezel.h) * 0.5 + hexSize * 1.2);
   const rawPanX = (!isCompact && viewport && Number.isFinite(viewport.panX)) ? viewport.panX : 0;
@@ -223,8 +224,10 @@ export function computeBoardLayout(W, H, cols = PIT_BOSS_GRID.cols, rows = PIT_B
   const panX = zoom > 1.001 ? Math.max(-maxPanX, Math.min(maxPanX, rawPanX)) : 0;
   const panY = zoom > 1.001 ? Math.max(-maxPanY, Math.min(maxPanY, rawPanY)) : 0;
 
-  const originX = (W - boardW) * 0.5 + spacing * 0.5 + panX;
-  const originY = (H - boardH) * 0.5 + hexSize + panY;
+  const bezelCenterX = bezel.x + bezel.w * 0.5;
+  const bezelCenterY = bezel.y + bezel.h * 0.5;
+  const originX = bezelCenterX - boardW * 0.5 + spacing * 0.5 + panX;
+  const originY = bezelCenterY - boardH * 0.5 + hexSize + panY;
 
   return {
     hexSize,
@@ -1636,20 +1639,62 @@ function drawFlightEnvelopeAndPaths(ctx, layout, state, ui, time) {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Ghost arrival silhouette + heading arrow at destination hex
+      // Ghost arrival silhouette + crisp heading chevron + live firing-arc cone for selected unit!
       const end = ord.path[ord.path.length - 1];
       const ep = hexToPixel(end.col, end.row, r, layout.originX, layout.originY);
       const endRad = facingToRad(ord.destFacing !== undefined ? ord.destFacing : end.facing);
       ctx.translate(ep.x, ep.y);
       ctx.rotate(endRad);
-      ctx.fillStyle = isSel ? 'rgba(52, 211, 153, 0.85)' : 'rgba(56, 189, 248, 0.55)';
+
+      if (isSel && !layout.isCompact) {
+        const armedWep = (unit.weapons || []).find((w) => w.id === ord.weaponId) || (unit.weapons && unit.weapons[0]);
+        const wepArc = (armedWep && armedWep.arc) || 'forward_cone';
+        const wepRangeHex = (armedWep && armedWep.longR) ? Math.min(10, armedWep.longR) : 4.5;
+        const arcPx = wepRangeHex * layout.spacing;
+        const halfArcRad = wepArc === 'nose' ? (Math.PI / 6) : (wepArc === 'port_broadside' ? (Math.PI / 4) : (Math.PI / 3));
+        const arcCenter = wepArc === 'port_broadside' ? -Math.PI * 0.5 : 0;
+
+        // Soft translucent firing-arc wedge extending from pivoted arrival nose
+        ctx.fillStyle = ord.useAfterburner ? 'rgba(255, 196, 48, 0.08)' : 'rgba(255, 224, 92, 0.09)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, arcPx, arcCenter - halfArcRad, arcCenter + halfArcRad);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp dashed firing-arc boundary lines + nose boresight vector
+        ctx.strokeStyle = ord.useAfterburner ? 'rgba(255, 196, 48, 0.50)' : 'rgba(255, 232, 108, 0.52)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(arcCenter - halfArcRad) * arcPx, Math.sin(arcCenter - halfArcRad) * arcPx);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(arcCenter + halfArcRad) * arcPx, Math.sin(arcCenter + halfArcRad) * arcPx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Bright nose boresight tick
+        ctx.strokeStyle = 'rgba(255, 248, 156, 0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(Math.max(9, r * 0.55), 0);
+        ctx.lineTo(Math.max(22, r * 1.45), 0);
+        ctx.stroke();
+      }
+
+      const chev = Math.max(isSel ? 10.5 : 7.5, r * (isSel ? 0.58 : 0.44));
+      ctx.fillStyle = isSel ? 'rgba(255, 242, 118, 0.94)' : 'rgba(56, 189, 248, 0.55)';
+      ctx.strokeStyle = isSel ? 'rgba(255, 118, 0, 0.90)' : 'rgba(14, 116, 144, 0.70)';
+      ctx.lineWidth = isSel ? 1.4 : 1.0;
       ctx.beginPath();
-      ctx.moveTo(r * 0.44, 0);
-      ctx.lineTo(-r * 0.24, -r * 0.24);
-      ctx.lineTo(-r * 0.10, 0);
-      ctx.lineTo(-r * 0.24, r * 0.24);
+      ctx.moveTo(chev, 0);
+      ctx.lineTo(-chev * 0.58, -chev * 0.58);
+      ctx.lineTo(-chev * 0.24, 0);
+      ctx.lineTo(-chev * 0.58, chev * 0.58);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }

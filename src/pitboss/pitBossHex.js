@@ -208,10 +208,14 @@ export function computeFlightEnvelope({
 
     // Record valid stopping state once minimum forward speed is met
     if (cur.steps >= loMove && cur.steps <= hiMove) {
-      const recordState = (finalFacing, turnsTotal) => {
+      const recordState = (finalFacing, turnsTotal, finalPivot = 0) => {
         const dKey = `${cur.col},${cur.row},${finalFacing}`;
         const prev = destinations.get(dKey);
-        if (!prev || turnsTotal < prev.turnsUsed || (turnsTotal === prev.turnsUsed && cur.steps < prev.steps)) {
+        const better = !prev
+          || turnsTotal < prev.turnsUsed
+          || (turnsTotal === prev.turnsUsed && Math.abs(finalPivot) < Math.abs(prev.finalPivot || 0))
+          || (turnsTotal === prev.turnsUsed && Math.abs(finalPivot) === Math.abs(prev.finalPivot || 0) && cur.steps < prev.steps);
+        if (better) {
           const finalPath = cur.path.slice();
           finalPath[finalPath.length - 1] = { col: cur.col, row: cur.row, facing: finalFacing };
           const entry = {
@@ -220,18 +224,18 @@ export function computeFlightEnvelope({
             facing: finalFacing,
             steps: cur.steps,
             turnsUsed: turnsTotal,
+            finalPivot,
             path: finalPath
           };
           destinations.set(dKey, entry);
         }
       };
 
-      recordState(cur.facing, cur.turnsUsed);
-      // Optional final attitude trim (+/-1 click) if turn clicks remain
-      if (cur.turnsUsed < effTurns) {
-        recordState(normFacing(cur.facing + 1), cur.turnsUsed + 1);
-        recordState(normFacing(cur.facing - 1), cur.turnsUsed + 1);
-      }
+      // Every jet can always hold arrival heading (0) OR pivot +/-1 hex edge (+/-60 deg)
+      // at the end of its move to line up nose weapons and radar cones.
+      recordState(cur.facing, cur.turnsUsed, 0);
+      recordState(normFacing(cur.facing + 1), cur.turnsUsed, 1);
+      recordState(normFacing(cur.facing - 1), cur.turnsUsed, -1);
     }
 
     if (cur.steps >= hiMove) continue;
@@ -273,6 +277,7 @@ export function computeFlightEnvelope({
           facing: f,
           steps: 1,
           turnsUsed: Math.abs(facingStepDelta(startFacing, f)),
+          finalPivot: 0,
           path: [{ col, row, facing: startFacing }, { col: p.col, row: p.row, facing: f }]
         };
         destinations.set(`${p.col},${p.row},${f}`, entry);
@@ -284,6 +289,9 @@ export function computeFlightEnvelope({
     const hKey = hexKey(entry.col, entry.row);
     if (!byHex.has(hKey)) byHex.set(hKey, []);
     byHex.get(hKey).push(entry);
+  }
+  for (const list of byHex.values()) {
+    list.sort((a, b) => a.facing - b.facing);
   }
 
   return { destinations, byHex };

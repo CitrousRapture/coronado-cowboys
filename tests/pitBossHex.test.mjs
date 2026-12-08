@@ -137,3 +137,34 @@ test('isTargetInFiringArc distinguishes nose, forward cone, and AC-130 port broa
   assert.deepEqual(z1, { minCol: 0, maxCol: 7, minRow: 0, maxRow: 18 });
   assert.deepEqual(z2, { minCol: 20, maxCol: 27, minRow: 0, maxRow: 18 });
 });
+
+test('computeFlightEnvelope guarantees at least +/-1 hex-edge terminal nose pivot on every reachable destination hex', () => {
+  // Even a low-agility aircraft (turnClicks = 1, like E-2C) that spends its turn click in flight
+  // must still be able to pivot +/-1 edge (+/-60 deg) at the end of its move to line up shots or cones.
+  const env = computeFlightEnvelope({
+    col: 14,
+    row: 16,
+    facing: 0,
+    minMove: 1,
+    maxMove: 3,
+    turnClicks: 1,
+    cols: 48,
+    rows: 32
+  });
+
+  assert.ok(env.byHex.size > 0);
+  for (const [k, list] of env.byHex.entries()) {
+    assert.ok(list.length >= 3, `hex ${k} must offer at least 3 legal final facings (-1/0/+1), got ${list.length}`);
+    // Verify clockwise sorted order
+    for (let i = 1; i < list.length; i++) {
+      assert.ok(list[i].facing > list[i - 1].facing, `hex ${k} facings should be strictly sorted clockwise`);
+    }
+    // Verify arrival heading has both adjacent +/-1 edge pivots present
+    const straight = list.find((e) => (e.finalPivot || 0) === 0);
+    assert.ok(straight, `hex ${k} includes straight arrival heading`);
+    const ccw = (straight.facing + 5) % 6;
+    const cw = (straight.facing + 1) % 6;
+    assert.ok(list.some((e) => e.facing === ccw), `hex ${k} allows -1 edge pivot to ${ccw}`);
+    assert.ok(list.some((e) => e.facing === cw), `hex ${k} allows +1 edge pivot to ${cw}`);
+  }
+});

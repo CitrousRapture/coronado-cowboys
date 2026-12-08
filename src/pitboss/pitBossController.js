@@ -120,6 +120,7 @@ export function createPitBossController({
 
   // Layered Theater Dip-Down & Player-Side AN/SPS-67 CIC Phosphor Radar controls
   let peekOcean = false;
+  let wideScope = false;
   let camAuto = true;
   const cicRadarSettings = createCicRadarSettings({
     phosphorMode: 'amber',
@@ -578,6 +579,8 @@ export function createPitBossController({
     const returnBtn = rootEl.querySelector('#pbReturnToCicBtn');
     const theaterSkipBtn = rootEl.querySelector('#pbTheaterSkipBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
+    const wideBtn = rootEl.querySelector('#pbWideScopeBtn');
+    const sidebarEl = rootEl.querySelector('#pitBossSidebar');
     const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
     const emissionBtn = rootEl.querySelector('#pbRadarEmissionBtn');
     const decayBtn = rootEl.querySelector('#pbRadarDecayBtn');
@@ -614,6 +617,19 @@ export function createPitBossController({
     }
     if (peekBtn) {
       peekBtn.classList.toggle('hidden', view !== 'board');
+    }
+    if (sidebarEl) {
+      sidebarEl.classList.toggle('hidden', view !== 'board' || wideScope);
+    }
+    if (wideBtn) {
+      if (wideScope) {
+        wideBtn.textContent = '◫ SHOW PANEL';
+        wideBtn.className = 'px-2.5 py-1.5 rounded bg-[#4a1800] hover:bg-[#662300] border border-[#ff9d00] font-arcade text-[9px] font-black text-[#fff275] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(255,118,0,0.40)]';
+      } else {
+        wideBtn.textContent = '◫ WIDE SCOPE';
+        wideBtn.className = 'px-2.5 py-1.5 rounded bg-[#141210] hover:bg-[#24201b] border border-[#524739] font-arcade text-[9px] font-black text-[#ffd47a] cursor-pointer whitespace-nowrap';
+      }
+      wideBtn.classList.toggle('hidden', view !== 'board');
     }
     if (radarBtn) {
       const pMode = cicRadarSettings.phosphorMode;
@@ -1270,17 +1286,20 @@ export function createPitBossController({
       return;
     }
 
-    // 4. Clicking a reachable hex inside selected unit's flight envelope plots its curved path (re-click cycles legal facings!)
+    // 4. Clicking a reachable hex inside selected unit's flight envelope plots its curved path (re-click pivots nose!)
     if (selectedUnitId && selectedEnvelope && draftOrders[selectedUnitId]) {
       const list = selectedEnvelope.byHex.get(hexKey(clickedHex.col, clickedHex.row));
       if (list && list.length > 0) {
         const ord = draftOrders[selectedUnitId];
-        let pickIdx = 0;
+        let chosen = null;
         if (ord.destCol === clickedHex.col && ord.destRow === clickedHex.row) {
           const curIdx = list.findIndex((item) => item.facing === ord.destFacing);
-          pickIdx = curIdx >= 0 ? (curIdx + 1) % list.length : 0;
+          const pickIdx = curIdx >= 0 ? (curIdx + 1) % list.length : 0;
+          chosen = list[pickIdx];
+        } else {
+          // On a fresh destination click, land on the straight arrival heading (finalPivot === 0) if available
+          chosen = list.find((item) => (item.finalPivot || 0) === 0) || list[0];
         }
-        const chosen = list[pickIdx];
         const ctxInfo = getUnitFormationContext(selectedUnitId);
         if (ctxInfo.isLocked) {
           const leadUnit = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
@@ -1318,9 +1337,19 @@ export function createPitBossController({
     const ord = draftOrders[selectedUnitId];
     const list = selectedEnvelope.byHex.get(hexKey(ord.destCol, ord.destRow));
     if (!list || list.length <= 1) return;
-    const curIdx = list.findIndex((x) => x.facing === ord.destFacing);
-    const nextIdx = (((curIdx >= 0 ? curIdx : 0) + delta) % list.length + list.length) % list.length;
-    const chosen = list[nextIdx];
+
+    // Step smoothly in true CCW (delta < 0) or CW (delta > 0) direction around the 6 hex edges
+    const step = delta >= 0 ? 1 : -1;
+    let chosen = null;
+    for (let k = 1; k <= 5; k++) {
+      const candFacing = normFacing(ord.destFacing + step * k);
+      const hit = list.find((x) => x.facing === candFacing);
+      if (hit) {
+        chosen = hit;
+        break;
+      }
+    }
+    if (!chosen) return;
     const ctxInfo = getUnitFormationContext(selectedUnitId);
     if (ctxInfo.isLocked) {
       const leadUnit = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
@@ -1329,6 +1358,7 @@ export function createPitBossController({
       ord.destFacing = chosen.facing;
       ord.path = chosen.path;
     }
+    if (audio && audio.click) audio.click();
     renderSidebar();
   }
 
@@ -1976,7 +2006,7 @@ export function createPitBossController({
 
           ${formationPanelHtml}
 
-          <div class="grid grid-cols-3 gap-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
             <button id="pbAltToggleBtn" type="button" ${lockedInput ? 'disabled' : ''} class="py-1.5 px-2 rounded border font-arcade text-[8.5px] font-black cursor-pointer ${
               ord.altitude === 1
                 ? 'bg-[#091c3a] border-blue-400/75 text-blue-200'
@@ -1988,15 +2018,18 @@ export function createPitBossController({
                 ? 'bg-[#3b0f05] border-[#ff521b] text-[#ffd4b8] shadow-[0_0_10px_rgba(255,82,27,0.4)]'
                 : (selUnit.abCooldown > 0 ? 'bg-[#060911] border-slate-800 text-slate-600' : 'bg-[#0b111f] border-slate-700 text-slate-200 hover:border-[#ff6b1a]')
             }">${selUnit.abCooldown > 0 ? `AB CD ${selUnit.abCooldown}` : (ord.useAfterburner ? '🔥 BURNER ON' : 'BURNER +HEX')}</button>
-
-            <div class="flex gap-1">
-              <button id="pbFaceLeftBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Rotate Facing Left (Q)" class="flex-1 py-1.5 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer">↺</button>
-              <button id="pbFaceRightBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Rotate Facing Right (E)" class="flex-1 py-1.5 rounded bg-[#0b111f] hover:bg-[#131e36] border border-blue-900/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer">↻</button>
-            </div>
           </div>
 
-          <div class="font-arcade text-[8px] text-[#7be89c]/85 tracking-wider">
-            PLOTTED HEX: (${ord.destCol},${ord.destRow}) ${HEX_FACING_DIRS[ord.destFacing].label} • ${ord.steps} HEX (${(ord.steps * 2).toFixed(0)} NM)${selFormCtx.isLocked ? ' • 🔒 LOCKED WING' : ''}
+          <div class="flex items-center gap-1.5">
+            <button id="pbFaceLeftBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Pivot Nose Left 60° (Q)" class="px-2.5 py-1.5 rounded bg-[#1c0c02] hover:bg-[#331604] border border-[#ff8c00]/75 font-arcade text-[8.5px] font-black text-[#fff078] cursor-pointer whitespace-nowrap">↺ PIVOT (Q)</button>
+            <div class="flex-1 text-center py-1 px-1.5 rounded bg-[#0a0806] border border-[#3d3326] font-arcade text-[8px] font-black text-[#ffd47a] tracking-wider truncate">
+              NOSE ${HEX_FACING_DIRS[ord.destFacing].label} • (${ord.destCol},${ord.destRow})
+            </div>
+            <button id="pbFaceRightBtn" type="button" ${lockedInput ? 'disabled' : ''} title="Pivot Nose Right 60° (E)" class="px-2.5 py-1.5 rounded bg-[#1c0c02] hover:bg-[#331604] border border-[#ff8c00]/75 font-arcade text-[8.5px] font-black text-[#fff078] cursor-pointer whitespace-nowrap">PIVOT (E) ↻</button>
+          </div>
+
+          <div class="font-arcade text-[7.5px] text-[#ffcf8c]/80 tracking-wider">
+            ${ord.steps} HEX (${(ord.steps * 2).toFixed(0)} NM) • RE-CLICK HEX OR PRESS Q/E TO PIVOT ±1 EDGE${selFormCtx.isLocked ? ' • 🔒 LOCKED WING' : ''}
           </div>
 
           ${sp ? `
@@ -2211,13 +2244,18 @@ export function createPitBossController({
     const boardPanel = rootEl.querySelector('#pitBossBoardPanel');
     const backLobbyBtn = rootEl.querySelector('#pbBackToLobbyBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
+    const wideBtn = rootEl.querySelector('#pbWideScopeBtn');
     const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
     if (lobbyPanel) lobbyPanel.classList.toggle('hidden', view !== 'lobby');
     if (boardPanel) boardPanel.classList.toggle('hidden', view !== 'board');
     if (backLobbyBtn) backLobbyBtn.classList.toggle('hidden', view !== 'board');
     if (peekBtn) peekBtn.classList.toggle('hidden', view !== 'board');
+    if (wideBtn) wideBtn.classList.toggle('hidden', view !== 'board');
     if (radarBtn) radarBtn.classList.toggle('hidden', view !== 'board');
-    if (view !== 'board') peekOcean = false;
+    if (view !== 'board') {
+      peekOcean = false;
+      wideScope = false;
+    }
     updateBoardChromeLabels();
   }
 
@@ -2380,9 +2418,9 @@ export function createPitBossController({
       </div>
 
       <!-- LAYER 1 (TOP): 1986 USS Enterprise Navy CIC Room & AN/SPS-67 Console (retracts up to dip into Indian Ocean!) -->
-      <div id="pitBossCicDeck" style="background: radial-gradient(ellipse at 24% 0%, rgba(18, 56, 134, 0.34), rgba(4, 8, 17, 0.96) 58%, rgba(2, 4, 10, 0.98) 100%); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-3 sm:p-4">
-        <div class="max-w-[1440px] w-full h-full mx-auto flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2 pb-2 border-b border-[#ff5d1f]/40 shrink-0 min-w-0">
+      <div id="pitBossCicDeck" style="background: radial-gradient(ellipse at 24% 0%, rgba(18, 56, 134, 0.34), rgba(4, 8, 17, 0.96) 58%, rgba(2, 4, 10, 0.98) 100%); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-2 sm:p-2.5">
+        <div class="w-full h-full flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-[#ff5d1f]/40 shrink-0 min-w-0">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
               <span class="px-2 py-0.5 rounded bg-[#2e0b04] border border-[#ff4d1f]/85 font-arcade text-[9px] font-black tracking-widest text-[#ffae75] shadow-[0_0_10px_rgba(255,77,31,0.32)] whitespace-nowrap shrink-0">◈ CIC // AN/SPS-67</span>
               <h2 class="font-stencil text-xl sm:text-2xl text-white tracking-wide leading-none whitespace-nowrap shrink-0">CVN-65 ENTERPRISE CIC</h2>
@@ -2390,6 +2428,7 @@ export function createPitBossController({
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button id="pbCicRadarToggleBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]">◎ SPS-67: P39 GRN</button>
+              <button id="pbWideScopeBtn" type="button" title="Toggle Full-Width Radar Scope (Collapse/Show Sidebar)" class="hidden px-2.5 py-1.5 rounded bg-[#141210] hover:bg-[#24201b] border border-[#524739] font-arcade text-[9px] font-black text-[#ffd47a] cursor-pointer whitespace-nowrap">◫ WIDE SCOPE</button>
               <button id="pbPeekOceanBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#071632] hover:bg-[#0c234d] border border-blue-400/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer whitespace-nowrap">👁 PEEK OCEAN</button>
               <button id="pbReplayLastBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#260d04] hover:bg-[#381406] border border-[#ff7c1f]/80 font-arcade text-[9px] font-black text-[#ffc48c] cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
               <button id="pbSkipReplayBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#071632] hover:bg-[#0c234d] border border-blue-400/70 font-arcade text-[9px] font-black text-blue-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
@@ -2398,10 +2437,10 @@ export function createPitBossController({
             </div>
           </div>
 
-          <div id="pitBossLobbyPanel" class="flex-1 min-h-0"></div>
+          <div id="pitBossLobbyPanel" class="flex-1 min-h-0 max-w-[1600px] w-full mx-auto"></div>
 
-          <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <div class="lg:col-span-8 xl:col-span-9 flex flex-col rounded-lg overflow-hidden border-2 border-slate-700/85 bg-[#020508] min-h-[340px] shadow-[inset_0_0_24px_rgba(0,0,0,0.9),0_0_26px_rgba(24,72,168,0.22)]">
+          <div id="pitBossBoardPanel" class="hidden flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5">
+            <div class="flex-1 min-w-0 flex flex-col rounded-lg overflow-hidden border-2 border-[#3a3228] bg-[#020508] min-h-[340px] shadow-[inset_0_0_24px_rgba(0,0,0,0.9),0_0_26px_rgba(255,112,0,0.12)]">
               <div class="relative flex-1 min-h-0">
                 <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
               </div>
@@ -2424,7 +2463,7 @@ export function createPitBossController({
                 <div id="pbHookedTrackTelemetry" class="font-mono text-[9px] font-bold tracking-wider text-[#fff275] bg-[#140802] border border-[#ff8c00]/50 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
               </div>
             </div>
-            <div id="pitBossSidebar" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
+            <div id="pitBossSidebar" class="w-full lg:w-[348px] xl:w-[368px] shrink-0 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5"></div>
           </div>
         </div>
       </div>
@@ -2481,6 +2520,11 @@ export function createPitBossController({
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
     rootEl.querySelector('#pbCicRadarToggleBtn').addEventListener('click', () => {
       cycleRadarSetting(cicRadarSettings, 'phosphorMode');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWideScopeBtn').addEventListener('click', () => {
+      wideScope = !wideScope;
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
