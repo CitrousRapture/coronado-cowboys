@@ -1,12 +1,12 @@
 // Demo Mode / Playtest Content Wall
-// Gates untested modes & levels past Level 2 (Indian Ocean + Strait of Hormuz)
-// for normal players, unlocks Level 2 upon clearing Level 1, grants one
-// additional aircraft down the AIRCRAFT list per Tower Buzz clear, and preserves
+// Gates untested modes & levels past Level 3 (Indian Ocean + Strait of Hormuz + Area 51 3D)
+// for normal players, unlocks Level 2 upon clearing Level 1 and Level 3 upon clearing Level 2,
+// grants one additional aircraft down the AIRCRAFT list per Tower Buzz clear, and preserves
 // Pilot Career progression. Dev Mode bypasses the wall with unrestricted access.
 
 export const PLAYTEST_WALL_ENABLED = true;
-export const PLAYTEST_MAX_LEVEL_IDX = 1; // Arcade Level 1 (Indian Ocean) + Level 2 (Strait of Hormuz)
-export const PLAYTEST_ALLOWED_MAP_IDXS = Object.freeze([0, 6]); // MAPS[0] indian_ocean, MAPS[6] persian_gulf
+export const PLAYTEST_MAX_LEVEL_IDX = 2; // Arcade Level 1 (Indian Ocean) + Level 2 (Strait of Hormuz) + Level 3 (Area 51 3D)
+export const PLAYTEST_ALLOWED_MAP_IDXS = Object.freeze([0, 6, 5]); // MAPS[0] indian_ocean, MAPS[6] persian_gulf, MAPS[5] area51
 
 export function isDevOverrideActive(profileStore) {
   return Boolean(profileStore && profileStore.devMode);
@@ -47,15 +47,16 @@ export function clampSelectedMapIdx(requestedIdx, profileStore, maxUnlockedIdx =
     const hi = Math.max(0, Number.isFinite(maxUnlockedIdx) ? Math.floor(maxUnlockedIdx) : 0);
     return Math.max(0, Math.min(hi, req));
   }
-  // In playtest/demo mode, allow Level 1 (0) and Level 2 Hormuz (6) once unlocked!
+  // In playtest/demo mode, allow Level 1 (0), Level 2 Hormuz (6), and Level 3 Area 51 (5) once unlocked!
   if (req === 6 && maxUnlockedIdx >= 6) return 6;
+  if (req === 5 && maxUnlockedIdx >= 5) return 5;
   return 0;
 }
 
 export function shouldLoopLevel1OnClear(curMapId, profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
-  // Beating Level 1 now advances directly into Level 2 (Strait of Hormuz);
-  // clearing Level 2 loops cleanly in Playtest/Demo mode while awarding the next jet.
-  return Boolean(wallEnabled && !isDevOverrideActive(profileStore) && curMapId === 'persian_gulf');
+  // Clearing Level 1 advances into Level 2 (Strait of Hormuz), clearing Level 2 advances
+  // into Level 3 (Area 51 3D), and clearing Level 3 loops cleanly in Playtest/Demo mode.
+  return Boolean(wallEnabled && !isDevOverrideActive(profileStore) && curMapId === 'area51');
 }
 
 export function normalizeDemoOwnedAircraft(ownedAircraft) {

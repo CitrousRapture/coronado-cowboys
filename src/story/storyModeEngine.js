@@ -56,6 +56,7 @@ export function createStoryModeEngine(deps) {
     damageEnemy,
     drawWorldOceanAndCarrier,
     drawCatShotDeckCrewWorld,
+    launchArea51Mode,
     miniGames
   } = deps;
 
@@ -2069,49 +2070,46 @@ export function createStoryModeEngine(deps) {
 
   function startStoryMission6() {
     hideAllMajorOverlays();
-    prepareStoryPilotAndMap(5); // Secret Level 6: Groom Lake, Area 51, Nevada!
+    prepareStoryPilotAndMap(5); // Level 3 / Story Epilogue: Groom Lake, Area 51, Nevada (3D S-4 Descent)
 
-    const state = createInitialState('catshot');
-    setState(state);
-    state.isNightOps = true; // Midnight Groom Lake Black-Project Ops!
-    const p = state.player;
-    p.x = 0; p.y = -10;
-    p.heading = -Math.PI / 2;
-    p.plane = 1; p.visualPlane = 1;
-    p.weapons.vulcan = 4;
-    p.weapons.sidewinder = 4;
-    p.weapons.sparrow = 3;
-    p.weapons.phoenix = 3;
-    p.weapons.flares = 3;
-    p.weapons.afterburner = 3;
-    p.hp = p.maxHp;
-    p.fuel = p.maxFuel;
-    p.invuln = 3.5;
-
+    const state = createInitialState('fp3d');
     state.storyMode = {
       active: true,
       missionId: 'm6',
       phase: 1,
       phaseKills: 0,
-      phaseTarget: 8,
-      spawnTimer: 1.3,
+      phaseTarget: 6,
+      spawnTimer: 0,
       completed: false
     };
-    state.catShot = { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null };
-    state.launchTimer = 1.2;
-    state.trapGrace = 4.5;
+    setState(state);
 
-    AudioFX.playTrack('area51', false);
-    startMissionIntroCutscene('m6', () => {
-      showBanner('★ EYES ONLY • SCRAMBLE OFF GROOM LAKE RUNWAY 14/32! ★', 'border-emerald-400 text-emerald-200');
-      queueInstructorNote(
-        'viper',
-        'UHF 311.0 • SECTOR S-4 COMMAND (CLASSIFIED)',
-        '"Welcome to Groom Lake, Maverick. Whatever just entered Nevada airspace isn\'t Soviet. Your Tomcat\'s loaded with experimental max-tier ordnance. Intercept and keep it quiet."',
-        '★ FINAL EPILOGUE: GROOM LAKE (AREA 51) ★',
-        false
-      );
-    });
+    if (typeof launchArea51Mode === 'function') {
+      launchArea51Mode('boarding', {
+        onComplete: ({ score = 12000, dronesDestroyed = 0 } = {}) => {
+          const st = getState() || createInitialState('story_complete');
+          st.score = Math.max(st.score || 0, score);
+          st.kills = Math.max(st.kills || 0, dronesDestroyed);
+          st.storyMode = {
+            active: true,
+            missionId: 'm6',
+            phase: 3,
+            phaseKills: dronesDestroyed,
+            phaseTarget: 6,
+            spawnTimer: 0,
+            completed: false
+          };
+          setState(st);
+          AudioFX.pauseMusic(false);
+          completeStoryMission6();
+        },
+        onAbort: () => {
+          AudioFX.pauseMusic(false);
+          AudioFX.playTrack('menu', false);
+          openStoryHub();
+        }
+      });
+    }
   }
 
   function completeStoryMission6() {

@@ -412,7 +412,6 @@ import {
   resetAfterburnerTrails,
   stepAfterburnerTrails
 } from "../vfx/AfterburnerTrailSystem.js";
-import { mountArea51Descent } from "../area51/area51DescentEngine.js";
 
 export function startCoronadoGame(pixiVfx, services = {}) {
   const saveService = services.saveService || createSaveService();
@@ -422,6 +421,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
   const _napalmFallbackTrail = createAfterburnerTrailState();
   let _lastRenderDt = 1 / 60;
   let activeArea51Controller = null;
+  let area51LoadSeq = 0;
 
       // ============================================================
       // CANVAS & VIEWPORT
@@ -980,7 +980,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         return false;
       }
       function getMaxUnlockedMapIdx() {
-        if (isLevel2Unlocked()) return 6;
+        if (isLevel2Unlocked() || isLevel3Unlocked() || isLevel6Unlocked()) return 6;
         return 0;
       }
       function getVisibleAircraft() {
@@ -2445,6 +2445,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (typeof syncUnlockHud === 'function') syncUnlockHud();
           } else if (clearedId === 'indian_ocean') {
             unlockCoronadoAndHornet();
+          } else if (clearedId === 'persian_gulf') {
+            unlockArea51AndS4();
           } else if (clearedId === 'coronado') {
             unlockMiramarAndIntruder();
           } else if (clearedId === 'miramar') {
@@ -8288,13 +8290,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         _confirmPfBtn.addEventListener('click', () => { AudioFX.unlock(); launchIntoCatapult1(); });
       }
 
-      function launchArea51Mode(startPhase = 'boarding') {
+      async function launchArea51Mode(startPhase = 'boarding', overrides = {}) {
+        const seq = ++area51LoadSeq;
         if (activeArea51Controller) {
           activeArea51Controller.unmount();
           activeArea51Controller = null;
         }
         AudioFX.pauseMusic(true);
         state = createInitialState('fp3d');
+        if (typeof hideAllMajorOverlays === 'function') hideAllMajorOverlays();
         titleOverlay.classList.add('hidden');
         hangarOverlay.classList.add('hidden'); hangarOverlay.classList.remove('flex');
         upgradeOverlay.classList.add('hidden'); upgradeOverlay.classList.remove('flex');
@@ -8304,6 +8308,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
         const pfOv = document.getElementById('preflightOverlay');
         if (pfOv) { pfOv.classList.add('hidden'); pfOv.classList.remove('flex'); }
+        const devOv = document.getElementById('devModeOverlay');
+        if (devOv) { devOv.classList.add('hidden'); devOv.classList.remove('flex'); }
+
+        const { mountArea51Descent } = await import('../area51/area51DescentEngine.js');
+        if (seq !== area51LoadSeq) return null;
 
         const ac = getSelectedAircraftCfg();
         const pilot = getSelectedPilotCfg();
@@ -8311,8 +8320,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           aircraftName: ac ? ac.name : 'F-14A TOMCAT',
           pilotCallsign: pilot ? pilot.callsign : 'MAVERICK',
           startPhase,
-          onComplete: ({ score = 12000, dronesDestroyed = 0 } = {}) => {
+          onComplete: (res = {}) => {
+            const { score = 12000, dronesDestroyed = 0 } = res;
             activeArea51Controller = null;
+            if (typeof overrides.onComplete === 'function') {
+              overrides.onComplete({ score, dronesDestroyed });
+              return;
+            }
             const totalCr = 1200;
             profile.credits += totalCr;
             profile.intel += 4;
@@ -8351,6 +8365,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           },
           onAbort: () => {
             activeArea51Controller = null;
+            if (typeof overrides.onAbort === 'function') {
+              overrides.onAbort();
+              return;
+            }
             state.mode = 'title';
             AudioFX.pauseMusic(false);
             AudioFX.playTrack('menu', false);
@@ -9593,6 +9611,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         damageEnemy,
         drawWorldOceanAndCarrier,
         drawCatShotDeckCrewWorld,
+        launchArea51Mode,
         miniGames: {
           startNinja: () => ninjaMiniGame.start(),
           startVolleyball: () => volleyballMiniGame.start(),
@@ -9652,7 +9671,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         updateReadyRoomBadges,
         syncPlaytestWallUI,
         syncUnlockHud,
-        showBanner
+        showBanner,
+        launchArea51Mode
       });
       const refreshDevConsoleBtn = devConsole.refreshDevConsoleBtn;
       const openDevModeDialog = devConsole.openDevModeDialog;

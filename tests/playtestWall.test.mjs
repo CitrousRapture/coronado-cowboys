@@ -18,30 +18,35 @@ import {
   resetDemoLevelState
 } from '../src/engine/playtestWall.js';
 
-test('playtest wall defaults to enabled and allows Level 1 + unlocked Level 2 (Hormuz)', () => {
+test('playtest wall defaults to enabled and allows Level 1 + Level 2 (Hormuz) + Level 3 (Area 51 3D)', () => {
   assert.equal(PLAYTEST_WALL_ENABLED, true);
-  assert.equal(PLAYTEST_MAX_LEVEL_IDX, 1);
+  assert.equal(PLAYTEST_MAX_LEVEL_IDX, 2);
 });
 
-test('normal player (Demo Mode): Level 2 Hormuz unlocks upon clearing Level 1 while Story Mode and Level 3+ stay walled off', () => {
-  const normalStore = { devMode: false, level2Unlocked: true };
+test('normal player (Demo Mode): Level 2 Hormuz and Level 3 Area 51 unlock progressively while Story Mode and Level 4+ stay walled off', () => {
+  const normalStore = { devMode: false, level2Unlocked: true, level3Unlocked: true };
   assert.equal(isDevOverrideActive(normalStore), false);
   assert.equal(isDemoModeActive(normalStore), true);
   assert.equal(isStoryModeUnlockedForPlayer(normalStore), false);
   assert.equal(shouldAllowUnlockPastLevel1(normalStore), true);
 
-  // Level 1 always unlocked; Level 2 unlocked only when baseUnlocked is true; Level 3+ walled off
+  // Level 1 always unlocked; Level 2 & Level 3 unlocked when baseUnlocked is true; Level 4+ walled off
   assert.equal(isTheaterUnlockedForPlayer(0, normalStore, true), true);
   assert.equal(isTheaterUnlockedForPlayer(1, normalStore, false), false);
   assert.equal(isTheaterUnlockedForPlayer(1, normalStore, true), true);
-  for (let idx = 2; idx <= 5; idx++) {
+  assert.equal(isTheaterUnlockedForPlayer(2, normalStore, false), false);
+  assert.equal(isTheaterUnlockedForPlayer(2, normalStore, true), true);
+  for (let idx = 3; idx <= 5; idx++) {
     assert.equal(isTheaterUnlockedForPlayer(idx, normalStore, true), false);
   }
   assert.equal(clampSelectedMapIdx(6, normalStore, 6), 6);
+  assert.equal(clampSelectedMapIdx(5, normalStore, 6), 5);
   assert.equal(clampSelectedMapIdx(6, normalStore, 0), 0);
+  assert.equal(clampSelectedMapIdx(5, normalStore, 0), 0);
   assert.equal(clampSelectedMapIdx(4, normalStore, 6), 0);
   assert.equal(shouldLoopLevel1OnClear('indian_ocean', normalStore), false);
-  assert.equal(shouldLoopLevel1OnClear('persian_gulf', normalStore), true);
+  assert.equal(shouldLoopLevel1OnClear('persian_gulf', normalStore), false);
+  assert.equal(shouldLoopLevel1OnClear('area51', normalStore), true);
 });
 
 test('Demo Mode aircraft unlocks: starts with F-14 only and grants one additional plane down AIRCRAFT list per Tower Buzz clear', () => {

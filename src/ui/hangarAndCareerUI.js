@@ -1346,7 +1346,8 @@ export function createHangarAndCareerUI(deps = {}) {
       selectedMapIdx = 0;
     }
     selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
-    if (!validArcadeIdxs.includes(selectedMapIdx)) {
+    const selSlotIdx = ARCADE_MAPS.findIndex((am) => am.mapIdx === selectedMapIdx);
+    if (selSlotIdx < 0 || !isTheaterUnlockedForPlayer(selSlotIdx, profileStore, arcadeUnlocks[selSlotIdx])) {
       selectedMapIdx = 0;
     }
     setSelectedMapIdx(selectedMapIdx);

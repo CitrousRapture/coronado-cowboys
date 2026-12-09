@@ -90,6 +90,7 @@ export function createDevConsoleController(deps = {}) {
     syncUnlockHud,
     syncPlaytestWallUI,
     showBanner,
+    launchArea51Mode,
     doc = typeof document !== 'undefined' ? document : null,
     win = typeof window !== 'undefined' ? window : null
   } = deps;
@@ -395,6 +396,18 @@ export function createDevConsoleController(deps = {}) {
         }
         if (AudioFX && typeof AudioFX.levelUp === 'function') AudioFX.levelUp();
         refreshAllDevUI();
+      });
+    }
+
+    const devArea51Btn = getEl('devLaunchArea51Btn');
+    if (devArea51Btn) {
+      devArea51Btn.addEventListener('click', () => {
+        if (AudioFX && typeof AudioFX.unlock === 'function') AudioFX.unlock();
+        if (AudioFX && typeof AudioFX.click === 'function') AudioFX.click();
+        closeDevConsole();
+        if (typeof launchArea51Mode === 'function') {
+          launchArea51Mode('boarding');
+        }
       });
     }
 

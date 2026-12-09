@@ -18,8 +18,10 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules')) {
             if (id.includes('pixi.js') || id.includes('@pixi')) return 'vendor-pixi';
+            if (id.includes('/three/')) return 'vendor-three';
             return 'vendor';
           }
+          if (id.includes('/src/area51/')) return 'area51-3d';
           if (id.includes('/src/data/')) return 'game-data';
           if (
             id.includes('/src/pit/') ||
