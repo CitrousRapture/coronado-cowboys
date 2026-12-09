@@ -1465,8 +1465,8 @@ export function createStoryModeEngine(deps) {
         const remaining = Math.max(0, sm.phaseTarget - sm.phaseKills - alive);
         if (sm.spawnTimer <= 0 && remaining > 0 && alive < 4) {
           sm.spawnTimer = sm.phase === 1 ? 0.95 : 0.85;
-          if (sm.phase === 1) spawnStoryEnemy('ufo_scout', 400, 540, 1);
-          else spawnStoryEnemy('ufo_heavy', 400, 540, Math.random() < 0.65 ? 1 : 0);
+          if (sm.phase === 1) spawnStoryEnemy('berkut', 400, 540, 1);
+          else spawnStoryEnemy('mig144', 400, 540, Math.random() < 0.65 ? 1 : 0);
         }
       } else if (sm.phase === 4 && !sm.completed) {
         if (Math.hypot(p.x, p.y) < 220) completeStoryMission6();
@@ -2049,7 +2049,7 @@ export function createStoryModeEngine(deps) {
       bossMusic: 'boss_air4',
       title: 'FINAL COSMIC BOSS • "ZETA MOTHERSHIP PRIME"',
       shortName: 'ZETA MOTHERSHIP PRIME',
-      sprite: 'alien_mothership',
+      sprite: 's4saucer',
       hp: 9600, speed: 92, r: 78, drawSize: 244, fireRate: 0.72,
       killsNeeded: 0, score: 25000, xp: 550, crDrop: 1000, intelDrop: 6, partDrop: 6
     };

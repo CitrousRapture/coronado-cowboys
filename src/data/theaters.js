@@ -94,7 +94,7 @@ export const MAPS = [
     id: 'area51', num: 3, short: '★ AREA 51',
     name: 'Level 3 (Final): Groom Lake • Area 51, Nevada',
     baseType: 'airbase', baseShort: 'KXTA', baseCall: 'GROOM LAKE • AREA 51',
-    theme: 'area51', secret: true
+    theme: 'area51', secret: true, mode: 'fp3d', usesRingZones: false
   },
   {
     id: 'persian_gulf', num: 2, short: 'HORMUZ',

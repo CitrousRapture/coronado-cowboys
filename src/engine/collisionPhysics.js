@@ -49,7 +49,6 @@ export const SMALL_BOSS_TYPES = new Set([
   'blackjack',
   'ekranoplan',
   'tarantul',
-  'ufo_heavy',
   'tanker',
   'corvette',
   'frigate',

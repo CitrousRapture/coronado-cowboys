@@ -1,6 +1,7 @@
 // Coronado Cowboys — Audio Manager (BGM Soundtrack + WebAudio Arcade SFX + Volume Persistence)
 
 import { installGlobalUiButtonAudio } from './uiButtonSound.js';
+import { createStudioSfxBank } from './studioSfxBank.js';
 
 export const BGM_TRACKS = Object.freeze({
   menu:        'assets/level1_bgm.mp3',
@@ -460,8 +461,16 @@ export function createAudioManager(options = {}) {
       actx.resume().catch(() => {});
     }
     decodeUiButtonSamples();
+    studioBank.preloadAll();
     return true;
   }
+
+  const studioBank = createStudioSfxBank({
+    getContext: () => actx,
+    getOutNode: () => sfxBus || (actx && actx.destination),
+    getReverbNode: () => sfxReverb,
+    isMuted: () => muted
+  });
 
   function unlock() {
     ensureContext();
@@ -1409,6 +1418,7 @@ export function createAudioManager(options = {}) {
       return { energy, pulse: Math.max(0, Math.min(1, beatPulseVal)), hit, bands };
     },
     catapult() {
+      if (studioBank.playGroup('catapult_shot', { gain: 0.96, jitter: 0.015, reverbSend: 0.14 })) return;
       playSubPunch(125, 30, 0.42, 0.42, 0, true);
       playSweepNoise(0.68, 0.34, 920, 260, 'lowpass', 0.85, 'sfx', 0, 'brown', true, true);
       playSweepNoise(0.52, 0.24, 3400, 950, 'bandpass', 1.1, 'sfx', 0.03, 'pink', false, true);
@@ -1440,6 +1450,7 @@ export function createAudioManager(options = {}) {
     },
     vulcan() {
       if (!this._allowSfx('vulcan', 78)) return;
+      if (studioBank.playGroup('vulcan', { gain: 0.72, jitter: 0.035, reverbSend: 0.08 })) return;
       const jit = 0.94 + Math.random() * 0.12;
       for (let b = 0; b < 3; b++) {
         const d = b * 0.022;
@@ -1450,6 +1461,7 @@ export function createAudioManager(options = {}) {
     },
     sparrow() {
       if (!this._allowSfx('sparrow', 105)) return;
+      if (studioBank.playGroup('sparrow_launch', { gain: 0.88, jitter: 0.03, reverbSend: 0.16 })) return;
       playChime(1520, 0.055, 0.09, 'sine', 0);
       playChime(2040, 0.065, 0.09, 'sine', 0.045);
       playSubPunch(145, 42, 0.16, 0.28, 0.035, true);
@@ -1459,6 +1471,7 @@ export function createAudioManager(options = {}) {
     },
     foxTwo() {
       if (!this._allowSfx('foxTwo', 105)) return;
+      if (studioBank.playGroup('fox2_launch', { gain: 0.88, jitter: 0.03, reverbSend: 0.16 })) return;
       playChime(880, 0.09, 0.065, 'sawtooth', 0);
       playChime(922, 0.09, 0.065, 'sawtooth', 0);
       playSubPunch(135, 38, 0.18, 0.28, 0.03, true);
@@ -1468,12 +1481,14 @@ export function createAudioManager(options = {}) {
     },
     phoenix() {
       if (!this._allowSfx('phoenix', 135)) return;
+      if (studioBank.playGroup('phoenix_launch', { gain: 0.95, jitter: 0.025, reverbSend: 0.18 })) return;
       playSubPunch(118, 26, 0.36, 0.44, 0, true);
       playSweepNoise(0.055, 0.30, 4400, 1200, 'bandpass', 0.9, 'sfx', 0, 'white', true, true);
       playSweepNoise(0.54, 0.34, 1600, 180, 'lowpass', 0.8, 'sfx', 0.015, 'brown', true, true);
       playSweepNoise(0.38, 0.22, 2900, 750, 'bandpass', 1.0, 'sfx', 0.03, 'pink', true, true);
     },
     chaff() {
+      if (studioBank.playGroup('chaff_flare', { gain: 0.82, jitter: 0.03, reverbSend: 0.10 })) return;
       [0, 50, 100].forEach((ms) => {
         const d = ms * 0.001;
         playSweepNoise(0.075, 0.22, 4200, 1100, 'bandpass', 1.3, 'sfx', d, 'white', true, false);
@@ -1481,6 +1496,7 @@ export function createAudioManager(options = {}) {
       });
     },
     planeSwap(toHigh) {
+      if (studioBank.playGroup(toHigh ? 'plane_swap_up' : 'plane_swap_down', { gain: 0.85, jitter: 0.015, reverbSend: 0.12 })) return;
       if (toHigh) {
         // SUNBREAK (UP -> ANGELS 20): Airy high-pass whoosh opening upward + crisp sunlit harmonic shimmer
         playSweepNoise(0.28, 0.21, 620, 5200, 'highpass', 1.15, 'sfx', 0, 'white', false, true);
@@ -1657,6 +1673,7 @@ export function createAudioManager(options = {}) {
     ricochet() {
       if (!this._allowSfx('ricochet', 95)) return;
       if (muted || !ensureContext()) return;
+      if (studioBank.playGroup('ricochet', { gain: 0.80, jitter: 0.04, pan: (Math.random() - 0.5) * 0.9, reverbSend: 0.14 })) return;
       bakeNoiseBuffers();
 
       const now = actx.currentTime;
@@ -1990,6 +2007,12 @@ export function createAudioManager(options = {}) {
     },
     explode(big = false) {
       if (muted) return;
+      if (studioBank.playGroup(big ? 'explosion_ship' : 'explosion_air', {
+        gain: big ? 0.98 : 0.86,
+        jitter: 0.04,
+        pan: (Math.random() - 0.5) * 0.45,
+        reverbSend: big ? 0.22 : 0.14
+      })) return;
       // Deep 45Hz -> 24Hz sub-bass sine pitch-drop chest thump (stronger & longer on big demolitions)
       playSubPunch(45, 24, big ? 0.80 : 0.36, big ? 0.58 : 0.38, 0, true);
       // Existing punchy arcade explosion rumble & pressure blast
@@ -2008,6 +2031,7 @@ export function createAudioManager(options = {}) {
     },
     sonicBoom() {
       if (muted || !api._allowSfx('sonicBoom', 450)) return;
+      if (studioBank.playGroup('sonic_boom', { gain: 0.96, jitter: 0.02, reverbSend: 0.20 })) return;
       // Supersonic double-thump N-wave pressure pop (two 45ms-spaced 95Hz -> 34Hz sine/triangle drops)
       playSubPunch(95, 34, 0.16, 0.46, 0, true);
       playTone(95, 34, 0.12, 'triangle', 0.22, 'sfx', 320, 0, true);
@@ -2062,6 +2086,7 @@ export function createAudioManager(options = {}) {
       const u = clamp01(urgency, 0.5);
       const cooldownMs = Math.round(340 - u * 160);
       if (!api._allowSfx('rwrLockWarn', cooldownMs)) return;
+      if (studioBank.playGroup(u >= 0.65 ? 'rwr_launch' : 'rwr_search', { gain: 0.68, jitter: 0.01 })) return;
       // Authentic 1986 F-14 RWR pulsed threat-lock warble (1480Hz -> 2150Hz with urgency)
       const baseHz = 1480 + u * 670;
       const secondHz = Math.min(2400, baseHz * 1.12);
@@ -2071,6 +2096,22 @@ export function createAudioManager(options = {}) {
       playTone(baseHz * 1.01, baseHz * 1.08, 0.044, 'triangle', triVol, 'sfx', 4400, 0, false);
       playTone(secondHz, baseHz * 1.02, 0.048, 'square', sqVol * 0.95, 'sfx', 3800, 0.058, false);
       playTone(secondHz * 0.99, baseHz * 1.03, 0.050, 'triangle', triVol * 0.95, 'sfx', 4400, 0.058, false);
+    },
+    radioSquelch() {
+      if (muted || !api._allowSfx('uhfSquelch', 180)) return;
+      studioBank.playGroup('uhf_squelch', { gain: 0.65, jitter: 0.02 });
+    },
+    masterCaution() {
+      if (muted || !api._allowSfx('masterCaution', 400)) return;
+      studioBank.playGroup('master_caution', { gain: 0.72, jitter: 0.005 });
+    },
+    fox2Growl() {
+      if (muted || !api._allowSfx('fox2Growl', 350)) return;
+      studioBank.playGroup('fox2_growl', { gain: 0.55, jitter: 0.01 });
+    },
+    fox2Lock() {
+      if (muted || !api._allowSfx('fox2Lock', 280)) return;
+      studioBank.playGroup('fox2_lock', { gain: 0.65, jitter: 0.01 });
     },
     coinLoot(rare = false) {
       if (rare) {
@@ -2104,6 +2145,7 @@ export function createAudioManager(options = {}) {
       });
     },
     carrierTrap() {
+      if (studioBank.playGroup('wire_trap', { gain: 0.96, jitter: 0.015, reverbSend: 0.16 })) return;
       // Authentic 3-wire carrier deck touchdown: tire chirp + arresting wire steel twang + recovery brass!
       playSweepNoise(0.11, 0.26, 3600, 1200, 'bandpass', 1.6, 'sfx', 0, 'white', false, true);
       playSubPunch(130, 34, 0.24, 0.40, 0.04, true);
@@ -2200,6 +2242,9 @@ export function createAudioManager(options = {}) {
         positiveDecoded: Boolean(uiBtnBuffers.positive),
         negativeDecoded: Boolean(uiBtnBuffers.negative)
       };
+    },
+    getStudioSfxStatus() {
+      return studioBank.getStatus();
     }
   };
 

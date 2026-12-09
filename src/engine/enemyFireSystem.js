@@ -286,14 +286,6 @@ export function fireEnemyWeapon({
         }
       }
     }
-  } else if (e.type === 'ufo_scout' || e.type === 'ufo_heavy') {
-    const isH = e.type === 'ufo_heavy';
-    const col = isH ? '#e879f9' : '#34d399';
-    const half = isH ? 1 : 0;
-    for (let k = -half; k <= half; k++) {
-      const a = Math.atan2(dy, dx) + k * 0.20;
-      emit({ x: e.x, y: e.y, vx: Math.cos(a) * (isH ? 290 : 265), vy: Math.sin(a) * (isH ? 290 : 265), plane: isH && k === 0 ? p.plane : e.plane, r: isH ? 6.0 : 5.4, color: col, life: 4.0 });
-    }
   } else if (e.type === 'mig144' || e.type === 'su34') {
     const col = e.type === 'mig144' ? '#e879f9' : '#fbbf24';
     const spd = e.type === 'mig144' ? 295 : 265;

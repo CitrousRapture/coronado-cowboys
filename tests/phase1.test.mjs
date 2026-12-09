@@ -20,9 +20,7 @@ import {
   BOSS_RELICS,
   STAGE_BOSSES,
   SURFACE_BOSSES_OCEAN,
-  STAGE_BOSSES_L2,
-  STAGE_BOSSES_L6,
-  SURFACE_BOSSES_L6
+  STAGE_BOSSES_L2
 } from '../src/data/bosses.js';
 import { AIRCRAFT, AIRCRAFT_TREES, HANGAR_UPGRADES, AIRCRAFT_SYSTEM_SKINS } from '../src/data/aircraft.js';
 import { BUILTIN_PILOTS, PILOT_TALENT_TREES, SQUADRON_BENCHMARKS, defaultPilotRecord } from '../src/data/pilots.js';
@@ -253,7 +251,7 @@ test('Extracted Phase 1 data catalogs preserve full alpha roster, theaters, boss
   assert.ok(Object.keys(BOSS_RELICS).length >= 16);
   assert.ok(STAGE_BOSSES[1] && SURFACE_BOSSES_OCEAN[4]);
   assert.ok(STAGE_BOSSES_L2[1].relicId);
-  assert.ok(STAGE_BOSSES_L6[4].relicId === 'overlord_shard');
-  assert.ok(SURFACE_BOSSES_L6[4].relicId === 'overlord_shard');
+  assert.equal(MAPS[5].id, 'area51');
+  assert.equal(MAPS[5].mode, 'fp3d');
   assert.ok(UI_ICONS.vulcan.includes('<svg') && UI_ICONS.audioOff.includes('<svg'));
 });

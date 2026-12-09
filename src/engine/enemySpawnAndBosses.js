@@ -15,9 +15,7 @@ import {
   STAGE_BOSSES_L4,
   SURFACE_BOSSES_L4,
   STAGE_BOSSES_L5,
-  SURFACE_BOSSES_L5,
-  STAGE_BOSSES_L6,
-  SURFACE_BOSSES_L6
+  SURFACE_BOSSES_L5
 } from '../data/bosses.js';
 import { createSpawnedEnemy } from './enemySpawner.js';
 import {
@@ -126,7 +124,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
 
   function defaultGetStageBossCfg(stageLvl) {
     const th = getCurrentMap().theme;
-    if (th === 'area51') return STAGE_BOSSES_L6[stageLvl];
+    if (th === 'area51') return null;
     if (th === 'chinalake') return STAGE_BOSSES_L5[stageLvl];
     if (th === 'pax') return STAGE_BOSSES_L4[stageLvl];
     if (th === 'miramar') return STAGE_BOSSES_L3[stageLvl];
@@ -137,7 +135,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
 
   function defaultGetSurfaceBossCfg(stageLvl, x, y) {
     const th = getCurrentMap().theme;
-    if (th === 'area51') return SURFACE_BOSSES_L6[stageLvl];
+    if (th === 'area51') return null;
     if (th === 'chinalake') return SURFACE_BOSSES_L5[stageLvl];
     if (th === 'pax') return SURFACE_BOSSES_L4[stageLvl];
     if (th === 'miramar') return SURFACE_BOSSES_L3[stageLvl];

@@ -69,20 +69,16 @@ test('computePilotAircraftSynergy matches canonical pairs and returns null on no
   assert.equal(computePilotAircraftSynergy(mav, a6), null);
 });
 
-test('selectEnemyType respects theater rosters and Area 51 pure-UFO rule', () => {
-  for (let lvl = 1; lvl <= 4; lvl++) {
-    const airType = selectEnemyType({ plane: 1, theme: 'area51', threatLvl: lvl, onOcean: false, rng: () => 0.4 });
-    const surfType = selectEnemyType({ plane: 0, theme: 'area51', threatLvl: lvl, onOcean: false, rng: () => 0.4 });
-    assert.ok(airType === 'ufo_scout' || airType === 'ufo_heavy');
-    assert.ok(surfType === 'ufo_scout' || surfType === 'ufo_heavy');
-  }
+test('selectEnemyType respects theater rosters without legacy 2D UFO types', () => {
   const oceanSurface = selectEnemyType({ plane: 0, theme: 'ocean', threatLvl: 1, onOcean: true, rng: () => 0.5 });
   assert.equal(oceanSurface, 'frigate');
+  const hormuzAir = selectEnemyType({ plane: 1, theme: 'hormuz', threatLvl: 2, onOcean: true, rng: () => 0.5 });
+  assert.ok(['flogger', 'flanker', 'fishbed', 'mig28'].includes(hormuzAir));
 });
 
 test('buildEnemyStats & createSpawnedEnemy produce valid entities and block CIWS safe-zone spawns', () => {
   const threat = { lvl: 2, hpMult: 1.5, deepFactor: 0.5, lootMult: 1.8 };
-  for (const t of ['scout', 'mig28', 'flanker', 'foxhound', 'berkut', 'freestyle', 'bomber', 'ace', 'fishbed', 'flogger', 'frogfoot', 'blackjack', 'hind', 'ekranoplan', 'ka50', 'su34', 'mig144', 'ufo_scout', 'ufo_heavy', 'bmp', 'tank', 'frigate', 'boss']) {
+  for (const t of ['scout', 'mig28', 'flanker', 'foxhound', 'berkut', 'freestyle', 'bomber', 'ace', 'fishbed', 'flogger', 'frogfoot', 'blackjack', 'hind', 'ekranoplan', 'ka50', 'su34', 'mig144', 'bmp', 'tank', 'frigate', 'boss']) {
     const s = buildEnemyStats(t, threat, 60);
     assert.ok(s.hp > 0 && s.speed > 0 && s.r > 0 && s.score > 0 && s.xp > 0, `Invalid stats for ${t}`);
   }

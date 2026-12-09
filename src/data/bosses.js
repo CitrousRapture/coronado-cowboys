@@ -639,83 +639,9 @@ export const SURFACE_BOSSES_L5 = {
   }
 };
 
-// SECRET LEVEL 6: GROOM LAKE — AREA 51, NEVADA (8 EXTRATERRESTRIAL ALIEN BOSSES!)
-export const STAGE_BOSSES_L6 = {
-  1: {
-    key: 'fooPrime', bossMusic: 'boss_air1',
-    title: 'AREA 51 Z1 AIR • "FOO-FIGHTER PRIME" ZETA SCOUT LEADER',
-    shortName: '"FOO-FIGHTER PRIME"',
-    sprite: 'ufo_scout',
-    hp: 7800, speed: 155, r: 54, drawSize: 162, fireRate: 0.88,
-    killsNeeded: 46, score: 8000, xp: 290, crDrop: 400, intelDrop: 2, partDrop: 3
-  },
-  2: {
-    key: 'dreadTriangle', bossMusic: 'boss_air2',
-    title: 'AREA 51 Z2 AIR • "TR-3B DREAD-TRIANGLE" OBSIDIAN CRUISER',
-    shortName: '"TR-3B DREAD-TRIANGLE"',
-    sprite: 'ufo_heavy',
-    hp: 15000, speed: 175, r: 58, drawSize: 176, fireRate: 0.72,
-    killsNeeded: 62, score: 12500, xp: 390, crDrop: 560, intelDrop: 3, partDrop: 4
-  },
-  3: {
-    key: 'pleiadian', bossMusic: 'boss_air3',
-    title: 'AREA 51 Z3 AIR • "PLEIADIAN" CRYSTALLINE DREADNOUGHT',
-    shortName: '"PLEIADIAN" DREADNOUGHT',
-    sprite: 'alien_crystal',
-    hp: 24000, speed: 145, r: 66, drawSize: 204, fireRate: 0.64,
-    killsNeeded: 76, score: 19500, xp: 520, crDrop: 760, intelDrop: 4, partDrop: 5
-  },
-  4: {
-    key: 'zetaPrime', bossMusic: 'boss_air4',
-    title: 'FINAL COSMIC BOSS • "ZETA RETICULI" MOTHERSHIP PRIME',
-    shortName: '"ZETA MOTHERSHIP PRIME"',
-    sprite: 'alien_mothership',
-    hp: 38000, speed: 95, r: 80, drawSize: 248, fireRate: 0.52,
-    killsNeeded: 90, score: 40000, xp: 900, crDrop: 1400, intelDrop: 8, partDrop: 10
-  }
-};
+// Level 3 (Area 51 / Groom Lake) 2D alien boss tables scrapped to make room for First-Person 3D mode.
 
-export const SURFACE_BOSSES_L6 = {
-  1: {
-    key: 'abductor01', bossMusic: 'boss_naval1',
-    title: 'AREA 51 Z1 LOW-ALT • "ABDUCTOR-01" HARVESTER SAUCER',
-    shortName: '"ABDUCTOR-01" SAUCER',
-    sprite: 'alien_harvester',
-    isSurface: true, isNaval: false,
-    hp: 9200, speed: 88, r: 58, drawSize: 174, fireRate: 0.86,
-    killsNeeded: 52, score: 8500, xp: 300, crDrop: 420, intelDrop: 2, partDrop: 3
-  },
-  2: {
-    key: 'monolithX', bossMusic: 'boss_naval2',
-    title: 'AREA 51 Z2 LOW-ALT • "MONOLITH-X" ALIEN CRYSTAL SPIRE',
-    shortName: '"MONOLITH-X" SPIRE',
-    sprite: 'alien_crystal',
-    isSurface: true, isNaval: false,
-    hp: 16200, speed: 74, r: 62, drawSize: 188, fireRate: 0.74,
-    killsNeeded: 68, score: 13200, xp: 410, crDrop: 590, intelDrop: 3, partDrop: 4
-  },
-  3: {
-    key: 'greyHarvester', bossMusic: 'boss_naval3',
-    title: 'AREA 51 Z3 LOW-ALT • "GREY HARVESTER" WAR-SAUCER',
-    shortName: '"GREY HARVESTER"',
-    sprite: 'alien_harvester',
-    isSurface: true, isNaval: false,
-    hp: 26000, speed: 86, r: 68, drawSize: 212, fireRate: 0.62,
-    killsNeeded: 82, score: 21000, xp: 550, crDrop: 820, intelDrop: 4, partDrop: 6
-  },
-  4: {
-    key: 'overlordCore', bossMusic: 'boss_naval4',
-    title: 'FINAL ALIEN CORE • "OVERLORD SINGULARITY" PLANETARY ENGINE',
-    shortName: '"OVERLORD SINGULARITY"',
-    sprite: 'alien_mothership',
-    isSurface: true, isNaval: false,
-    hp: 42000, speed: 68, r: 84, drawSize: 256, fireRate: 0.52,
-    killsNeeded: 96, score: 45000, xp: 980, crDrop: 1600, intelDrop: 8, partDrop: 10
-  }
-};
-
-
-// Auto-upgrade all Levels 2-6 & Land Surface bosses to the Epic Milestone standard (1.85x HP + unique Classified Relics!)
+// Auto-upgrade Levels 2-5 & Land Surface bosses to the Epic Milestone standard (1.85x HP + unique Classified Relics!)
 (() => {
   const L2_AIR_REL = [null, 'backfire_burner', 'krivak_sonar', 'ekranoplan_fin', 'kosmos_reactor'];
   const L2_SRF_REL = [null, 'tunguska_radar', 'moskva_bazalt', 'buran_heatshield', 'red_october_drive'];
@@ -725,8 +651,6 @@ export const SURFACE_BOSSES_L6 = {
   const L4_SRF_REL = [null, 'krivak_sonar', 'ekranoplan_fin', 'kirov_aegis', 'red_october_drive'];
   const L5_AIR_REL = [null, 'stealth_coating', 'backfire_burner', 'foxbat_scramjet', 'kosmos_reactor'];
   const L5_SRF_REL = [null, 'tunguska_radar', 'moskva_bazalt', 'kirov_aegis', 'red_october_drive'];
-  const L6_AIR_REL = [null, 'e115_gravity_core', 'zeta_tachyon', 'pleiadian_shield', 'overlord_shard'];
-  const L6_SRF_REL = [null, 'zeta_tachyon', 'e115_gravity_core', 'pleiadian_shield', 'overlord_shard'];
 
   const upgradeTable = (tbl, relArr, hpScale = 1.85) => {
     if (!tbl) return;
@@ -748,8 +672,6 @@ export const SURFACE_BOSSES_L6 = {
   upgradeTable(SURFACE_BOSSES_L4, L4_SRF_REL, 1.85);
   upgradeTable(STAGE_BOSSES_L5, L5_AIR_REL, 1.85);
   upgradeTable(SURFACE_BOSSES_L5, L5_SRF_REL, 1.85);
-  upgradeTable(STAGE_BOSSES_L6, L6_AIR_REL, 1.90);
-  upgradeTable(SURFACE_BOSSES_L6, L6_SRF_REL, 1.90);
 })();
 
 // ============================================================

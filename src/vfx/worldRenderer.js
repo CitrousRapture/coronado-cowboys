@@ -912,7 +912,7 @@ export function createWorldRenderer(deps) {
           ctx.restore();
         }
       }
-    } else if ((e.type === 'bmp' || e.type === 'tank' || e.type === 'frigate' || e.type === 'tarantul' || e.type === 'matryoshkaSkiff' || e.type === 'yak38Forger' || e.type === 'tsybinRsr' || e.type === 'flanker' || e.type === 'foxhound' || e.type === 'berkut' || e.type === 'freestyle' || e.type === 'ka50' || e.type === 'su34' || e.type === 'mig144' || e.type === 'blackjack' || e.type === 'fishbed' || e.type === 'flogger' || e.type === 'frogfoot' || e.type === 'hind' || e.type === 'ekranoplan' || e.type === 'ufo_scout' || e.type === 'ufo_heavy') && spriteReady(e.type)) {
+    } else if ((e.type === 'bmp' || e.type === 'tank' || e.type === 'frigate' || e.type === 'tarantul' || e.type === 'matryoshkaSkiff' || e.type === 'yak38Forger' || e.type === 'tsybinRsr' || e.type === 'flanker' || e.type === 'foxhound' || e.type === 'berkut' || e.type === 'freestyle' || e.type === 'ka50' || e.type === 'su34' || e.type === 'mig144' || e.type === 'blackjack' || e.type === 'fishbed' || e.type === 'flogger' || e.type === 'frogfoot' || e.type === 'hind' || e.type === 'ekranoplan') && spriteReady(e.type)) {
       drawIm = SPRITES[e.type];
       drawSpriteKey = e.type;
       drawH = e.type === 'ekranoplan' ? 102 : (e.type === 'frigate' ? 96 : (e.type === 'tarantul' ? 92 : (e.type === 'tsybinRsr' ? 86 : (e.type === 'yak38Forger' ? 74 : (e.type === 'matryoshkaSkiff' ? 68 : (e.type === 'blackjack' ? 92 : (e.type === 'hind' ? 74 : (e.type === 'tank' || e.type === 'frogfoot' ? 68 : (e.type === 'bmp' || e.type === 'fishbed' ? 60 : (e.type === 'flogger' ? 64 : (e.type === 'berkut' || e.type === 'mig144' || e.type === 'su34' ? 76 : 68)))))))))));
@@ -1105,10 +1105,7 @@ export function createWorldRenderer(deps) {
           ['bmp','bmpNight'], ['groundBoss','groundBossNight'], ['lun','lunNight'],
           ['felon','felonNight'], ['oscar','oscarNight'], ['tu2000','tu2000Night'],
           ['ulyanovsk','ulyanovskNight'], ['mig41','mig41Night'], ['s400','s400Night'],
-          ['katyusha','katyushaNight'], ['freestyle','freestyleNight'],
-          ['ufo_scout','ufo_scoutNight'], ['ufo_heavy','ufo_heavyNight'],
-          ['alien_harvester','alien_harvesterNight'], ['alien_crystal','alien_crystalNight'],
-          ['alien_mothership','alien_mothershipNight']
+          ['katyusha','katyushaNight'], ['freestyle','freestyleNight']
         ];
         for (let _ni = 0; _ni < _nightPairs.length; _ni++) {
           if (drawIm === SPRITES[_nightPairs[_ni][0]] && spriteReady(_nightPairs[_ni][1])) {
@@ -1593,14 +1590,12 @@ export function createWorldRenderer(deps) {
       const dayColors = {
         miramar:   { bg: '#5b4037', patch: 'rgba(146, 94, 68, 0.36)', accent: 'rgba(110, 76, 114, 0.22)', tower: '#f5b971' },
         pax:       { bg: '#264440', patch: 'rgba(46, 112, 102, 0.34)', accent: 'rgba(128, 158, 92, 0.22)', tower: '#a8d5a2' },
-        chinalake: { bg: '#573c46', patch: 'rgba(136, 86, 104, 0.34)', accent: 'rgba(92, 134, 152, 0.22)', tower: '#e5a4b8' },
-        area51:    { bg: '#2b2b36', patch: 'rgba(74, 72, 94, 0.36)', accent: 'rgba(84, 136, 108, 0.20)', tower: '#86efac' }
+        chinalake: { bg: '#573c46', patch: 'rgba(136, 86, 104, 0.34)', accent: 'rgba(92, 134, 152, 0.22)', tower: '#e5a4b8' }
       };
       const nightColors = {
         miramar:   { bg: '#100d18', patch: 'rgba(30, 27, 46, 0.55)', accent: 'rgba(24, 34, 54, 0.48)', tower: '#fde047' },
         pax:       { bg: '#09161b', patch: 'rgba(12, 34, 42, 0.55)', accent: 'rgba(14, 42, 36, 0.45)', tower: '#4ade80' },
-        chinalake: { bg: '#110d17', patch: 'rgba(34, 24, 38, 0.55)', accent: 'rgba(22, 32, 48, 0.45)', tower: '#f97316' },
-        area51:    { bg: '#060a10', patch: 'rgba(14, 24, 32, 0.62)', accent: 'rgba(10, 42, 34, 0.42)', tower: '#4ade80' }
+        chinalake: { bg: '#110d17', patch: 'rgba(34, 24, 38, 0.55)', accent: 'rgba(22, 32, 48, 0.45)', tower: '#f97316' }
       };
       const landColors = (isNight ? nightColors[th] : dayColors[th]) || { bg: '#475741', patch: 'rgba(100,100,80,0.3)', accent: 'rgba(40,80,50,0.3)', tower: '#fde047' };
 
@@ -1643,7 +1638,7 @@ export function createWorldRenderer(deps) {
         ctx.fillRect(state.camX - W, state.camY - H, W * 2, H * 2);
       }
 
-      // Sparse Theater-Specific Tactical Range Markings (Bombing Bullseyes, Alien Anomalies, Miramar Blocks)
+      // Sparse Theater-Specific Tactical Range Markings (Bombing Bullseyes, Miramar Blocks)
       const gTile = 340;
       const gx0 = Math.floor((state.camX - W * 0.7) / gTile) * gTile;
       const gy0 = Math.floor((state.camY - H * 0.7) / gTile) * gTile;
@@ -1666,12 +1661,6 @@ export function createWorldRenderer(deps) {
             ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 20, 0, Math.PI * 2); ctx.stroke();
             ctx.fillStyle = isNight ? 'rgba(239, 68, 68, 0.78)' : 'rgba(251, 146, 60, 0.58)';
             ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 4.2, 0, Math.PI * 2); ctx.fill();
-          } else if (th === 'area51' && frac > 0.72) {
-            const aPulse = isNight ? (0.35 + Math.sin(state.time * 3 + gx * 0.01) * 0.22) : 0.28;
-            ctx.strokeStyle = `rgba(74, 222, 128, ${aPulse.toFixed(2)})`; ctx.lineWidth = 1.7;
-            ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 38, 0, Math.PI * 2); ctx.stroke();
-            ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 18, 0, Math.PI * 2); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(gx + 95, gy + 140); ctx.lineTo(gx + 185, gy + 140); ctx.stroke();
           }
         }
       }
@@ -1726,25 +1715,13 @@ export function createWorldRenderer(deps) {
           ctx.fillStyle = '#fef9c3';
           ctx.fillRect(227, sy - 6, 6, 16);
         }
-      } else if (th === 'area51') {
-        // Groom Dry Lake Salt Flat + Rotating Emerald Radar Dome Sweep + Sector S-4 Underground Vaults!
-        ctx.fillStyle = isNight ? 'rgba(51, 65, 85, 0.28)' : 'rgba(226, 222, 205, 0.45)';
-        ctx.beginPath(); ctx.ellipse(275, -180, 280, 200, -0.25, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#0f172a'; ctx.fillRect(148, 36, 48, 42);
-        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1.6; ctx.strokeRect(148, 36, 48, 42);
-        ctx.fillStyle = Math.floor(state.time * 5) % 2 === 0 ? '#4ade80' : '#ef4444';
-        ctx.beginPath(); ctx.arc(172, 57, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.save(); ctx.translate(82, -62); ctx.rotate(state.time * 1.4);
-        ctx.fillStyle = isNight ? 'rgba(74, 222, 128, 0.22)' : 'rgba(74, 222, 128, 0.14)';
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 210, 0, 0.65); ctx.closePath(); ctx.fill();
-        ctx.restore();
       }
 
       // MAIN AIRBASE APRON, RUNWAYS, PIANO-KEY THRESHOLDS & NIGHT LIGHTING PACKAGE
       ctx.fillStyle = isNight ? '#1e293b' : '#475569';
       ctx.fillRect(-142, -125, 275, 240);
       if (isNight) {
-        const apCol = th === 'area51' ? 'rgba(74, 222, 128, 0.22)' : 'rgba(251, 191, 36, 0.22)';
+        const apCol = 'rgba(251, 191, 36, 0.22)';
         const apGrad = ctx.createRadialGradient(-90, 0, 12, -90, 0, 105);
         apGrad.addColorStop(0, apCol);
         apGrad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1753,32 +1730,32 @@ export function createWorldRenderer(deps) {
       }
 
       ctx.fillStyle = '#0f172a';
-      const rwLen = th === 'area51' ? 400 : 305;
+      const rwLen = 305;
       ctx.fillRect(-26, -rwLen / 2, 52, rwLen);
       if (th === 'miramar' || th === 'chinalake') {
         ctx.fillRect(42, -rwLen / 2 + 25, 44, rwLen - 50);
       } else {
         ctx.save(); ctx.rotate(-0.48); ctx.fillRect(-148, -19, 296, 38); ctx.restore();
       }
-      ctx.fillStyle = th === 'area51' ? 'rgba(74, 222, 128, 0.78)' : 'rgba(248, 250, 252, 0.78)';
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
       for (const ty of [-rwLen / 2 + 8, rwLen / 2 - 19]) {
         for (let px = -20; px <= 16; px += 6) ctx.fillRect(px, ty, 3, 11);
       }
-      ctx.strokeStyle = th === 'area51' ? 'rgba(74, 222, 128, 0.85)' : 'rgba(248, 250, 252, 0.82)';
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.82)';
       ctx.lineWidth = 2.2; ctx.setLineDash([12, 10]);
       ctx.beginPath(); ctx.moveTo(0, -rwLen / 2 + 24); ctx.lineTo(0, rwLen / 2 - 24); ctx.stroke();
       ctx.setLineDash([]);
 
       if (isNight) {
         for (let ry = -rwLen / 2 + 12; ry <= rwLen / 2 - 12; ry += 24) {
-          ctx.fillStyle = th === 'area51' ? '#4ade80' : (Math.abs(ry) > rwLen / 2 - 36 ? '#4ade80' : '#fde047');
+          ctx.fillStyle = (Math.abs(ry) > rwLen / 2 - 36 ? '#4ade80' : '#fde047');
           ctx.beginPath(); ctx.arc(-26, ry, 2.4, 0, Math.PI * 2); ctx.arc(26, ry, 2.4, 0, Math.PI * 2); ctx.fill();
         }
         const rabIdx = Math.floor(state.time * 9) % 5;
         for (let ri = 0; ri < 5; ri++) {
           const ry = rwLen / 2 + 92 - ri * 18;
           const lit = ri === rabIdx;
-          ctx.fillStyle = lit ? '#ffffff' : (th === 'area51' ? 'rgba(74, 222, 128, 0.65)' : 'rgba(74, 222, 128, 0.45)');
+          ctx.fillStyle = lit ? '#ffffff' : 'rgba(74, 222, 128, 0.45)';
           ctx.beginPath(); ctx.arc(0, ry, lit ? 4.4 : 2.2, 0, Math.PI * 2); ctx.fill();
         }
         for (let pi = 0; pi < 4; pi++) {
@@ -1787,36 +1764,26 @@ export function createWorldRenderer(deps) {
         }
       }
 
-      ctx.fillStyle = th === 'area51' ? '#0f172a' : (isNight ? '#475569' : '#cbd5e1');
+      ctx.fillStyle = isNight ? '#475569' : '#cbd5e1';
       ctx.fillRect(-126, -80, 58, 36); ctx.fillRect(-126, -24, 58, 36); ctx.fillRect(-126, 32, 58, 36);
       if (th === 'miramar') {
         ctx.font = '800 8px Orbitron, sans-serif'; ctx.fillStyle = isNight ? '#fde047' : '#1e293b'; ctx.textAlign = 'center';
         ctx.fillText('TOPGUN', -97, -59);
-      } else if (th === 'area51') {
-        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1.6;
-        ctx.strokeRect(-126, -80, 58, 36); ctx.strokeRect(-126, -24, 58, 36); ctx.strokeRect(-126, 32, 58, 36);
-        ctx.font = '800 8px Orbitron, sans-serif'; ctx.fillStyle = '#4ade80'; ctx.textAlign = 'center';
-        ctx.fillText('HGR 18', -97, -59);
-        ctx.fillStyle = '#4ade80'; ctx.globalAlpha = 0.85;
-        ctx.beginPath(); ctx.arc(82, -62, 14, 0, Math.PI * 2); ctx.arc(82, -20, 11, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 1;
       }
-      if (th !== 'area51') {
-        if (isNight) {
-          ctx.fillStyle = 'rgba(253, 224, 71, 0.62)';
-          ctx.fillRect(-70, -76, 3, 28); ctx.fillRect(-70, -20, 3, 28); ctx.fillRect(-70, 36, 3, 28);
-          const bAng = state.time * 2.2;
-          ctx.save(); ctx.translate(84, -44); ctx.rotate(bAng);
-          ctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(135, -18); ctx.lineTo(135, 18); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = 'rgba(248, 250, 252, 0.18)';
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-135, -16); ctx.lineTo(-135, 16); ctx.closePath(); ctx.fill();
-          ctx.restore();
-        }
-        ctx.fillStyle = isNight ? '#334155' : '#64748b'; ctx.fillRect(72, -56, 24, 24);
-        ctx.fillStyle = Math.floor(state.time * 4) % 2 === 0 ? '#ef4444' : landColors.tower;
-        ctx.beginPath(); ctx.arc(84, -44, 4.2, 0, Math.PI * 2); ctx.fill();
+      if (isNight) {
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.62)';
+        ctx.fillRect(-70, -76, 3, 28); ctx.fillRect(-70, -20, 3, 28); ctx.fillRect(-70, 36, 3, 28);
+        const bAng = state.time * 2.2;
+        ctx.save(); ctx.translate(84, -44); ctx.rotate(bAng);
+        ctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(135, -18); ctx.lineTo(135, 18); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.18)';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-135, -16); ctx.lineTo(-135, 16); ctx.closePath(); ctx.fill();
+        ctx.restore();
       }
+      ctx.fillStyle = isNight ? '#334155' : '#64748b'; ctx.fillRect(72, -56, 24, 24);
+      ctx.fillStyle = Math.floor(state.time * 4) % 2 === 0 ? '#ef4444' : landColors.tower;
+      ctx.beginPath(); ctx.arc(84, -44, 4.2, 0, Math.PI * 2); ctx.fill();
 
       if (state.mode === 'playing' && state.trapGrace <= 0) {
         const canTrap = canLandAtBase(p);
@@ -1825,7 +1792,7 @@ export function createWorldRenderer(deps) {
           for (let ch = 0; ch < 3; ch++) {
             const cy = rwLen / 2 + 28 + ch * 32;
             const cAlpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(state.time * 7 - ch * 1.1));
-            ctx.strokeStyle = (isNight || th === 'area51') ? `rgba(74, 222, 128, ${cAlpha})` : `rgba(253, 224, 71, ${cAlpha})`;
+            ctx.strokeStyle = isNight ? `rgba(74, 222, 128, ${cAlpha})` : `rgba(253, 224, 71, ${cAlpha})`;
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.moveTo(-22 - ch * 4, cy + 12); ctx.lineTo(0, cy); ctx.lineTo(22 + ch * 4, cy + 12);

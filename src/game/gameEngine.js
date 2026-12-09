@@ -375,9 +375,7 @@ import {
   STAGE_BOSSES_L4,
   SURFACE_BOSSES_L4,
   STAGE_BOSSES_L5,
-  SURFACE_BOSSES_L5,
-  STAGE_BOSSES_L6,
-  SURFACE_BOSSES_L6
+  SURFACE_BOSSES_L5
 } from "../data/bosses.js";
 import {
   HANGAR_UPGRADES,
@@ -414,6 +412,7 @@ import {
   resetAfterburnerTrails,
   stepAfterburnerTrails
 } from "../vfx/AfterburnerTrailSystem.js";
+import { mountArea51Descent } from "../area51/area51DescentEngine.js";
 
 export function startCoronadoGame(pixiVfx, services = {}) {
   const saveService = services.saveService || createSaveService();
@@ -422,6 +421,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
   const hasPixi = () => Boolean(pixiVfx && pixiVfx.ready);
   const _napalmFallbackTrail = createAfterburnerTrailState();
   let _lastRenderDt = 1 / 60;
+  let activeArea51Controller = null;
 
       // ============================================================
       // CANVAS & VIEWPORT
@@ -867,7 +867,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function getStageBossCfg(stageLvl) {
         const th = getCurrentMap().theme;
-        if (th === 'area51') return STAGE_BOSSES_L6[stageLvl];
+        if (th === 'area51') return null;
         if (th === 'chinalake') return STAGE_BOSSES_L5[stageLvl];
         if (th === 'pax') return STAGE_BOSSES_L4[stageLvl];
         if (th === 'miramar') return STAGE_BOSSES_L3[stageLvl];
@@ -878,7 +878,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function getSurfaceBossCfg(stageLvl, x, y) {
         const th = getCurrentMap().theme;
-        if (th === 'area51') return SURFACE_BOSSES_L6[stageLvl];
+        if (th === 'area51') return null;
         if (th === 'chinalake') return SURFACE_BOSSES_L5[stageLvl];
         if (th === 'pax') return SURFACE_BOSSES_L4[stageLvl];
         if (th === 'miramar') return SURFACE_BOSSES_L3[stageLvl];
@@ -7068,20 +7068,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                     }
                     addFloatingText(e.x, e.y - 52, '☠ RED SECTOR CORE MELTDOWN! ☠', '#f43f5e', 15);
                   }
-                } else if (getCurrentMap().theme === 'area51') {
-                  // LEVEL 6 AREA 51 EXTRATERRESTRIAL BOSSES: Alien Plasma Vortex, Phase-Lance Crossfire & Singularity Nova!
-                  const zTier = e.bossStageLvl || 1;
-                  const ringN = 8 + zTier * 2 + phB * 2;
-                  for (let k = 0; k < ringN; k++) {
-                    const a = e.phaseTimer + (k / ringN) * Math.PI * 2;
-                    emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * (210 + phB * 18), vy: Math.sin(a) * (210 + phB * 18), plane: k % 2, r: 6.6, color: k % 2 ? '#e879f9' : '#34d399', life: 4.8 });
-                  }
-                  for (let k = -2; k <= 2; k++) {
-                    const a = bAng + k * 0.15;
-                    emitCresc({ x: e.x, y: e.y, vx: Math.cos(a) * (285 + phB * 16), vy: Math.sin(a) * (285 + phB * 16), plane: p.plane, r: 7.0, color: '#fde047', life: 4.4 });
-                  }
-                  if (phB === 2) scrambleEscorts('ufo_scout', 135, 190, 5);
-                  addFloatingText(e.x, e.y - 48, phB >= 3 ? '☠ ZETA SINGULARITY NOVA! ☠' : '★ SUBSPACE PLASMA VORTEX! ★', '#e879f9', 14);
                 } else {
                   // ALL NAVAL / SURFACE & LEVELS 2-5 AIR BOSSES: Tier-Scaled Beat-Synced Crescendo Barrages!
                   const bTier = e.bossStageLvl || (bkE === 'redOctober' ? 4 : (bkE === 'kirov' ? 3 : (bkE === 'moskva' ? 2 : 1)));
@@ -8302,8 +8288,84 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         _confirmPfBtn.addEventListener('click', () => { AudioFX.unlock(); launchIntoCatapult1(); });
       }
 
+      function launchArea51Mode(startPhase = 'boarding') {
+        if (activeArea51Controller) {
+          activeArea51Controller.unmount();
+          activeArea51Controller = null;
+        }
+        AudioFX.pauseMusic(true);
+        state = createInitialState('fp3d');
+        titleOverlay.classList.add('hidden');
+        hangarOverlay.classList.add('hidden'); hangarOverlay.classList.remove('flex');
+        upgradeOverlay.classList.add('hidden'); upgradeOverlay.classList.remove('flex');
+        pauseOverlay.classList.add('hidden'); pauseOverlay.classList.remove('flex');
+        gameOverOverlay.classList.add('hidden'); gameOverOverlay.classList.remove('flex');
+        bossHudBar.classList.add('hidden');
+        hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
+        const pfOv = document.getElementById('preflightOverlay');
+        if (pfOv) { pfOv.classList.add('hidden'); pfOv.classList.remove('flex'); }
+
+        const ac = getSelectedAircraftCfg();
+        const pilot = getSelectedPilotCfg();
+        activeArea51Controller = mountArea51Descent({
+          aircraftName: ac ? ac.name : 'F-14A TOMCAT',
+          pilotCallsign: pilot ? pilot.callsign : 'MAVERICK',
+          startPhase,
+          onComplete: ({ score = 12000, dronesDestroyed = 0 } = {}) => {
+            activeArea51Controller = null;
+            const totalCr = 1200;
+            profile.credits += totalCr;
+            profile.intel += 4;
+            profile.parts += 4;
+            profile.extractions += 1;
+            profile.clearedMaps.area51 = true;
+            if (!Array.isArray(profileStore.ownedAircraft)) profileStore.ownedAircraft = ['f14'];
+            if (!profileStore.ownedAircraft.includes('s4')) {
+              profileStore.ownedAircraft = [...profileStore.ownedAircraft, 's4'];
+            }
+            const pd = getSelectedPilotData();
+            if (pd) pd.clears = (pd.clears || 0) + 1;
+            const careerDebrief = flushPendingCareerXP(350);
+            if (score > profile.highScore) profile.highScore = score;
+            state.score = score;
+            state.kills = dronesDestroyed;
+            state.mode = 'hangar';
+            saveProfile();
+            recordLeaderboardRun('AREA 51');
+            refreshRecordLine();
+            renderMapSelector();
+            renderPilotSelector();
+            renderAircraftBayUI();
+            AudioFX.pauseMusic(false);
+            AudioFX.playTrack('menu', false);
+            openHangar({
+              credits: totalCr,
+              intel: 4,
+              parts: 4,
+              maxNM: 0,
+              buzzCleared: true,
+              unlockedAircraftName: 'S-4 "SPORT MODEL"',
+              nextMapName: getCurrentMap().name,
+              careerDebrief
+            });
+          },
+          onAbort: () => {
+            activeArea51Controller = null;
+            state.mode = 'title';
+            AudioFX.pauseMusic(false);
+            AudioFX.playTrack('menu', false);
+            openHangar({ credits: 0, intel: 0, parts: 0, maxNM: 0 });
+          }
+        });
+        return activeArea51Controller;
+      }
+
       function startGame() {
         AudioFX.unlock();
+        if (getCurrentMap().mode === 'fp3d') {
+          launchArea51Mode('boarding');
+          return;
+        }
         if (typeof releaseGunPadTouch === 'function') releaseGunPadTouch();
         if (mobileGunPadEnabled && isMobileTouchViewport() && !gpFrame.connected) {
           manualAim.setManualEnabled(true, 'touchpad');
@@ -8576,6 +8638,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       // Fixed 60 Hz simulation accumulator: keeps real-time speed on slow machines & uniform physics on 144 Hz monitors!
       function loop(now) {
+        if (state && state.mode === 'fp3d') {
+          lastTime = now;
+          simAccum = 0;
+          animFrameId = requestAnimationFrame(loop);
+          return;
+        }
         if (lastTime === null) lastTime = now;
         const frameDt = Math.min(MAX_FRAME_DT, Math.max(0, (now - lastTime) / 1000));
         lastTime = now;
@@ -9949,6 +10017,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           return getCurrentMap();
         },
+        launchArea51: (startPhase = 'boarding') => launchArea51Mode(startPhase),
+        getArea51: () => activeArea51Controller,
         getCorridor: () => getActiveCorridor(),
         setCorridorSeed: (seed) => {
           _activeCorridorSeed = Number(seed) || DEFAULT_HORMUZ_SEED;

@@ -201,7 +201,7 @@ export function createDamageAndLootSystem(deps) {
     const isSurf = (e.plane === 0 || e.isSurface);
     const synMult = syn ? (isSurf ? syn.groundDmg : syn.airDmg) : 1;
     const ptRoleMult = isSurf ? pt.groundDmgMult : pt.airDmgMult;
-    const isBossOrElite = (e.type === 'boss' || e.type === 'ace' || e.type === 'berkut' || e.type === 'blackjack' || e.type === 'ekranoplan' || e.type === 'tarantul' || e.type === 'ufo_heavy');
+    const isBossOrElite = (e.type === 'boss' || e.type === 'ace' || e.type === 'berkut' || e.type === 'blackjack' || e.type === 'ekranoplan' || e.type === 'tarantul');
     const _cmDmg = (state && state.player && state.player.cardMods) || null;
     const _bearRelicBoss = (isBossOrElite && hasRelicOpt('lock_execute') && e.hp <= e.maxHp * 0.40) ? 1.40 : 1.0;
     const _bearRelicCrit = (hasRelicOpt('ricochet_rounds') ? 0.15 : 0) + (hasRelicOpt('crit_cascade') ? 0.22 : 0) + (hasRelicOpt('chain_freeze') ? 0.20 : 0);

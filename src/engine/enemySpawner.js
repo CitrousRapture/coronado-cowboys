@@ -120,7 +120,6 @@ export function selectEnemyType({
   const isMiramar = theme === 'miramar';
   const isPax = theme === 'pax';
   const isChinaLake = theme === 'chinalake';
-  const isArea51 = theme === 'area51';
   const isHormuz = theme === 'hormuz';
 
   // Level 1 (Indian Ocean): clean cumulative 1 Air + 1 Hard Deck per zone progression
@@ -129,9 +128,6 @@ export function selectEnemyType({
   }
 
   if (plane === 0) {
-    if (isArea51) {
-      return (threatLvl >= 2 && rng() < 0.55) ? 'ufo_heavy' : 'ufo_scout';
-    }
     if (isHormuz) {
       if (onOcean) {
         if (threatLvl >= 3) return rng() < 0.54 ? 'tarantul' : (rng() < 0.78 ? 'frigate' : 'ka50');
@@ -170,9 +166,6 @@ export function selectEnemyType({
   }
 
   const r = rng();
-  if (isArea51) {
-    return (threatLvl >= 2 && r < (0.35 + threatLvl * 0.12)) ? 'ufo_heavy' : 'ufo_scout';
-  }
   if (isHormuz) {
     if (threatLvl >= 3) return r < 0.34 ? 'flanker' : (r < 0.64 ? 'foxhound' : (r < 0.86 ? 'su34' : 'flogger'));
     if (threatLvl === 2) return r < 0.36 ? 'flogger' : (r < 0.68 ? 'flanker' : (r < 0.88 ? 'fishbed' : 'mig28'));
@@ -231,8 +224,6 @@ export function buildEnemyStats(type, threat, stateTime = 0) {
     ka50:       { hp: 148 * hpScale, speed: 98 + lvl * 8 + deepSpd * 0.5,   r: 24, score: 340,  xp: 24, fireRate: 1.88 - lvl * 0.08 - deepRoF,     emblemDrop: 0.26 },
     su34:       { hp: 175 * hpScale, speed: 152 + lvl * 12 + deepSpd * 0.7, r: 26, score: 440,  xp: 30, fireRate: 1.78 - lvl * 0.08 - deepRoF,     emblemDrop: 0.30 },
     mig144:     { hp: 220 * hpScale, speed: 198 + lvl * 14 + deepSpd * 0.8, r: 25, score: 560,  xp: 38, fireRate: 1.58 - lvl * 0.08 - deepRoF,     emblemDrop: 0.36 },
-    ufo_scout:  { hp: 165 * hpScale, speed: 185 + lvl * 15 + deepSpd,       r: 22, score: 480,  xp: 34, fireRate: 1.72 - lvl * 0.08 - deepRoF,     emblemDrop: 0.30 },
-    ufo_heavy:  { hp: 265 * hpScale, speed: 155 + lvl * 12 + deepSpd * 0.8, r: 27, score: 680,  xp: 46, fireRate: 1.48 - lvl * 0.08 - deepRoF,     emblemDrop: 0.42 },
     bmp:        { hp: 38 * hpScale,  speed: 62 + lvl * 6 + deepSpd * 0.4,   r: 18, score: 90,   xp: 8,  fireRate: 2.95 - lvl * 0.14 - deepRoF,     emblemDrop: 0.05 },
     tank:       { hp: 74 * hpScale,  speed: 44 + lvl * 4 + deepSpd * 0.3,   r: 22, score: 165,  xp: 13, fireRate: 2.65 - lvl * 0.12 - deepRoF,     emblemDrop: 0.13 },
     frigate:    { hp: 68 * hpScale,  speed: 48 + lvl * 5 + deepSpd * 0.3,   r: 23, score: 155,  xp: 13, fireRate: 2.75 - lvl * 0.12 - deepRoF,     emblemDrop: 0.11 },
