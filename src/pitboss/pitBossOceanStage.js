@@ -1613,7 +1613,21 @@ function drawTheaterAircraft(ctx, fx, unit, pose, kin, {
   }
 
   if (spr) {
-    drawBankedAircraftSprite(ctx, spr, spSize, spSize, bank, { isNightOps: false });
+    const natAspect = (spr.naturalWidth && spr.naturalHeight) ? (spr.naturalWidth / spr.naturalHeight) : 1;
+    const drawH = spSize;
+    const drawW = spSize * natAspect;
+    const acKey = isSweptSnap && unit.sheet.aircraftId === 'f14'
+      ? 'f14Swept'
+      : (unit.sheet.aircraftId || 'f14');
+    drawBankedAircraftSprite(ctx, spr, drawW, drawH, bank, {
+      spriteKey: acKey,
+      heading: pose.facingRad + Math.PI * 0.5,
+      time,
+      theme: 'pacific',
+      isNightOps: false,
+      abOn: Boolean(isBurning || isSweptSnap),
+      navLights: true
+    });
   } else {
     ctx.fillStyle = isBlue ? '#bae6fd' : '#fecdd3';
     ctx.beginPath();

@@ -12,6 +12,10 @@ export const SPRITE_URLS = {
   boss: "assets/sprite_boss.png",
   carrier: "assets/sprite_carrier.png",
   carrierNight: "assets/sprite_carrier_night.png",
+  carrierTile0: "assets/sprite_carrier_tile_0.png",
+  carrierTile1: "assets/sprite_carrier_tile_1.png",
+  carrierTile2: "assets/sprite_carrier_tile_2.png",
+  carrierTile3: "assets/sprite_carrier_tile_3.png",
   bossCiwsLockout: "assets/boss_ciws_lockout.png",
   bear: "assets/sprite_bear.png",
   bearBoss: "assets/sprite_bear_boss.png",
@@ -199,6 +203,38 @@ export const PORTRAIT_URLS = {
   paddles:   "assets/portrait_paddles.png",
   ghost:     "assets/portrait_ghost.png",
   spooky:    "assets/portrait_spooky.png"
+};
+
+/**
+ * Shared real-world master scale (pixels per meter) for unified Tamiya Gouache +
+ * 90s Cyber-Mecha OVA assets. Gameplay renderers normalize sprites dynamically
+ * while preserving exact real-world length metadata for future true-scale deck systems.
+ */
+export const TRUE_SCALE_PPM = 12;
+
+export const SPRITE_TRUE_SCALE_META = {
+  f14:       { lengthM: 19.10, spanM: 19.55, ppm: TRUE_SCALE_PPM },
+  f14Swept:  { lengthM: 19.10, spanM: 11.65, ppm: TRUE_SCALE_PPM },
+  f14Belly:  { lengthM: 19.10, spanM: 19.55, ppm: TRUE_SCALE_PPM },
+  f18:       { lengthM: 17.07, spanM: 12.31, ppm: TRUE_SCALE_PPM },
+  a6:        { lengthM: 16.69, spanM: 16.15, ppm: TRUE_SCALE_PPM },
+  ea6b:      { lengthM: 18.24, spanM: 16.15, ppm: TRUE_SCALE_PPM },
+  e2c:       { lengthM: 17.60, spanM: 24.56, ppm: TRUE_SCALE_PPM },
+  s3b:       { lengthM: 16.26, spanM: 20.93, ppm: TRUE_SCALE_PPM },
+  seaking:   { lengthM: 16.69, spanM: 18.90, ppm: TRUE_SCALE_PPM },
+  f35:       { lengthM: 15.57, spanM: 10.70, ppm: TRUE_SCALE_PPM },
+  f22:       { lengthM: 18.92, spanM: 13.56, ppm: TRUE_SCALE_PPM },
+  sr71:      { lengthM: 32.74, spanM: 16.94, ppm: TRUE_SCALE_PPM },
+  x29:       { lengthM: 14.66, spanM: 8.29,  ppm: TRUE_SCALE_PPM },
+  ac130:     { lengthM: 29.79, spanM: 40.41, ppm: TRUE_SCALE_PPM },
+  s4saucer:  { lengthM: 16.00, spanM: 16.00, ppm: TRUE_SCALE_PPM },
+  escort:    { lengthM: 173.0, spanM: 16.80, ppm: 4.97 },
+  carrier:   {
+    lengthM: 342.3,
+    spanM: 78.40,
+    ppm: 8.60,
+    tiles: ["carrierTile0", "carrierTile1", "carrierTile2", "carrierTile3"]
+  }
 };
 
 function createImageEntry(url, ImageCtor) {

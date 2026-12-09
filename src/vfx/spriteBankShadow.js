@@ -8,6 +8,8 @@
 //   silhouette-clipped directional wing lighting (raised wing sunlit, dipped wing shaded)
 //   for convincing 3D roll volume on all existing top-down aircraft sprites.
 
+import { getSharedAirframeLightingRenderer } from './airframeLightingEngine.js';
+
 const _shadowCache = new WeakMap();
 let _shadeScratch = null;
 let _shadeCtx = null;
@@ -182,8 +184,9 @@ export function drawSpriteSilhouetteShadow(ctx, img, {
  * and subtle high-G wingtip condensation ribbons on hard turns.
  * Assumes caller has already translated to (x, y), rotated, and scaled by base scale * rollScaleX.
  */
-export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, { isNightOps = false } = {}) {
+export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, opts = {}) {
   if (!ctx || !img) return;
+  const isNightOps = Boolean(opts && opts.isNightOps);
   const b25 = computeBankTransform25D(bank);
 
   ctx.save();
@@ -192,69 +195,76 @@ export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, { isNightOps 
     ctx.transform(b25.scaleX, b25.skewY, 0, 1, 0, 0);
   }
 
-  // Fast path when wings are nearly level
-  if (b25.absBank < 0.05) {
-    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
-    ctx.restore();
-    return;
+  // Real-Time WebGL2 GLSL300 Airframe Banking, Night Ops & Nav-Beacon Lighting Pass
+  let shadedByWebGL = false;
+  if (opts && opts.useWebGLLighting !== false && (opts.spriteKey || opts.useWebGLLighting === true)) {
+    const glAirframe = getSharedAirframeLightingRenderer();
+    if (glAirframe && glAirframe.isReady()) {
+      shadedByWebGL = glAirframe.drawShadedSprite(ctx, img, w, h, {
+        ...opts,
+        bank: b25.bank,
+        isNightOps
+      });
+    }
   }
 
-  const nw = img.naturalWidth || Math.ceil(w);
-  const nh = img.naturalHeight || Math.ceil(h);
-  const scratch = ensureShadeScratch(nw, nh);
-  if (!scratch) {
-    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
-    ctx.restore();
-    return;
+  if (!shadedByWebGL) {
+    // Fallback Canvas 2D path when WebGL2 is unavailable (or non-shader sprite)
+    if (b25.absBank < 0.05) {
+      ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+    } else {
+      const nw = img.naturalWidth || Math.ceil(w);
+      const nh = img.naturalHeight || Math.ceil(h);
+      const scratch = ensureShadeScratch(nw, nh);
+      if (!scratch) {
+        ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+      } else {
+        const { canvas: sc, ctx: sg, dw, dh } = scratch;
+        sg.save();
+        sg.clearRect(0, 0, sc.width, sc.height);
+        sg.globalCompositeOperation = 'source-over';
+        sg.drawImage(img, 0, 0, nw, nh, 0, 0, dw, dh);
+
+        sg.globalCompositeOperation = 'source-atop';
+        const leftLit = b25.raisedSide < 0;
+        const grad = sg.createLinearGradient(0, 0, dw, 0);
+        const litRgb = isNightOps ? '186, 224, 255' : '255, 251, 226';
+        const specRgb = isNightOps ? '224, 242, 254' : '255, 255, 255';
+        const shdRgb = isNightOps ? '2, 6, 18' : '4, 12, 30';
+        const nightLitScale = isNightOps ? 0.72 : 1.0;
+
+        const rimAlpha = Math.min(0.82, b25.highlightAlpha * nightLitScale);
+        const specAlpha = Math.min(0.68, b25.specularAlpha * nightLitScale);
+        const midLitAlpha = rimAlpha * 0.38;
+        const shdAlpha = Math.min(0.84, b25.shadowAlpha);
+        const deepShdAlpha = Math.min(0.90, shdAlpha * 1.12);
+
+        const ridgeShift = b25.absBank * 0.14;
+        if (leftLit) {
+          const ridge = Math.max(0.16, 0.36 - ridgeShift);
+          grad.addColorStop(0.0, `rgba(${litRgb}, ${rimAlpha.toFixed(3)})`);
+          grad.addColorStop(Math.max(0.08, ridge - 0.08), `rgba(${litRgb}, ${midLitAlpha.toFixed(3)})`);
+          grad.addColorStop(ridge, `rgba(${specRgb}, ${specAlpha.toFixed(3)})`);
+          grad.addColorStop(Math.min(0.56, ridge + 0.11), 'rgba(0, 0, 0, 0)');
+          grad.addColorStop(0.66, `rgba(${shdRgb}, ${(shdAlpha * 0.56).toFixed(3)})`);
+          grad.addColorStop(1.0, `rgba(${shdRgb}, ${deepShdAlpha.toFixed(3)})`);
+        } else {
+          const ridge = Math.min(0.84, 0.64 + ridgeShift);
+          grad.addColorStop(0.0, `rgba(${shdRgb}, ${deepShdAlpha.toFixed(3)})`);
+          grad.addColorStop(0.34, `rgba(${shdRgb}, ${(shdAlpha * 0.56).toFixed(3)})`);
+          grad.addColorStop(Math.max(0.44, ridge - 0.11), 'rgba(0, 0, 0, 0)');
+          grad.addColorStop(ridge, `rgba(${specRgb}, ${specAlpha.toFixed(3)})`);
+          grad.addColorStop(Math.min(0.92, ridge + 0.08), `rgba(${litRgb}, ${midLitAlpha.toFixed(3)})`);
+          grad.addColorStop(1.0, `rgba(${litRgb}, ${rimAlpha.toFixed(3)})`);
+        }
+        sg.fillStyle = grad;
+        sg.fillRect(0, 0, dw, dh);
+        sg.restore();
+
+        ctx.drawImage(sc, 0, 0, dw, dh, -w * 0.5, -h * 0.5, w, h);
+      }
+    }
   }
-
-  const { canvas: sc, ctx: sg, dw, dh } = scratch;
-
-  sg.save();
-  sg.clearRect(0, 0, sc.width, sc.height);
-  sg.globalCompositeOperation = 'source-over';
-  // Scale full source image cleanly into scratch rect (never crops >256px sprites!)
-  sg.drawImage(img, 0, 0, nw, nh, 0, 0, dw, dh);
-
-  // Silhouette-clipped 3D cylindrical + directional wing roll lighting!
-  sg.globalCompositeOperation = 'source-atop';
-  const leftLit = b25.raisedSide < 0;
-  const grad = sg.createLinearGradient(0, 0, dw, 0);
-  const litRgb = isNightOps ? '186, 224, 255' : '255, 251, 226';
-  const specRgb = isNightOps ? '224, 242, 254' : '255, 255, 255';
-  const shdRgb = isNightOps ? '2, 6, 18' : '4, 12, 30';
-  const nightLitScale = isNightOps ? 0.72 : 1.0;
-
-  const rimAlpha = Math.min(0.82, b25.highlightAlpha * nightLitScale);
-  const specAlpha = Math.min(0.68, b25.specularAlpha * nightLitScale);
-  const midLitAlpha = rimAlpha * 0.38;
-  const shdAlpha = Math.min(0.84, b25.shadowAlpha);
-  const deepShdAlpha = Math.min(0.90, shdAlpha * 1.12);
-
-  // Moving metallic specular ridge slides across the fuselage spine as the jet rolls
-  const ridgeShift = b25.absBank * 0.14;
-  if (leftLit) {
-    const ridge = Math.max(0.16, 0.36 - ridgeShift);
-    grad.addColorStop(0.0, `rgba(${litRgb}, ${rimAlpha.toFixed(3)})`);
-    grad.addColorStop(Math.max(0.08, ridge - 0.08), `rgba(${litRgb}, ${midLitAlpha.toFixed(3)})`);
-    grad.addColorStop(ridge, `rgba(${specRgb}, ${specAlpha.toFixed(3)})`);
-    grad.addColorStop(Math.min(0.56, ridge + 0.11), 'rgba(0, 0, 0, 0)');
-    grad.addColorStop(0.66, `rgba(${shdRgb}, ${(shdAlpha * 0.56).toFixed(3)})`);
-    grad.addColorStop(1.0, `rgba(${shdRgb}, ${deepShdAlpha.toFixed(3)})`);
-  } else {
-    const ridge = Math.min(0.84, 0.64 + ridgeShift);
-    grad.addColorStop(0.0, `rgba(${shdRgb}, ${deepShdAlpha.toFixed(3)})`);
-    grad.addColorStop(0.34, `rgba(${shdRgb}, ${(shdAlpha * 0.56).toFixed(3)})`);
-    grad.addColorStop(Math.max(0.44, ridge - 0.11), 'rgba(0, 0, 0, 0)');
-    grad.addColorStop(ridge, `rgba(${specRgb}, ${specAlpha.toFixed(3)})`);
-    grad.addColorStop(Math.min(0.92, ridge + 0.08), `rgba(${litRgb}, ${midLitAlpha.toFixed(3)})`);
-    grad.addColorStop(1.0, `rgba(${litRgb}, ${rimAlpha.toFixed(3)})`);
-  }
-  sg.fillStyle = grad;
-  sg.fillRect(0, 0, dw, dh);
-  sg.restore();
-
-  ctx.drawImage(sc, 0, 0, dw, dh, -w * 0.5, -h * 0.5, w, h);
 
   // High-G banking wingtip condensation ribbons anchored cleanly aft of the wingtips with soft fade-out
   if (b25.absBank > BANK_25D_CFG.wingtipStreakThreshold) {

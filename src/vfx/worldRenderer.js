@@ -109,6 +109,7 @@ import {
   isOceanTheaterTheme
 } from './seaScapeEngine.js';
 import { createStormLightningController } from './stormLightningVfx.js';
+import { isAirframeLightingReady } from './airframeLightingEngine.js';
 import {
   computeCockpitGLoad,
   createWingtipVortexBuffer,
@@ -291,6 +292,13 @@ export function createWorldRenderer(deps) {
       || null;
   };
 
+  const _frameAirframeLight = {
+    theme: 'pacific',
+    threatLvl: 0,
+    lightning: 0,
+    lightningDir: [0.55, -0.45, 0.68]
+  };
+
   // ============================================================
   // OPEN-PACIFIC WORLD-SPACE RENDERER
   // ============================================================
@@ -307,19 +315,24 @@ export function createWorldRenderer(deps) {
     const useBelly = isSuper && ac.bellySprite && spriteReady(ac.bellySprite);
     const useSwept = !isSuper && ac.hasSwingWings && wingSweep > 0.42 && ac.sweptSprite && spriteReady(ac.sweptSprite);
     const baseKey = spriteReady(ac.sprite) ? ac.sprite : 'f14';
+    const useLiveAirframeGL = isAirframeLightingReady();
+    let activeKey = baseKey;
     let activeIm = null;
     let activeSw = 64;
     let activeSh = 68;
     if (useBelly || useSwept || spriteReady(baseKey)) {
-      const activeKey = useBelly ? ac.bellySprite : (useSwept ? ac.sweptSprite : baseKey);
+      activeKey = useBelly ? ac.bellySprite : (useSwept ? ac.sweptSprite : baseKey);
       const nightKey = activeKey + 'Night';
-      activeIm = (state && state.isNightOps && !isSuper && spriteReady(nightKey))
+      // When WebGL2 live airframe lighting is active, always shade the clean overhead-lit
+      // day master sprite so moonlight, red/green wingtip spill, strobes & lightning react in 3D!
+      activeIm = (!useLiveAirframeGL && state && state.isNightOps && !isSuper && spriteReady(nightKey))
         ? SPRITES[nightKey]
         : SPRITES[activeKey];
       activeSh = useSwept ? 72 : (ac.id === 'a6' ? 70 : (68 + (ac.hasSwingWings ? wingSweep * 4 : 0)));
+      const natAspect = activeIm.naturalWidth / Math.max(1, activeIm.naturalHeight);
       activeSw = (useSwept || !ac.hasSwingWings)
-        ? (activeSh * (activeIm.naturalWidth / Math.max(1, activeIm.naturalHeight)))
-        : (64 - wingSweep * 10);
+        ? (activeSh * natAspect)
+        : (activeSh * natAspect * (1 - wingSweep * 0.14));
     }
 
     // Exact sprite-matched silhouette drop shadow (matches wing sweep, banking & altitude height!)
@@ -466,7 +479,18 @@ export function createWorldRenderer(deps) {
           ctx.beginPath(); ctx.arc(0, 0, sh * 0.56, 0, Math.PI * 2); ctx.fill();
         }
       }
-      drawBankedAircraftSprite(ctx, im, sw, sh, effBank, { isNightOps: !!(state && state.isNightOps) });
+      drawBankedAircraftSprite(ctx, im, sw, sh, effBank, {
+        spriteKey: activeKey,
+        heading: heading + Math.PI / 2,
+        time: tPulse,
+        theme: _frameAirframeLight.theme,
+        threatLvl: _frameAirframeLight.threatLvl,
+        isNightOps: !!(state && state.isNightOps),
+        abOn,
+        isSuper,
+        lightning: _frameAirframeLight.lightning,
+        lightningDir: _frameAirframeLight.lightningDir
+      });
 
       // Progressive Battle Damage Decals (Player F-14 only; wingmen pass damageRatio = 0)
       if (!isSuper && damageRatio > 0.28) {
@@ -495,14 +519,16 @@ export function createWorldRenderer(deps) {
     if (state && state.isNightOps && !isSuper) {
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-      const wingSpan = 22 - (wingSweep || 0) * 6;
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.95)';
-      ctx.beginPath(); ctx.arc(-wingSpan, 6, 2.6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(52, 211, 153, 0.95)';
-      ctx.beginPath(); ctx.arc(wingSpan, 6, 2.6, 0, Math.PI * 2); ctx.fill();
-      if ((state.time * 2.4) % 1 < 0.14) {
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
-        ctx.beginPath(); ctx.arc(0, 14, 3.6, 0, Math.PI * 2); ctx.fill();
+      if (!useLiveAirframeGL) {
+        const wingSpan = 22 - (wingSweep || 0) * 6;
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.95)';
+        ctx.beginPath(); ctx.arc(-wingSpan, 6, 2.6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.95)';
+        ctx.beginPath(); ctx.arc(wingSpan, 6, 2.6, 0, Math.PI * 2); ctx.fill();
+        if ((state.time * 2.4) % 1 < 0.14) {
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+          ctx.beginPath(); ctx.arc(0, 14, 3.6, 0, Math.PI * 2); ctx.fill();
+        }
       }
       if (Math.hypot(x, y) < 730) {
         const hl = ctx.createLinearGradient(0, -24, 0, -135);
@@ -1007,6 +1033,16 @@ export function createWorldRenderer(deps) {
           altBlend: _altBlend
         })
       : { flashPos: [0, 0], flashAmt: 0, flashCol: [0.72, 0.90, 1.00] };
+
+    _frameAirframeLight.theme = _curMapTh;
+    _frameAirframeLight.threatLvl = threat ? threat.lvl : 0;
+    _frameAirframeLight.lightning = _stormFlash.flashAmt || 0;
+    if (_stormFlash.flashAmt > 0.01 && Array.isArray(_stormFlash.flashPos)) {
+      const lx = _stormFlash.flashPos[0] - p.x;
+      const ly = _stormFlash.flashPos[1] - p.y;
+      const lLen = Math.hypot(lx, ly, 360) || 1;
+      _frameAirframeLight.lightningDir = [lx / lLen, ly / lLen, 360 / lLen];
+    }
 
     let usedWebGLSea = false;
     if (_isOceanTheater && !_pitBossOccluding) {
