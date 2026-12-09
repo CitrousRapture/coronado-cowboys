@@ -79,6 +79,7 @@ import {
   resolveAirframeLightRig
 } from './airframeLightingEngine.js';
 import { getSharedCatapultSteamRenderer } from './catapultSteamShader.js';
+import { drawLivingCarrierDeck } from './carrierLivingDeck.js';
 import {
   CVN65_DECK,
   CVN65_WORLD_W,
@@ -459,7 +460,8 @@ export function createWorldRenderer(deps) {
     ctx.rotate(heading + Math.PI / 2);
     ctx.scale(scale * rollScaleX, scale);
 
-    const abOn = isSuper || Boolean(state && state.player && state.player.abActive && state.mode === 'playing');
+    const catSpoolHot = Boolean(state && state.mode === 'catshot' && state.catShot && (state.catShot.spool || 0) > 0.22);
+    const abOn = isSuper || catSpoolHot || Boolean(state && state.player && state.player.abActive && state.mode === 'playing');
     const nozInfo = resolveAircraftNozzles(ac, wingSweep);
     const exY = nozInfo.exhaustY;
     const tPulse = state ? state.time : 0;
@@ -1752,14 +1754,37 @@ export function createWorldRenderer(deps) {
       ctx.rotate(_fleetTurn);
       drawFullSizeCarrierHull();
 
-      // LIVE WEBGL2 LINEAR VOLUMETRIC CATAPULT STEAM SHADER (Catapult 1 active + Catapult 2 ambient!)
       const catVis = Math.abs(state.camX) < W * 0.85 + 780 && Math.abs(state.camY) < H * 0.85 + 780;
       if (catVis) {
-        const steamRenderer = getSharedCatapultSteamRenderer();
         const cs = state.catShot;
         const stState = state.catSteam || { shuttleT: 0, strokeActive: 0, residual: 0 };
         const isStaging = (state.mode === 'catshot' || state.mode === 'preflight') && cs && !cs.fired;
-        const rpmBoost = isStaging ? (0.48 + (cs.rpm || 0.15) * 0.72) : 0.28;
+        const catPhase = isStaging
+          ? (cs.phase || 'overview')
+          : ((state.launchTimer || 0) > 0 ? 'fired' : 'idle');
+        const phaseT = isStaging ? (cs.phaseT || 0) : ((state.launchTimer || 0) > 0 ? 1.0 : 0);
+        const spoolIntensity = isStaging
+          ? (cs.spool || 0)
+          : ((state.launchTimer || 0) > 0 ? Math.min(1, state.launchTimer) : 0);
+
+        // LIVING WORKING FLIGHT DECK (Parked Air Wing, Tilly Crane, Active MD-3 Tug + A-6E, Articulated Skittles!)
+        drawLivingCarrierDeck(ctx, {
+          sprites: SPRITES,
+          time: state.time,
+          theme: _frameAirframeLight.theme,
+          threatLvl: _frameAirframeLight.threatLvl,
+          isNightOps: !!(state && state.isNightOps),
+          lightning: _frameAirframeLight.lightning,
+          lightningDir: _frameAirframeLight.lightningDir,
+          fleetTurn: _fleetTurn,
+          catPhase,
+          phaseT,
+          spoolIntensity
+        });
+
+        // LIVE WEBGL2 LINEAR VOLUMETRIC CATAPULT STEAM SHADER (Catapult 1 active + Catapult 2 ambient!)
+        const steamRenderer = getSharedCatapultSteamRenderer();
+        const spoolSteam = isStaging ? (0.42 + spoolIntensity * 0.88) : 0.28;
         const windK = state.wind ? (state.wind.knots || 18) : 18;
         const windDriftX = 0.16 + Math.sin(state.time * 0.24) * 0.08 + (windK - 18) * 0.005;
         const windDriftY = -0.32 - (windK - 18) * 0.008;
@@ -1781,7 +1806,7 @@ export function createWorldRenderer(deps) {
           CVN65_DECK.cat1.end.y,
           {
             ...steamOptsBase,
-            preSteam: rpmBoost,
+            preSteam: spoolSteam,
             shuttleT: stState.shuttleT || 0,
             strokeActive: stState.strokeActive || 0,
             residual: stState.residual || 0
@@ -2855,7 +2880,7 @@ export function createWorldRenderer(deps) {
       ctx.beginPath();
       ctx.arc(p.x + Math.cos(endAng) * haloR, p.y + Math.sin(endAng) * haloR, 2.6, 0, Math.PI * 2);
       ctx.fill();
-    } else {
+    } else if (state.mode === 'playing') {
       ctx.strokeStyle = accent; ctx.globalAlpha = p.superActive ? 0.68 : 0.28; ctx.lineWidth = p.superActive ? 2.6 : 1.5;
       ctx.beginPath(); ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2); ctx.stroke();
     }
@@ -3495,7 +3520,7 @@ export function createWorldRenderer(deps) {
           });
         }
       }
-    } else {
+    } else if (state.mode !== 'catshot' && state.mode !== 'preflight') {
       ctx.save();
       ctx.strokeStyle = 'rgba(74, 222, 128, 0.34)';
       ctx.lineWidth = 2;

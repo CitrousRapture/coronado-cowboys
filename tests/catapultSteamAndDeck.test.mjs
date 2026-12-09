@@ -18,6 +18,15 @@ import {
   createCatapultSteamRenderer
 } from '../src/vfx/catapultSteamShader.js';
 
+import {
+  SKITTLE_PALETTES,
+  CVN65_PARKED_AIRCRAFT,
+  CVN65_TILLY_CRANE,
+  evaluateTugTowChoreography,
+  evaluateCat1CrewChoreography,
+  computeSkittleArmKinematics
+} from '../src/vfx/carrierLivingDeck.js';
+
 test('CVN-65 full-size deck geometry matches 1:1 true scale and places Cat 1 ahead of JBD to bow lip', () => {
   assert.equal(CVN65_WORLD_H, 1260);
   assert.equal(CVN65_WORLD_W, 446);
@@ -71,3 +80,40 @@ test('WebGL2 linear catapult volumetric steam shader defines all required unifor
   assert.equal(renderer.isReady(), false);
   assert.equal(renderer.drawTrackSteam(null, 0, 0, 0, -375, { preSteam: 0.8 }), false);
 });
+
+test('living CVN-65 deck places parked USN air wing, Tilly crane, moving MD-3 tug, and articulated Skittles cleanly', () => {
+  assert.equal(Object.keys(SKITTLE_PALETTES).length, 6);
+  assert.ok(CVN65_PARKED_AIRCRAFT.length >= 6);
+  for (const ac of CVN65_PARKED_AIRCRAFT) {
+    assert.ok(ac.u > 0.1 && ac.u < 0.9, `${ac.id} u within deck`);
+    assert.ok(ac.v > 0.1 && ac.v < 0.95, `${ac.id} v within deck`);
+  }
+  assert.ok(CVN65_TILLY_CRANE.u > 0.5 && CVN65_TILLY_CRANE.v > 0.4);
+
+  const tow0 = evaluateTugTowChoreography(0);
+  const tow5 = evaluateTugTowChoreography(5);
+  assert.ok(Math.hypot(tow5.tug.x - tow0.tug.x, tow5.tug.y - tow0.tug.y) > 25, 'MD-3 tug moves smoothly along taxiway');
+  assert.equal(tow5.director.pose, 'director_beckon');
+
+  const crewOverview = evaluateCat1CrewChoreography({ time: 1.2, catPhase: 'overview', phaseT: 0 });
+  const crewSpoolLaunch = evaluateCat1CrewChoreography({ time: 2.5, catPhase: 'spool', phaseT: 0.85 });
+  const shOv = crewOverview.find((c) => c.id === 'cat1_shooter');
+  const shLaunch = crewSpoolLaunch.find((c) => c.id === 'cat1_shooter');
+  const grOv = crewOverview.find((c) => c.id === 'cat1_green');
+  const grLaunch = crewSpoolLaunch.find((c) => c.id === 'cat1_green');
+
+  assert.equal(shOv.pose, 'shooter_ready');
+  assert.equal(shLaunch.pose, 'shooter_salute_launch');
+  assert.equal(grOv.pose, 'hookup_work');
+  assert.equal(grLaunch.pose, 'blast_crouch');
+  assert.ok(grLaunch.x < grOv.x - 20, 'Green-shirt hookup crew hustles port across foul line before spool-up');
+
+  for (const pose of [
+    'shooter_ready', 'shooter_runup', 'shooter_salute_launch',
+    'director_beckon', 'wing_walker', 'hookup_work', 'hustle_run', 'blast_crouch', 'inspect_clear', 'idle_deck'
+  ]) {
+    const kin = computeSkittleArmKinematics(pose, 1.4, 0.8, 12);
+    assert.ok(Number.isFinite(kin.left.hx) && Number.isFinite(kin.right.hy), `finite arm joints for ${pose}`);
+  }
+});
+
