@@ -13,6 +13,13 @@ import {
   createAirframeLightingRenderer
 } from '../src/vfx/airframeLightingEngine.js';
 
+import { SPRITE_TRUE_SCALE_META, TRUE_SCALE_PPM } from '../src/data/spriteAtlas.js';
+import {
+  AIRCRAFT_ROTOR_PROP_RIGS,
+  resolveRotorPropRig,
+  drawAircraftRotorsAndProps
+} from '../src/vfx/rotorPropRenderer.js';
+
 test('all 15 USN unified aircraft light rigs define valid symmetrical UV hardpoints', () => {
   const expectedKeys = [
     'f14', 'f14Swept', 'f14Belly', 'f18', 'a6', 'ea6b', 'e2c', 's3b',
@@ -27,6 +34,41 @@ test('all 15 USN unified aircraft light rigs define valid symmetrical UV hardpoi
     assert.ok(rig.stbdTip[1] >= 0 && rig.stbdTip[1] <= 1.0, `${key} stbdTip y in 0..1`);
     assert.equal(resolveAirframeLightRig(`${key}Night`), rig, `Night suffix resolves to base rig for ${key}`);
   }
+});
+
+test('all 24 Batch 2A and 2B Soviet Air Wing light rigs and true-scale metadata are registered cleanly', () => {
+  const sovietKeys = [
+    'mig28', 'fishbed', 'frogfoot', 'flogger', 'foxbat', 'flanker',
+    'foxhound', 'su34', 'backfire', 'bear', 'mainstay', 'blackjack',
+    'ka50', 'yak38Forger', 'hind', 'freestyle', 'felon', 'mig144',
+    'berkut', 'firefox', 'mig41', 'tsybinRsr', 'buran', 'halo'
+  ];
+  for (const key of sovietKeys) {
+    const rig = AIRFRAME_LIGHT_RIGS[key];
+    assert.ok(rig, `missing Soviet light rig for ${key}`);
+    assert.ok(rig.portTip[0] >= 0 && rig.portTip[0] < 0.5, `${key} portTip x should be left`);
+    assert.ok(rig.stbdTip[0] > 0.5 && rig.stbdTip[0] <= 1.0, `${key} stbdTip x should be right`);
+    assert.equal(resolveAirframeLightRig(`${key}Night`), rig, `Night suffix resolves to base rig for ${key}`);
+    const meta = SPRITE_TRUE_SCALE_META[key];
+    assert.ok(meta, `missing true-scale metadata for ${key}`);
+    assert.equal(meta.ppm, TRUE_SCALE_PPM);
+    assert.ok(meta.lengthM > 10 && meta.spanM > 6);
+  }
+});
+
+test('live rotor and turboprop rigs cover all 4 helicopters and 3 turboprops cleanly', () => {
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.seaking.mainRotors[0].blades, 5);
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.hind.mainRotors[0].blades, 5);
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.ka50.mainRotors.length, 2, 'Ka-50 has counter-rotating coaxial rotors');
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.ka50.mainRotors[0].dir, -AIRCRAFT_ROTOR_PROP_RIGS.ka50.mainRotors[1].dir);
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.halo.mainRotors[0].blades, 8);
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.e2c.props.length, 2);
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.ac130.props.length, 4);
+  assert.equal(AIRCRAFT_ROTOR_PROP_RIGS.bear.props.length, 4);
+  assert.ok(AIRCRAFT_ROTOR_PROP_RIGS.bear.props.every((p) => p.contra), 'Tu-95 Bear-D uses contra-rotating NK-12 props');
+  assert.equal(resolveRotorPropRig('seakingNight'), AIRCRAFT_ROTOR_PROP_RIGS.seaking);
+  assert.equal(resolveRotorPropRig('f14'), null);
+  assert.equal(drawAircraftRotorsAndProps(null, 'seaking', 64, 64), false);
 });
 
 test('resolveZoneLightingPreset maps theaters, threat zones, and Night Ops cleanly', () => {

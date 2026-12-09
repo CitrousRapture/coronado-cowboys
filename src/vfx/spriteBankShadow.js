@@ -9,6 +9,7 @@
 //   for convincing 3D roll volume on all existing top-down aircraft sprites.
 
 import { getSharedAirframeLightingRenderer } from './airframeLightingEngine.js';
+import { drawAircraftRotorsAndProps } from './rotorPropRenderer.js';
 
 const _shadowCache = new WeakMap();
 let _shadeScratch = null;
@@ -264,6 +265,17 @@ export function drawBankedAircraftSprite(ctx, img, w, h, bank = 0, opts = {}) {
         ctx.drawImage(sc, 0, 0, dw, dh, -w * 0.5, -h * 0.5, w, h);
       }
     }
+  }
+
+  // Live bank-tilted spinning rotor disks (helis) & shimmering forward prop arcs (turboprops)
+  if (opts && opts.spriteKey && opts.drawRotors !== false) {
+    drawAircraftRotorsAndProps(ctx, opts.spriteKey, w, h, {
+      time: opts.time || 0,
+      heading: opts.heading || 0,
+      isNightOps,
+      rpmScale: typeof opts.rpmScale === 'number' ? opts.rpmScale : 1.0,
+      lightning: opts.lightning || 0
+    });
   }
 
   // High-G banking wingtip condensation ribbons anchored cleanly aft of the wingtips with soft fade-out

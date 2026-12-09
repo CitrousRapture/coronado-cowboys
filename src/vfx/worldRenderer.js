@@ -73,6 +73,7 @@ import {
   drawSpriteSilhouetteShadow,
   drawBankedAircraftSprite
 } from './spriteBankShadow.js';
+import { AIRFRAME_LIGHT_RIGS } from './airframeLightingEngine.js';
 import {
   computePlayerAltitudeScale,
   computeCloudLayerMetrics,
@@ -689,9 +690,10 @@ export function createWorldRenderer(deps) {
       ctx.fill();
     }
 
-    let drawIm = null, drawW = 0, drawH = 0;
+    let drawIm = null, drawSpriteKey = null, drawW = 0, drawH = 0;
     if (e.type === 'boss' && e.bossCfg && spriteReady(e.bossCfg.sprite)) {
       drawIm = SPRITES[e.bossCfg.sprite];
+      drawSpriteKey = e.bossCfg.sprite;
       drawH = e.bossCfg.drawSize || 130;
       drawW = drawH * (drawIm.naturalWidth / Math.max(1, drawIm.naturalHeight));
       {
@@ -729,6 +731,7 @@ export function createWorldRenderer(deps) {
       }
     } else if ((e.type === 'bmp' || e.type === 'tank' || e.type === 'frigate' || e.type === 'tarantul' || e.type === 'matryoshkaSkiff' || e.type === 'yak38Forger' || e.type === 'tsybinRsr' || e.type === 'flanker' || e.type === 'foxhound' || e.type === 'berkut' || e.type === 'freestyle' || e.type === 'ka50' || e.type === 'su34' || e.type === 'mig144' || e.type === 'blackjack' || e.type === 'fishbed' || e.type === 'flogger' || e.type === 'frogfoot' || e.type === 'hind' || e.type === 'ekranoplan' || e.type === 'ufo_scout' || e.type === 'ufo_heavy') && spriteReady(e.type)) {
       drawIm = SPRITES[e.type];
+      drawSpriteKey = e.type;
       drawH = e.type === 'ekranoplan' ? 102 : (e.type === 'frigate' ? 96 : (e.type === 'tarantul' ? 92 : (e.type === 'tsybinRsr' ? 86 : (e.type === 'yak38Forger' ? 74 : (e.type === 'matryoshkaSkiff' ? 68 : (e.type === 'blackjack' ? 92 : (e.type === 'hind' ? 74 : (e.type === 'tank' || e.type === 'frogfoot' ? 68 : (e.type === 'bmp' || e.type === 'fishbed' ? 60 : (e.type === 'flogger' ? 64 : (e.type === 'berkut' || e.type === 'mig144' || e.type === 'su34' ? 76 : 68)))))))))));
       drawW = drawH * (drawIm.naturalWidth / Math.max(1, drawIm.naturalHeight));
       if (e.type === 'ekranoplan' || e.type === 'tarantul') {
@@ -894,6 +897,7 @@ export function createWorldRenderer(deps) {
       }
     } else if (spriteReady('mig28')) {
       drawIm = SPRITES.mig28;
+      drawSpriteKey = 'mig28';
       drawH = e.type === 'scout' ? 44 : (e.type === 'ace' ? 58 : 52);
       drawW = drawH * (drawIm.naturalWidth / Math.max(1, drawIm.naturalHeight));
       if (e.type === 'ace') {
@@ -902,7 +906,8 @@ export function createWorldRenderer(deps) {
       }
     }
     if (drawIm) {
-      if (state && state.isNightOps) {
+      const hasLiveLightRig = !e.isSurface && !e.isNaval && Boolean(drawSpriteKey && AIRFRAME_LIGHT_RIGS[drawSpriteKey]);
+      if (state && state.isNightOps && !hasLiveLightRig) {
         const _nightPairs = [
           ['mig28','mig28Night'], ['bear','bearNight'], ['foxbat','foxbatNight'], ['buran','buranNight'],
           ['kosmos','kosmosNight'], ['frigate','frigateNight'], ['moskva','moskvaNight'],
@@ -949,7 +954,32 @@ export function createWorldRenderer(deps) {
           ctx.globalAlpha = prevA;
         }
       }
-      ctx.drawImage(drawIm, -drawW / 2, -drawH / 2, drawW, drawH);
+      if (hasLiveLightRig) {
+        // Live WebGL2 2.5D airframe banking, sheen, Night Ops moonlight, wingtip nav light spill & nozzle glow
+        const prevAng = typeof e._prevLightAng === 'number' ? e._prevLightAng : e.angle;
+        let dAng = e.angle - prevAng;
+        while (dAng > Math.PI) dAng -= Math.PI * 2;
+        while (dAng < -Math.PI) dAng += Math.PI * 2;
+        e._prevLightAng = e.angle;
+        const targetBank = Math.max(-0.55, Math.min(0.55, dAng * 12));
+        e._visBank = (e._visBank || 0) * 0.82 + targetBank * 0.18;
+        const rigDef = AIRFRAME_LIGHT_RIGS[drawSpriteKey];
+        const isPropOrHeli = Boolean(rigDef && rigDef.defaults && rigDef.defaults.isProp);
+        drawBankedAircraftSprite(ctx, drawIm, drawW, drawH, e._visBank, {
+          spriteKey: drawSpriteKey,
+          heading: e.angle + Math.PI / 2,
+          time: (state ? state.time : 0) + (e.id || 0) * 0.37,
+          theme: _frameAirframeLight.theme,
+          threatLvl: _frameAirframeLight.threatLvl,
+          isNightOps: !!(state && state.isNightOps),
+          abOn: !isPropOrHeli && drawSpriteKey !== 'mainstay',
+          isSuper: false,
+          lightning: _frameAirframeLight.lightning,
+          lightningDir: _frameAirframeLight.lightningDir
+        });
+      } else {
+        ctx.drawImage(drawIm, -drawW / 2, -drawH / 2, drawW, drawH);
+      }
       // Visible persistent Phase 2 & Phase 3 battle damage / hull fires directly on Boss sprites!
       if (e.type === 'boss' && (e.bossPhase || 1) >= 2) {
         const ph = e.bossPhase;
@@ -1744,14 +1774,20 @@ export function createWorldRenderer(deps) {
       }
       if (spriteReady('seaking')) {
         const sc = 0.85 + Math.sin(Math.min(1, vp.t) * Math.PI) * 0.22 + (vp.t >= 1 ? 0.15 : 0);
-        const _skIm = (state.isNightOps && spriteReady('seakingNight')) ? SPRITES.seakingNight : SPRITES.seaking;
-        ctx.drawImage(_skIm, -34 * sc, -34 * sc, 68 * sc, 68 * sc);
-      }
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.58)'; ctx.lineWidth = 2.2;
-      const rAng = state.time * 26;
-      for (let rb = 0; rb < 2; rb++) {
-        const a = rAng + rb * Math.PI * 0.5;
-        ctx.beginPath(); ctx.moveTo(-Math.cos(a) * 34, -Math.sin(a) * 34); ctx.lineTo(Math.cos(a) * 34, Math.sin(a) * 34); ctx.stroke();
+        const _skIm = SPRITES.seaking;
+        const skH = 74 * sc;
+        const skW = skH * (_skIm.naturalWidth / Math.max(1, _skIm.naturalHeight));
+        drawBankedAircraftSprite(ctx, _skIm, skW, skH, 0, {
+          spriteKey: 'seaking',
+          heading: 0,
+          time: state.time,
+          theme: _frameAirframeLight.theme,
+          threatLvl: _frameAirframeLight.threatLvl,
+          isNightOps: !!(state && state.isNightOps),
+          abOn: false,
+          lightning: _frameAirframeLight.lightning,
+          lightningDir: _frameAirframeLight.lightningDir
+        });
       }
       ctx.font = '800 9px Orbitron, sans-serif'; ctx.textAlign = 'center';
       const vertrepLbl = vp.t < 0.95
@@ -1829,14 +1865,20 @@ export function createWorldRenderer(deps) {
           }
           if (d.rescued && spriteReady('seaking')) {
             const scH = 0.9 + Math.sin(state.time * 6) * 0.08;
-            const _csarSkIm = (state.isNightOps && spriteReady('seakingNight')) ? SPRITES.seakingNight : SPRITES.seaking;
-            ctx.drawImage(_csarSkIm, -38 * scH, -38 * scH, 76 * scH, 76 * scH);
-            ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)'; ctx.lineWidth = 2;
-            const rA = state.time * 28;
-            for (let b = 0; b < 2; b++) {
-              const a = rA + b * Math.PI * 0.5;
-              ctx.beginPath(); ctx.moveTo(-Math.cos(a) * 36, -Math.sin(a) * 36); ctx.lineTo(Math.cos(a) * 36, Math.sin(a) * 36); ctx.stroke();
-            }
+            const _csarSkIm = SPRITES.seaking;
+            const skH = 82 * scH;
+            const skW = skH * (_csarSkIm.naturalWidth / Math.max(1, _csarSkIm.naturalHeight));
+            drawBankedAircraftSprite(ctx, _csarSkIm, skW, skH, 0, {
+              spriteKey: 'seaking',
+              heading: 0,
+              time: state.time,
+              theme: _frameAirframeLight.theme,
+              threatLvl: _frameAirframeLight.threatLvl,
+              isNightOps: !!(state && state.isNightOps),
+              abOn: false,
+              lightning: _frameAirframeLight.lightning,
+              lightningDir: _frameAirframeLight.lightningDir
+            });
           }
           ctx.font = '800 8px Orbitron, sans-serif'; ctx.textAlign = 'center';
           fillOutlinedText(d.rescued ? 'CSAR HOISTING!' : 'CSAR RAFT — ORBIT TO RESCUE', 0, -24, '#fde047', '#000000', 2.8);
@@ -3527,12 +3569,21 @@ export function createWorldRenderer(deps) {
         }
         ctx.rotate(h.heading + Math.PI / 2);
         if (spriteReady('seaking')) {
-          const im = SPRITES.seaking; const sz = 92;
-          ctx.drawImage(im, -sz / 2, -sz / 2, sz, sz);
+          const im = SPRITES.seaking;
+          const skH = 92;
+          const skW = skH * (im.naturalWidth / Math.max(1, im.naturalHeight));
+          drawBankedAircraftSprite(ctx, im, skW, skH, 0, {
+            spriteKey: 'seaking',
+            heading: h.heading + Math.PI / 2,
+            time: state.time,
+            theme: _frameAirframeLight.theme,
+            threatLvl: _frameAirframeLight.threatLvl,
+            isNightOps: !!(state && state.isNightOps),
+            abOn: false,
+            lightning: _frameAirframeLight.lightning,
+            lightningDir: _frameAirframeLight.lightningDir
+          });
         }
-        ctx.rotate(h.rotorAngle);
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)'; ctx.lineWidth = 2.5;
-        for (let b = 0; b < 5; b++) { ctx.rotate((Math.PI * 2) / 5); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -40); ctx.stroke(); }
         ctx.restore();
       }
     }

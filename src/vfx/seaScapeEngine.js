@@ -414,14 +414,14 @@ const FRAG_SRC = `#version 300 es
 
     float catsPaw = smoothstep(0.28, 0.78, fbm(windP * vec2(0.18, 0.26) + vec2(uTime * 0.06, -uTime * 0.04)));
 
-    // Altitude-aware specular attenuation (crisp on Hard Deck, velvet satin at Angels 20)
-    float altBroadFactor   = mix(1.00, 0.24, uAltBlend);
-    float altTightFactor   = mix(1.00, 0.06, uAltBlend);
-    float altSparkleFactor = mix(1.00, 0.015, uAltBlend);
-    float altFresnelFactor = mix(1.00, 0.32, uAltBlend);
+    // Altitude-aware specular attenuation (controlled crispness on Hard Deck for target readability, velvet satin at Angels 20)
+    float altBroadFactor   = mix(0.68, 0.24, uAltBlend);
+    float altTightFactor   = mix(0.56, 0.06, uAltBlend);
+    float altSparkleFactor = mix(0.42, 0.015, uAltBlend);
+    float altFresnelFactor = mix(0.76, 0.32, uAltBlend);
 
     vec3 skyRefl = mix(uCrest * 1.20, uSpec, 0.42);
-    col = mix(col, skyRefl, clamp(fresnel * (0.38 + 0.24 * uGlintAmt) * altFresnelFactor, 0.0, 0.70));
+    col = mix(col, skyRefl, clamp(fresnel * (0.34 + 0.20 * uGlintAmt) * altFresnelFactor, 0.0, 0.58));
 
     float horizonBias = smoothstep(-0.55, 0.75, -centered.x * 0.48 + centered.y * 0.58);
     float sunPath = (0.50 + 0.84 * horizonBias) * mix(0.66, 1.20, catsPaw);

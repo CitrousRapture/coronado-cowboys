@@ -171,13 +171,13 @@ export const AIRFRAME_LIGHT_RIGS = {
   },
   seaking: {
     label: 'SH-3H Sea King',
-    portTip: [0.36, 0.43],
-    stbdTip: [0.64, 0.43],
+    portTip: [0.04, 0.33],
+    stbdTip: [0.96, 0.33],
     strobePos: [0.50, 0.72],
-    nozzleL: [0.46, 0.42],
-    nozzleR: [0.54, 0.42],
-    canopyCenter: [0.50, 0.18],
-    glintPts: [[0.50, 0.18]],
+    nozzleL: [0.42, 0.36],
+    nozzleR: [0.58, 0.36],
+    canopyCenter: [0.50, 0.14],
+    glintPts: [[0.50, 0.14]],
     defaults: { sheen: 0.46, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, isProp: true }
   },
   f35: {
@@ -245,6 +245,272 @@ export const AIRFRAME_LIGHT_RIGS = {
     canopyCenter: [0.50, 0.50],
     glintPts: [[0.50, 0.16], [0.22, 0.50], [0.78, 0.50]],
     defaults: { sheen: 0.78, chrome: 0.28, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, disableNav: true }
+  },
+  // Batch 2A: Core Soviet Air Wing (pixel-measured UV hardpoints)
+  mig28: {
+    label: 'MiG-28 Aggressor',
+    portTip: [0.02, 0.64],
+    stbdTip: [0.98, 0.64],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.45, 0.96],
+    nozzleR: [0.55, 0.96],
+    canopyCenter: [0.50, 0.28],
+    glintPts: [[0.06, 0.63], [0.50, 0.27], [0.94, 0.63]],
+    defaults: { sheen: 0.42, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.18 }
+  },
+  fishbed: {
+    label: 'MiG-21bis Fishbed',
+    portTip: [0.02, 0.70],
+    stbdTip: [0.98, 0.70],
+    strobePos: [0.50, 0.50],
+    nozzleL: [0.50, 0.97],
+    nozzleR: [0.50, 0.97],
+    canopyCenter: [0.50, 0.28],
+    glintPts: [[0.08, 0.69], [0.50, 0.28], [0.92, 0.69]],
+    defaults: { sheen: 0.64, chrome: 0.06, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.24 }
+  },
+  frogfoot: {
+    label: 'Su-25 Frogfoot',
+    portTip: [0.02, 0.65],
+    stbdTip: [0.98, 0.65],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.44, 0.74],
+    nozzleR: [0.56, 0.74],
+    canopyCenter: [0.50, 0.25],
+    glintPts: [[0.06, 0.64], [0.50, 0.25], [0.94, 0.64]],
+    defaults: { sheen: 0.38, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.08 }
+  },
+  flogger: {
+    label: 'MiG-23MLD Flogger',
+    portTip: [0.02, 0.70],
+    stbdTip: [0.98, 0.70],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.50, 0.96],
+    nozzleR: [0.50, 0.96],
+    canopyCenter: [0.50, 0.26],
+    glintPts: [[0.06, 0.69], [0.50, 0.26], [0.94, 0.69]],
+    defaults: { sheen: 0.40, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.22 }
+  },
+  foxbat: {
+    label: 'MiG-25PD Foxbat',
+    portTip: [0.02, 0.71],
+    stbdTip: [0.98, 0.71],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.44, 0.93],
+    nozzleR: [0.56, 0.93],
+    canopyCenter: [0.50, 0.27],
+    glintPts: [[0.06, 0.70], [0.50, 0.27], [0.94, 0.70]],
+    defaults: { sheen: 0.62, chrome: 0.05, machHeat: 0.05, stealth: 0.0, burnerMachHeat: 0.34 }
+  },
+  flanker: {
+    label: 'Su-27 Flanker',
+    portTip: [0.02, 0.69],
+    stbdTip: [0.98, 0.69],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.44, 0.91],
+    nozzleR: [0.56, 0.91],
+    canopyCenter: [0.50, 0.26],
+    glintPts: [[0.06, 0.68], [0.50, 0.26], [0.94, 0.68]],
+    defaults: { sheen: 0.50, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.24 }
+  },
+  foxhound: {
+    label: 'MiG-31 Foxhound',
+    portTip: [0.02, 0.73],
+    stbdTip: [0.98, 0.73],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.45, 0.94],
+    nozzleR: [0.55, 0.94],
+    canopyCenter: [0.50, 0.28],
+    glintPts: [[0.06, 0.72], [0.50, 0.28], [0.94, 0.72]],
+    defaults: { sheen: 0.54, chrome: 0.0, machHeat: 0.04, stealth: 0.0, burnerMachHeat: 0.32 }
+  },
+  su34: {
+    label: 'Su-34 Fullback',
+    portTip: [0.02, 0.69],
+    stbdTip: [0.98, 0.69],
+    strobePos: [0.50, 0.47],
+    nozzleL: [0.44, 0.90],
+    nozzleR: [0.56, 0.90],
+    canopyCenter: [0.50, 0.27],
+    glintPts: [[0.06, 0.68], [0.50, 0.27], [0.94, 0.68]],
+    defaults: { sheen: 0.48, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.20 }
+  },
+  backfire: {
+    label: 'Tu-22M3 Backfire',
+    portTip: [0.02, 0.73],
+    stbdTip: [0.98, 0.73],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.46, 0.93],
+    nozzleR: [0.54, 0.93],
+    canopyCenter: [0.50, 0.22],
+    glintPts: [[0.06, 0.72], [0.50, 0.22], [0.94, 0.72]],
+    defaults: { sheen: 0.50, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.24 }
+  },
+  bear: {
+    label: 'Tu-95 Bear-D',
+    portTip: [0.02, 0.60],
+    stbdTip: [0.98, 0.60],
+    strobePos: [0.50, 0.44],
+    nozzleL: [0.35, 0.42],
+    nozzleR: [0.65, 0.42],
+    canopyCenter: [0.50, 0.16],
+    glintPts: [[0.05, 0.59], [0.95, 0.59]],
+    defaults: { sheen: 0.58, chrome: 0.04, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, isProp: true }
+  },
+  mainstay: {
+    label: 'A-50 Mainstay',
+    portTip: [0.02, 0.59],
+    stbdTip: [0.98, 0.59],
+    strobePos: [0.50, 0.50],
+    nozzleL: [0.36, 0.40],
+    nozzleR: [0.64, 0.40],
+    canopyCenter: [0.50, 0.16],
+    glintPts: [[0.05, 0.58], [0.50, 0.50], [0.95, 0.58]],
+    defaults: { sheen: 0.46, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0 }
+  },
+  blackjack: {
+    label: 'Tu-160 Blackjack',
+    portTip: [0.02, 0.71],
+    stbdTip: [0.98, 0.71],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.40, 0.74],
+    nozzleR: [0.60, 0.74],
+    canopyCenter: [0.50, 0.19],
+    glintPts: [[0.05, 0.70], [0.50, 0.19], [0.95, 0.70]],
+    defaults: { sheen: 0.54, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.28 }
+  },
+  // Batch 2B: Soviet Rotorcraft, VTOL & Black-Project Aircraft (pixel-measured UV hardpoints)
+  ka50: {
+    label: 'Ka-50 Black Shark',
+    portTip: [0.02, 0.44],
+    stbdTip: [0.98, 0.44],
+    strobePos: [0.50, 0.72],
+    nozzleL: [0.36, 0.52],
+    nozzleR: [0.64, 0.52],
+    canopyCenter: [0.50, 0.24],
+    glintPts: [[0.06, 0.44], [0.50, 0.24], [0.94, 0.44]],
+    defaults: { sheen: 0.36, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, isProp: true }
+  },
+  yak38Forger: {
+    label: 'Yak-38 Forger',
+    portTip: [0.02, 0.68],
+    stbdTip: [0.98, 0.68],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.44, 0.68],
+    nozzleR: [0.56, 0.68],
+    canopyCenter: [0.50, 0.25],
+    glintPts: [[0.06, 0.67], [0.50, 0.25], [0.94, 0.67]],
+    defaults: { sheen: 0.46, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.12 }
+  },
+  hind: {
+    label: 'Mi-24V Hind-E',
+    portTip: [0.02, 0.50],
+    stbdTip: [0.98, 0.49],
+    strobePos: [0.50, 0.74],
+    nozzleL: [0.40, 0.40],
+    nozzleR: [0.60, 0.40],
+    canopyCenter: [0.50, 0.20],
+    glintPts: [[0.06, 0.49], [0.50, 0.20], [0.94, 0.49]],
+    defaults: { sheen: 0.38, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, isProp: true }
+  },
+  freestyle: {
+    label: 'Yak-141 Freestyle',
+    portTip: [0.02, 0.69],
+    stbdTip: [0.98, 0.69],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.50, 0.92],
+    nozzleR: [0.50, 0.92],
+    canopyCenter: [0.50, 0.26],
+    glintPts: [[0.06, 0.68], [0.50, 0.26], [0.94, 0.68]],
+    defaults: { sheen: 0.48, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.22 }
+  },
+  felon: {
+    label: 'Su-57 Felon',
+    portTip: [0.02, 0.72],
+    stbdTip: [0.98, 0.72],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.43, 0.90],
+    nozzleR: [0.57, 0.90],
+    canopyCenter: [0.50, 0.26],
+    glintPts: [[0.06, 0.71], [0.50, 0.26], [0.94, 0.71]],
+    defaults: { sheen: 0.52, chrome: 0.0, machHeat: 0.0, stealth: 0.14, burnerMachHeat: 0.24 }
+  },
+  mig144: {
+    label: 'MiG 1.44 Flatpack',
+    portTip: [0.02, 0.76],
+    stbdTip: [0.98, 0.76],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.45, 0.92],
+    nozzleR: [0.55, 0.92],
+    canopyCenter: [0.50, 0.26],
+    glintPts: [[0.06, 0.75], [0.50, 0.26], [0.94, 0.75]],
+    defaults: { sheen: 0.56, chrome: 0.02, machHeat: 0.0, stealth: 0.08, burnerMachHeat: 0.26 }
+  },
+  berkut: {
+    label: 'Su-47 Berkut',
+    portTip: [0.02, 0.56],
+    stbdTip: [0.98, 0.56],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.46, 0.93],
+    nozzleR: [0.54, 0.93],
+    canopyCenter: [0.50, 0.26],
+    glintPts: [[0.06, 0.55], [0.50, 0.26], [0.94, 0.55]],
+    defaults: { sheen: 0.46, chrome: 0.0, machHeat: 0.0, stealth: 0.10, burnerMachHeat: 0.26 }
+  },
+  firefox: {
+    label: 'MiG-31 Firefox',
+    portTip: [0.02, 0.79],
+    stbdTip: [0.98, 0.79],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.44, 0.91],
+    nozzleR: [0.56, 0.91],
+    canopyCenter: [0.50, 0.24],
+    glintPts: [[0.06, 0.78], [0.50, 0.24], [0.94, 0.78]],
+    defaults: { sheen: 0.52, chrome: 0.04, machHeat: 0.12, stealth: 0.18, burnerMachHeat: 0.44 }
+  },
+  mig41: {
+    label: 'MiG-41 PAK DP',
+    portTip: [0.02, 0.82],
+    stbdTip: [0.98, 0.82],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.44, 0.92],
+    nozzleR: [0.56, 0.92],
+    canopyCenter: [0.50, 0.25],
+    glintPts: [[0.06, 0.81], [0.50, 0.25], [0.94, 0.81]],
+    defaults: { sheen: 0.56, chrome: 0.04, machHeat: 0.10, stealth: 0.14, burnerMachHeat: 0.42 }
+  },
+  tsybinRsr: {
+    label: 'Tsybin RSR',
+    portTip: [0.02, 0.74],
+    stbdTip: [0.98, 0.74],
+    strobePos: [0.50, 0.48],
+    nozzleL: [0.27, 0.78],
+    nozzleR: [0.73, 0.78],
+    canopyCenter: [0.50, 0.22],
+    glintPts: [[0.06, 0.73], [0.50, 0.22], [0.94, 0.73]],
+    defaults: { sheen: 0.68, chrome: 0.08, machHeat: 0.10, stealth: 0.0, burnerMachHeat: 0.36 }
+  },
+  buran: {
+    label: 'Buran OK-1K1',
+    portTip: [0.02, 0.76],
+    stbdTip: [0.98, 0.76],
+    strobePos: [0.50, 0.46],
+    nozzleL: [0.44, 0.94],
+    nozzleR: [0.56, 0.94],
+    canopyCenter: [0.50, 0.19],
+    glintPts: [[0.05, 0.75], [0.50, 0.19], [0.95, 0.75]],
+    defaults: { sheen: 0.48, chrome: 0.0, machHeat: 0.14, stealth: 0.0, burnerMachHeat: 0.38 }
+  },
+  halo: {
+    label: 'Mi-26 Halo',
+    portTip: [0.02, 0.46],
+    stbdTip: [0.98, 0.46],
+    strobePos: [0.50, 0.72],
+    nozzleL: [0.40, 0.36],
+    nozzleR: [0.60, 0.36],
+    canopyCenter: [0.50, 0.14],
+    glintPts: [[0.06, 0.46], [0.50, 0.14], [0.94, 0.46]],
+    defaults: { sheen: 0.42, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, isProp: true }
   }
 };
 

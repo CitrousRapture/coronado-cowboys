@@ -234,7 +234,33 @@ export const SPRITE_TRUE_SCALE_META = {
     spanM: 78.40,
     ppm: 8.60,
     tiles: ["carrierTile0", "carrierTile1", "carrierTile2", "carrierTile3"]
-  }
+  },
+  // Batch 2A: Core Soviet Air Wing (12 px/m real-world master scale)
+  mig28:     { lengthM: 14.45, spanM: 8.13,  ppm: TRUE_SCALE_PPM },
+  fishbed:   { lengthM: 14.70, spanM: 7.15,  ppm: TRUE_SCALE_PPM },
+  frogfoot:  { lengthM: 15.53, spanM: 14.36, ppm: TRUE_SCALE_PPM },
+  flogger:   { lengthM: 16.70, spanM: 13.97, ppm: TRUE_SCALE_PPM },
+  foxbat:    { lengthM: 19.75, spanM: 14.01, ppm: TRUE_SCALE_PPM },
+  flanker:   { lengthM: 21.94, spanM: 14.70, ppm: TRUE_SCALE_PPM },
+  foxhound:  { lengthM: 22.62, spanM: 13.46, ppm: TRUE_SCALE_PPM },
+  su34:      { lengthM: 23.34, spanM: 14.70, ppm: TRUE_SCALE_PPM },
+  backfire:  { lengthM: 42.46, spanM: 34.28, ppm: TRUE_SCALE_PPM },
+  bear:      { lengthM: 46.20, spanM: 50.10, ppm: TRUE_SCALE_PPM },
+  mainstay:  { lengthM: 46.59, spanM: 50.50, ppm: TRUE_SCALE_PPM },
+  blackjack: { lengthM: 54.10, spanM: 55.70, ppm: TRUE_SCALE_PPM },
+  // Batch 2B: Soviet Rotorcraft, VTOL & Black-Project Aircraft (12 px/m master scale)
+  ka50:        { lengthM: 16.00, spanM: 14.50, ppm: TRUE_SCALE_PPM },
+  yak38Forger: { lengthM: 16.37, spanM: 7.32,  ppm: TRUE_SCALE_PPM },
+  hind:        { lengthM: 17.51, spanM: 17.30, ppm: TRUE_SCALE_PPM },
+  freestyle:   { lengthM: 18.30, spanM: 10.10, ppm: TRUE_SCALE_PPM },
+  felon:       { lengthM: 20.10, spanM: 14.10, ppm: TRUE_SCALE_PPM },
+  mig144:      { lengthM: 21.70, spanM: 16.30, ppm: TRUE_SCALE_PPM },
+  berkut:      { lengthM: 22.60, spanM: 16.70, ppm: TRUE_SCALE_PPM },
+  firefox:     { lengthM: 24.50, spanM: 15.80, ppm: TRUE_SCALE_PPM },
+  mig41:       { lengthM: 25.00, spanM: 16.20, ppm: TRUE_SCALE_PPM },
+  tsybinRsr:   { lengthM: 28.00, spanM: 10.66, ppm: TRUE_SCALE_PPM },
+  buran:       { lengthM: 36.37, spanM: 23.92, ppm: TRUE_SCALE_PPM },
+  halo:        { lengthM: 40.02, spanM: 32.00, ppm: TRUE_SCALE_PPM }
 };
 
 function createImageEntry(url, ImageCtor) {
