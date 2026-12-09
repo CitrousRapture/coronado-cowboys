@@ -254,6 +254,7 @@ import {
 import {
   ALTITUDE_CAMERA_CFG,
   createAltitudeCameraState,
+  resolveCatapultTargetPlane,
   computeFlightDeckProximity,
   stepAltitudeCameraState,
   computePlayerAltitudeScale,
@@ -1990,13 +1991,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             fired: false,
             shooterPose: 0,
             grade: null,
-            targetPlane: 1
+            targetPlane: resolveCatapultTargetPlane({ altitudeUnlocked: Boolean(sessionUnlocks.altitude), isStoryMode: false })
           } : null,
           catSteam: { shuttleT: 0, strokeActive: 0, residual: 0, strokeTimer: 0, strokeDur: 0.92 },
           catBoostTimer: 0,
           catBoostMult: 1.0,
           catClimbTimer: 0,
-          catClimbTargetPlane: 1,
+          catClimbTargetPlane: resolveCatapultTargetPlane({ altitudeUnlocked: Boolean(sessionUnlocks.altitude), isStoryMode: false }),
           catClimbRibbonTimer: 0,
           // Catapult launch boost timer (prevents immediate re-landing for 4.5s after launch!)
           launchTimer: (mode === 'playing' || mode === 'catshot') ? 1.08 : 0,
@@ -2668,6 +2669,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         state.player.plane = 0;
         state.player.visualPlane = 0;
+        const _relaunchTargetPlane = resolveCatapultTargetPlane({
+          altitudeUnlocked: Boolean(sessionUnlocks.altitude),
+          isStoryMode: Boolean(state.storyMode && state.storyMode.active),
+          forceHardDeck: false
+        });
         state.catShot = {
           phase: 'spool',
           phaseTimer: 0,
@@ -2680,10 +2686,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           fired: false,
           shooterPose: 0,
           grade: null,
-          targetPlane: 1,
+          targetPlane: _relaunchTargetPlane,
           isRelaunch: true
         };
-        state.catClimbTargetPlane = 1;
+        state.catClimbTargetPlane = _relaunchTargetPlane;
         state.catClimbTimer = 0;
         state.mode = 'catshot';
         lastTime = null;
@@ -3380,6 +3386,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!cs.isRelaunch && !tutorialWelcomeSent && !sessionUnlocks.altitude) {
           tutorialWelcomeSent = true;
           const _isHzLaunch = _mTheme === 'hormuz';
+          const _z1NmLbl = isTrueScaleOceanTheme(_mTheme) ? '0.45 NM' : '5.5 NM';
           setTimeout(() => {
             if (state && state.mode === 'playing') {
               queueInstructorNote(
@@ -3387,22 +3394,31 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 _isHzLaunch ? 'UHF 243.0 • CDR "VIPER" • STRAIT OF HORMUZ' : 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
                 _isHzLaunch
                   ? `"Good shot off Nimitz! Carve the canyon at Hard Deck to break cliff SAM locks for a +35% Trench Bonus and blow oil rigs for fuel, or pop Angels 20 to cut corners and snipe rim radars!"`
-                  : `"Good shot off Catapult 1, kid. You're at Angels 20 on Close-In Guns—fly past the 5.5 NM perimeter and splash bogeys. Land over Enterprise anytime to bank and save!"`,
-                _isHzLaunch ? 'OBJECTIVE: CARVE NORTH & CLEAR ALL 4 CANYON BOSSES' : 'OBJECTIVE: CLEAR ZONE 1 BOGEYS (5.5+ NM)'
+                  : `"Good shot off Catapult 1, kid. You're climbing to Angels 20 on Close-In Guns—fly past the ${_z1NmLbl} perimeter and splash bogeys. Land over Enterprise anytime to bank and save!"`,
+                _isHzLaunch ? 'OBJECTIVE: CARVE NORTH & CLEAR ALL 4 CANYON BOSSES' : `OBJECTIVE: CLEAR ZONE 1 BOGEYS (${_z1NmLbl}+)`
               );
             }
           }, 2200);
         }
         state.launchTimer = 1.08;
         state.trapGrace = 4.6;
-        // Start blast-off down the bow at Hard Deck, then pitch up into an Angels 20 climb-out!
+        // Start blast-off down the bow at deck level; before Hard Deck is unlocked we climb straight to Angels 20 right off the bow lip,
+        // and once Hard Deck is unlocked later in the run we stay down on Hard Deck right off the bow!
         p.plane = 0;
         p.visualPlane = 0;
-        const _climbTgt = (typeof cs.targetPlane === 'number') ? cs.targetPlane : 1;
+        const _climbTgt = resolveCatapultTargetPlane({
+          altitudeUnlocked: Boolean(sessionUnlocks.altitude),
+          isStoryMode: Boolean(state.storyMode && state.storyMode.active),
+          forceHardDeck: Boolean(cs.forceHardDeck)
+        });
+        cs.targetPlane = _climbTgt;
         state.catClimbTargetPlane = _climbTgt;
-        // Stay bolted on Catapult 1 deck through the entire 0.92s launch stroke, then climb to Angels 20 right off the bow lip!
-        state.catClimbTimer = _climbTgt === 1 ? Math.max(ALTITUDE_CAMERA_CFG.catClimbDelaySec, 0.96) : 0;
-        state.catClimbRibbonTimer = _climbTgt === 1 ? 1.05 : 0.45;
+        // Fire the Angels 20 climb right as the jet clears the Catapult 1 bow lip (0.88s) for a crisp, unmistakable climb-out!
+        state.catClimbTimer = _climbTgt === 1 ? 0.88 : 0;
+        state.catClimbRibbonTimer = _climbTgt === 1 ? 1.15 : 0.45;
+        if (_climbTgt === 0) {
+          addFloatingText(p.x, p.y - 42, '▼ HARD DECK LAUNCH!', '#6ee7b7', 11);
+        }
         const _isCarrierShot = getCurrentMap().baseType !== 'airbase';
         state.catSteam = {
           shuttleT: 0.06,
@@ -3469,9 +3485,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const p = state.player;
         if (!cs._deckInit) {
           cs._deckInit = true;
-          if (typeof cs.targetPlane !== 'number') {
-            cs.targetPlane = (state.storyMode && state.storyMode.active && cs.forceHardDeck) ? 0 : 1;
-          }
+          cs.targetPlane = resolveCatapultTargetPlane({
+            altitudeUnlocked: Boolean(sessionUnlocks.altitude),
+            isStoryMode: Boolean(state.storyMode && state.storyMode.active),
+            forceHardDeck: Boolean(cs.forceHardDeck)
+          });
           if (!cs.phase) {
             cs.phase = (getCurrentMap().baseType !== 'airbase' && !cs.isRelaunch) ? 'overview' : 'spool';
           }
@@ -5436,11 +5454,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         });
         emitManualModeSwitchBanner(manualAim.consumeModeSwitch());
 
-        // Two-Beat Catapult Launch Climb-Out: sprint off the bow at Hard Deck, then punch up to Angels 20!
+        // Two-Beat Catapult Launch Climb-Out: sprint off the bow at deck level, then punch straight up to Angels 20!
         if (state.catClimbTimer > 0) {
           state.catClimbTimer = Math.max(0, state.catClimbTimer - dt);
           if (state.catClimbTimer === 0 && state.catClimbTargetPlane === 1 && p.plane === 0 && !p.superActive) {
             p.plane = 1;
+            if (altCam) altCam.deckWeight = Math.min(altCam.deckWeight || 0, 0.24);
             AudioFX.planeSwap(true);
             spawnRing(p.x, p.y, '#fde047', 16, 175, 1);
             spawnRing(p.x, p.y, '#38bdf8', 10, 125, 1);
@@ -8264,7 +8283,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               fired: false,
               shooterPose: 0,
               grade: null,
-              targetPlane: 1
+              targetPlane: resolveCatapultTargetPlane({ altitudeUnlocked: Boolean(sessionUnlocks.altitude), isStoryMode: false })
             };
           }
           state.mode = 'catshot';

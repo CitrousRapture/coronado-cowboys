@@ -32,6 +32,7 @@ const cat1Angle = Math.atan2(cat1Dy, cat1Dx);
 
 const cat2Jbd = cvnUvToLocal(0.440, 0.354);
 const cat2Start = cvnUvToLocal(0.435, 0.322);
+const cat2Stage = cvnUvToLocal(0.433, 0.296);
 const cat2End = cvnUvToLocal(0.415, 0.025);
 const cat2Dx = cat2End.x - cat2Start.x;
 const cat2Dy = cat2End.y - cat2Start.y;
@@ -44,6 +45,12 @@ const foulLineEnd = cvnUvToLocal(0.235, 0.320);
 const angledDx = foulLineEnd.x - sternCenter.x;
 const angledDy = foulLineEnd.y - sternCenter.y;
 const angledAngle = Math.atan2(angledDy, angledDx);
+
+// Deck-edge aircraft elevators pixel-measured on the 1:1 CVN-65 flight deck atlas
+const elev1Center = cvnUvToLocal(0.805, 0.412); // Starboard Forward (launch supply UP to Bow Cats)
+const elev2Center = cvnUvToLocal(0.804, 0.504); // Starboard Mid fwd of Island (recovery strike DOWN to Hangar)
+const elev3Center = cvnUvToLocal(0.806, 0.768); // Starboard Aft behind Island (Plane Guard / Helo)
+const elev4Center = cvnUvToLocal(0.215, 0.772); // Port Aft (E-2C / Hawkeye staging)
 
 export const CVN65_DECK = Object.freeze({
   width: CVN65_WORLD_W,
@@ -62,18 +69,29 @@ export const CVN65_DECK = Object.freeze({
   cat2: Object.freeze({
     jbd: Object.freeze(cat2Jbd),
     start: Object.freeze(cat2Start),
+    stage: Object.freeze(cat2Stage),
     end: Object.freeze(cat2End),
     length: cat2Len,
     angle: cat2Angle,
     dirX: cat2Dx / cat2Len,
-    dirY: cat2Dy / cat2Len
+    dirY: cat2Dy / cat2Len,
+    shooter: Object.freeze(cvnUvToLocal(0.348, 0.258))
+  }),
+  elevators: Object.freeze({
+    e1: Object.freeze({ id: 'e1', ...elev1Center, w: 62, h: 90, side: 'stbd' }),
+    e2: Object.freeze({ id: 'e2', ...elev2Center, w: 62, h: 90, side: 'stbd' }),
+    e3: Object.freeze({ id: 'e3', ...elev3Center, w: 62, h: 90, side: 'stbd' }),
+    e4: Object.freeze({ id: 'e4', ...elev4Center, w: 62, h: 90, side: 'port' })
   }),
   landing: Object.freeze({
     stern: Object.freeze(sternCenter),
     wire3: Object.freeze(wire3Center),
     foulLine: Object.freeze(foulLineEnd),
     angle: angledAngle,
+    dirX: angledDx / Math.hypot(angledDx, angledDy),
+    dirY: angledDy / Math.hypot(angledDx, angledDy),
     flols: Object.freeze(cvnUvToLocal(0.145, 0.655)),
+    lso: Object.freeze(cvnUvToLocal(0.282, 0.906)),
     wiresY: Object.freeze([0.710, 0.758, 0.806, 0.854].map((v) => (v - 0.5) * CVN65_WORLD_H))
   }),
   island: Object.freeze({
@@ -119,6 +137,21 @@ export function sampleCat1WorldPos(t = 0, fleetTurn = 0, jitterLat = 0) {
   const lx = c1.start.x + (c1.end.x - c1.start.x) * clamped + nx * jitterLat;
   const ly = c1.start.y + (c1.end.y - c1.start.y) * clamped + ny * jitterLat;
   return carrierLocalToWorld(lx, ly, fleetTurn);
+}
+
+/**
+ * Evaluates a point along Catapult 2 (t = 0 at shuttle holdback, t = 1 at bow lip)
+ * in carrier-local coordinates.
+ */
+export function sampleCat2LocalPos(t = 0, jitterLat = 0) {
+  const c2 = CVN65_DECK.cat2;
+  const clamped = Math.max(-0.15, Math.min(2.4, Number(t) || 0));
+  const nx = -c2.dirY;
+  const ny = c2.dirX;
+  return {
+    x: c2.start.x + (c2.end.x - c2.start.x) * clamped + nx * jitterLat,
+    y: c2.start.y + (c2.end.y - c2.start.y) * clamped + ny * jitterLat
+  };
 }
 
 /**

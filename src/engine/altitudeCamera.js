@@ -57,6 +57,21 @@ export function createAltitudeCameraState(initialPlane = 1, { onDeck = false, is
 }
 
 /**
+ * Resolves the post-catapult target altitude plane:
+ * - Before Hard Deck (altitude swap) is unlocked: always climbs straight up to Angels 20 (plane 1)
+ * - Once Hard Deck is unlocked in Arcade Mode: launches onto Hard Deck (plane 0) so the pilot can skim low or climb at will
+ * - Story Mode missions honor their explicit `forceHardDeck` flag (defaulting to Angels 20)
+ */
+export function resolveCatapultTargetPlane({
+  altitudeUnlocked = false,
+  isStoryMode = false,
+  forceHardDeck = false
+} = {}) {
+  if (isStoryMode) return forceHardDeck ? 0 : 1;
+  return altitudeUnlocked ? 0 : 1;
+}
+
+/**
  * Computes how deeply the camera should engage tight Flight Deck Zoom [0..1]:
  * - 1.0 during 'preflight' and 'catshot' on Catapult 1
  * - Smoothly eases down from 1.0 during the bow sprint right after catapult launch

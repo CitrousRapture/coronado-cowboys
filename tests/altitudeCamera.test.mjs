@@ -157,3 +157,12 @@ test('drawCloudPunchVeil renders atmospheric cloud billows without straight-line
   assert.equal(ctxDown.lineTos, 0, 'Cloud Plunge dive must not draw straight-line streak sticks');
   assert.ok(ctxDown.arcs >= 14, 'Cloud Plunge dive keeps swelling cloud billows and shock ring');
 });
+
+test('resolveCatapultTargetPlane climbs to Angels 20 before Hard Deck unlock and launches on Hard Deck once unlocked', async () => {
+  const { resolveCatapultTargetPlane } = await import('../src/engine/altitudeCamera.js');
+
+  assert.equal(resolveCatapultTargetPlane({ altitudeUnlocked: false, isStoryMode: false }), 1);
+  assert.equal(resolveCatapultTargetPlane({ altitudeUnlocked: true, isStoryMode: false }), 0);
+  assert.equal(resolveCatapultTargetPlane({ altitudeUnlocked: true, isStoryMode: true, forceHardDeck: false }), 1);
+  assert.equal(resolveCatapultTargetPlane({ altitudeUnlocked: true, isStoryMode: true, forceHardDeck: true }), 0);
+});

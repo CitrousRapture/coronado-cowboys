@@ -195,4 +195,77 @@ test('true-scale Carrier Battle Group projection places escorts at realistic NM 
   assert.ok(mapOceanNmToSeaScapeNm(OCEAN_ZONE_NM.z3Max) >= 75.9 && mapOceanNmToSeaScapeNm(OCEAN_ZONE_NM.z3Max) <= 76.1);
 });
 
+test('late-80s elevated op-tempo CVN-65 cyclic flight ops drive Elevators #1/#2, Cat 2 launches, 3-wire traps, bolters, and wave-offs', async () => {
+  const {
+    CAT2_CYCLE_SEC,
+    RECOVERY_CYCLE_SEC,
+    evaluateCat2LaunchCycle,
+    evaluateRecoveryAndElevatorCycle
+  } = await import('../src/vfx/carrierLivingDeck.js');
+
+  // 1. Verify full Bow Launch Cycle (Elevator #1 rise -> taxi -> Cat 2 hookup/spool/stroke -> climb clear -> elev1 reset)
+  const baseLaunchT = CAT2_CYCLE_SEC - 5.2; // t_cycle = 0
+  const lRise = evaluateCat2LaunchCycle(baseLaunchT + 1.2);
+  assert.equal(lRise.phase, 'elev1_rise');
+  assert.ok(lRise.elev1.depth > 0.1 && lRise.elev1.depth < 0.95, 'Elevator #1 smoothly rises out of hangar bay');
+  assert.equal(lRise.jet.onElev1, true);
+
+  const lTaxi = evaluateCat2LaunchCycle(baseLaunchT + 5.0);
+  assert.equal(lTaxi.phase, 'taxi_to_cat2');
+  assert.equal(lTaxi.crew.find((c) => c.id === 'elev1_director').pose, 'director_beckon');
+
+  const lSpool = evaluateCat2LaunchCycle(baseLaunchT + 11.4);
+  assert.equal(lSpool.phase, 'cat2_spool');
+  assert.equal(lSpool.jbd2.raise, 1.0);
+  assert.ok(lSpool.jbd2.spoolIntensity > 0.5);
+  assert.equal(lSpool.crew.find((c) => c.id === 'cat2_green').pose, 'blast_crouch');
+
+  const lStroke = evaluateCat2LaunchCycle(baseLaunchT + 13.1);
+  assert.equal(lStroke.phase, 'cat2_stroke');
+  assert.equal(lStroke.steam.active, 1.0);
+  assert.ok(lStroke.jet.y < CVN65_DECK.cat2.stage.y - 60, 'Cat 2 jet surges rapidly toward bow lip');
+
+  const lClimb = evaluateCat2LaunchCycle(baseLaunchT + 15.2);
+  assert.equal(lClimb.phase, 'cat2_climb_clear');
+  assert.ok(lClimb.jet.alt > 0.4 && lClimb.jet.y < CVN65_DECK.cat2.end.y - 180, 'Launched jet climbs & vectors off bow');
+
+  const lNextRoster = evaluateCat2LaunchCycle(baseLaunchT + CAT2_CYCLE_SEC + 1.2);
+  assert.notEqual(lNextRoster.jet.spriteKey, lRise.jet.spriteKey, 'CVW-11 launch roster rotates across cycles');
+
+  // 2. Verify full Angled Deck Recovery Cycle (Groove -> 3-Wire Trap -> MD-3 Tug -> Elevator #2 down to Hangar)
+  const baseRecT = RECOVERY_CYCLE_SEC - 9.5; // cycleIdx = 1 (non-bolter), t_cycle = 0
+  const rApproach = evaluateRecoveryAndElevatorCycle(baseRecT + 1.8);
+  assert.equal(rApproach.phase, 'groove_approach');
+  assert.equal(rApproach.flols.active, true);
+  assert.equal(rApproach.jet.approachLight, true);
+
+  const rTrap = evaluateRecoveryAndElevatorCycle(baseRecT + 4.3);
+  assert.equal(rTrap.phase, 'wire_trap');
+  assert.ok(rTrap.wire3.tension > 0.4, 'Wire #3 stretches taut under arrestment load');
+  assert.ok(rTrap.tireSmoke.active > 0.1, 'Touchdown emits main-gear rubber tire smoke');
+
+  const rTow = evaluateRecoveryAndElevatorCycle(baseRecT + 12.2);
+  assert.equal(rTow.phase, 'tug_to_elev2');
+  assert.equal(rTow.towBar.visible, true);
+  assert.equal(rTow.director.pose, 'director_beckon');
+
+  const rElevDown = evaluateRecoveryAndElevatorCycle(baseRecT + 19.0);
+  assert.equal(rElevDown.phase, 'elev2_cycle');
+  assert.ok(rElevDown.elev2.depth > 0.25 && rElevDown.elev2.hangarGlow > 0.2, 'Elevator #2 lowers trapped jet into sodium-lit hangar pit');
+
+  const rElevEmpty = evaluateRecoveryAndElevatorCycle(baseRecT + 21.0);
+  assert.equal(rElevEmpty.jet.visible, false, 'Trapped jet vanishes cleanly into hangar bay');
+
+  // 3. Verify Player Approach Wave-Off Priority & Periodic Scheduled Bolter
+  const rWaveOff = evaluateRecoveryAndElevatorCycle(baseRecT + 2.5, { playerOnApproach: true });
+  assert.equal(rWaveOff.isWaveOff, true);
+  assert.equal(rWaveOff.flols.waveOff, true);
+
+  const bolterBaseT = 4 * RECOVERY_CYCLE_SEC - 9.5; // cycleIdx = 4 -> scheduled bolter
+  const rBolter = evaluateRecoveryAndElevatorCycle(bolterBaseT + 5.2);
+  assert.equal(rBolter.isBolter, true);
+  assert.equal(rBolter.phase, 'bolter_go_around');
+});
+
+
 

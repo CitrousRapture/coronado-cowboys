@@ -2014,8 +2014,17 @@ export function createWorldRenderer(deps) {
           ? (cs.spool || 0)
           : ((state.launchTimer || 0) > 0 ? Math.min(1, state.launchTimer) : 0);
 
-        // LIVING WORKING FLIGHT DECK (Parked Air Wing, Tilly Crane, Active MD-3 Tug + A-6E, Articulated Skittles!)
-        drawLivingCarrierDeck(ctx, {
+        const _pDistDeck = Math.hypot(p.x, p.y);
+        const _playerOnApproach = Boolean(
+          state.mode === 'playing' &&
+          !p.superActive &&
+          (p.plane === 0 || !sessionUnlocks.altitude) &&
+          (state.trapGrace || 0) <= 0 &&
+          (_pDistDeck < 1250 || (state.trapProgress || 0) > 0)
+        );
+
+        // LIVING WORKING FLIGHT DECK (Late-80s High-Tempo Cyclic Ops: Elevators #1/#2, Cat 2 Launches, 3-Wire Traps, MD-3 Tug, Articulated Skittles!)
+        const _deckOpsRes = drawLivingCarrierDeck(ctx, {
           sprites: SPRITES,
           time: state.time,
           theme: _frameAirframeLight.theme,
@@ -2026,10 +2035,11 @@ export function createWorldRenderer(deps) {
           fleetTurn: _fleetTurn,
           catPhase,
           phaseT,
-          spoolIntensity
-        });
+          spoolIntensity,
+          playerOnApproach: _playerOnApproach
+        }) || null;
 
-        // LIVE WEBGL2 LINEAR VOLUMETRIC CATAPULT STEAM SHADER (Catapult 1 active + Catapult 2 ambient!)
+        // LIVE WEBGL2 LINEAR VOLUMETRIC CATAPULT STEAM SHADER (Catapult 1 player + Catapult 2 live cyclic launches!)
         const steamRenderer = getSharedCatapultSteamRenderer();
         const spoolSteam = isStaging ? (0.42 + spoolIntensity * 0.88) : 0.28;
         const windK = state.wind ? (state.wind.knots || 18) : 18;
@@ -2044,7 +2054,7 @@ export function createWorldRenderer(deps) {
           windX: windDriftX,
           windY: windDriftY
         };
-        // Catapult 1 (Starboard Bow — active launch rail!)
+        // Catapult 1 (Starboard Bow — player active launch rail!)
         steamRenderer.drawTrackSteam(
           ctx,
           CVN65_DECK.cat1.start.x,
@@ -2059,7 +2069,9 @@ export function createWorldRenderer(deps) {
             residual: stState.residual || 0
           }
         );
-        // Catapult 2 (Port Bow — gentle companion pressurized slot wisps!)
+        // Catapult 2 (Port Bow — live cyclic CVW-11 launch strokes + residual track steam!)
+        const _c2St = (_deckOpsRes && _deckOpsRes.cat2Steam) || null;
+        const _c2Spool = (_deckOpsRes && _deckOpsRes.cat2Spool) || 0;
         steamRenderer.drawTrackSteam(
           ctx,
           CVN65_DECK.cat2.start.x,
@@ -2069,10 +2081,10 @@ export function createWorldRenderer(deps) {
           {
             ...steamOptsBase,
             time: state.time + 11.4,
-            preSteam: isStaging ? 0.36 : 0.20,
-            shuttleT: 0,
-            strokeActive: 0,
-            residual: 0
+            preSteam: Math.max(isStaging ? 0.34 : 0.18, 0.26 + _c2Spool * 0.72),
+            shuttleT: _c2St ? (_c2St.shuttleT || 0) : 0,
+            strokeActive: _c2St ? (_c2St.active || 0) : 0,
+            residual: _c2St ? (_c2St.residual || 0) : 0
           }
         );
       }
