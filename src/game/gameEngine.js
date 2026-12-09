@@ -51,6 +51,19 @@ import {
   enforceEnemyMinZoneBoundary
 } from "../engine/enemySpawner.js";
 import {
+  OCEAN_CVBG_ESCORTS,
+  OCEAN_ZONE_NM,
+  OCEAN_PX_PER_NM,
+  isTrueScaleOceanTheme,
+  getTheaterPxPerNm,
+  getTheaterSafeZoneNm,
+  getTheaterSafeZonePx,
+  getTheaterCarrierCiwsPx,
+  getTheaterZoneReqNm,
+  getOceanMinZoneRadiusPx,
+  getOceanBattleGroupThreatInfo
+} from "../engine/oceanScale.js";
+import {
   renderGreenieBoardHTML,
   computeApproachLineup as computeCarrierApproachLineup,
   evaluateCarrierTrap as evaluateCarrierTrapGrade
@@ -416,7 +429,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const ctx = canvas.getContext('2d', { alpha: false });
       let viewW = window.innerWidth;
       let viewH = window.innerHeight;
-      let baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
+      let baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport()) * 1.20;
       let altCam = createAltitudeCameraState(1);
       let softBoundary = createArcadeBoundaryState();
       let engageCue = createArcadeEngageCueState();
@@ -679,7 +692,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function resizeCanvas() {
         viewW = window.innerWidth;
         viewH = window.innerHeight;
-        baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport());
+        baseCamZoom = computeCameraZoom(viewW, viewH, isMobileTouchViewport()) * 1.20;
         applyCanvasScale();
         BgCache.invalidate();
         if (typeof manualAim !== 'undefined' && manualAim) {
@@ -794,16 +807,22 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       // AWACS ROE Cleared-Airspace Corridor: locks outer zones until current zone's Air & Naval bosses are splashed!
       function getClearedAirspaceInfo() {
-        if (getCurrentMap().usesRingZones === false) {
+        const cm = getCurrentMap();
+        if (cm.usesRingZones === false) {
           return { maxZone: 4, maxNM: Infinity, maxPx: Infinity, lockedNext: null };
         }
-        if (!state) return { maxZone: 1, maxNM: 15.6, maxPx: 15.6 * 140, lockedNext: 2 };
+        const isOcean = isTrueScaleOceanTheme(cm.theme);
+        const pxPerNm = isOcean ? OCEAN_PX_PER_NM : 140;
+        const z1Cap = isOcean ? (OCEAN_ZONE_NM.z1Max - 0.1) : 15.6;
+        const z2Cap = isOcean ? (OCEAN_ZONE_NM.z2Max - 0.1) : 35.6;
+        const z3Cap = isOcean ? (OCEAN_ZONE_NM.z3Max - 0.15) : 75.6;
+        if (!state) return { maxZone: 1, maxNM: z1Cap, maxPx: z1Cap * pxPerNm, lockedNext: 2 };
         const z1Done = !!(state.bossDefeatedStages[1] && state.surfaceBossDefeatedStages[1]);
-        if (!z1Done) return { maxZone: 1, maxNM: 15.6, maxPx: 15.6 * 140, lockedNext: 2 };
+        if (!z1Done) return { maxZone: 1, maxNM: z1Cap, maxPx: z1Cap * pxPerNm, lockedNext: 2 };
         const z2Done = !!(state.bossDefeatedStages[2] && state.surfaceBossDefeatedStages[2]);
-        if (!z2Done) return { maxZone: 2, maxNM: 35.6, maxPx: 35.6 * 140, lockedNext: 3 };
+        if (!z2Done) return { maxZone: 2, maxNM: z2Cap, maxPx: z2Cap * pxPerNm, lockedNext: 3 };
         const z3Done = !!(state.bossDefeatedStages[3] && state.surfaceBossDefeatedStages[3]);
-        if (!z3Done) return { maxZone: 3, maxNM: 75.6, maxPx: 75.6 * 140, lockedNext: 4 };
+        if (!z3Done) return { maxZone: 3, maxNM: z3Cap, maxPx: z3Cap * pxPerNm, lockedNext: 4 };
         return { maxZone: 4, maxNM: Infinity, maxPx: Infinity, lockedNext: null };
       }
 
@@ -817,6 +836,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const cor = getActiveCorridor();
         if (cor && state && state.player) {
           return getCorridorThreatInfo(cor, state.player.x, state.player.y);
+        }
+        const th = getCurrentMap().theme;
+        if (isTrueScaleOceanTheme(th)) {
+          return getOceanBattleGroupThreatInfo(clampDistNMToClearedAirspace(distNM, getActiveRoeMaxPx(), OCEAN_PX_PER_NM));
         }
         return getThreatInfo(clampDistNMToClearedAirspace(distNM, getActiveRoeMaxPx(), 140));
       }
@@ -1388,7 +1411,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // Z1 Air-Only -> Z1 Bear Spawns: AFTERBURNER -> Z1 Bear Down: ALTITUDE SWAP (HARD DECK) + MISSILES -> Z4: SUPER MODE!
       const SESSION_MILESTONES = [
         {
-          key: 'afterburner', zoneReq: 1, zoneKillsReq: 68, shortLabel: 'BURNER', blocking: true,
+          key: 'afterburner', zoneReq: 1, zoneKillsReq: 20, shortLabel: 'BURNER', blocking: true,
           portrait: 'viper', sender: 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
           line: () => `"I know she looks like a big fat slow ugly commie Bear, and it is, but rumors are she can really move when pissed off."`,
           badge: () => getSelectedAircraftCfg().hasAfterburner
@@ -1396,7 +1419,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             : '★ UNLOCKED: MIL-POWER OVERDRIVE (HOLD SHIFT / BTN)'
         },
         {
-          key: 'superState', zoneReq: 4, zoneKillsReq: 68, shortLabel: 'SUPER MODE', blocking: true,
+          key: 'superState', zoneReq: 4, zoneKillsReq: 30, shortLabel: 'SUPER MODE', blocking: true,
           portrait: 'viper', sender: 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
           line: () => {
             const sName = (getSelectedAircraftCfg().superName || '★ INVERTED').replace(/^★\s*/, '');
@@ -1819,18 +1842,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       }
       let holdAfterburnerBtn = false;
 
-      // Forward-Deployed Carrier Strike Group Picket Fleet (unmarked on HUD — discoverable mini safe zones out at sea!):
-      // - Zone 1 (266–2240px):  1x Ticonderoga-class Aegis Cruiser (CG-52) at ~9.1 NM
-      // - Zone 2 (2240–5040px): 2x Arleigh Burke-class Destroyers (DDG-51, DDG-52) at ~25–26 NM
-      // - Zone 3 (5040–10640px): 1x Arleigh Burke-class Destroyer (DDG-53) at ~54 NM
-      // - Zone 4 (>10640px):    1x Arleigh Burke-class Destroyer (DDG-54) at ~88 NM
-      const escortOffsets = [
-        { x:   860, y:  -950, zone: 1, role: 'aegis', hull: 'USS BUNKER HILL',     scale: 1.20, ciwsR: 185, wakeLen: 1450, wakeW: 92 },
-        { x: -2550, y: -2420, zone: 2, role: 'ddg',   hull: 'USS ARLEIGH BURKE',   scale: 0.98, ciwsR: 165, wakeLen: 1250, wakeW: 78 },
-        { x:  2880, y:  2240, zone: 2, role: 'ddg',   hull: 'USS BARRY',           scale: 0.98, ciwsR: 165, wakeLen: 1250, wakeW: 78 },
-        { x:  5250, y: -5480, zone: 3, role: 'ddg',   hull: 'USS JOHN PAUL JONES', scale: 0.98, ciwsR: 165, wakeLen: 1250, wakeW: 78 },
-        { x: -8650, y:  8880, zone: 4, role: 'ddg',   hull: 'USS CURTIS WILBUR',   scale: 0.98, ciwsR: 165, wakeLen: 1250, wakeW: 78 }
-      ];
+      // True-Scale Carrier Battle Group (CVBG) Picket Fleet around USS Enterprise (CVN-65, 1260px = 342.3m -> 6816px/NM):
+      // - CG-52 USS BUNKER HILL ("Shotgun" Aegis Cruiser, 636px): ~1.0 NM ahead-starboard (Zone 1)
+      // - DDG-51 / DDG-52 (Arleigh Burke DDGs, 566px): ~2.3–2.5 NM port-bow & stbd-quarter flank screen (Zone 1)
+      // - DDG-53 (Arleigh Burke DDG, 566px): ~5.6 NM outer AAW picket (Zone 2)
+      // - DDG-54 (Arleigh Burke DDG, 566px): ~10.4 NM deep forward radar picket (Zone 3)
+      const escortOffsets = OCEAN_CVBG_ESCORTS;
       // Zero-GC station-keeping sea drift (each warship gently surges, sways & corrects rudder in ocean swells!)
       function getFleetTurn(tOpt) {
         if (getCurrentMap().baseType === 'airbase' || !state || !state.wind) return 0;
@@ -3126,6 +3143,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         syncUnlockHud,
         checkZone1MunitionsUnlock,
         SAFE_ZONE_PX,
+        getSafeZonePx: () => getTheaterSafeZonePx(getCurrentMap().theme),
+        getPxPerNm: () => getTheaterPxPerNm(getCurrentMap().theme),
+        getMinZoneRadiusPx: (z) => isTrueScaleOceanTheme(getCurrentMap().theme) ? getOceanMinZoneRadiusPx(z) : (z <= 1 ? 0 : [0, 0, 16, 36, 76][z] * 140),
         getStageBossCfg,
         getSurfaceBossCfg
       });
@@ -3673,12 +3693,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // ★ PASS 2: TEXACO 11 (KA-6D AERIAL REFUELING TANKER) & UNMARKED OCEAN DISCOVERIES (ARCADE ONLY)
         if (!(state.storyMode && state.storyMode.active) && state.mode === 'playing') {
-          const _pDistNM = Math.hypot(p.x, p.y) / 140;
+          const _curThTx = getCurrentMap().theme;
+          const _pDistNM = Math.hypot(p.x, p.y) / getTheaterPxPerNm(_curThTx);
           const _fuelRatio = p.fuel / Math.max(1, p.maxFuel);
 
           // 1) TEXACO 11 KA-6D TANKER
           if (state.texacoCd > 0) state.texacoCd = Math.max(0, state.texacoCd - dt);
-          if (!state.texaco && state.texacoCd <= 0 && _pDistNM >= 3.4 && (_fuelRatio <= 0.62 || state.time > 55)) {
+          const _txMinNm = isTrueScaleOceanTheme(_curThTx) ? 1.2 : 3.4;
+          if (!state.texaco && state.texacoCd <= 0 && _pDistNM >= _txMinNm && (_fuelRatio <= 0.62 || state.time > 55)) {
             const angOff = (Math.random() < 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.34);
             const spawnAng = p.heading + angOff;
             const spawnDist = 660 + Math.random() * 180;
@@ -4500,7 +4522,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           return;
         }
 
-        const distNM = Math.hypot(p.x, p.y) / 140;
+        const distNM = Math.hypot(p.x, p.y) / getTheaterPxPerNm(getCurrentMap().theme);
         state.maxDistNM = Math.max(state.maxDistNM, distNM);
         const threat = getEffectiveThreatInfo(distNM);
         const _isHormuzCorridor = !!getActiveCorridor();
@@ -4635,7 +4657,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _relSpd = (hasRelicOpt('napalm_wake') ? 1.15 : 1.0) * (hasRelicOpt('swing_wing_fury') ? 1.20 : 1.0) * (hasRelicOpt('zero_g_drift') ? 1.35 : 1.0) * (_rfxSpd && _rfxSpd.phaseDashTimer > 0 ? 1.55 : 1.0) * (_rfxSpd && _rfxSpd.evadeSpeedTimer > 0 ? 1.30 : 1.0);
         const _altSpdMult = p.superActive ? 1.0 : (p.plane === 1 ? 1.13 : 0.90);
         const _cardSpdMult = 1 + ((p.cardMods && p.cardMods.speedBonus) || 0);
-        const speed = (255 + p.weapons.sweep * 34) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * _cardSpdMult * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.32 : 1.0) * (state.catBoostMult || 1.0);
+        const speed = (185 + p.weapons.sweep * 24) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * _cardSpdMult * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.30 : 1.0) * (state.catBoostMult || 1.0);
         if (state.launchTimer <= 0 && state.catSteam) {
           if (state.catSteam.strokeActive > 0) {
             state.catSteam.strokeActive = Math.max(0, state.catSteam.strokeActive - dt * 1.5);
@@ -5019,7 +5041,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             heading: p.heading,
             currentZoneLvl: threat.lvl,
             frontierZone: _frontierInfo.maxZone,
-            nextZoneNM: ZONE_REQ_NM[_frontierInfo.maxZone] || 0,
+            nextZoneNM: getTheaterZoneReqNm(getCurrentMap().theme)[_frontierInfo.maxZone] || 0,
             active: _engageActive,
             dt
           });
@@ -5163,7 +5185,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             const _cmMov = p.cardMods || null;
-            const turnRate = 10 * (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0));
+            const turnRate = 7.6 * (_ac.turnMult || 1.0) * (1 + (_cmMov ? _cmMov.turnBonus : 0));
             p.heading += diff * Math.min(1, dt * turnRate);
             const rawTargetBank = Math.max(-1, Math.min(1, diff * 3.4));
             const bankRate = Math.abs(rawTargetBank) > Math.abs(p.bank) ? 16.0 : 4.4;
@@ -5202,7 +5224,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (_dfFuel && _dfFuel.infFuel) {
             p.fuel = p.maxFuel;
           } else if (!p.superActive && !(p.overdriveTimer > 0)) {
-            const _fMult = (getSelectedPilotCfg().fuelMult || 1.0) * _ptMov.fuelBurnMult * (hasRelicOpt('zero_g_drift') ? 0.50 : 1.0) * Math.max(0.65, 1 - Math.max(0, (getSelectedPilotData().level || 1) - 1) * 0.02);
+            const _oceanFuelEase = isTrueScaleOceanTheme(getCurrentMap().theme) ? 0.42 : 1.0;
+            const _fMult = _oceanFuelEase * (getSelectedPilotCfg().fuelMult || 1.0) * _ptMov.fuelBurnMult * (hasRelicOpt('zero_g_drift') ? 0.50 : 1.0) * Math.max(0.65, 1 - Math.max(0, (getSelectedPilotData().level || 1) - 1) * 0.02);
             p.fuel = Math.max(0, p.fuel - (p._moveMult || 0.42) * _fMult * dt);
             if (p.fuel <= 10 && p.fuel > 0) {
               p.bingoBeepTimer -= dt;
@@ -5548,6 +5571,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         state._hasActiveBoss = _bossLockout;
 
+        const _curMapCiws = getCurrentMap();
+        const _carrierCiwsPx = getTheaterCarrierCiwsPx(_curMapCiws.theme, _curMapCiws.baseType);
+        const _theaterSafeNm = getTheaterSafeZoneNm(_curMapCiws.theme);
         if (_bossLockout) {
           // Boss Fight Lockout: Carrier deck & all CIWS bubbles are strictly off limits!
           if (state.ballState) {
@@ -5556,7 +5582,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state.ballState.grooveLock = 0;
           }
           state.trapProgress = 0;
-          const lockedBubbles = [{ x: 0, y: 0, r: SAFE_ZONE_PX, label: 'CARRIER' }];
+          const lockedBubbles = [{ x: 0, y: 0, r: _carrierCiwsPx, label: 'CARRIER' }];
           if (_isCarrierTheater) {
             for (let k = 0; k < escortOffsets.length; k++) {
               const es = escortOffsets[k];
@@ -5588,14 +5614,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state._ciwsLockoutWarnTimer = Math.max(0, state._ciwsLockoutWarnTimer - dt);
           }
         } else {
-          if (distNM < SAFE_ZONE_NM && state.trapGrace <= 0) {
+          if (distNM < _theaterSafeNm && state.trapGrace <= 0) {
             if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 8 * dt);
             if (p.fuel < p.maxFuel) p.fuel = Math.min(p.maxFuel, p.fuel + 18 * dt);
           }
           state.ciwsTimer -= dt;
           if (state.ciwsTimer <= 0) {
             state.ciwsTimer = 0.065;
-            const _cRadSq = (SAFE_ZONE_PX - 12) * (SAFE_ZONE_PX - 12);
+            const _cRadSq = (_carrierCiwsPx - 12) * (_carrierCiwsPx - 12);
             const _eRadSq = (ESCORT_CIWS_PX - 8) * (ESCORT_CIWS_PX - 8);
             // Intercept hostile projectiles entering Carrier OR any Aegis Escort CIWS bubble
             for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
@@ -5615,9 +5641,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 swapRemove(state.enemyBullets, i);
               }
             }
-            // Carrier Quad-Phalanx engages intruders inside tight 266px Carrier bubble
+            // Carrier Quad-Phalanx engages intruders inside the Carrier CIWS perimeter
             const intruders = [];
-            const _cZoneSq = SAFE_ZONE_PX * SAFE_ZONE_PX;
+            const _cZoneSq = _carrierCiwsPx * _carrierCiwsPx;
             for (let i = 0, n = state.enemies.length; i < n; i++) {
               const e = state.enemies[i];
               if (e.hp <= 0) continue;
@@ -5690,8 +5716,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
         // USS ENTERPRISE / AIRBASE (0, 0) EXTRACTION TRAP CHECK!
         if (state.ballState && state.trapGrace <= 0 && !state.allBossesCleared && canLandAtBase(p)) {
-          const _apDistNM = Math.hypot(p.x, p.y) / 140;
-          if (_apDistNM <= 4.8) {
+          const _apMaxPx = isTrueScaleOceanTheme(getCurrentMap().theme) ? 1850 : (4.8 * 140);
+          if (Math.hypot(p.x, p.y) <= _apMaxPx) {
             const _apNow = computeApproachLineup(p);
             state.ballState.active = true;
             state.ballState.status = _apNow.status;
@@ -5856,8 +5882,9 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           // Hidden dynamic spawn director: quietly steps global spawn pacing every ~7s from HP band & kill tempo
           if (!state.spawnDirector) state.spawnDirector = createSpawnDirectorState();
           tickSpawnDirector(state.spawnDirector, dt, p.hp / Math.max(1, p.maxHp));
-          // Quick climb-out buffer off USS Enterprise (~1.5 NM) so first radar contacts appear right away!
-          if (_isL1Z1 && distNM < 1.5) {
+          // Quick climb-out buffer off USS Enterprise so first radar contacts appear right after clearing Zone 0!
+          const _climbBufNm = isTrueScaleOceanTheme(getCurrentMap().theme) ? 0.52 : 1.5;
+          if (_isL1Z1 && distNM < _climbBufNm) {
             state.spawnTimer = Math.min(state.spawnTimer, 0.35);
           } else {
             // Brief 0.85s patrol breather after clearing early bogeys so the sky stays lively
@@ -6786,24 +6813,25 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const _isFormLead = isFormationLeaderActive(e);
             if (_isFormLead) {
               // Active squadron lead flies smooth, cohesive sweeping banks so V / Finger-4 / Echelon stays locked!
-              const sweepOffset = dist < 240 ? (_eTurn * 0.55) : (_eTurn * 0.24 + Math.sin(e.phaseTimer * 1.15 + (e.id || 0)) * 0.22);
+              const sweepOffset = dist < 275 ? (_eTurn * 0.72) : (_eTurn * 0.26 + Math.sin(e.phaseTimer * 0.95 + (e.id || 0)) * 0.22);
               desiredAngle = toPlayer + sweepOffset;
             } else if (e.maneuver === 'bankingPass') {
-              // Sweeps past on a flanking offset, then banks around in a wide graceful arc
-              const flankOffset = dist < 210 ? (_eTurn * 1.15) : (_eTurn * 0.42);
+              // Sweeps past on a clean flanking offset, then banks around in a wide graceful arc
+              const flankOffset = dist < 255 ? (_eTurn * 1.28) : (_eTurn * 0.44);
               desiredAngle = toPlayer + flankOffset;
             } else if (e.maneuver === 'strafeArc') {
-              // Wide S-curve dogfight weave across your flight corridor
-              desiredAngle = toPlayer + Math.sin(e.phaseTimer * 2.1 + e.id * 8) * 0.85;
+              // Wide S-curve dogfight weave across your flight corridor without nose-ramming
+              const weaveOff = dist < 210 ? (_eTurn * 1.05) : (Math.sin(e.phaseTimer * 1.65 + e.id * 8) * 0.85);
+              desiredAngle = toPlayer + weaveOff;
             } else {
-              // Boom-and-Zoom: dives in fast, then pulls away on an angled break-turn
-              const cycle = e.phaseTimer % 4.5;
-              if (cycle < 2.2) {
-                desiredAngle = toPlayer + _eTurn * 0.18;
-                spd = e.speed * 1.25;
+              // Boom-and-Zoom: dives in on a controlled intercept, then pulls away on an angled break-turn
+              const cycle = e.phaseTimer % 5.2;
+              if (cycle < 2.5 && dist > 185) {
+                desiredAngle = toPlayer + _eTurn * 0.20;
+                spd = e.speed * 1.14;
               } else {
-                desiredAngle = toPlayer + _eTurn * 1.35;
-                spd = e.speed * 1.05;
+                desiredAngle = toPlayer + _eTurn * 1.38;
+                spd = e.speed * 1.02;
               }
             }
 
@@ -6812,8 +6840,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             while (aDiff > Math.PI) aDiff -= Math.PI * 2;
             while (aDiff < -Math.PI) aDiff += Math.PI * 2;
             const baseMaxTurn = _isFormLead
-              ? FORMATION_TUNING.leaderAirMaxTurnRate
-              : (e.type === 'bomber' ? 1.4 : 2.8);
+              ? (FORMATION_TUNING.leaderAirMaxTurnRate * 0.82)
+              : (e.type === 'bomber' ? 1.15 : 2.05);
             const maxTurn = baseMaxTurn * eDt;
             e.angle += Math.max(-maxTurn, Math.min(maxTurn, aDiff));
 
@@ -7932,7 +7960,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           } else if (threat.lvl === 0) {
             const nextZ = firstUnclearedZ || 1;
-            const zReqNM = ZONE_REQ_NM[nextZ];
+            const zReqNM = getTheaterZoneReqNm(getCurrentMap().theme)[nextZ];
             setHudText(zbp, `OBJ [${clearedTot}/8]: FLY >${zReqNM} NM (Z${nextZ})`);
             setHudClass(zbp, 'text-emerald-300 font-arcade');
           } else {
@@ -7943,9 +7971,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             const airAct = !!state.bossSpawnedStages[threat.lvl] && !airDone;
             const surfAct = !!state.surfaceBossSpawnedStages[threat.lvl] && !surfDone;
             const k = state.zoneKills[threat.lvl] || 0;
+            const _zReqTable = getTheaterZoneReqNm(getCurrentMap().theme);
             if (airDone && surfDone) {
               const nextZ = firstUnclearedZ;
-              const nextNM = nextZ ? ZONE_REQ_NM[nextZ] : 0;
+              const nextNM = nextZ ? _zReqTable[nextZ] : 0;
               setHudText(zbp, nextZ ? `✓ Z${threat.lvl} CLEAR • PUSH TO Z${nextZ} (${nextNM}+ NM)` : `✓ ALL BOSSES CLEARED!`);
               setHudClass(zbp, 'text-emerald-300 font-arcade');
             } else if (surfAct && airAct) {
@@ -7965,7 +7994,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               setHudClass(zbp, 'text-amber-300 font-arcade');
             } else {
               const nextZ = threat.lvl < 4 ? threat.lvl + 1 : 4;
-              const nextNM = ZONE_REQ_NM[nextZ];
+              const nextNM = _zReqTable[nextZ];
               setHudText(zbp, `✓ Z${threat.lvl} AIR CLEAR • PUSH TO Z${nextZ} (${nextNM}+ NM)`);
               setHudClass(zbp, 'text-emerald-300 font-arcade');
             }
@@ -8312,7 +8341,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         } else if (state.isNightOps) {
           showBanner('★ RARE BONUS: MIDNIGHT CARRIER OPS! (+35% SCORE • CALL THE BALL FOR BONUS NIGHT TRAP!) ★', 'border-cyan-300 text-cyan-200');
         } else {
-          showBanner(cm.baseType === 'airbase' ? `${cm.baseCall} RUNWAY — SPOOL TURBINES & TAP IN GOLD ZONE!` : 'CATAPULT 1 ARMED — SPOOL UP & TAP IN GOLD ZONE TO SALUTE!', 'border-amber-400 text-amber-300');
+          showBanner(cm.baseType === 'airbase' ? `${cm.baseCall} RUNWAY: PRESS SPACE OR CLICK TO LAUNCH!` : 'USS ENTERPRISE FLIGHT DECK LIVE: PRESS SPACE OR CLICK TO LOCK IN ON CAT 1!', 'border-amber-400 text-amber-300');
         }
       }
 

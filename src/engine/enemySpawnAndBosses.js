@@ -160,18 +160,28 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
     const state = getState();
     const { W, H } = readView();
     const selectedMapIdx = typeof getSelectedMapIdx === 'function' ? getSelectedMapIdx() : 0;
+    const curMap = getCurrentMap();
+    const isOceanScale = curMap && curMap.theme === 'ocean';
+    const effSafeZonePx = typeof deps.getSafeZonePx === 'function'
+      ? deps.getSafeZonePx()
+      : (isOceanScale ? 3067 : SAFE_ZONE_PX);
+    const effPxPerNm = typeof deps.getPxPerNm === 'function'
+      ? deps.getPxPerNm()
+      : (isOceanScale ? 6816 : 140);
     const enemy = createSpawnedEnemy({
       player: state.player,
       state,
       worldW: W,
       worldH: H,
       selectedMapIdx,
-      currentMap: getCurrentMap(),
+      currentMap: curMap,
       altitudeUnlocked: !!readSessionUnlocks().altitude,
       getThreatInfo: getEffectiveThreatInfo,
       isOceanAt,
       corridor: getActiveCorridor(),
-      safeZonePx: SAFE_ZONE_PX,
+      safeZonePx: effSafeZonePx,
+      pxPerNm: effPxPerNm,
+      getMinZoneRadiusPx: typeof deps.getMinZoneRadiusPx === 'function' ? deps.getMinZoneRadiusPx : null,
       typeOverride,
       planeOverride
     });

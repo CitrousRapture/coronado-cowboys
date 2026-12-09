@@ -125,7 +125,7 @@ test('EnemyFireSystem enforces non-boss soft cap, global bullet cap, and calmer 
   assert.ok(bossCd > 1.05 && bossCd < migCd, 'Boss cooldown should be gently calmer than 1.0');
 });
 
-test('computeArcadeSpawnPlan scales Level 1 swarms much larger than parked levels while honoring low-HP relief', () => {
+test('computeArcadeSpawnPlan enforces tactical non-swarm formation caps while honoring low-HP relief', () => {
   const parkedZ4 = computeArcadeSpawnPlan({
     isLevel1: false,
     isL1Z1: false,
@@ -163,10 +163,10 @@ test('computeArcadeSpawnPlan scales Level 1 swarms much larger than parked level
     rng: () => 0.4
   });
 
-  assert.ok(l1Z1.maxCap >= 40, `Expected dense Level 1 Zone 1 swarm cap, got ${l1Z1.maxCap}`);
-  assert.ok(l1Z4.maxCap > parkedZ4.maxCap * 1.5, 'Level 1 Zone 4 swarm cap should exceed parked levels substantially');
-  assert.ok(l1Z4.pack >= 6 && l1Z4.pack > parkedZ4.pack, 'Level 1 Zone 4 should spawn larger swarm packs');
-  assert.ok(l1Z4Relief.pack < l1Z4.pack, 'Low-HP relief should slim down Level 1 swarm packs');
+  assert.ok(l1Z1.maxCap >= 8 && l1Z1.maxCap <= 16, `Expected tactical Level 1 Zone 1 formation cap (8-16), got ${l1Z1.maxCap}`);
+  assert.ok(l1Z4.maxCap > l1Z1.maxCap && l1Z4.maxCap <= 26, `Expected escalating tactical Zone 4 cap, got ${l1Z4.maxCap}`);
+  assert.ok(l1Z4.pack >= 3 && l1Z4.pack <= 4 && parkedZ4.pack >= 3, 'Zone 4 should spawn tight 3-4 ship tactical formations');
+  assert.ok(l1Z4Relief.pack < l1Z4.pack, 'Low-HP relief should slim down tactical formation packs');
 });
 
 test('fireEnemyWeapon gives all 8 unique Level 1 enemies escalating signature attack styles plus boss patterns', () => {

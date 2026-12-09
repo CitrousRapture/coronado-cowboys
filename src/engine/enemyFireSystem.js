@@ -2,19 +2,20 @@
 // Extracted from gameEngine.js so enemy salvo density, caps, and firing cadences can be tuned cleanly.
 
 export const ENEMY_FIRE_CONFIG = Object.freeze({
-  maxEnemyBullets: 145,
-  nonBossSoftCap: 110,
-  nonBossCooldownMult: 1.22,
-  bossCooldownMult: 1.12,
+  maxEnemyBullets: 96,
+  nonBossSoftCap: 64,
+  nonBossCooldownMult: 1.58,
+  bossCooldownMult: 1.24,
   bossSalvoScale: 0.85,
-  bulletLifeMult: 0.90
+  bulletLifeMult: 0.92,
+  bulletSpeedMult: 0.72
 });
 
 export function getEffectiveEnemyFireCooldown(enemy, config = ENEMY_FIRE_CONFIG) {
   const base = Math.max(0.05, Number(enemy && enemy.fireRate) || 1.0);
   const mult = enemy && enemy.type === 'boss'
-    ? (config.bossCooldownMult || 1.12)
-    : (config.nonBossCooldownMult || 1.22);
+    ? (config.bossCooldownMult || 1.24)
+    : (config.nonBossCooldownMult || 1.58);
   return base * mult;
 }
 
@@ -35,8 +36,8 @@ export function scaleBossHalfSpread(half, minHalf = 1, config = ENEMY_FIRE_CONFI
  */
 export function pushEnemyBullet(enemyBullets, bullet, isBoss = false, config = ENEMY_FIRE_CONFIG) {
   if (!Array.isArray(enemyBullets) || !bullet) return false;
-  const maxCap = Math.max(20, Number(config.maxEnemyBullets) || 145);
-  const nonBossCap = Math.max(10, Math.min(maxCap, Number(config.nonBossSoftCap) || 110));
+  const maxCap = Math.max(20, Number(config.maxEnemyBullets) || 96);
+  const nonBossCap = Math.max(10, Math.min(maxCap, Number(config.nonBossSoftCap) || 64));
 
   if (!isBoss && enemyBullets.length >= nonBossCap) {
     return false;
@@ -45,9 +46,12 @@ export function pushEnemyBullet(enemyBullets, bullet, isBoss = false, config = E
     return false;
   }
 
-  const lifeMult = Number.isFinite(config.bulletLifeMult) ? config.bulletLifeMult : 0.90;
+  const lifeMult = Number.isFinite(config.bulletLifeMult) ? config.bulletLifeMult : 0.92;
+  const spdMult = Number.isFinite(config.bulletSpeedMult) ? config.bulletSpeedMult : 0.72;
   const scaledBullet = {
     ...bullet,
+    vx: (Number(bullet.vx) || 0) * spdMult,
+    vy: (Number(bullet.vy) || 0) * spdMult,
     life: Math.max(0.8, (Number(bullet.life) || 3.5) * lifeMult)
   };
   enemyBullets.push(scaledBullet);
@@ -330,9 +334,9 @@ export function fireEnemyWeapon({
   } else if (e.type === 'foxhound') {
     // Zone 3 Air Specialist — MiG-31 Foxhound: Mach-3 R-33 sniper spearhead (blistering center dart + tight wing darts)
     const baseA = Math.atan2(dy, dx);
-    emit({ x: e.x, y: e.y, vx: Math.cos(baseA) * 365, vy: Math.sin(baseA) * 365, plane: e.plane, r: 5.2, color: '#e879f9', life: 3.5 });
+    emit({ x: e.x, y: e.y, vx: Math.cos(baseA) * 375, vy: Math.sin(baseA) * 375, plane: e.plane, r: 5.2, color: '#e879f9', life: 3.5 });
     for (const off of [-0.075, 0.075]) {
-      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 315, vy: Math.sin(baseA + off) * 315, plane: e.plane, r: 4.6, color: '#a855f7', life: 3.3 });
+      emit({ x: e.x, y: e.y, vx: Math.cos(baseA + off) * 305, vy: Math.sin(baseA + off) * 305, plane: e.plane, r: 4.6, color: '#a855f7', life: 3.3 });
     }
   } else if (e.type === 'hind') {
     // Zone 2 Hard Deck Flanker — Mi-24 Hind: 3-rocket S-5 pod fan across Hard Deck

@@ -117,3 +117,82 @@ test('living CVN-65 deck places parked USN air wing, Tilly crane, moving MD-3 tu
   }
 });
 
+test('bi-directional vessel hydrodynamics scales roll/pitch/heave by displacement class and emits bow sprays cleanly', async () => {
+  const {
+    VESSEL_HYDRO_CLASSES,
+    sampleSeaHeightWorld,
+    createVesselHydroState,
+    stepVesselHydrodynamics,
+    computeVesselTransform25D,
+    createBowSprayPool,
+    pushBowSprayBurst,
+    stepAndDrawBowSprays
+  } = await import('../src/vfx/vesselHydrodynamics.js');
+
+  assert.ok(VESSEL_HYDRO_CLASSES.carrier.rollGain < VESSEL_HYDRO_CLASSES.escort.rollGain);
+  assert.ok(VESSEL_HYDRO_CLASSES.escort.rollGain < VESSEL_HYDRO_CLASSES.corvette.rollGain);
+  assert.ok(VESSEL_HYDRO_CLASSES.corvette.rollGain < VESSEL_HYDRO_CLASSES.skiff.rollGain);
+
+  const hCalm = sampleSeaHeightWorld(120, -340, { time: 4.2, seaState: 0.35, rollerAmt: 0.0 });
+  const hStorm = sampleSeaHeightWorld(120, -340, { time: 4.2, seaState: 1.0, rollerAmt: 0.85 });
+  assert.ok(Number.isFinite(hCalm) && Number.isFinite(hStorm));
+  assert.ok(hStorm >= hCalm, 'storm + breaking roller wave height should exceed calm sea');
+
+  const cvn = createVesselHydroState('carrier');
+  const skiff = createVesselHydroState('skiff');
+  let maxCvnRoll = 0;
+  let maxSkiffRoll = 0;
+  for (let i = 1; i <= 90; i++) {
+    const t = i * 0.033;
+    stepVesselHydrodynamics(cvn, { dt: 0.033, frameId: i, x: 0, y: 0, heading: -Math.PI / 2, halfLen: 600, halfBeam: 130, time: t, seaState: 0.9, rollerAmt: 0.6 });
+    stepVesselHydrodynamics(skiff, { dt: 0.033, frameId: i, x: 0, y: 0, heading: -Math.PI / 2, halfLen: 36, halfBeam: 14, time: t, seaState: 0.9, rollerAmt: 0.6 });
+    maxCvnRoll = Math.max(maxCvnRoll, Math.abs(cvn.roll));
+    maxSkiffRoll = Math.max(maxSkiffRoll, Math.abs(skiff.roll));
+  }
+  assert.ok(maxSkiffRoll > maxCvnRoll * 2.0, `skiff roll (${maxSkiffRoll}) should be much more pronounced than carrier (${maxCvnRoll})`);
+
+  const tf = computeVesselTransform25D(skiff);
+  assert.ok(tf.scaleX > 0.7 && tf.scaleX <= 1.0);
+  assert.ok(tf.heaveScale > 0.9 && tf.heaveScale < 1.1);
+
+  const pool = createBowSprayPool(16);
+  pushBowSprayBurst(pool, { x: 0, y: -300, heading: -Math.PI / 2, intensity: 0.9, scale: 1.1 });
+  assert.ok(pool.items.length >= 2);
+  stepAndDrawBowSprays(null, pool, 0.05, 10, 0);
+  assert.ok(pool.items.length >= 2);
+});
+
+test('true-scale Carrier Battle Group projection places escorts at realistic NM spacing and stretches Ocean zones', async () => {
+  const {
+    OCEAN_PX_PER_NM,
+    OCEAN_ZONE_NM,
+    OCEAN_CVBG_ESCORTS,
+    getTheaterPxPerNm,
+    getOceanBattleGroupThreatInfo,
+    mapOceanNmToSeaScapeNm
+  } = await import('../src/engine/oceanScale.js');
+
+  assert.equal(OCEAN_PX_PER_NM, 6816);
+  assert.equal(getTheaterPxPerNm('ocean'), 6816);
+  assert.equal(getTheaterPxPerNm('coronado'), 140);
+
+  const cg52 = OCEAN_CVBG_ESCORTS[0];
+  const cgDistNm = Math.hypot(cg52.x, cg52.y) / OCEAN_PX_PER_NM;
+  assert.ok(cgDistNm >= 0.9 && cgDistNm <= 1.15, `CG-52 Shotgun should sit at ~1.0 NM, got ${cgDistNm.toFixed(2)}`);
+  assert.ok(cg52.lengthPx > 580 && cg52.lengthPx < 680, `CG-52 should be ~636px true scale, got ${cg52.lengthPx}`);
+
+  const ddg54 = OCEAN_CVBG_ESCORTS[4];
+  const ddg54Nm = Math.hypot(ddg54.x, ddg54.y) / OCEAN_PX_PER_NM;
+  assert.ok(ddg54Nm >= 9.5 && ddg54Nm <= 11.5, `DDG-54 deep picket should sit at ~10.4 NM, got ${ddg54Nm.toFixed(2)}`);
+
+  assert.equal(getOceanBattleGroupThreatInfo(0.2).lvl, 0);
+  assert.equal(getOceanBattleGroupThreatInfo(1.0).lvl, 1);
+  assert.equal(getOceanBattleGroupThreatInfo(5.6).lvl, 2);
+  assert.equal(getOceanBattleGroupThreatInfo(10.4).lvl, 3);
+  assert.equal(getOceanBattleGroupThreatInfo(14.5).lvl, 4);
+
+  assert.ok(mapOceanNmToSeaScapeNm(OCEAN_ZONE_NM.z1Max) >= 15.9 && mapOceanNmToSeaScapeNm(OCEAN_ZONE_NM.z1Max) <= 16.1);
+  assert.ok(mapOceanNmToSeaScapeNm(OCEAN_ZONE_NM.z3Max) >= 75.9 && mapOceanNmToSeaScapeNm(OCEAN_ZONE_NM.z3Max) <= 76.1);
+});
+
+

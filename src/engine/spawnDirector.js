@@ -7,12 +7,12 @@ export const SPAWN_DIRECTOR_CONFIG = Object.freeze({
   lowHpThreshold: 0.33,
   stepUpBase: 0.05,
   stepUpKillBonus: 0.07,
-  killPaceTarget: 5,
+  killPaceTarget: 4,
   stepDownSharp: 0.22,
   minRateMult: 0.42,
   maxRateMult: 1.55,
-  minSpawnIntervalSec: 0.18,
-  maxSpawnIntervalSec: 3.2
+  minSpawnIntervalSec: 0.95,
+  maxSpawnIntervalSec: 4.8
 });
 
 export function createSpawnDirectorState() {
@@ -107,29 +107,29 @@ export function computeArcadeSpawnPlan({
   let pack;
 
   if (useL1Swarm) {
-    // Level 1 swarm tuning: dense waves of Zone 1 fodder with rarer outer-zone elites sprinkled in
+    // Tactical Formation Pacing: fewer, smarter Soviet formations (2-ship elements, 3-ship vics, 4-ship finger-fours)
     if (threat.lvl <= 1) {
-      baseMaxCap = Math.round(26 + earlyPace * 26); // 26 -> 52 active bogeys in Zone 1
-      baseInterval = 0.78 - earlyPace * 0.36;       // 0.78s -> 0.42s
-      pack = earlyPace < 0.35 ? 3 : (rng() < 0.55 ? 4 : 5);
+      baseMaxCap = Math.round(8 + earlyPace * 4);  // 8 -> 12 active bogeys in Zone 1
+      baseInterval = 3.10 - earlyPace * 0.65;      // 3.10s -> 2.45s
+      pack = earlyPace < 0.45 ? 2 : (rng() < 0.60 ? 3 : 2);
     } else if (threat.lvl === 2) {
-      baseMaxCap = 72;
-      baseInterval = 0.48;
-      pack = rng() < 0.5 ? 5 : 4;
+      baseMaxCap = 14;
+      baseInterval = 2.40;
+      pack = rng() < 0.55 ? 3 : 2;
     } else if (threat.lvl === 3) {
-      baseMaxCap = 94;
-      baseInterval = 0.40;
-      pack = rng() < 0.5 ? 6 : 5;
+      baseMaxCap = 18;
+      baseInterval = 2.15;
+      pack = rng() < 0.55 ? 3 : 4;
     } else {
-      baseMaxCap = Math.min(128, 114 + Math.floor((threat.deepFactor || 0) * 6));
-      baseInterval = 0.34;
-      pack = (threat.deepFactor || 0) >= 1.5 ? 8 : (rng() < 0.5 ? 7 : 6);
+      baseMaxCap = Math.min(24, 21 + Math.floor((threat.deepFactor || 0) * 2));
+      baseInterval = 1.95;
+      pack = (threat.deepFactor || 0) >= 1.5 ? 4 : (rng() < 0.55 ? 3 : 4);
     }
   } else {
     baseMaxCap = threat.lvl <= 1
-      ? Math.round(12 + earlyPace * 18)
-      : Math.min(72, 32 + threat.lvl * 8 + Math.floor((threat.deepFactor || 0) * 6));
-    baseInterval = threat.lvl <= 1 ? (1.25 - earlyPace * 0.60) : 0.92;
+      ? Math.round(7 + earlyPace * 5)
+      : Math.min(22, 11 + threat.lvl * 2 + Math.floor((threat.deepFactor || 0) * 2));
+    baseInterval = threat.lvl <= 1 ? (2.95 - earlyPace * 0.65) : 2.30;
     pack = threat.lvl >= 4
       ? ((threat.deepFactor || 0) >= 1.5 ? 4 : 3)
       : (threat.lvl >= 2 ? 2 : (rng() < (0.35 + earlyPace * 0.35) ? 2 : 1));
@@ -143,8 +143,8 @@ export function computeArcadeSpawnPlan({
 
   const combinedMult = Math.max(0.15, (threat.spawnMult || 1) * rateMult);
   const nextInterval = Math.max(
-    config.minSpawnIntervalSec || 0.18,
-    Math.min(config.maxSpawnIntervalSec || 3.2, baseInterval / combinedMult)
+    config.minSpawnIntervalSec || 0.95,
+    Math.min(config.maxSpawnIntervalSec || 4.8, baseInterval / combinedMult)
   );
 
   // Under sharp low-HP relief, trim pack size cleanly so recovery feels fair

@@ -208,9 +208,9 @@ export function selectEnemyType({
 }
 
 export function buildEnemyStats(type, threat, stateTime = 0) {
-  const hpScale = (threat.hpMult || 1) * (1 + (stateTime || 0) / 240) * 0.84;
+  const hpScale = (threat.hpMult || 1) * (1 + (stateTime || 0) / 240) * 1.24;
   const lvl = threat.lvl || 1;
-  const deepSpd = (threat.deepFactor || 0) * 14;
+  const deepSpd = (threat.deepFactor || 0) * 10;
   const deepRoF = (threat.deepFactor || 0) * 0.06;
 
   const configs = {
@@ -241,7 +241,15 @@ export function buildEnemyStats(type, threat, stateTime = 0) {
     boss:       { hp: 750 * hpScale, speed: 95 + lvl * 10,                  r: 42, score: 1800, xp: 95, fireRate: 0.92,                            emblemDrop: 1.0 }
   };
 
-  return configs[type] || configs.mig28;
+  const base = configs[type] || configs.mig28;
+  // Tactical non-swarm tuning: slower deliberate flight speeds & generous per-bogey rewards
+  return {
+    ...base,
+    speed: Math.round(base.speed * 0.68),
+    score: Math.round(base.score * 2.1),
+    xp: Math.round(base.xp * 2.1),
+    emblemDrop: Math.min(0.65, base.emblemDrop * 1.85)
+  };
 }
 
 export function createSpawnedEnemy({
@@ -256,12 +264,15 @@ export function createSpawnedEnemy({
   isOceanAt,
   corridor = null,
   safeZonePx = 420,
+  pxPerNm = NM_TO_PX,
+  getMinZoneRadiusPx = null,
   typeOverride = null,
   planeOverride = null,
   rng = Math.random
 }) {
   const isLevel1 = currentMap.id === 'indian_ocean' || currentMap.theme === 'ocean';
-  const distNM = Math.hypot(p.x, p.y) / NM_TO_PX;
+  const effPxPerNm = Number.isFinite(pxPerNm) && pxPerNm > 0 ? pxPerNm : NM_TO_PX;
+  const distNM = Math.hypot(p.x, p.y) / effPxPerNm;
   const threat = getThreatInfo(distNM);
   const surfaceProb = isLevel1
     ? 0.36
@@ -300,14 +311,14 @@ export function createSpawnedEnemy({
       x = Math.max(sp.leftX + margin, Math.min(sp.rightX - margin, p.x + Math.cos(ang) * spawnR));
     }
   } else {
-    const forwardIntercept = rng() < 0.68;
+    const forwardIntercept = rng() < 0.72;
     const ang = forwardIntercept
-      ? p.heading + (rng() - 0.5) * 0.96
-      : p.heading + (rng() - 0.5) * Math.PI * 1.5;
+      ? p.heading + (rng() - 0.5) * 0.88
+      : p.heading + (rng() - 0.5) * Math.PI * 1.4;
     const spawnRBase = forwardIntercept
-      ? Math.max(worldW, worldH) * 0.48 + 45
-      : Math.max(worldW, worldH) * 0.56 + 60;
-    const spawnR = spawnRBase + (isLevel1 ? (rng() - 0.5) * 90 : 0);
+      ? Math.max(worldW, worldH) * 0.52 + 55
+      : Math.max(worldW, worldH) * 0.58 + 70;
+    const spawnR = spawnRBase + (isLevel1 ? (rng() - 0.5) * 85 : 0);
     x = p.x + Math.cos(ang) * spawnR;
     y = p.y + Math.sin(ang) * spawnR;
   }
@@ -326,7 +337,9 @@ export function createSpawnedEnemy({
 
   // On Level 1, enforce that outer-zone enemies spawn strictly outside their own zone's inner boundary
   const homeZone = isLevel1 ? getLevel1EnemyHomeZone(type) : 1;
-  const minZoneRadiusPx = isLevel1 ? getLevel1MinZoneRadiusPx(homeZone) : 0;
+  const minZoneRadiusPx = isLevel1
+    ? (typeof getMinZoneRadiusPx === 'function' ? getMinZoneRadiusPx(homeZone) : getLevel1MinZoneRadiusPx(homeZone))
+    : 0;
   if (minZoneRadiusPx > 0) {
     const curR = Math.hypot(x, y);
     if (curR < minZoneRadiusPx + 40) {
@@ -345,19 +358,19 @@ export function createSpawnedEnemy({
 
   const mapId = currentMap.id;
   const isL1SwarmFodder = isLevel1 && homeZone === 1;
-  const effHp = isL1SwarmFodder ? Math.max(12, Math.round(c.hp * 0.58)) : c.hp;
-  const earlyL1Ease = (mapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 20);
-  const earlyL2Ease = (mapId === 'coronado' && threat.lvl <= 1 && state.kills < 16);
-  const earlyLateEase = (mapId !== 'indian_ocean' && mapId !== 'coronado' && threat.lvl <= 1 && state.kills < 12);
-  const swarmFireEase = isL1SwarmFodder ? 1.45 : 1.0;
+  const effHp = isL1SwarmFodder ? Math.max(16, Math.round(c.hp * 0.85)) : c.hp;
+  const earlyL1Ease = (mapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 10);
+  const earlyL2Ease = (mapId === 'coronado' && threat.lvl <= 1 && state.kills < 10);
+  const earlyLateEase = (mapId !== 'indian_ocean' && mapId !== 'coronado' && threat.lvl <= 1 && state.kills < 8);
+  const swarmFireEase = isL1SwarmFodder ? 1.50 : 1.15;
   const effFireRate = c.fireRate > 0
-    ? Math.max(0.75, c.fireRate * swarmFireEase * (earlyL1Ease ? 1.35 : (earlyL2Ease ? 1.22 : (earlyLateEase ? 1.15 : 1.0))))
+    ? Math.max(0.95, c.fireRate * swarmFireEase * (earlyL1Ease ? 1.32 : (earlyL2Ease ? 1.22 : (earlyLateEase ? 1.15 : 1.0))))
     : 0;
   const initFireTimer = earlyL1Ease
-    ? (1.45 + rng() * 1.15)
+    ? (1.75 + rng() * 1.15)
     : (isL1SwarmFodder
-        ? (0.9 + rng() * 1.4)
-        : (earlyL2Ease ? (1.15 + rng() * 0.75) : (earlyLateEase ? (0.95 + rng() * 0.65) : (0.6 + rng() * 1.0))));
+        ? (1.25 + rng() * 1.35)
+        : (earlyL2Ease ? (1.25 + rng() * 0.75) : (earlyLateEase ? (1.05 + rng() * 0.65) : (0.85 + rng() * 1.0))));
 
   return {
     id: rng(),

@@ -13,12 +13,15 @@ test('SEA_SCAPE_PRESETS defines all 6 distinct theater & outer-ring palettes wit
   for (const id of ids) {
     const p = SEA_SCAPE_PRESETS[id];
     assert.ok(p, `preset ${id} exists`);
-    for (const key of ['deep', 'mid', 'crest', 'spec', 'foam', 'haze']) {
+    for (const key of ['deep', 'mid', 'crest', 'sssCol', 'shoalCol', 'spec', 'foam', 'haze']) {
       assert.equal(p[key].length, 3, `${id}.${key} is RGB tuple`);
       for (const ch of p[key]) {
         assert.ok(ch >= 0 && ch <= 1, `${id}.${key} channel within [0,1]`);
       }
     }
+    assert.ok(typeof p.sssAmt === 'number' && p.sssAmt >= 0);
+    assert.ok(typeof p.shoalAmt === 'number' && p.shoalAmt >= 0);
+    assert.ok(typeof p.causticAmt === 'number' && p.causticAmt >= 0);
   }
 
   // Sea state escalates strictly from Z1 -> Z2 -> Z3 -> Z4
@@ -38,13 +41,17 @@ test('SEA_SCAPE_PRESETS defines all 6 distinct theater & outer-ring palettes wit
   assert.ok(SEA_SCAPE_PRESETS.z3_storm.deep[2] < 0.06);
   assert.ok(SEA_SCAPE_PRESETS.z3_storm.whitecapAmt >= 0.9);
 
-  // Z4 vibrant blood red + full wind-whipped breaking rollers
+  // Z4 vibrant blood red + full wind-whipped breaking rollers + glowing crimson SSS
   assert.ok(SEA_SCAPE_PRESETS.z4_apex.crest[0] > 0.85 && SEA_SCAPE_PRESETS.z4_apex.crest[1] < 0.12);
   assert.equal(SEA_SCAPE_PRESETS.z4_apex.rollerAmt, 1.0);
+  assert.ok(SEA_SCAPE_PRESETS.z4_apex.sssAmt > 0.8 && SEA_SCAPE_PRESETS.z4_apex.sssCol[0] > 0.9);
 
-  // Hormuz glowing Persian Gulf tropical turquoise (strong G & B, low R)
+  // Hormuz glowing Persian Gulf tropical turquoise + full optical SSS, shoals & Voronoi seabed caustics
   assert.ok(SEA_SCAPE_PRESETS.hormuz.crest[1] > 0.90 && SEA_SCAPE_PRESETS.hormuz.crest[2] > 0.80);
   assert.ok(SEA_SCAPE_PRESETS.hormuz.mid[1] > 0.60 && SEA_SCAPE_PRESETS.hormuz.mid[0] < 0.05);
+  assert.ok(SEA_SCAPE_PRESETS.hormuz.sssAmt > 1.0, 'Hormuz should have strong tropical SSS');
+  assert.ok(SEA_SCAPE_PRESETS.hormuz.shoalAmt > 0.8, 'Hormuz should show shallow turquoise sandbars');
+  assert.equal(SEA_SCAPE_PRESETS.hormuz.causticAmt, 1.0, 'Hormuz should enable refracted seabed caustics');
 
   // Night Ops real dark base + high moonlit specularity
   assert.ok(SEA_SCAPE_PRESETS.night.deep[2] <= 0.025);
@@ -69,6 +76,7 @@ test('resolveSeaScapePreset smoothly blends across radial zones and respects Hor
   const mid12 = resolveSeaScapePreset({ theme: 'ocean', distNM: 17 });
   assert.ok(mid12.seaState > SEA_SCAPE_PRESETS.z1_dusk.seaState);
   assert.ok(mid12.seaState < SEA_SCAPE_PRESETS.z2_overcast.seaState);
+  assert.ok(mid12.sssAmt < SEA_SCAPE_PRESETS.z1_dusk.sssAmt && mid12.sssAmt > SEA_SCAPE_PRESETS.z2_overcast.sssAmt);
 
   const z3 = resolveSeaScapePreset({ theme: 'ocean', distNM: 48 });
   assert.equal(z3.id, 'z3_storm');
@@ -80,9 +88,11 @@ test('resolveSeaScapePreset smoothly blends across radial zones and respects Hor
 
   const hormuz = resolveSeaScapePreset({ theme: 'hormuz', distNM: 50, usesRingZones: false });
   assert.equal(hormuz.id, 'hormuz');
+  assert.equal(hormuz.causticAmt, 1.0);
 
   const night = resolveSeaScapePreset({ theme: 'hormuz', distNM: 50, isNight: true });
   assert.equal(night.id, 'night');
+  assert.equal(night.causticAmt, 0.0);
 });
 
 test('createSeaScapeEngine degrades gracefully to false in headless Node without throwing', () => {

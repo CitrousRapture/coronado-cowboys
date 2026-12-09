@@ -224,8 +224,8 @@ export const STAGE_BOSSES = {
     title: 'ZONE 1 AIR BOSS • Tu-95MS "BEAR-H" COMMAND BOMBER',
     shortName: 'Tu-95 "BEAR-H"',
     sprite: 'bearBoss',
-    hp: 2600, speed: 42, r: 102, drawSize: 356, fireRate: 1.25,
-    killsNeeded: 68, score: 3600, xp: 180, crDrop: 240, intelDrop: 2, partDrop: 3,
+    hp: 2600, speed: 32, r: 102, drawSize: 356, fireRate: 1.45,
+    killsNeeded: 20, score: 3600, xp: 180, crDrop: 240, intelDrop: 2, partDrop: 3,
     relicId: 'bear_transponder'
   },
   2: {
@@ -233,8 +233,8 @@ export const STAGE_BOSSES = {
     title: 'ZONE 2 AIR BOSS • PROJECT 66 "VLASTITEL" ATOMIC DIRIGIBLE',
     shortName: 'P-66 "VLASTITEL"',
     sprite: 'vlastitelBoss',
-    hp: 5600, speed: 38, r: 138, drawSize: 520, fireRate: 1.35,
-    killsNeeded: 68, score: 5800, xp: 260, crDrop: 340, intelDrop: 2, partDrop: 3,
+    hp: 5600, speed: 29, r: 138, drawSize: 520, fireRate: 1.55,
+    killsNeeded: 22, score: 5800, xp: 260, crDrop: 340, intelDrop: 2, partDrop: 3,
     relicId: 'foxbat_scramjet'
   },
   3: {
@@ -242,8 +242,8 @@ export const STAGE_BOSSES = {
     title: 'ZONE 3 DUAL-PLANE BOSS • PROJECT 903 "LUN" CASPIAN SEA MONSTER',
     shortName: 'P-903 "LUN"',
     sprite: 'lunBoss',
-    hp: 7600, speed: 74, r: 148, drawSize: 580, fireRate: 1.20,
-    killsNeeded: 82, score: 9200, xp: 340, crDrop: 440, intelDrop: 3, partDrop: 4,
+    hp: 7600, speed: 56, r: 148, drawSize: 580, fireRate: 1.40,
+    killsNeeded: 26, score: 9200, xp: 340, crDrop: 440, intelDrop: 3, partDrop: 4,
     relicId: 'buran_heatshield'
   },
   4: {
@@ -251,8 +251,8 @@ export const STAGE_BOSSES = {
     title: 'ZONE 4 FINALE AIR BOSS • YAKOVLEV VVP-6 SAM HELICARRIER',
     shortName: 'YAK VVP-6',
     sprite: 'vvp6Boss',
-    hp: 10800, speed: 42, r: 186, drawSize: 740, fireRate: 1.10,
-    killsNeeded: 100, score: 15000, xp: 480, crDrop: 620, intelDrop: 4, partDrop: 5,
+    hp: 10800, speed: 32, r: 186, drawSize: 740, fireRate: 1.30,
+    killsNeeded: 30, score: 15000, xp: 480, crDrop: 620, intelDrop: 4, partDrop: 5,
     relicId: 'kosmos_reactor'
   }
 };
@@ -264,8 +264,8 @@ export const SURFACE_BOSSES_OCEAN = {
     shortName: 'P-1141 SOKOL',
     sprite: 'sokolBoss',
     isSurface: true, isNaval: true,
-    hp: 2800, speed: 48, r: 96, drawSize: 356, fireRate: 1.25,
-    killsNeeded: 88, score: 3800, xp: 185, crDrop: 240, intelDrop: 2, partDrop: 3,
+    hp: 2800, speed: 36, r: 96, drawSize: 356, fireRate: 1.45,
+    killsNeeded: 28, score: 3800, xp: 185, crDrop: 240, intelDrop: 2, partDrop: 3,
     relicId: 'krivak_sonar'
   },
   2: {
@@ -274,8 +274,8 @@ export const SURFACE_BOSSES_OCEAN = {
     shortName: 'P-12322 "ZUBR"',
     sprite: 'zubrBoss',
     isSurface: true, isNaval: true,
-    hp: 5800, speed: 54, r: 128, drawSize: 480, fireRate: 1.25,
-    killsNeeded: 78, score: 6200, xp: 265, crDrop: 350, intelDrop: 2, partDrop: 3,
+    hp: 5800, speed: 41, r: 128, drawSize: 480, fireRate: 1.45,
+    killsNeeded: 30, score: 6200, xp: 265, crDrop: 350, intelDrop: 2, partDrop: 3,
     relicId: 'moskva_bazalt'
   },
   3: {
@@ -284,8 +284,8 @@ export const SURFACE_BOSSES_OCEAN = {
     shortName: 'BERIEV Be-2500',
     sprite: 'be2500Boss',
     isSurface: true, isNaval: true,
-    hp: 8800, speed: 64, r: 168, drawSize: 660, fireRate: 1.15,
-    killsNeeded: 92, score: 10400, xp: 380, crDrop: 490, intelDrop: 3, partDrop: 4,
+    hp: 8800, speed: 48, r: 168, drawSize: 660, fireRate: 1.35,
+    killsNeeded: 34, score: 10400, xp: 380, crDrop: 490, intelDrop: 3, partDrop: 4,
     relicId: 'kirov_aegis'
   },
   4: {
@@ -294,8 +294,8 @@ export const SURFACE_BOSSES_OCEAN = {
     shortName: 'BARTINI A-57',
     sprite: 'a57Boss',
     isSurface: true, isNaval: true,
-    hp: 12400, speed: 54, r: 210, drawSize: 820, fireRate: 1.05,
-    killsNeeded: 110, score: 16500, xp: 520, crDrop: 680, intelDrop: 4, partDrop: 5,
+    hp: 12400, speed: 41, r: 210, drawSize: 820, fireRate: 1.25,
+    killsNeeded: 38, score: 16500, xp: 520, crDrop: 680, intelDrop: 4, partDrop: 5,
     relicId: 'red_october_drive'
   }
 };

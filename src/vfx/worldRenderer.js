@@ -120,6 +120,20 @@ import {
   getSharedSeaScapeEngine,
   isOceanTheaterTheme
 } from './seaScapeEngine.js';
+import {
+  createVesselHydroState,
+  stepVesselHydrodynamics,
+  computeVesselTransform25D,
+  createBowSprayPool,
+  pushBowSprayBurst,
+  stepAndDrawBowSprays
+} from './vesselHydrodynamics.js';
+import {
+  isTrueScaleOceanTheme,
+  getTheaterPxPerNm,
+  getTheaterCarrierCiwsPx,
+  mapOceanNmToSeaScapeNm
+} from '../engine/oceanScale.js';
 import { createStormLightningController } from './stormLightningVfx.js';
 import { isAirframeLightingReady } from './airframeLightingEngine.js';
 import {
@@ -227,6 +241,13 @@ export function createWorldRenderer(deps) {
   const wingmanTrailRegistry = createJetTrailRegistry();
   const _wingmanRoster = [];
   const flirRadarState = createFlirRadarState();
+  const carrierHydro = createVesselHydroState('carrier');
+  const escortHydros = [];
+  const navalEnemyHydros = new WeakMap();
+  const vesselBowSprays = createBowSprayPool(140);
+  let _lastUsedWebGLSea = false;
+  let _hydroGlintCanvas = null;
+  let _hydroGlintCtx = null;
   let _flavorPrevHeading = null;
   let _flavorTurnRate = 0;
   let _flavorGLoad = { displayG: 1.0, norm: 0 };
@@ -236,6 +257,75 @@ export function createWorldRenderer(deps) {
   let _damageSmokeSteppedId = -1;
   let _fallbackTrailSteppedId = -1;
   let _wingmanSteppedId = -1;
+
+  function getEscortHydro(idx) {
+    if (!escortHydros[idx]) escortHydros[idx] = createVesselHydroState('escort');
+    return escortHydros[idx];
+  }
+
+  function getNavalEnemyHydro(e) {
+    let h = navalEnemyHydros.get(e);
+    if (!h) {
+      const cls = e.type === 'matryoshkaSkiff' ? 'skiff' : 'corvette';
+      h = createVesselHydroState(cls);
+      navalEnemyHydros.set(e, h);
+    }
+    return h;
+  }
+
+  function drawHydroHullSprite(targetCtx, im, w, h, hydro, isNight) {
+    if (!im) return;
+    const tf = computeVesselTransform25D(hydro);
+    targetCtx.save();
+    targetCtx.transform(
+      tf.scaleX * tf.heaveScale,
+      tf.skewY * tf.heaveScale,
+      0,
+      tf.scaleY * tf.heaveScale,
+      tf.shiftX,
+      tf.shiftY
+    );
+    const rollAmt = Math.abs(tf.rollRad);
+    if (rollAmt > 0.025 && typeof document !== 'undefined') {
+      const cw = Math.max(32, Math.min(320, Math.round(w)));
+      const ch = Math.max(32, Math.min(512, Math.round(h)));
+      if (!_hydroGlintCanvas) {
+        _hydroGlintCanvas = document.createElement('canvas');
+        _hydroGlintCtx = _hydroGlintCanvas.getContext('2d');
+      }
+      if (_hydroGlintCanvas.width !== cw || _hydroGlintCanvas.height !== ch) {
+        _hydroGlintCanvas.width = cw;
+        _hydroGlintCanvas.height = ch;
+      }
+      const g = _hydroGlintCtx;
+      if (g) {
+        g.clearRect(0, 0, cw, ch);
+        g.globalCompositeOperation = 'source-over';
+        g.drawImage(im, 0, 0, cw, ch);
+        // Alpha-locked directional sun/moon specular glint shifting across the rolling beam
+        g.globalCompositeOperation = 'source-atop';
+        const sunSide = tf.rollRad >= 0 ? 1 : -1;
+        const gx0 = cw * (0.5 - sunSide * 0.48);
+        const gx1 = cw * (0.5 + sunSide * 0.48);
+        const grad = g.createLinearGradient(gx0, 0, gx1, 0);
+        const specA = Math.min(0.32, rollAmt * (isNight ? 0.58 : 0.78));
+        const shadeA = Math.min(0.24, rollAmt * 0.48);
+        grad.addColorStop(0.0, `rgba(5, 12, 26, ${shadeA.toFixed(3)})`);
+        grad.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
+        grad.addColorStop(1.0, isNight
+          ? `rgba(176, 218, 255, ${specA.toFixed(3)})`
+          : `rgba(255, 244, 214, ${specA.toFixed(3)})`);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, cw, ch);
+        g.globalCompositeOperation = 'source-over';
+        targetCtx.drawImage(_hydroGlintCanvas, -w * 0.5, -h * 0.5, w, h);
+        targetCtx.restore();
+        return;
+      }
+    }
+    targetCtx.drawImage(im, -w * 0.5, -h * 0.5, w, h);
+    targetCtx.restore();
+  }
 
   function updateAndDrawNavBeaconTrails(ctx, p, scale, acCfg, isNightOps) {
     if (!p || !acCfg || p.superActive) {
@@ -339,6 +429,7 @@ export function createWorldRenderer(deps) {
     resetAfterburnerTrails(fallbackTrailState);
     resetJetTrailRegistry(wingmanTrailRegistry);
     resetFlirRadarState(flirRadarState);
+    vesselBowSprays.items.length = 0;
     _flavorPrevHeading = null;
     _flavorTurnRate = 0;
     _flavorGLoad = { displayG: 1.0, norm: 0 };
@@ -768,13 +859,13 @@ export function createWorldRenderer(deps) {
     ctx.globalAlpha = alpha; ctx.translate(e.x, e.y); ctx.scale(scale * _bossThump, scale * _bossThump);
     ctx.rotate((e.bossKey === 'kosmos' || e.bossKey === 'zetaPrime' || e.bossKey === 'overlordCore' || e.bossKey === 'abductor01' || e.bossKey === 'greyHarvester') ? (state.time * 1.4) : (e.angle + Math.PI / 2));
 
-    if (e.isNaval) {
-      // Organic fBm bow-wave & turbulent stern wake for Soviet Navy vessels
+    if (e.isNaval && !_lastUsedWebGLSea) {
+      // Fallback organic fBm bow-wave & turbulent stern wake when WebGL2 GPU wakes are unavailable
       const hullHalf = e.type === 'boss' ? 68 : 34;
       const wakeLen = e.type === 'boss' ? 230 : 120;
       const wakeW = e.type === 'boss' ? 74 : 40;
       drawOrganicShipWake(hullHalf, wakeLen, wakeW, false, 0.85);
-    } else if (e.isSurface) {
+    } else if (e.isSurface && !e.isNaval) {
       // Ground contact shadow beneath armored vehicles
       ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
       ctx.beginPath();
@@ -1069,6 +1160,8 @@ export function createWorldRenderer(deps) {
           lightning: _frameAirframeLight.lightning,
           lightningDir: _frameAirframeLight.lightningDir
         });
+      } else if (e.isNaval) {
+        drawHydroHullSprite(ctx, drawIm, drawW, drawH, getNavalEnemyHydro(e), !!(state && state.isNightOps));
       } else {
         ctx.drawImage(drawIm, -drawW / 2, -drawH / 2, drawW, drawH);
       }
@@ -1116,10 +1209,10 @@ export function createWorldRenderer(deps) {
   }
 
   const arcadeSeaScape = getSharedSeaScapeEngine('arcade', {
-    renderScale: 0.72,
-    maxWidth: 1152,
-    maxHeight: 648,
-    worldToSea: 0.028
+    renderScale: 1.0,
+    maxWidth: 1440,
+    maxHeight: 864,
+    worldToSea: 0.020
   });
   const arcadeStormLightning = createStormLightningController();
 
@@ -1136,6 +1229,10 @@ export function createWorldRenderer(deps) {
     const _altBlend = (!p.superActive && p.plane >= 1) ? 1.0 : 0.0;
     const _usesRings = curMap.usesRingZones !== false;
 
+    const _seaDistNM = isTrueScaleOceanTheme(_curMapTh) ? mapOceanNmToSeaScapeNm(distNM) : distNM;
+    const _steamOffX = _csgSteam > 0 ? (_w.steamOffX || 0) : 0;
+    const _steamOffY = _csgSteam > 0 ? (_w.steamOffY || 0) : 0;
+
     // WebGL2 Procedural Sea-Scape Engine for all Ocean & Coastal Theaters (with automatic Canvas 2D fallback)
     // Skip rendering the occluded Arcade ocean while the full-screen Pit Boss overlay owns the GPU!
     const _pbOverlay = typeof document !== 'undefined' ? document.getElementById('pitBossOverlay') : null;
@@ -1148,7 +1245,7 @@ export function createWorldRenderer(deps) {
           W,
           H,
           theme: _curMapTh,
-          distNM,
+          distNM: _seaDistNM,
           threatLvl: threat ? threat.lvl : 0,
           isNight: _isNightOcean,
           usesRingZones: _usesRings,
@@ -1166,6 +1263,141 @@ export function createWorldRenderer(deps) {
       _frameAirframeLight.lightningDir = [lx / lLen, ly / lLen, 360 / lLen];
     }
 
+    // Bi-Directional Surface Vessel Hydrodynamics: step 4-point wave buoyancy for visible ships & collect GPU wake descriptors
+    const gpuShips = [];
+    if (_isOceanTheater && !_pitBossOccluding) {
+      const seaSmooth = arcadeSeaScape.getSmoothState();
+      const seaStateVal = seaSmooth ? seaSmooth.seaState : 0.44;
+      const rollerAmtVal = seaSmooth ? seaSmooth.rollerAmt : 0.0;
+      const hydroBaseOpts = {
+        dt: _flavorFrameDt,
+        frameId: _flavorFrameId,
+        time: state.time,
+        seaState: seaStateVal,
+        rollerAmt: rollerAmtVal,
+        steamOffX: _steamOffX,
+        steamOffY: _steamOffY,
+        waveScale: 1.0
+      };
+      const _fleetTurnNow = state.wind ? (state.wind.angle - Math.PI * 0.5) : 0;
+      const maxCullR = Math.max(W, H) * 1.15 + 3600;
+
+      if (curMap.baseType !== 'airbase') {
+        const cvnCamD = Math.hypot(state.camX, state.camY);
+        if (cvnCamD < maxCullR) {
+          const cvnHeading = _fleetTurnNow - Math.PI * 0.5;
+          const sp = stepVesselHydrodynamics(carrierHydro, {
+            ...hydroBaseOpts,
+            x: 0,
+            y: 0,
+            heading: cvnHeading,
+            halfLen: CVN65_WORLD_H * 0.48,
+            halfBeam: CVN65_WORLD_W * 0.30,
+            speedNorm: 0.72
+          });
+          if (sp.emitSpray) {
+            pushBowSprayBurst(vesselBowSprays, {
+              x: sp.bowX, y: sp.bowY, heading: cvnHeading,
+              intensity: sp.sprayIntensity, scale: sp.sprayScale, isNight: _isNightOcean
+            });
+          }
+          gpuShips.push({
+            camDist: cvnCamD,
+            x: 0,
+            y: 0,
+            heading: cvnHeading,
+            halfLen: CVN65_WORLD_H * 0.48,
+            halfBeam: CVN65_WORLD_W * 0.28,
+            speedNorm: 0.72,
+            roll: carrierHydro.roll,
+            bowSlam: carrierHydro.bowSlam
+          });
+        }
+
+        for (let ei = 0; ei < escortOffsets.length; ei++) {
+          const es = escortOffsets[ei];
+          const ep = getEscortPos(es, ei);
+          const eh = es.lengthPx || Math.round(180 * (es.scale || 1.0));
+          const esCamD = Math.hypot(ep.x - state.camX, ep.y - state.camY);
+          if (esCamD > Math.max(W, H) * 1.05 + eh * 4.5 + 400) continue;
+          const esHydro = getEscortHydro(ei);
+          const esHeading = _fleetTurnNow + (ep.yaw || 0) - Math.PI * 0.5;
+          const halfLen = eh * 0.48;
+          const halfBeam = eh * 0.13;
+          const sp = stepVesselHydrodynamics(esHydro, {
+            ...hydroBaseOpts,
+            x: ep.x,
+            y: ep.y,
+            heading: esHeading,
+            halfLen,
+            halfBeam,
+            speedNorm: 0.80
+          });
+          if (sp.emitSpray) {
+            pushBowSprayBurst(vesselBowSprays, {
+              x: sp.bowX, y: sp.bowY, heading: esHeading,
+              intensity: sp.sprayIntensity, scale: sp.sprayScale * Math.max(0.85, eh / 360), isNight: _isNightOcean
+            });
+          }
+          gpuShips.push({
+            camDist: esCamD,
+            x: ep.x,
+            y: ep.y,
+            heading: esHeading,
+            halfLen,
+            halfBeam,
+            speedNorm: 0.80,
+            roll: esHydro.roll,
+            bowSlam: esHydro.bowSlam
+          });
+        }
+      }
+
+      if (state.enemies && state.enemies.length > 0) {
+        const enemyCull = Math.max(W, H) * 0.95 + 480;
+        for (let i = 0; i < state.enemies.length; i++) {
+          const e = state.enemies[i];
+          if (!e || e.hp <= 0 || !e.isNaval) continue;
+          const ed = Math.hypot(e.x - state.camX, e.y - state.camY);
+          if (ed > enemyCull) continue;
+          const eHydro = getNavalEnemyHydro(e);
+          const halfLen = e.type === 'boss' ? Math.max(60, (e.bossCfg && e.bossCfg.drawSize ? e.bossCfg.drawSize * 0.42 : 95)) : 46;
+          const halfBeam = e.type === 'boss' ? halfLen * 0.30 : 14;
+          const spdNorm = Math.max(0.25, Math.min(1.15, (e.speed || 50) / 95));
+          const sp = stepVesselHydrodynamics(eHydro, {
+            ...hydroBaseOpts,
+            x: e.x,
+            y: e.y,
+            heading: e.angle || 0,
+            halfLen,
+            halfBeam,
+            speedNorm: spdNorm
+          });
+          if (sp.emitSpray) {
+            pushBowSprayBurst(vesselBowSprays, {
+              x: sp.bowX, y: sp.bowY, heading: e.angle || 0,
+              intensity: sp.sprayIntensity, scale: sp.sprayScale, isNight: _isNightOcean
+            });
+          }
+          gpuShips.push({
+            camDist: ed,
+            x: e.x,
+            y: e.y,
+            heading: e.angle || 0,
+            halfLen,
+            halfBeam,
+            speedNorm: spdNorm,
+            roll: eHydro.roll,
+            bowSlam: eHydro.bowSlam
+          });
+        }
+      }
+      if (gpuShips.length > 8) {
+        gpuShips.sort((a, b) => a.camDist - b.camDist);
+        gpuShips.length = 8;
+      }
+    }
+
     let usedWebGLSea = false;
     if (_isOceanTheater && !_pitBossOccluding) {
       usedWebGLSea = arcadeSeaScape.renderToCanvas2D(ctx, W, H, {
@@ -1176,23 +1408,26 @@ export function createWorldRenderer(deps) {
         viewWorldH: H,
         time: state.time,
         theme: _curMapTh,
-        distNM,
+        distNM: _seaDistNM,
         threatLvl: threat ? threat.lvl : 0,
         isNight: _isNightOcean,
         usesRingZones: _usesRings,
         altBlend: _altBlend,
         windKnots: _w.knots || 18,
-        steamOffX: _csgSteam > 0 ? (_w.steamOffX || 0) : 0,
-        steamOffY: _csgSteam > 0 ? (_w.steamOffY || 0) : 0,
+        steamOffX: _steamOffX,
+        steamOffY: _steamOffY,
         flashPos: _stormFlash.flashPos,
         flashAmt: _stormFlash.flashAmt,
-        flashCol: _stormFlash.flashCol
+        flashCol: _stormFlash.flashCol,
+        ships: gpuShips,
+        wakeGain: 1.0
       });
       if (usedWebGLSea && p.superActive) {
         ctx.fillStyle = 'rgba(48, 16, 108, 0.22)';
         ctx.fillRect(0, 0, W, H);
       }
     }
+    _lastUsedWebGLSea = usedWebGLSea;
 
     if (!usedWebGLSea) {
       // Land theaters (Miramar, China Lake, Area 51) or Canvas 2D fallback ocean backdrop
@@ -1618,93 +1853,94 @@ export function createWorldRenderer(deps) {
       // ============================================================
       const _fleetTurn = state.wind ? (state.wind.angle - Math.PI * 0.5) : 0;
 
-      // PASS 1: Draw all visible Escort & Carrier wakes directly into the sea
+      // PASS 1 & 2: Legacy Canvas 2D Ship Wakes + Whitecap Veil (only when WebGL2 GPU wakes are unavailable)
+      if (!usedWebGLSea) {
+        for (let ei = 0; ei < escortOffsets.length; ei++) {
+          const es = escortOffsets[ei];
+          const ep = getEscortPos(es, ei);
+          const _wl = es.wakeLen || 1250;
+          if (Math.abs(ep.x - state.camX) > W * 0.75 + _wl * 0.40 + 260) continue;
+          if (state.camY < ep.y - (H * 0.75 + 280) || state.camY > ep.y + _wl + H * 0.75 + 160) continue;
+          ctx.save(); ctx.translate(ep.x, ep.y);
+          ctx.rotate(_fleetTurn + ep.yaw);
+          const eh = es.lengthPx || Math.round(112 * (es.scale || 1.0));
+          drawOrganicShipWake(eh * 0.50, _wl, es.wakeW || 78, false, es.role === 'aegis' ? 0.94 : 0.86, es, ei);
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.rotate(_fleetTurn);
+        drawOrganicShipWake(610, 5400, 460, true, 1.0);
+        ctx.restore();
+
+        if (FXCache._foamPat && FXCache._shimmerPat) {
+          const vwI = W + 260, vhI = H + 260;
+          const vxI = state.camX - vwI * 0.5, vyI = state.camY - vhI * 0.5;
+          const _wI = state.wind || { offsetX: 0, offsetY: 0, knots: 18, steamOffX: 0, steamOffY: 0 };
+          const _stX = _wI.steamOffX || 0, _stY = _wI.steamOffY || 0;
+          const sxI = ((_wI.offsetX * 0.72 + _stX * 1.12 - state.time * 4) % 256 + 256) % 256;
+          const syI = ((_wI.offsetY * 0.72 + _stY * 1.12) % 256 + 256) % 256;
+          ctx.save();
+          ctx.globalCompositeOperation = 'soft-light';
+          ctx.translate(sxI, syI);
+          ctx.globalAlpha = 0.34;
+          ctx.fillStyle = FXCache._shimmerPat;
+          ctx.fillRect(vxI - sxI, vyI - syI, vwI, vhI);
+          ctx.restore();
+
+          const fxI = ((_wI.offsetX * 1.15 + _stX * 1.24) % 256 + 256) % 256;
+          const fyI = ((_wI.offsetY * 1.15 + _stY * 1.24) % 256 + 256) % 256;
+          ctx.save();
+          ctx.translate(fxI, fyI);
+          ctx.globalAlpha = 0.28 + Math.max(0, (_wI.knots - 18) * 0.012);
+          ctx.fillStyle = FXCache._foamPat;
+          ctx.fillRect(vxI - fxI, vyI - fyI, vwI, vhI);
+          ctx.restore();
+        }
+      }
+
+      // PASS 3: Draw True-Scale Escort & Carrier hulls with live 2.5D hydrodynamic pitch/roll/heave & roll specular glint!
       for (let ei = 0; ei < escortOffsets.length; ei++) {
         const es = escortOffsets[ei];
         const ep = getEscortPos(es, ei);
-        const _wl = es.wakeLen || 1250;
-        if (Math.abs(ep.x - state.camX) > W * 0.75 + _wl * 0.40 + 260) continue;
-        if (state.camY < ep.y - (H * 0.75 + 280) || state.camY > ep.y + _wl + H * 0.75 + 160) continue;
+        const scE = es.scale || 1.0;
+        const eh = es.lengthPx || Math.round(180 * scE);
+        const navSc = eh / 180;
+        if (Math.abs(ep.x - state.camX) > W * 0.75 + eh + 240 || Math.abs(ep.y - state.camY) > H * 0.75 + eh + 240) continue;
+        const esHydro = getEscortHydro(ei);
         ctx.save(); ctx.translate(ep.x, ep.y);
         ctx.rotate(_fleetTurn + ep.yaw);
-        const scE = es.scale || 1.0;
-        const eh = Math.round(112 * scE);
-        drawOrganicShipWake(eh * 0.50, _wl, es.wakeW || 78, false, es.role === 'aegis' ? 0.94 : 0.86, es, ei);
-        ctx.restore();
-      }
-      ctx.save();
-      ctx.rotate(_fleetTurn);
-      drawOrganicShipWake(610, 5400, 460, true, 1.0);
-      ctx.restore();
-
-      // PASS 2: Live Ocean Whitecap & Swell-Crest Interaction Veil rolling OVER the wakes (under the ship hulls!)
-      // Makes rolling swells & wind-driven whitecaps physically wash across and break up the long wakes!
-      if (FXCache._foamPat && FXCache._shimmerPat) {
-        const vwI = W + 260, vhI = H + 260;
-        const vxI = state.camX - vwI * 0.5, vyI = state.camY - vhI * 0.5;
-        const _wI = state.wind || { offsetX: 0, offsetY: 0, knots: 18, steamOffX: 0, steamOffY: 0 };
-        const _stX = _wI.steamOffX || 0, _stY = _wI.steamOffY || 0;
-        const sxI = ((_wI.offsetX * 0.72 + _stX * 1.12 - state.time * 4) % 256 + 256) % 256;
-        const syI = ((_wI.offsetY * 0.72 + _stY * 1.12) % 256 + 256) % 256;
-        ctx.save();
-        ctx.globalCompositeOperation = 'soft-light';
-        ctx.translate(sxI, syI);
-        ctx.globalAlpha = 0.34;
-        ctx.fillStyle = FXCache._shimmerPat;
-        ctx.fillRect(vxI - sxI, vyI - syI, vwI, vhI);
-        ctx.restore();
-
-        const fxI = ((_wI.offsetX * 1.15 + _stX * 1.24) % 256 + 256) % 256;
-        const fyI = ((_wI.offsetY * 1.15 + _stY * 1.24) % 256 + 256) % 256;
-        ctx.save();
-        ctx.translate(fxI, fyI);
-        ctx.globalAlpha = 0.28 + Math.max(0, (_wI.knots - 18) * 0.012);
-        ctx.fillStyle = FXCache._foamPat;
-        ctx.fillRect(vxI - fxI, vyI - fyI, vwI, vhI);
-        ctx.restore();
-      }
-
-      // PASS 3: Draw Escort & Carrier hulls cleanly on top of the wakes and ocean whitecaps!
-      for (let ei = 0; ei < escortOffsets.length; ei++) {
-        const es = escortOffsets[ei];
-        const ep = getEscortPos(es, ei);
-        if (Math.abs(ep.x - state.camX) > W * 0.75 + 320 || Math.abs(ep.y - state.camY) > H * 0.75 + 320) continue;
-        ctx.save(); ctx.translate(ep.x, ep.y);
-        ctx.rotate(_fleetTurn + ep.yaw);
-        const scE = es.scale || 1.0;
-        const eh = Math.round(180 * scE);
         if (spriteReady('escort')) {
           const im = (state.isNightOps && spriteReady('escortNight')) ? SPRITES.escortNight : SPRITES.escort;
           const ew = eh * (im.naturalWidth / Math.max(1, im.naturalHeight));
-          ctx.drawImage(im, -ew / 2, -eh / 2, ew, eh);
+          drawHydroHullSprite(ctx, im, ew, eh, esHydro, state.isNightOps);
         } else {
           ctx.fillStyle = 'rgba(51, 65, 85, 0.85)';
-          ctx.beginPath(); ctx.moveTo(0, -32 * scE); ctx.lineTo(7 * scE, -8 * scE); ctx.lineTo(6 * scE, 30 * scE); ctx.lineTo(-6 * scE, 30 * scE); ctx.lineTo(-7 * scE, -8 * scE); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(0, -32 * navSc); ctx.lineTo(7 * navSc, -8 * navSc); ctx.lineTo(6 * navSc, 30 * navSc); ctx.lineTo(-6 * navSc, 30 * navSc); ctx.lineTo(-7 * navSc, -8 * navSc); ctx.closePath(); ctx.fill();
         }
         if (es.role === 'aegis') {
           const rPulse = 0.28 + Math.sin(state.time * 3.6) * 0.14;
           ctx.strokeStyle = `rgba(56, 189, 248, ${rPulse})`;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath(); ctx.arc(0, -10, 14 + Math.sin(state.time * 3.6) * 2.5, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = Math.max(1.4, 1.2 * navSc);
+          ctx.beginPath(); ctx.arc(0, -10 * navSc, (14 + Math.sin(state.time * 3.6) * 2.5) * navSc, 0, Math.PI * 2); ctx.stroke();
         }
         if (state.isNightOps) {
           ctx.save();
           ctx.globalCompositeOperation = 'screen';
           ctx.fillStyle = 'rgba(244, 63, 94, 0.92)';
-          ctx.beginPath(); ctx.arc(-9 * scE, -8 * scE, 2.4, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(-9 * navSc, -8 * navSc, Math.max(2.4, 1.5 * navSc), 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = 'rgba(52, 211, 153, 0.92)';
-          ctx.beginPath(); ctx.arc(9 * scE, -8 * scE, 2.4, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(9 * navSc, -8 * navSc, Math.max(2.4, 1.5 * navSc), 0, Math.PI * 2); ctx.fill();
           if (Math.sin(state.time * 5.2 + ei * 1.7) > 0.2) {
             ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
-            ctx.beginPath(); ctx.arc(0, -18 * scE, 2.0, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(0, -18 * navSc, Math.max(2.0, 1.3 * navSc), 0, Math.PI * 2); ctx.fill();
           }
           ctx.restore();
         }
         if (es.hull) {
-          ctx.font = '800 8px Orbitron, sans-serif';
+          ctx.font = `800 ${Math.round(Math.max(9, Math.min(13, 8 + navSc * 1.2)))}px Orbitron, sans-serif`;
           ctx.textAlign = 'center';
-          ctx.fillStyle = es.role === 'aegis' ? 'rgba(125, 211, 252, 0.80)' : 'rgba(203, 213, 225, 0.56)';
-          ctx.fillText(es.hull, 0, eh * 0.5 + 11);
+          ctx.fillStyle = es.role === 'aegis' ? 'rgba(125, 211, 252, 0.88)' : 'rgba(203, 213, 225, 0.72)';
+          ctx.fillText(es.hull, 0, eh * 0.5 + 16);
         }
         ctx.restore();
       }
@@ -1752,6 +1988,17 @@ export function createWorldRenderer(deps) {
 
       ctx.save();
       ctx.rotate(_fleetTurn);
+      if (usedWebGLSea) {
+        const cvnTf = computeVesselTransform25D(carrierHydro);
+        ctx.transform(
+          cvnTf.scaleX * cvnTf.heaveScale,
+          cvnTf.skewY * cvnTf.heaveScale,
+          0,
+          cvnTf.scaleY * cvnTf.heaveScale,
+          cvnTf.shiftX,
+          cvnTf.shiftY
+        );
+      }
       drawFullSizeCarrierHull();
 
       const catVis = Math.abs(state.camX) < W * 0.85 + 780 && Math.abs(state.camY) < H * 0.85 + 780;
@@ -1938,6 +2185,10 @@ export function createWorldRenderer(deps) {
       }
       ctx.restore();
 
+      // Airborne bow-slam V-spray plumes & forecastle green-water wash drifting downwind!
+      const windA = state.wind ? state.wind.angle : Math.PI * 0.5;
+      const windSpd = state.wind ? (state.wind.knots || 18) * 1.4 : 25;
+      stepAndDrawBowSprays(ctx, vesselBowSprays, _flavorFrameDt, Math.cos(windA) * windSpd, Math.sin(windA) * windSpd);
     }
 
     // GOLDEN TOWER BUZZ FLIGHT TRACE & AFTERBURNER SLAM ZONE (active once all theater bosses are cleared!)
@@ -2895,8 +3146,10 @@ export function createWorldRenderer(deps) {
     const { W } = getViewport();
     if (state.mode !== 'playing' || state.trapGrace > 0) return;
     if (state._hasActiveBoss) return;
-    if (!state.allBossesCleared && distNM > 6.4) return;
     const p = state.player;
+    const _isOceanGs = isTrueScaleOceanTheme(getCurrentMap().theme);
+    const _gsDistPx = Math.hypot(p.x, p.y);
+    if (!state.allBossesCleared && (_isOceanGs ? (_gsDistPx > 1850) : (distNM > 6.4))) return;
     const pulse = 0.72 + Math.sin(state.time * 10) * 0.28;
     const _gsG = getActiveGlyphs();
     let text = '';
@@ -3045,7 +3298,8 @@ export function createWorldRenderer(deps) {
             : `PADDLES: ${ap.status}`);
       ctx.fillText(lbl, midX, mbY + mbH - 8);
 
-      if (state.ballState && isCentered && !state.ballState.called && distNM < 3.8) {
+      const _inBallRange = _isOceanGs ? (_gsDistPx < 1550) : (distNM < 3.8);
+      if (state.ballState && isCentered && !state.ballState.called && _inBallRange) {
         state.ballState.called = true;
         AudioFX.armed();
         addFloatingText(p.x, p.y - 42, 'ROGER BALL!', '#4ade80', 12);
@@ -3148,7 +3402,7 @@ export function createWorldRenderer(deps) {
       bx = Math.max(54, Math.min(W - 54, bx + tx * 58));
       by = Math.max(90, Math.min(H - 90, by + ty * 58));
     }
-    const bNM = (Math.hypot(activeBoss.x - p.x, activeBoss.y - p.y) / 140).toFixed(1);
+    const bNM = (Math.hypot(activeBoss.x - p.x, activeBoss.y - p.y) / getTheaterPxPerNm(getCurrentMap().theme)).toFixed(1);
 
     ctx.save();
     ctx.translate(bx, by);
@@ -3426,7 +3680,8 @@ export function createWorldRenderer(deps) {
     const gpFrame = getGamepadFrame ? getGamepadFrame() : { connected: false };
 
     const p = state.player;
-    const distNM = Math.hypot(p.x, p.y) / 140;
+    const _curMapRw = getCurrentMap();
+    const distNM = Math.hypot(p.x, p.y) / getTheaterPxPerNm(_curMapRw.theme);
     const threat = getEffectiveThreatInfo(distNM);
 
     let _shakeX = 0, _shakeY = 0;
@@ -3491,7 +3746,7 @@ export function createWorldRenderer(deps) {
     // Player aircraft shadow is now rendered as an exact cached sprite silhouette inside drawF14Tomcat().
 
     // Carrier CIWS Perimeter Ring (encloses full-size 1260px CVN-65 hull cleanly) + Aegis Escort CIWS Bubbles
-    const _carrierCiwsVisR = getCurrentMap().baseType === 'airbase' ? SAFE_ZONE_PX : Math.max(SAFE_ZONE_PX, 680);
+    const _carrierCiwsVisR = getTheaterCarrierCiwsPx(_curMapRw.theme, _curMapRw.baseType);
     if (state._hasActiveBoss) {
       const lockoutPhoto = spriteReady('bossCiwsLockout') ? SPRITES.bossCiwsLockout : null;
       if (Math.abs(-state.camX) <= W * 0.85 + _carrierCiwsVisR + 120 && Math.abs(-state.camY) <= H * 0.85 + _carrierCiwsVisR + 120) {
@@ -3727,7 +3982,7 @@ export function createWorldRenderer(deps) {
     }
     if (state.storyMode && state.storyMode.active && state.storyMode.cougar && !state.storyMode.cougarLanded) {
       const cg = state.storyMode.cougar;
-      const distToBoatNM = (Math.hypot(cg.x, cg.y) / 140).toFixed(1);
+      const distToBoatNM = (Math.hypot(cg.x, cg.y) / getTheaterPxPerNm(getCurrentMap().theme)).toFixed(1);
       const escortPulse = 0.5 + 0.5 * Math.sin(state.time * 5.2);
       const nearPlayer = Math.hypot(p.x - cg.x, p.y - cg.y) < 420;
       ctx.save();
@@ -3950,7 +4205,7 @@ export function createWorldRenderer(deps) {
         const ang = Math.atan2(sy - H * 0.5, sx - W * 0.5);
         const ix = Math.max(pad, Math.min(W - pad, W * 0.5 + Math.cos(ang) * (W * 0.44)));
         const iy = Math.max(pad + 28, Math.min(H - pad - 24, H * 0.5 + Math.sin(ang) * (H * 0.42)));
-        const dTxNM = (Math.hypot(tx.x - p.x, tx.y - p.y) / 140).toFixed(1);
+        const dTxNM = (Math.hypot(tx.x - p.x, tx.y - p.y) / getTheaterPxPerNm(getCurrentMap().theme)).toFixed(1);
         ctx.save();
         ctx.translate(ix, iy);
         ctx.fillStyle = 'rgba(8, 25, 48, 0.90)';
