@@ -759,6 +759,7 @@ export class PixiWeaponRenderer {
     const hasNapalmWake = Boolean(frame && frame.hasNapalmWake);
     const nightFactor = (frame && frame.state && frame.state.isNightOps) ? 1.0 : 0.0;
 
+    const onCatRail = Boolean(frame && frame.state && (frame.state.launchTimer || 0) > 0.22);
     const profile = stepAfterburnerTrails(this.abTrailState, {
       dt,
       player: p,
@@ -768,7 +769,7 @@ export class PixiWeaponRenderer {
       gNorm,
       wind,
       hasNapalmWake,
-      active: true
+      active: !onCatRail
     });
 
     let hasSegments = false;

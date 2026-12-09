@@ -284,6 +284,12 @@ import {
   PLANE_CFG,
   UPGRADE_POOL
 } from "../data/theaters.js";
+import {
+  CVN65_DECK,
+  carrierLocalToWorld,
+  sampleCat1WorldPos,
+  isPointOnCarrierDeck
+} from "../engine/carrierDeckGeo.js";
 import { isHormuzOceanAt } from "../data/hormuzGeo.js";
 import { drawHormuzWorld } from "../vfx/hormuzMapRenderer.js";
 import {
@@ -1836,8 +1842,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (getCurrentMap().theme === 'hormuz') {
           // Keep 2 Aegis/DDG escorts cleanly flanking USS Nimitz inside the wide southern Staging Basin
           const hormuzBasinSlots = [
-            { x: -420, y: -150 },
-            { x:  435, y: -120 }
+            { x: -640, y: -160 },
+            { x:  650, y: -130 }
           ];
           const slot = hormuzBasinSlots[idx];
           if (!slot) {
@@ -1886,6 +1892,10 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         const _initCor = getActiveCorridor();
         if (_initCor) resetCorridorProps(_initCor);
+        const _isCarrierInit = _curMap.baseType !== 'airbase';
+        const _initSpawnX = _isCarrierInit ? CVN65_DECK.cat1.stage.x : 0;
+        const _initSpawnY = _isCarrierInit ? CVN65_DECK.cat1.stage.y : -10;
+        const _initHeading = _isCarrierInit ? CVN65_DECK.cat1.angle : (-Math.PI / 2);
         const _initState = {
           mode,
           time: 0,
@@ -1938,8 +1948,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           multiKill: { count: 0, timer: 0, maxTimer: 4.2, tierLabel: '', tierColor: '#fde047', mult: 1.0, flash: 0 },
           bestMultiKill: 0,
           bannerTimer: 0,
-          camX: 0,
-          camY: 0,
+          camX: _initSpawnX,
+          camY: _initSpawnY - (_isCarrierInit ? 52 : 0),
 
           cargo: { credits: 0, intel: 0, parts: 0 },
           relics: {},
@@ -1947,15 +1957,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           pendingRelics: [],
           relicFx: createRelicFxState(),
           pendingCareerXp: 0,
-          // Interactive Catapult Shot Mini-Game state + post-launch boost & climb-out!
+          // Interactive Catapult Shot Mini-Game state + volumetric steam stroke state!
           catShot: (mode === 'catshot' || mode === 'preflight') ? { rpm: 0.15, dir: 1, timer: 0, fired: false, shooterPose: 0, grade: null, targetPlane: 1 } : null,
+          catSteam: { shuttleT: 0, strokeActive: 0, residual: 0, strokeTimer: 0, strokeDur: 0.92 },
           catBoostTimer: 0,
           catBoostMult: 1.0,
           catClimbTimer: 0,
           catClimbTargetPlane: 1,
           catClimbRibbonTimer: 0,
-          // Catapult launch boost timer (prevents immediate re-landing for 3.5s after launch!)
-          launchTimer: (mode === 'playing' || mode === 'catshot') ? 1.25 : 0,
+          // Catapult launch boost timer (prevents immediate re-landing for 4.5s after launch!)
+          launchTimer: (mode === 'playing' || mode === 'catshot') ? 1.08 : 0,
           trapGrace: (mode === 'playing' || mode === 'catshot') ? 4.5 : 0,
           trapProgress: 0, vertrepCd: 0, vertrepPos: { x: 250, y: -95, t: 1 }, skyhookCd: 0, skyhook: null, radioCamFocus: null,
           // Lightweight Global Wind (Carrier Strike Group steams North into the wind for flight ops!)
@@ -1968,8 +1979,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           lastUpgradeCardIds: [],
 
           player: {
-            x: 0, y: -10, // Starts right on USS Enterprise Catapult 1!
-            heading: -Math.PI / 2, // Pointing North (up) off the bow!
+            x: _initSpawnX, y: _initSpawnY, // Starts right on USS Enterprise Catapult 1 ahead of the JBD!
+            heading: _initHeading, // Pointing straight down the Catapult 1 bow rail!
             bank: 0,
             plane: (mode === 'catshot' || mode === 'preflight') ? 0 : 1,
             visualPlane: (mode === 'catshot' || mode === 'preflight') ? 0 : 1,
@@ -2596,11 +2607,20 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.midMissionDocked = false;
         state.trapGrace = 4.6;
         state.trapProgress = 0;
-        state.launchTimer = 1.25;
+        state.launchTimer = 1.08;
         const _ftRel = getFleetTurn();
-        state.player.x = -Math.sin(_ftRel) * -6;
-        state.player.y = Math.cos(_ftRel) * -6;
-        state.player.heading = -Math.PI / 2 + _ftRel;
+        const _isCarrierRel = getCurrentMap().baseType !== 'airbase';
+        if (_isCarrierRel) {
+          const c1Pos = carrierLocalToWorld(CVN65_DECK.cat1.stage.x, CVN65_DECK.cat1.stage.y, _ftRel);
+          state.player.x = c1Pos.x;
+          state.player.y = c1Pos.y;
+          state.player.heading = CVN65_DECK.cat1.angle + _ftRel;
+        } else {
+          state.player.x = -Math.sin(_ftRel) * -6;
+          state.player.y = Math.cos(_ftRel) * -6;
+          state.player.heading = -Math.PI / 2 + _ftRel;
+        }
+        state.catSteam = { shuttleT: 0, strokeActive: 0, residual: 0.25, strokeTimer: 0, strokeDur: 0.92 };
         state.player.bank = 0;
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
           document.activeElement.blur();
@@ -3331,7 +3351,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             }
           }, 2200);
         }
-        state.launchTimer = 1.25;
+        state.launchTimer = 1.08;
         state.trapGrace = 4.6;
         // Start blast-off down the bow at Hard Deck, then pitch up into an Angels 20 climb-out!
         p.plane = 0;
@@ -3340,6 +3360,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.catClimbTargetPlane = _climbTgt;
         state.catClimbTimer = _climbTgt === 1 ? ALTITUDE_CAMERA_CFG.catClimbDelaySec : 0;
         state.catClimbRibbonTimer = _climbTgt === 1 ? 1.05 : 0.45;
+        const _isCarrierShot = getCurrentMap().baseType !== 'airbase';
+        state.catSteam = {
+          shuttleT: 0.06,
+          strokeActive: _isCarrierShot ? 1.0 : 0,
+          residual: 0,
+          strokeTimer: 0,
+          strokeDur: 0.92
+        };
         if (r >= 0.76 && r <= 0.94) {
           cs.grade = 'PERFECT';
           state.catBoostTimer = 5.0;
@@ -3366,26 +3394,28 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           addFloatingText(p.x, p.y - 42, 'COLD CAT — FULL THROTTLE!', '#fb923c', 12);
           showBanner('COLD CAT LAUNCH — PUSH FULL THROTTLE!', 'border-orange-400 text-orange-200');
         }
-        // Massive catapult steam blast aligned flush with the carrier's into-the-wind catapult track!
+        // Align heading flush with the carrier's Catapult 1 bow rail (or runway on airbases)
         const _ftLaunch = getFleetTurn();
-        p.heading = -Math.PI / 2 + _ftLaunch;
+        p.heading = (_isCarrierShot ? CVN65_DECK.cat1.angle : (-Math.PI / 2)) + _ftLaunch;
         state.camKickX = -Math.cos(p.heading) * 26;
         state.camKickY = -Math.sin(p.heading) * 26;
-        const _aftX = -Math.cos(p.heading), _aftY = -Math.sin(p.heading);
-        const _latX = -_aftY, _latY = _aftX;
-        for (let i = 0; i < 26; i++) {
-          const lat = (Math.random() - 0.5) * 34;
-          const aft = 18 + Math.random() * 14;
-          const spdAft = 95 + Math.random() * 130;
-          const spdLat = (Math.random() - 0.5) * 90;
-          pushParticle({
-            x: p.x + _aftX * aft + _latX * lat,
-            y: p.y + _aftY * aft + _latY * lat,
-            plane: 0,
-            vx: _aftX * spdAft + _latX * spdLat,
-            vy: _aftY * spdAft + _latY * spdLat,
-            life: 0.45 + Math.random() * 0.35, maxLife: 0.8, size: 6 + Math.random() * 7, color: '#f1f5f9'
-          });
+        if (!_isCarrierShot) {
+          const _aftX = -Math.cos(p.heading), _aftY = -Math.sin(p.heading);
+          const _latX = -_aftY, _latY = _aftX;
+          for (let i = 0; i < 20; i++) {
+            const lat = (Math.random() - 0.5) * 30;
+            const aft = 18 + Math.random() * 16;
+            const spdAft = 95 + Math.random() * 130;
+            const spdLat = (Math.random() - 0.5) * 80;
+            pushParticle({
+              x: p.x + _aftX * aft + _latX * lat,
+              y: p.y + _aftY * aft + _latY * lat,
+              plane: 0,
+              vx: _aftX * spdAft + _latX * spdLat,
+              vy: _aftY * spdAft + _latY * spdLat,
+              life: 0.45 + Math.random() * 0.35, maxLife: 0.8, size: 6 + Math.random() * 6, color: '#f1f5f9'
+            });
+          }
         }
       }
 
@@ -3410,12 +3440,31 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (cs.rpm >= 1.0) { cs.rpm = 1.0; cs.dir = -1; }
         if (cs.rpm <= 0.08) { cs.rpm = 0.08; cs.dir = 1; }
         const _ftCat = getFleetTurn();
-        const _catY = -6 + Math.sin(cs.timer * 42) * (0.6 + cs.rpm * 1.4);
-        p.x = -Math.sin(_ftCat) * _catY;
-        p.y = Math.cos(_ftCat) * _catY;
-        p.heading = -Math.PI / 2 + _ftCat;
-        state.camX += (p.x - state.camX) * 0.14;
-        state.camY += ((p.y - 22) - state.camY) * 0.14;
+        const _isCarrierCat = getCurrentMap().baseType !== 'airbase';
+        const _jitter = Math.sin(cs.timer * 42) * (0.6 + cs.rpm * 1.4);
+        if (_isCarrierCat) {
+          const c1 = CVN65_DECK.cat1;
+          const posW = carrierLocalToWorld(c1.stage.x + c1.dirX * _jitter, c1.stage.y + c1.dirY * _jitter, _ftCat);
+          p.x = posW.x;
+          p.y = posW.y;
+          p.heading = c1.angle + _ftCat;
+          const lookFwdX = Math.cos(p.heading) * 72;
+          const lookFwdY = Math.sin(p.heading) * 72;
+          state.camX += ((p.x + lookFwdX) - state.camX) * 0.14;
+          state.camY += ((p.y + lookFwdY) - state.camY) * 0.14;
+        } else {
+          const _catY = -6 + _jitter;
+          p.x = -Math.sin(_ftCat) * _catY;
+          p.y = Math.cos(_ftCat) * _catY;
+          p.heading = -Math.PI / 2 + _ftCat;
+          state.camX += (p.x - state.camX) * 0.14;
+          state.camY += ((p.y - 22) - state.camY) * 0.14;
+        }
+        if (state.catSteam) {
+          state.catSteam.shuttleT = 0;
+          state.catSteam.strokeActive = 0;
+          state.catSteam.residual = Math.max(0, (state.catSteam.residual || 0) - dt * 0.35);
+        }
         stepAltitudeCameraState(altCam, dt, {
           targetPlane: 0,
           deckWeightTarget: 1.0,
@@ -3426,16 +3475,16 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           isFlightActive: true
         });
         syncDynamicCameraTransform();
-        if (Math.random() < 0.45 + cs.rpm * 0.4) {
+        if (!_isCarrierCat && Math.random() < 0.35 + cs.rpm * 0.32) {
           const _ax = -Math.cos(p.heading), _ay = -Math.sin(p.heading);
           const _lx = -_ay, _ly = _ax;
-          const lat = (Math.random() - 0.5) * 28;
-          const sAft = 36 + cs.rpm * 65;
-          const sLat = (Math.random() - 0.5) * 38;
+          const lat = (Math.random() - 0.5) * 24;
+          const sAft = 32 + cs.rpm * 56;
+          const sLat = (Math.random() - 0.5) * 34;
           pushParticle({
-            x: p.x + _ax * 22 + _lx * lat, y: p.y + _ay * 22 + _ly * lat, plane: 0,
+            x: p.x + _ax * 24 + _lx * lat, y: p.y + _ay * 24 + _ly * lat, plane: 0,
             vx: _ax * sAft + _lx * sLat, vy: _ay * sAft + _ly * sLat,
-            life: 0.45 + Math.random() * 0.3, maxLife: 0.75, size: 5 + Math.random() * 5,
+            life: 0.40 + Math.random() * 0.28, maxLife: 0.68, size: 4.5 + Math.random() * 4.5,
             color: cs.rpm > 0.76 ? '#fef3c7' : '#e2e8f0'
           });
         }
@@ -3451,31 +3500,60 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!state || (!state.catShot && state.launchTimer <= 0)) return;
         const cs = state.catShot;
         const isFired = !cs || cs.fired;
+        const isCarrier = getCurrentMap().baseType !== 'airbase';
         ctx.save();
         ctx.rotate(getFleetTurn());
-        // Raised Jet Blast Deflector (JBD) behind Catapult 1!
-        ctx.fillStyle = '#334155';
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.6;
-        ctx.fillRect(-26, 26, 52, 10);
-        ctx.strokeRect(-26, 26, 52, 10);
-        // Yellow-Shirt Catapult Shooter beside the bow!
-        const sx = 34, sy = -18;
-        ctx.fillStyle = '#facc15';
-        if (isFired) {
-          // Iconic one-knee salute pointing down the bow!
-          ctx.beginPath(); ctx.arc(sx, sy + 2, 4.5, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.6;
-          ctx.beginPath(); ctx.moveTo(sx, sy + 2); ctx.lineTo(sx - 4, sy - 10); ctx.stroke();
+        if (isCarrier) {
+          // Raised Jet Blast Deflector (JBD) directly behind Catapult 1!
+          const jbd = CVN65_DECK.cat1.jbd;
+          ctx.save();
+          ctx.translate(jbd.x, jbd.y);
+          ctx.rotate(CVN65_DECK.cat1.angle + Math.PI * 0.5);
+          ctx.fillStyle = '#334155';
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(-28, -6, 56, 12);
+          ctx.strokeRect(-28, -6, 56, 12);
+          ctx.restore();
+
+          // Yellow-Shirt Catapult Shooter stationed right between Cat 1 & Cat 2!
+          const sh = CVN65_DECK.cat1.shooter;
+          const sx = sh.x, sy = sh.y;
+          ctx.fillStyle = '#facc15';
+          if (isFired) {
+            ctx.beginPath(); ctx.arc(sx, sy + 2, 4.8, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.8;
+            ctx.beginPath(); ctx.moveTo(sx, sy + 2); ctx.lineTo(sx + 2, sy - 11); ctx.stroke();
+          } else {
+            const armAng = state.time * 12;
+            ctx.beginPath(); ctx.arc(sx, sy, 4.8, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(armAng) * 9.5, sy + Math.sin(armAng) * 9.5); ctx.stroke();
+          }
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath(); ctx.arc(sx, sy - 4, 3.0, 0, Math.PI * 2); ctx.fill();
         } else {
-          // Standing spinning arm signal ("Spool up!")
-          const armAng = state.time * 12;
-          ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.4;
-          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(armAng) * 9, sy + Math.sin(armAng) * 9); ctx.stroke();
+          // Airbase scramble crew beside runway centerline
+          ctx.fillStyle = '#334155';
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.6;
+          ctx.fillRect(-26, 26, 52, 10);
+          ctx.strokeRect(-26, 26, 52, 10);
+          const sx = 34, sy = -18;
+          ctx.fillStyle = '#facc15';
+          if (isFired) {
+            ctx.beginPath(); ctx.arc(sx, sy + 2, 4.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.6;
+            ctx.beginPath(); ctx.moveTo(sx, sy + 2); ctx.lineTo(sx - 4, sy - 10); ctx.stroke();
+          } else {
+            const armAng = state.time * 12;
+            ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(armAng) * 9, sy + Math.sin(armAng) * 9); ctx.stroke();
+          }
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath(); ctx.arc(sx, sy - 4, 2.8, 0, Math.PI * 2); ctx.fill();
         }
-        ctx.fillStyle = '#f8fafc';
-        ctx.beginPath(); ctx.arc(sx, sy - 4, 2.8, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
 
@@ -4499,14 +4577,47 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const _altSpdMult = p.superActive ? 1.0 : (p.plane === 1 ? 1.13 : 0.90);
         const _cardSpdMult = 1 + ((p.cardMods && p.cardMods.speedBonus) || 0);
         const speed = (255 + p.weapons.sweep * 34) * (1 + profile.upgrades.engines * 0.1) * _pcSpd * _ptMov.speedMult * _snowSpd * _lowSpd * _ovSpd * _relSpd * _cardSpdMult * (_ac.speedMult || 1.0) * _altSpdMult * (p.superActive ? 1.32 : 1.0) * (state.catBoostMult || 1.0);
+        if (state.launchTimer <= 0 && state.catSteam) {
+          if (state.catSteam.strokeActive > 0) {
+            state.catSteam.strokeActive = Math.max(0, state.catSteam.strokeActive - dt * 1.5);
+          }
+          if (state.catSteam.residual > 0) {
+            state.catSteam.residual = Math.max(0, state.catSteam.residual - dt * 0.21);
+          }
+        }
         if (state.launchTimer > 0) {
           state.launchTimer -= dt;
-          p.heading = -Math.PI / 2 + getFleetTurn();
-          const _fx = Math.cos(p.heading), _fy = Math.sin(p.heading);
-          p.x += _fx * speed * 1.45 * dt;
-          p.y += _fy * speed * 1.45 * dt;
-          // Catapult steam puffs trailing straight aft down the rotated bow track
-          if (Math.random() < 0.8) {
+          const _ftNow = getFleetTurn();
+          const _isCarrierLaunch = getCurrentMap().baseType !== 'airbase';
+          if (_isCarrierLaunch && state.catSteam && state.catSteam.strokeTimer < (state.catSteam.strokeDur || 0.92)) {
+            state.catSteam.strokeTimer += dt;
+            const dur = Math.max(0.45, state.catSteam.strokeDur || 0.92);
+            const u = Math.min(1, state.catSteam.strokeTimer / dur);
+            // Authentic C-13-1 steam catapult acceleration curve: fierce surge down the 375px Cat 1 slot!
+            const railT = 0.06 + (u * u * 0.68 + u * 0.32) * 1.02;
+            const posW = sampleCat1WorldPos(railT, _ftNow);
+            p.x = posW.x;
+            p.y = posW.y;
+            p.heading = CVN65_DECK.cat1.angle + _ftNow;
+            state.catSteam.shuttleT = Math.min(1.0, railT);
+            state.catSteam.strokeActive = 1.0;
+            state.catSteam.residual = 0;
+          } else {
+            p.heading = (_isCarrierLaunch ? CVN65_DECK.cat1.angle : (-Math.PI / 2)) + _ftNow;
+            const _fx = Math.cos(p.heading), _fy = Math.sin(p.heading);
+            p.x += _fx * speed * 1.55 * dt;
+            p.y += _fy * speed * 1.55 * dt;
+            if (state.catSteam) {
+              if (state.catSteam.shuttleT < 0.99 || (state.catSteam.residual || 0) <= 0) {
+                state.catSteam.residual = 1.0;
+              }
+              state.catSteam.shuttleT = 1.0;
+              state.catSteam.strokeActive = Math.max(0, (state.catSteam.strokeActive || 0) - dt * 2.2);
+            }
+          }
+          // Airbase runway exhaust particles (carrier decks use the WebGL2 volumetric catapult steam shader!)
+          if (!_isCarrierLaunch && Math.random() < 0.55) {
+            const _fx = Math.cos(p.heading), _fy = Math.sin(p.heading);
             const _lx = _fy, _ly = -_fx;
             const lat = Math.random() * 14 - 7;
             const sLat = (Math.random() - 0.5) * 40;
@@ -5511,7 +5622,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           // Pass by the home carrier (or Zone 4 USS Nimitz on Hormuz) while on Afterburner to trigger the coffee-spill cutscene!
           const _buzzAnchor = state.hormuzVictoryCarrier || { x: 0, y: 0 };
-          if (p.abActive && Math.hypot(p.x - _buzzAnchor.x, p.y - _buzzAnchor.y) < 210 && state.trapGrace <= 0) {
+          const _buzzRad = getCurrentMap().baseType === 'airbase' ? 210 : 420;
+          if (p.abActive && Math.hypot(p.x - _buzzAnchor.x, p.y - _buzzAnchor.y) < _buzzRad && state.trapGrace <= 0) {
             startTowerBuzzCutscene();
             return;
           }
@@ -5536,7 +5648,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state.ballState.grooveLock = Math.max(0, (state.ballState.grooveLock || 0) - dt * 0.6);
           }
         }
-        const onDeck = Math.abs(p.x) < 86 && Math.abs(p.y) < 156;
+        const onDeck = isPointOnCarrierDeck(p.x, p.y, getFleetTurn(), getCurrentMap().baseType !== 'airbase');
         if (state.trapGrace <= 0 && onDeck && canLandAtBase(p)) {
           state.trapProgress += dt / 0.72;
           if (state.trapProgress >= 1.0) {

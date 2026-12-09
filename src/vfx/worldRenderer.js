@@ -73,7 +73,17 @@ import {
   drawSpriteSilhouetteShadow,
   drawBankedAircraftSprite
 } from './spriteBankShadow.js';
-import { AIRFRAME_LIGHT_RIGS } from './airframeLightingEngine.js';
+import {
+  AIRFRAME_LIGHT_RIGS,
+  computeTurnBeaconGains,
+  resolveAirframeLightRig
+} from './airframeLightingEngine.js';
+import { getSharedCatapultSteamRenderer } from './catapultSteamShader.js';
+import {
+  CVN65_DECK,
+  CVN65_WORLD_W,
+  CVN65_WORLD_H
+} from '../engine/carrierDeckGeo.js';
 import {
   computePlayerAltitudeScale,
   computeCloudLayerMetrics,
@@ -207,6 +217,8 @@ export function createWorldRenderer(deps) {
   } = deps;
 
   const wingtipVortices = createWingtipVortexBuffer(24);
+  const navBeaconTrails = { port: [], stbd: [], lastStepFrame: -1, lastX: 0, lastY: 0 };
+  const _nightCarrierTileCache = [];
   const wingmanVortices = Array.from({ length: 6 }, () => createWingtipVortexBuffer(18));
   const shellCasings = createShellCasingPool(40);
   const damageSmokeState = createDamageSmokeState();
@@ -223,6 +235,82 @@ export function createWorldRenderer(deps) {
   let _damageSmokeSteppedId = -1;
   let _fallbackTrailSteppedId = -1;
   let _wingmanSteppedId = -1;
+
+  function updateAndDrawNavBeaconTrails(ctx, p, scale, acCfg, isNightOps) {
+    if (!p || !acCfg || p.superActive) {
+      navBeaconTrails.port.length = 0;
+      navBeaconTrails.stbd.length = 0;
+      return;
+    }
+    const baseKey = acCfg.spriteKey || 'f14';
+    const useSwept = baseKey === 'f14' && (p.wingSweep || 0) >= 0.55 && spriteReady('f14Swept');
+    const activeKey = useSwept ? 'f14Swept' : baseKey;
+    const rig = resolveAirframeLightRig(activeKey);
+    if (!rig || (rig.defaults && rig.defaults.disableNav)) return;
+
+    const gains = computeTurnBeaconGains(p.bank || 0);
+    if (navBeaconTrails.lastStepFrame !== _flavorFrameId) {
+      navBeaconTrails.lastStepFrame = _flavorFrameId;
+      if (navBeaconTrails.port.length > 0 && Math.hypot(p.x - navBeaconTrails.lastX, p.y - navBeaconTrails.lastY) > 160) {
+        navBeaconTrails.port.length = 0;
+        navBeaconTrails.stbd.length = 0;
+      }
+      navBeaconTrails.lastX = p.x;
+      navBeaconTrails.lastY = p.y;
+
+      const im = SPRITES[activeKey] || SPRITES.f14;
+      const sh = useSwept ? 72 : (acCfg.id === 'a6' ? 70 : (68 + (acCfg.hasSwingWings ? (p.wingSweep || 0) * 4 : 0)));
+      const natAspect = (im && im.naturalHeight > 0) ? (im.naturalWidth / im.naturalHeight) : 1.0;
+      const sw = (useSwept || !acCfg.hasSwingWings) ? (sh * natAspect) : (sh * natAspect * (1 - (p.wingSweep || 0) * 0.14));
+      const b25 = computeBankTransform25D(Number(p.bank) || 0);
+      const rot = p.heading + Math.PI * 0.5;
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+
+      const toWorldTip = (uv) => {
+        const lxRaw = (uv[0] - 0.5) * sw;
+        const lyRaw = (uv[1] - 0.5) * sh;
+        const lx = (lxRaw * b25.scaleX + b25.shiftX) * scale;
+        const ly = (lyRaw + lxRaw * b25.skewY) * scale;
+        return {
+          x: p.x + lx * cosR - ly * sinR,
+          y: p.y + lx * sinR + ly * cosR
+        };
+      };
+      const ptPort = toWorldTip(rig.portTip);
+      const ptStbd = toWorldTip(rig.stbdTip);
+      navBeaconTrails.port.push({ x: ptPort.x, y: ptPort.y, g: gains.port });
+      navBeaconTrails.stbd.push({ x: ptStbd.x, y: ptStbd.y, g: gains.stbd });
+      const maxPts = 13;
+      if (navBeaconTrails.port.length > maxPts) navBeaconTrails.port.shift();
+      if (navBeaconTrails.stbd.length > maxPts) navBeaconTrails.stbd.shift();
+    }
+
+    const drawRibbon = (pts, rgb, curGain) => {
+      if (pts.length < 2) return;
+      const baseAlpha = (isNightOps ? 0.34 : 0.16) * Math.min(1.85, curGain);
+      if (baseAlpha < 0.03) return;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 1; i < pts.length; i++) {
+        const t = i / (pts.length - 1); // 0=tail, 1=wingtip
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const segAlpha = baseAlpha * t * t;
+        ctx.strokeStyle = `rgba(${rgb}, ${Math.min(0.85, segAlpha).toFixed(3)})`;
+        ctx.lineWidth = (0.7 + t * 2.1) * (0.78 + Math.min(1.5, curGain) * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    drawRibbon(navBeaconTrails.port, '255, 48, 72', gains.port);
+    drawRibbon(navBeaconTrails.stbd, '34, 255, 136', gains.stbd);
+  }
 
   function computePlayerBankScaleX(p) {
     if (!p) return 1;
@@ -242,6 +330,8 @@ export function createWorldRenderer(deps) {
 
   function resetFlavorVfx() {
     clearWingtipVortexBuffer(wingtipVortices);
+    navBeaconTrails.port.length = 0;
+    navBeaconTrails.stbd.length = 0;
     for (let i = 0; i < wingmanVortices.length; i++) clearWingtipVortexBuffer(wingmanVortices[i]);
     shellCasings.items.length = 0;
     resetDamageSmokeState(damageSmokeState);
@@ -1542,7 +1632,7 @@ export function createWorldRenderer(deps) {
       }
       ctx.save();
       ctx.rotate(_fleetTurn);
-      drawOrganicShipWake(188, 4600, 295, true, 1.0);
+      drawOrganicShipWake(610, 5400, 460, true, 1.0);
       ctx.restore();
 
       // PASS 2: Live Ocean Whitecap & Swell-Crest Interaction Veil rolling OVER the wakes (under the ship hulls!)
@@ -1576,11 +1666,11 @@ export function createWorldRenderer(deps) {
       for (let ei = 0; ei < escortOffsets.length; ei++) {
         const es = escortOffsets[ei];
         const ep = getEscortPos(es, ei);
-        if (Math.abs(ep.x - state.camX) > W * 0.75 + 260 || Math.abs(ep.y - state.camY) > H * 0.75 + 260) continue;
+        if (Math.abs(ep.x - state.camX) > W * 0.75 + 320 || Math.abs(ep.y - state.camY) > H * 0.75 + 320) continue;
         ctx.save(); ctx.translate(ep.x, ep.y);
         ctx.rotate(_fleetTurn + ep.yaw);
         const scE = es.scale || 1.0;
-        const eh = Math.round(112 * scE);
+        const eh = Math.round(180 * scE);
         if (spriteReady('escort')) {
           const im = (state.isNightOps && spriteReady('escortNight')) ? SPRITES.escortNight : SPRITES.escort;
           const ew = eh * (im.naturalWidth / Math.max(1, im.naturalHeight));
@@ -1617,92 +1707,207 @@ export function createWorldRenderer(deps) {
         ctx.restore();
       }
 
+      // Helper: Draw full 1:1 true-scale USS Enterprise CVN-65 (1260 x 446 px) via 4 native HD tiles!
+      const _getNightCarrierTile = (tile, idx) => {
+        if (!tile || !tile.complete || tile.naturalWidth <= 0) return tile;
+        const cached = _nightCarrierTileCache[idx];
+        if (cached && cached._src === tile) return cached;
+        const c = document.createElement('canvas');
+        c.width = tile.naturalWidth;
+        c.height = tile.naturalHeight;
+        const g = c.getContext('2d');
+        g.drawImage(tile, 0, 0);
+        // Alpha-locked multiply: grades ONLY opaque hull pixels, keeping ocean alpha 100% untouched!
+        g.globalCompositeOperation = 'source-atop';
+        g.fillStyle = 'rgba(18, 34, 68, 0.54)';
+        g.fillRect(0, 0, c.width, c.height);
+        c._src = tile;
+        _nightCarrierTileCache[idx] = c;
+        return c;
+      };
+      const drawFullSizeCarrierHull = () => {
+        const ch = CVN65_WORLD_H;
+        const cw = CVN65_WORLD_W;
+        const tilesReady = spriteReady('carrierTile0') && spriteReady('carrierTile1')
+          && spriteReady('carrierTile2') && spriteReady('carrierTile3');
+        if (tilesReady) {
+          const tiles = [SPRITES.carrierTile0, SPRITES.carrierTile1, SPRITES.carrierTile2, SPRITES.carrierTile3];
+          const totNatH = tiles.reduce((s, t) => s + Math.max(1, t.naturalHeight), 0);
+          let curY = -ch * 0.5;
+          for (let ti = 0; ti < tiles.length; ti++) {
+            const tile = tiles[ti];
+            const sliceH = ch * (tile.naturalHeight / totNatH);
+            const drawSrc = state.isNightOps ? _getNightCarrierTile(tile, ti) : tile;
+            // Tiny 0.6px bleed eliminates hairline subpixel seams at fractional camera zoom
+            ctx.drawImage(drawSrc, -cw * 0.5, curY - (ti > 0 ? 0.4 : 0), cw, sliceH + (ti < 3 ? 0.8 : 0));
+            curY += sliceH;
+          }
+        } else if (spriteReady('carrier')) {
+          const im = (state.isNightOps && spriteReady('carrierNight')) ? SPRITES.carrierNight : SPRITES.carrier;
+          ctx.drawImage(im, -cw / 2, -ch / 2, cw, ch);
+        }
+      };
+
       ctx.save();
       ctx.rotate(_fleetTurn);
-      if (spriteReady('carrier')) {
-        const im = (state.isNightOps && spriteReady('carrierNight')) ? SPRITES.carrierNight : SPRITES.carrier;
-        const ch = 375;
-        const cw = ch * (im.naturalWidth / im.naturalHeight);
-        ctx.drawImage(im, -cw / 2, -ch / 2, cw, ch);
+      drawFullSizeCarrierHull();
+
+      // LIVE WEBGL2 LINEAR VOLUMETRIC CATAPULT STEAM SHADER (Catapult 1 active + Catapult 2 ambient!)
+      const catVis = Math.abs(state.camX) < W * 0.85 + 780 && Math.abs(state.camY) < H * 0.85 + 780;
+      if (catVis) {
+        const steamRenderer = getSharedCatapultSteamRenderer();
+        const cs = state.catShot;
+        const stState = state.catSteam || { shuttleT: 0, strokeActive: 0, residual: 0 };
+        const isStaging = (state.mode === 'catshot' || state.mode === 'preflight') && cs && !cs.fired;
+        const rpmBoost = isStaging ? (0.48 + (cs.rpm || 0.15) * 0.72) : 0.28;
+        const windK = state.wind ? (state.wind.knots || 18) : 18;
+        const windDriftX = 0.16 + Math.sin(state.time * 0.24) * 0.08 + (windK - 18) * 0.005;
+        const windDriftY = -0.32 - (windK - 18) * 0.008;
+        const steamOptsBase = {
+          time: state.time,
+          theme: _frameAirframeLight.theme,
+          threatLvl: _frameAirframeLight.threatLvl,
+          isNightOps: !!(state && state.isNightOps),
+          lightning: _frameAirframeLight.lightning,
+          windX: windDriftX,
+          windY: windDriftY
+        };
+        // Catapult 1 (Starboard Bow — active launch rail!)
+        steamRenderer.drawTrackSteam(
+          ctx,
+          CVN65_DECK.cat1.start.x,
+          CVN65_DECK.cat1.start.y,
+          CVN65_DECK.cat1.end.x,
+          CVN65_DECK.cat1.end.y,
+          {
+            ...steamOptsBase,
+            preSteam: rpmBoost,
+            shuttleT: stState.shuttleT || 0,
+            strokeActive: stState.strokeActive || 0,
+            residual: stState.residual || 0
+          }
+        );
+        // Catapult 2 (Port Bow — gentle companion pressurized slot wisps!)
+        steamRenderer.drawTrackSteam(
+          ctx,
+          CVN65_DECK.cat2.start.x,
+          CVN65_DECK.cat2.start.y,
+          CVN65_DECK.cat2.end.x,
+          CVN65_DECK.cat2.end.y,
+          {
+            ...steamOptsBase,
+            time: state.time + 11.4,
+            preSteam: isStaging ? 0.36 : 0.20,
+            shuttleT: 0,
+            strokeActive: 0,
+            residual: 0
+          }
+        );
       }
+
       if (state.isNightOps) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        // Soft ambient warm island & bow catapult light spill onto surrounding water/deck
-        const fl1 = ctx.createRadialGradient(34, 22, 6, 34, 22, 108);
-        fl1.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
+        // Warm amber sodium floodlight spill around the Island Superstructure & Bow Catapults
+        const isl = CVN65_DECK.island.center;
+        const fl1 = ctx.createRadialGradient(isl.x, isl.y, 16, isl.x, isl.y, 260);
+        fl1.addColorStop(0, 'rgba(251, 191, 36, 0.44)');
         fl1.addColorStop(0.5, 'rgba(245, 158, 11, 0.14)');
         fl1.addColorStop(1, 'rgba(251, 191, 36, 0)');
         ctx.fillStyle = fl1;
-        ctx.beginPath(); ctx.arc(34, 22, 108, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(isl.x, isl.y, 260, 0, Math.PI * 2); ctx.fill();
 
-        // Animated pulsing green centerline "rabbit" chase strobes along the angled landing deck!
-        const chasePhase = (state.time * 8.0) % 10;
-        for (let ci = 0; ci < 10; ci++) {
-          const t = ci / 9.0;
-          const mx = (-38 + (1 - t) * 44);
-          const my = (156 - ci * 26);
-          const distC = Math.abs(((ci - chasePhase) + 10) % 10);
-          if (distC < 1.35) {
-            ctx.fillStyle = 'rgba(110, 255, 185, 0.95)';
-            ctx.beginPath(); ctx.arc(mx, my, 3.8, 0, Math.PI * 2); ctx.fill();
+        const flBow = ctx.createRadialGradient(18, -320, 14, 18, -320, 220);
+        flBow.addColorStop(0, 'rgba(251, 191, 36, 0.26)');
+        flBow.addColorStop(0.55, 'rgba(186, 224, 255, 0.08)');
+        flBow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = flBow;
+        ctx.beginPath(); ctx.arc(18, -320, 220, 0, Math.PI * 2); ctx.fill();
+
+        // Animated pulsing green centerline "rabbit" chase strobes along the full-size angled landing deck!
+        const stPt = CVN65_DECK.landing.stern;
+        const flPt = CVN65_DECK.landing.foulLine;
+        const chasePhase = (state.time * 9.5) % 14;
+        for (let ci = 0; ci < 14; ci++) {
+          const t = ci / 13.0;
+          const mx = stPt.x + (flPt.x - stPt.x) * t;
+          const my = stPt.y + (flPt.y - stPt.y) * t;
+          const distC = Math.abs(((ci - chasePhase) + 14) % 14);
+          if (distC < 1.45) {
+            ctx.fillStyle = 'rgba(110, 255, 185, 0.96)';
+            ctx.beginPath(); ctx.arc(mx, my, 5.2, 0, Math.PI * 2); ctx.fill();
           }
         }
-        // Pulsing Port FLOLS Meatball halo
-        const mbGlow = 0.55 + Math.sin(state.time * 8.5) * 0.35;
-        const mbR = ctx.createRadialGradient(-56, 20, 1, -56, 20, 16);
+        // Pulsing Port FLOLS Meatball Optical Landing System halo
+        const flols = CVN65_DECK.landing.flols;
+        const mbGlow = 0.60 + Math.sin(state.time * 8.5) * 0.35;
+        const mbR = ctx.createRadialGradient(flols.x, flols.y, 2, flols.x, flols.y, 28);
         mbR.addColorStop(0, `rgba(253, 224, 71, ${mbGlow.toFixed(2)})`);
         mbR.addColorStop(1, 'rgba(253, 224, 71, 0)');
         ctx.fillStyle = mbR;
-        ctx.beginPath(); ctx.arc(-56, 20, 16, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(flols.x, flols.y, 28, 0, Math.PI * 2); ctx.fill();
 
         // Blinking Red Island Masthead Strobe
+        const mast = CVN65_DECK.island.masthead;
         if (Math.sin(state.time * 4.5) > 0.1) {
-          ctx.fillStyle = 'rgba(255, 65, 90, 0.95)';
-          ctx.beginPath(); ctx.arc(46, -2, 4.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255, 65, 90, 0.96)';
+          ctx.beginPath(); ctx.arc(mast.x, mast.y, 6.0, 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
       }
       if (state.mode === 'playing' && state.trapGrace <= 0) {
         const canTrap = canLandAtBase(p);
         const pulse = 0.55 + Math.sin(state.time * 8) * 0.35;
-        ctx.strokeStyle = canTrap ? `rgba(74, 222, 128, ${pulse})` : `rgba(251, 191, 36, ${pulse})`;
-        ctx.lineWidth = 2.8; ctx.setLineDash([7, 4]);
-        ctx.strokeRect(-58, -118, 116, 236); ctx.setLineDash([]);
+        const stPt = CVN65_DECK.landing.stern;
+        const flPt = CVN65_DECK.landing.foulLine;
+        const w3 = CVN65_DECK.landing.wire3;
+        // Angled landing deck recovery corridor outline
+        ctx.save();
+        ctx.translate((stPt.x + flPt.x) * 0.5, (stPt.y + flPt.y) * 0.5);
+        ctx.rotate(CVN65_DECK.landing.angle + Math.PI * 0.5);
+        const corrLen = Math.hypot(flPt.x - stPt.x, flPt.y - stPt.y);
+        ctx.strokeStyle = canTrap ? `rgba(74, 222, 128, ${(pulse * 0.78).toFixed(2)})` : `rgba(251, 191, 36, ${(pulse * 0.72).toFixed(2)})`;
+        ctx.lineWidth = 3.0; ctx.setLineDash([12, 8]);
+        ctx.strokeRect(-72, -corrLen * 0.5, 144, corrLen);
+        ctx.setLineDash([]);
+        ctx.restore();
+
         if (canTrap && !state.allBossesCleared && distNM <= 4.8) {
           const _gLock = state.ballState ? (state.ballState.grooveLock || 0) : 0;
           ctx.save();
+          ctx.translate(stPt.x, stPt.y);
+          ctx.rotate(CVN65_DECK.landing.angle + Math.PI * 0.5);
           ctx.globalCompositeOperation = 'screen';
           const chevCol = _gLock >= 0.72 ? '253, 224, 71' : '74, 222, 128';
           const phase = (state.time * 3.2) % 1;
-          for (let ci = 0; ci < 5; ci++) {
-            const cy = 195 + (ci - phase) * 52;
-            if (cy < 170) continue;
-            const fade = Math.max(0, 1 - (cy - 170) / 260);
-            ctx.strokeStyle = `rgba(${chevCol}, ${(fade * (0.28 + _gLock * 0.35)).toFixed(2)})`;
-            ctx.lineWidth = 2.4;
-            const halfW = 24 + (cy - 170) * 0.14;
+          for (let ci = 0; ci < 6; ci++) {
+            const cy = 50 + (ci - phase) * 62;
+            if (cy < 20) continue;
+            const fade = Math.max(0, 1 - (cy - 20) / 360);
+            ctx.strokeStyle = `rgba(${chevCol}, ${(fade * (0.30 + _gLock * 0.36)).toFixed(2)})`;
+            ctx.lineWidth = 2.8;
+            const halfW = 36 + (cy - 20) * 0.14;
             ctx.beginPath();
-            ctx.moveTo(-halfW, cy + 12);
-            ctx.lineTo(0, cy - 8);
-            ctx.lineTo(halfW, cy + 12);
+            ctx.moveTo(-halfW, cy + 16);
+            ctx.lineTo(0, cy - 10);
+            ctx.lineTo(halfW, cy + 16);
             ctx.stroke();
           }
           ctx.restore();
         }
         if (state.trapProgress > 0) {
-          ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 5;
-          ctx.beginPath(); ctx.arc(0, 0, 74, -Math.PI / 2, -Math.PI / 2 + state.trapProgress * Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.arc(w3.x, w3.y, 92, -Math.PI / 2, -Math.PI / 2 + state.trapProgress * Math.PI * 2); ctx.stroke();
         }
         if (!state.allBossesCleared) {
-          ctx.font = '800 10px Orbitron, sans-serif'; ctx.textAlign = 'center';
+          ctx.font = '800 11px Orbitron, sans-serif'; ctx.textAlign = 'center';
           if (state._hasActiveBoss) {
-            fillOutlinedText('⛔ CARRIER DECK LOCKED DURING BOSS', 0, -142, '#fca5a5', '#000000', 3.4);
+            fillOutlinedText('⛔ CARRIER DECK LOCKED DURING BOSS', w3.x, w3.y - 70, '#fca5a5', '#000000', 3.4);
           } else {
             const msg = state.trapProgress > 0
               ? `TRAPPING 3-WIRE... ${Math.round(state.trapProgress * 100)}%`
-              : (canTrap ? '⚓ LAND ON DECK TO BANK CARGO' : '▼ SWAP TO HARD DECK TO TRAP');
-            fillOutlinedText(msg, 0, -142, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
+              : (canTrap ? '⚓ LAND ON ANGLED DECK TO BANK CARGO' : '▼ SWAP TO HARD DECK TO TRAP');
+            fillOutlinedText(msg, w3.x, w3.y - 70, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
           }
         }
       }
@@ -1715,18 +1920,28 @@ export function createWorldRenderer(deps) {
       const _hasNextDemoAc = isDemoModeActive(profileStore) && Boolean(grantNextDemoAircraft(profileStore.ownedAircraft, AIRCRAFT).unlockedAircraft);
       if (state.hormuzVictoryCarrier) {
         const vc = state.hormuzVictoryCarrier;
-        // Render USS Nimitz (CVN-68) steamed into the Zone 4 Gulf of Oman Breakout Basin!
+        // Render full-size USS Nimitz (CVN-68) steamed into the Zone 4 Gulf of Oman Breakout Basin!
         ctx.save();
         ctx.translate(vc.x, vc.y);
-        if (spriteReady('carrier')) {
+        const tilesReadyV = spriteReady('carrierTile0') && spriteReady('carrierTile1')
+          && spriteReady('carrierTile2') && spriteReady('carrierTile3');
+        if (tilesReadyV) {
+          const tiles = [SPRITES.carrierTile0, SPRITES.carrierTile1, SPRITES.carrierTile2, SPRITES.carrierTile3];
+          const totNatH = tiles.reduce((s, t) => s + Math.max(1, t.naturalHeight), 0);
+          let curY = -CVN65_WORLD_H * 0.5;
+          for (let ti = 0; ti < tiles.length; ti++) {
+            const tile = tiles[ti];
+            const sliceH = CVN65_WORLD_H * (tile.naturalHeight / totNatH);
+            ctx.drawImage(tile, -CVN65_WORLD_W * 0.5, curY - (ti > 0 ? 0.4 : 0), CVN65_WORLD_W, sliceH + (ti < 3 ? 0.8 : 0));
+            curY += sliceH;
+          }
+        } else if (spriteReady('carrier')) {
           const im = (state.isNightOps && spriteReady('carrierNight')) ? SPRITES.carrierNight : SPRITES.carrier;
-          const ch = 375;
-          const cw = ch * (im.naturalWidth / im.naturalHeight);
-          ctx.drawImage(im, -cw / 2, -ch / 2, cw, ch);
+          ctx.drawImage(im, -CVN65_WORLD_W / 2, -CVN65_WORLD_H / 2, CVN65_WORLD_W, CVN65_WORLD_H);
         }
-        ctx.font = '900 11px Orbitron, sans-serif';
+        ctx.font = '900 12px Orbitron, sans-serif';
         ctx.textAlign = 'center';
-        fillOutlinedText('★ USS NIMITZ CVN-68 • BUZZ TOWER ON BURNER! ★', 0, -206, '#fde047', '#000000', 3.6);
+        fillOutlinedText('★ USS NIMITZ CVN-68 • BUZZ TOWER ON BURNER! ★', 0, -CVN65_WORLD_H * 0.5 - 28, '#fde047', '#000000', 3.6);
         drawTowerBuzzWorldGuide(
           ctx,
           { x: p.x - vc.x, y: p.y - vc.y, abActive: p.abActive },
@@ -2601,6 +2816,7 @@ export function createWorldRenderer(deps) {
         isNightOps: Boolean(state.isNightOps),
         alphaScale: 1.0
       });
+      updateAndDrawNavBeaconTrails(ctx, p, sc, _curAcDraw, Boolean(state.isNightOps));
     }
     drawF14Tomcat(p.x, p.y, p.heading, sc, p.bank, p.rollTimer, p.wingSweep, p.superActive, pDmgRatio, _curAcDraw);
     if (state.mode === 'playing' && (_curAcDraw.exhaustKind !== 'propwash' || p.superActive)) {
@@ -2831,7 +3047,12 @@ export function createWorldRenderer(deps) {
     const screenX = W * 0.5 + (anchorX - state.camX);
     const screenY = H * 0.5 + (anchorY - state.camY);
     homeBeaconPos.active = false;
-    // Only draw edge compass arrow when home base is off-screen
+    // Never draw an "off-screen" home compass arrow while launching or while the full-size carrier deck is visibly on screen!
+    if ((state.launchTimer || 0) > 0) return;
+    const isCarrierBase = getCurrentMap().baseType !== 'airbase';
+    const hullPadX = isCarrierBase ? CVN65_WORLD_W * 0.52 : 70;
+    const hullPadY = isCarrierBase ? CVN65_WORLD_H * 0.52 : 70;
+    if (Math.abs(anchorX - state.camX) < W * 0.5 + hullPadX - 70 && Math.abs(anchorY - state.camY) < H * 0.5 + hullPadY - 70) return;
     if (screenX > 70 && screenX < W - 70 && screenY > 70 && screenY < H - 70) return;
 
     // Compute bearing strictly from player position (no camera-lag jitter!)
@@ -3139,6 +3360,8 @@ export function createWorldRenderer(deps) {
       resetDamageSmokeState(damageSmokeState);
       resetAfterburnerTrails(fallbackTrailState);
       resetJetTrailRegistry(wingmanTrailRegistry);
+      navBeaconTrails.port.length = 0;
+      navBeaconTrails.stbd.length = 0;
       for (let i = 0; i < wingmanVortices.length; i++) {
         if (wingmanVortices[i].port.length > 0) clearWingtipVortexBuffer(wingmanVortices[i]);
       }
@@ -3242,14 +3465,15 @@ export function createWorldRenderer(deps) {
     }
     // Player aircraft shadow is now rendered as an exact cached sprite silhouette inside drawF14Tomcat().
 
-    // Tight Carrier CIWS Perimeter Ring (266px) + 4 Aegis Escort Cruiser CIWS Bubbles (132px)
+    // Carrier CIWS Perimeter Ring (encloses full-size 1260px CVN-65 hull cleanly) + Aegis Escort CIWS Bubbles
+    const _carrierCiwsVisR = getCurrentMap().baseType === 'airbase' ? SAFE_ZONE_PX : Math.max(SAFE_ZONE_PX, 680);
     if (state._hasActiveBoss) {
       const lockoutPhoto = spriteReady('bossCiwsLockout') ? SPRITES.bossCiwsLockout : null;
-      if (Math.abs(-state.camX) <= W * 0.85 + SAFE_ZONE_PX + 120 && Math.abs(-state.camY) <= H * 0.85 + SAFE_ZONE_PX + 120) {
+      if (Math.abs(-state.camX) <= W * 0.85 + _carrierCiwsVisR + 120 && Math.abs(-state.camY) <= H * 0.85 + _carrierCiwsVisR + 120) {
         drawBossCiwsLockoutBubble(ctx, {
           x: 0,
           y: 0,
-          r: SAFE_ZONE_PX,
+          r: _carrierCiwsVisR,
           time: state.time,
           photo: lockoutPhoto,
           isCarrier: true
@@ -3277,7 +3501,7 @@ export function createWorldRenderer(deps) {
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 8]);
       ctx.beginPath();
-      ctx.arc(0, 0, SAFE_ZONE_PX, 0, Math.PI * 2);
+      ctx.arc(0, 0, _carrierCiwsVisR, 0, Math.PI * 2);
       ctx.stroke();
       if (getCurrentMap().baseType !== 'airbase') {
         ctx.strokeStyle = 'rgba(74, 222, 128, 0.26)';
@@ -3299,7 +3523,7 @@ export function createWorldRenderer(deps) {
       ctx.font = '800 9px Orbitron, sans-serif';
       ctx.fillStyle = 'rgba(74, 222, 128, 0.65)';
       ctx.textAlign = 'center';
-      ctx.fillText('⚓ CARRIER CIWS PERIMETER', 0, -SAFE_ZONE_PX - 10);
+      ctx.fillText('⚓ CARRIER CIWS PERIMETER', 0, -_carrierCiwsVisR - 10);
       ctx.restore();
     }
 

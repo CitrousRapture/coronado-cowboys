@@ -10,6 +10,7 @@ import {
   resolveZoneLightingPreset,
   sampleAviationStrobe,
   computeSunGlintTrigger,
+  computeTurnBeaconGains,
   createAirframeLightingRenderer
 } from '../src/vfx/airframeLightingEngine.js';
 
@@ -110,3 +111,18 @@ test('GLSL300 shader sources declare required uniforms and renderer degrades saf
   assert.equal(renderer.isReady(), false);
   assert.equal(renderer.drawShadedSprite(null, null, 64, 64), false);
 });
+
+test('computeTurnBeaconGains brightens inside-turn wingtip beacon and dims opposite wingtip', () => {
+  const level = computeTurnBeaconGains(0);
+  assert.equal(level.port, 1);
+  assert.equal(level.stbd, 1);
+
+  const left = computeTurnBeaconGains(-0.8);
+  assert.ok(left.port > 1.8, `expected bright port RED beacon on left bank, got ${left.port}`);
+  assert.ok(left.stbd < 0.65, `expected dimmed stbd GREEN beacon on left bank, got ${left.stbd}`);
+
+  const right = computeTurnBeaconGains(0.8);
+  assert.ok(right.stbd > 1.8, `expected bright stbd GREEN beacon on right bank, got ${right.stbd}`);
+  assert.ok(right.port < 0.65, `expected dimmed port RED beacon on right bank, got ${right.port}`);
+});
+

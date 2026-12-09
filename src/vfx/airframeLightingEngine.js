@@ -723,16 +723,21 @@ void main() {
     lit = mix(lit, chromeSurface, chromeBlend);
   }
 
-  // 6. Real-Time Local Airframe Lights (Red Port / Green Starboard Wingtips + Strobe + Burner + Canopy)
+  // 6. Real-Time Local Airframe Lights (Turn-Reactive Red Port / Green Starboard Wingtips + Strobe + Burner + Canopy)
   if (uNavIntensity > 0.01) {
-    float navPulse = 0.86 + 0.14 * sin(uTime * 3.8);
-    vec3 redSpill = evalAirframePointLight(sampleUv, localN, uPortTip, vec3(1.0, 0.14, 0.20), 0.24, uNavIntensity * 1.15 * navPulse);
-    vec3 grnSpill = evalAirframePointLight(sampleUv, localN, uStbdTip, vec3(0.10, 1.0, 0.46), 0.24, uNavIntensity * 1.15 * navPulse);
-    float portCore = exp(-dot(sampleUv - uPortTip, sampleUv - uPortTip) / 0.00028);
-    float stbdCore = exp(-dot(sampleUv - uStbdTip, sampleUv - uStbdTip) / 0.00028);
+    float navPulse = 0.88 + 0.12 * sin(uTime * 3.8);
+    // Turn-direction indicator: banking LEFT brightens Port RED & dims Starboard GREEN (and vice versa!)
+    float turnLeft = clamp(-uBank, 0.0, 1.0);
+    float turnRight = clamp(uBank, 0.0, 1.0);
+    float portTurnGain = 1.0 + turnLeft * 1.25 - turnRight * 0.58;
+    float stbdTurnGain = 1.0 + turnRight * 1.25 - turnLeft * 0.58;
+    vec3 redSpill = evalAirframePointLight(sampleUv, localN, uPortTip, vec3(1.0, 0.14, 0.20), 0.25 + turnLeft * 0.06, uNavIntensity * 1.15 * navPulse * portTurnGain);
+    vec3 grnSpill = evalAirframePointLight(sampleUv, localN, uStbdTip, vec3(0.10, 1.0, 0.46), 0.25 + turnRight * 0.06, uNavIntensity * 1.15 * navPulse * stbdTurnGain);
+    float portCore = exp(-dot(sampleUv - uPortTip, sampleUv - uPortTip) / 0.00030);
+    float stbdCore = exp(-dot(sampleUv - uStbdTip, sampleUv - uStbdTip) / 0.00030);
     lit += (redSpill + grnSpill) * (0.35 + baseAlb * 0.85);
-    lit += vec3(1.0, 0.28, 0.34) * portCore * uNavIntensity * 1.4;
-    lit += vec3(0.28, 1.0, 0.62) * stbdCore * uNavIntensity * 1.4;
+    lit += vec3(1.0, 0.28, 0.34) * portCore * uNavIntensity * 1.45 * portTurnGain;
+    lit += vec3(0.28, 1.0, 0.62) * stbdCore * uNavIntensity * 1.45 * stbdTurnGain;
   }
 
   if (uStrobeFlash > 0.01) {
@@ -782,6 +787,21 @@ void main() {
   fragColor = vec4(lit, outAlpha);
 }
 `;
+
+/**
+ * Computes turn-direction brightening & dimming gains for Port (RED) and Starboard (GREEN)
+ * wingtip nav beacons: banking LEFT brightens Port RED and dims Starboard GREEN; banking RIGHT
+ * brightens Starboard GREEN and dims Port RED.
+ */
+export function computeTurnBeaconGains(bank = 0) {
+  const b = Math.max(-1, Math.min(1, Number(bank) || 0));
+  const turnLeft = Math.max(0, -b);
+  const turnRight = Math.max(0, b);
+  return {
+    port: Math.max(0.28, 1.0 + turnLeft * 1.25 - turnRight * 0.58),
+    stbd: Math.max(0.28, 1.0 + turnRight * 1.25 - turnLeft * 0.58)
+  };
+}
 
 /**
  * Computes an instantaneous double-flash aviation anti-collision strobe curve (0..1).
@@ -1058,15 +1078,18 @@ export function createAirframeLightingRenderer({ maxDim = 256 } = {}) {
     // Optional tapered optical flares anchored in sprite-local space
     if (opts.drawFlares !== false) {
       const flareScale = Math.max(5.5, Math.min(16, Math.max(w, h) * 0.14));
-      if (navIntensity > 0.20) {
+      if (navIntensity > 0.14) {
         const px = (rig.portTip[0] - 0.5) * w;
         const py = (rig.portTip[1] - 0.5) * h;
         const sx = (rig.stbdTip[0] - 0.5) * w;
         const sy = (rig.stbdTip[1] - 0.5) * h;
-        const nAlpha = Math.min(0.92, navIntensity * 0.62);
-        const nRad = flareScale * (0.65 + navIntensity * 0.35);
-        drawOpticalStarFlare(ctx, px, py, nRad, nAlpha, 'rgba(255, 42, 58, 0.85)');
-        drawOpticalStarFlare(ctx, sx, sy, nRad, nAlpha, 'rgba(28, 255, 118, 0.85)');
+        const gains = computeTurnBeaconGains(bank);
+        const portAlpha = Math.min(0.98, navIntensity * 0.62 * gains.port);
+        const stbdAlpha = Math.min(0.98, navIntensity * 0.62 * gains.stbd);
+        const portRad = flareScale * (0.62 + navIntensity * 0.34) * (0.72 + gains.port * 0.34);
+        const stbdRad = flareScale * (0.62 + navIntensity * 0.34) * (0.72 + gains.stbd * 0.34);
+        drawOpticalStarFlare(ctx, px, py, portRad, portAlpha, 'rgba(255, 42, 58, 0.90)');
+        drawOpticalStarFlare(ctx, sx, sy, stbdRad, stbdAlpha, 'rgba(28, 255, 118, 0.90)');
       }
       if (strobeFlash > 0.18) {
         const bx = (rig.strobePos[0] - 0.5) * w;
