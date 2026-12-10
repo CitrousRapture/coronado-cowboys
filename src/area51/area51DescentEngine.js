@@ -1,28 +1,30 @@
-// Coronado Cowboys: Level 3 (Area 51 / Groom Lake) 100% Procedural Three.js 3D Engine
-// Zero prebaked textures, zero PNG sprites: pure Three.js procedural geometry + GLSL shaders
+// Coronado Cowboys: Level 3 (Area 51) 100% Procedural Three.js 3D Engine
+// ZERO prebaked textures, ZERO PNG sprites: pure Three.js procedural geometry + GLSL shaders
 // + 2-Pass Depth/Normal Laplacian Sobel Ink Contour, 6-Tier Graphite Crosshatching & 12fps Line Boil.
 //
-// Phase 0: Groom Lake Touchdown + Parked 3D F-14A + Hangar 18 S-4 "Sport Model" Boarding Scene
-// Phase 1: Bob Lazar Arched Transparent S-4 Cockpit (Alien Edge-Glyphs) flying 6-DOF Zero-G
-//          Stratum I   (Descent 1/2 Industrial Mine) -> Stratum II (Breached Floor Chasm)
-//          Stratum III (Diablo 1/2 Gothic Cathedral Catacombs) -> Stratum IV (Accidental Portal to Hell!)
-// Phase 2: Final Stretch On Foot -> Vault 18 Giant Reveal (Upside-Down 3D USS Enterprise CVN-65 over the Abyss)
+// Full Arc:
+// - Phase 0 (boarding): Groom Lake Touchdown + Parked 3D F-14A + Hangar 18 S-4 "Sport Model" Boarding
+// - Phase 1 (mine):     4-Floor Procedural 3D Tree-Maze (Fresh Seed Every Run!) with Warp Portals
+//                       Floor 1 (Descent 1/2 Mine) -> Floor 2 (Breached Excavation)
+//                       -> Floor 3 (Diablo 1/2 Gothic Catacombs) -> Floor 4 (BOSS: ARCHON MALAKOR & Hell Portal)
+//                       Inside Bob Lazar's Authentic 3-Arch Transparent S-4 Cockpit with Procedural Alien Edge-Glyphs
+// - Phase 2 (cascade):  Basic First-Person Walking Engine — Push the Element-115 Test Cart into the
+//                       Anti-Mass Containment Beam (HL1 homage) to trigger a Resonance Cascade & Seal the Hell Portal!
+// - Phase 3 (cutscene): 3 Procedural Sketchbook Cutscenes (Vault 18 Inverted CVN-65, Hangar 18 Dawn Seal, Eyes-Only Debrief)
+// - Phase 4 (credits):  Rolling Credits over Live Orbiting 3D Backdrop + Claim S-4 "Sport Model"
 
 import * as THREE from 'three';
 import {
   S4_SPORT_BASELINE,
-  DRILL_CORE_POS,
-  RIFT_CORE_POS,
-  HELL_PORTAL_POS,
   v3,
   createBasis,
-  rotateBasis6DOF,
-  getStratumDepthFactor,
-  evalMineSDF,
-  resolveMineCollision,
-  createInitialDrones,
-  getMineSectorLabel
+  rotateBasis6DOF
 } from './area51MineSdf.js';
+import {
+  generateArea51Floor,
+  evalTreeMazeSDF,
+  resolveTreeMazeCollision
+} from './area51MazeGenerator.js';
 import {
   clampSensitivity,
   loadArea51Controls,
@@ -34,7 +36,8 @@ import {
 import {
   createProceduralMaterials,
   buildBoardingScene,
-  buildDescentToHellScene,
+  buildFloorSceneFromMaze,
+  buildCascadeChamberScene,
   buildWalkScene
 } from './area51ProceduralWorld.js';
 
@@ -58,7 +61,7 @@ uniform float uTime;
 uniform float uNear;
 uniform float uFar;
 uniform int uMedium;       // 0 = Auto (Descent Vellum -> Diablo Brimstone), 1 = Warm Vellum, 2 = Obsidian Chalk, 3 = Hellfire Crimson
-uniform float uHellBlend;  // 0.0 at top Descent strata -> 1.0 in deep Diablo Catacombs / Hell Portal
+uniform float uHellBlend;  // 0.0 at Floor 1 Descent -> 1.0 at Floor 4 Hell Sanctum
 uniform float uBoilHz;
 uniform float uHatchDensity;
 uniform float uInkWeight;
@@ -109,17 +112,12 @@ void main() {
   vec3 rawCol = texture2D(uColorTex, uv).rgb;
   float depth = sampleDepthEnc(uv);
 
-  // Dual Emissive Masks encoded cleanly in Pass 1:
-  // 1. Element-115 emerald-cyan beacons, lasers & stabilized rift
   float accentE115 = smoothstep(0.16, 0.48, rawCol.g - max(rawCol.r, rawCol.b * 0.85));
-  // 2. Diablo Hellfire: braziers, Voronoi lava veins, Abyssal Sentinel eyes & Hell Portal!
   float accentHell = smoothstep(0.26, 0.62, rawCol.r - max(rawCol.g * 1.15, rawCol.b * 1.2));
 
-  // Lift linear Three.js RenderTarget light to perceptual sRGB before 6-tier pencil hatching
   vec3 srgbCol = pow(max(rawCol, vec3(0.0)), vec3(1.0 / 2.2));
   float lum = clamp(dot(srgbCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
 
-  // 2nd-derivative Laplacian depth discontinuity + Sobel 3D Normal contour
   float eRad = (1.05 + 0.55 * uInkWeight);
   vec2 ox = vec2(texel.x * eRad, 0.0);
   vec2 oy = vec2(0.0, texel.y * eRad);
@@ -170,44 +168,32 @@ void main() {
   vec2 vigUv = vUv * 2.0 - 1.0;
   float vig = 1.0 - dot(vigUv * vec2(0.55, 0.72), vigUv * vec2(0.55, 0.72)) * (0.42 + uHellBlend * 0.20);
 
-  // Palette 1: Warm Vellum & Graphite (Descent 1/2 top)
   vec3 vellumPaper = vec3(0.925, 0.898, 0.832) + paperTooth;
   vec3 graphiteInk = vec3(0.082, 0.080, 0.090);
   vec3 vellumCol = mix(graphiteInk, vellumPaper, clamp(ink, 0.0, 1.0));
 
-  // Palette 2: Diablo 1/2 Brimstone & Charred Parchment Chiaroscuro (Deep Abyss / Catacombs / Hell Portal!)
   vec3 abyssPaper = vec3(0.145, 0.105, 0.098) + paperTooth * 0.55;
   vec3 boneChalk  = vec3(0.88, 0.78, 0.68);
   vec3 diabloCol  = mix(abyssPaper, boneChalk, pow(clamp(ink, 0.0, 1.0), 1.15) * 0.72);
-  // Crisp dark charcoal ink outlines & gothic deep shadows
   diabloCol = mix(diabloCol, vec3(0.035, 0.024, 0.028), edge * 0.86);
 
-  // Palette 3: Obsidian Chalk (Manual dark mode)
   vec3 darkPaper = vec3(0.066, 0.070, 0.082) + paperTooth * 0.45;
   vec3 chalk = vec3(0.89, 0.87, 0.81);
   vec3 obsidianCol = mix(darkPaper, chalk, pow(1.0 - clamp(ink, 0.0, 1.0), 0.82));
 
   vec3 col;
   float hellStrength = (uMedium == 0) ? uHellBlend : ((uMedium == 3) ? 1.0 : 0.0);
-  if (uMedium == 0) {
-    col = mix(vellumCol, diabloCol, smoothstep(0.08, 0.92, uHellBlend));
-  } else if (uMedium == 1) {
-    col = vellumCol;
-  } else if (uMedium == 2) {
-    col = obsidianCol;
-  } else {
-    col = diabloCol;
-  }
+  if (uMedium == 0) col = mix(vellumCol, diabloCol, smoothstep(0.08, 0.92, uHellBlend));
+  else if (uMedium == 1) col = vellumCol;
+  else if (uMedium == 2) col = obsidianCol;
+  else col = diabloCol;
 
-  // Element-115 Emerald-Cyan Emissive Accent
   vec3 e115Glow = mix(vec3(0.18, 0.92, 0.62), vec3(0.72, 0.98, 0.88), 0.35);
   col = mix(col, e115Glow, clamp(accentE115 * 0.86, 0.0, 0.92));
 
-  // Diablo Molten Hellfire Crimson-Orange-Gold Bleed (flames, magma veins, Abyssal eyes, Hell Portal!)
   float emberCore = smoothstep(0.45, 0.95, rawCol.r + rawCol.g * 0.5);
   vec3 hellfireCol = mix(vec3(0.92, 0.16, 0.05), vec3(1.0, 0.78, 0.24), emberCore * 0.62);
   col = mix(col, hellfireCol, clamp(accentHell * (0.82 + 0.16 * hellStrength), 0.0, 0.96));
-  // Subtle crimson rim halo around hellfire edges
   col += vec3(0.65, 0.12, 0.04) * accentHell * edge * 0.35;
 
   col *= clamp(vig, 0.46, 1.04);
@@ -252,11 +238,7 @@ function sketchArc(ctx, cx, cy, rx, ry, a0, a1, bf, seed, amp = 1.35, strokes = 
   }
 }
 
-/**
- * 100% Procedural Vector Non-Human Alien Symbols traced along the edges of the S-4 "Sport Model"
- * transparent arches (Bob Lazar interior description: curvilinear geometric seals, tri-dot orbits,
- * forked vertical ligatures, crescent arcs — ZERO fonts, ZERO images!).
- */
+/** 100% Procedural Vector Non-Human Alien Symbols along the edges of the S-4 Transparent Arches */
 function drawAlienEdgeGlyph(ctx, x, y, angleRad, size, variant, bf, seed) {
   const jx = (seededRand(bf * 13.7 + seed) - 0.5) * 0.9;
   const jy = (seededRand(bf * 29.3 + seed) - 0.5) * 0.9;
@@ -266,38 +248,38 @@ function drawAlienEdgeGlyph(ctx, x, y, angleRad, size, variant, bf, seed) {
   const s = size;
   ctx.beginPath();
   switch (variant % 8) {
-    case 0: // Crescent + vertical needle + orbiting dot
+    case 0:
       ctx.arc(0, -s * 0.15, s * 0.52, Math.PI * 0.15, Math.PI * 0.85);
       ctx.moveTo(0, -s * 0.72); ctx.lineTo(0, s * 0.65);
       ctx.stroke();
       ctx.beginPath(); ctx.arc(0, -s * 0.32, s * 0.13, 0, Math.PI * 2); ctx.fill();
       break;
-    case 1: // Forked tuning-rod rune + cross bar
+    case 1:
       ctx.moveTo(-s * 0.38, -s * 0.68); ctx.lineTo(-s * 0.38, -s * 0.05);
       ctx.quadraticCurveTo(0, s * 0.25, s * 0.38, -s * 0.05); ctx.lineTo(s * 0.38, -s * 0.68);
       ctx.moveTo(0, s * 0.12); ctx.lineTo(0, s * 0.72);
       ctx.moveTo(-s * 0.42, s * 0.42); ctx.lineTo(s * 0.42, s * 0.42);
       ctx.stroke();
       break;
-    case 2: // Concentric broken orbital arcs + triad dots
+    case 2:
       ctx.arc(0, 0, s * 0.56, -0.4, Math.PI * 1.25);
       ctx.stroke();
       ctx.beginPath(); ctx.arc(0, 0, s * 0.26, Math.PI * 0.5, Math.PI * 1.9); ctx.stroke();
       ctx.beginPath(); ctx.arc(s * 0.52, -s * 0.34, s * 0.11, 0, Math.PI * 2); ctx.fill();
       break;
-    case 3: // Inverted double chevron + suspended axis bar
+    case 3:
       ctx.moveTo(-s * 0.48, -s * 0.52); ctx.lineTo(0, s * 0.18); ctx.lineTo(s * 0.48, -s * 0.52);
       ctx.moveTo(-s * 0.30, -s * 0.05); ctx.lineTo(0, s * 0.58); ctx.lineTo(s * 0.30, -s * 0.05);
       ctx.moveTo(-s * 0.44, -s * 0.68); ctx.lineTo(s * 0.44, -s * 0.68);
       ctx.stroke();
       break;
-    case 4: // Twin opposing curved parentheses + diagonal slash
+    case 4:
       ctx.arc(-s * 0.24, 0, s * 0.45, -Math.PI * 0.42, Math.PI * 0.42);
       ctx.stroke();
       ctx.beginPath(); ctx.arc(s * 0.24, 0, s * 0.45, Math.PI * 0.58, Math.PI * 1.42); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-s * 0.48, s * 0.55); ctx.lineTo(s * 0.48, -s * 0.55); ctx.stroke();
       break;
-    case 5: // Asymmetric hook ligature + three stacked signal dots
+    case 5:
       ctx.moveTo(-s * 0.35, -s * 0.66); ctx.lineTo(-s * 0.35, s * 0.48);
       ctx.quadraticCurveTo(-s * 0.35, s * 0.72, s * 0.26, s * 0.52);
       ctx.moveTo(-s * 0.35, -s * 0.12); ctx.lineTo(s * 0.32, -s * 0.44);
@@ -306,12 +288,12 @@ function drawAlienEdgeGlyph(ctx, x, y, angleRad, size, variant, bf, seed) {
         ctx.beginPath(); ctx.arc(s * 0.44, dy * s, s * 0.09, 0, Math.PI * 2); ctx.fill();
       }
       break;
-    case 6: // Diamond containment seal + central horizontal bar
+    case 6:
       ctx.moveTo(0, -s * 0.68); ctx.lineTo(s * 0.48, 0); ctx.lineTo(0, s * 0.68); ctx.lineTo(-s * 0.48, 0); ctx.closePath();
       ctx.moveTo(-s * 0.62, 0); ctx.lineTo(s * 0.62, 0);
       ctx.stroke();
       break;
-    default: // S-4 Tri-Gravity wave symbol (3 radial arcs around void center)
+    default:
       for (let i = 0; i < 3; i++) {
         const a = (i / 3) * Math.PI * 2;
         ctx.beginPath();
@@ -324,17 +306,29 @@ function drawAlienEdgeGlyph(ctx, x, y, angleRad, size, variant, bf, seed) {
   ctx.restore();
 }
 
+/** Distance from point P to segment AB for continuous fast-projectile hit checks (prevents tunneling!) */
+function distPointToSegment(p, a, b) {
+  const ab = v3.sub(b, a);
+  const ap = v3.sub(p, a);
+  const lenSq = v3.dot(ab, ab);
+  if (lenSq < 1e-6) return v3.len(ap);
+  const t = Math.max(0, Math.min(1, v3.dot(ap, ab) / lenSq));
+  return v3.len(v3.sub(p, v3.add(a, v3.scale(ab, t))));
+}
+
 /**
- * Mount and run the 100% procedural Three.js Area 51 Descent-to-Diablo level.
- * Returns a controller handle { unmount, jumpPhase, jumpToStratum, jumpToReveal, renderOnce, getState }.
+ * Mount and run the 100% procedural Three.js Area 51 Multi-Floor Tree-Maze, Boss, Resonance Cascade & Credits level.
  */
 export function mountArea51Descent({
   aircraftName = 'F-14A TOMCAT',
   pilotCallsign = 'MAVERICK',
   startPhase = 'boarding',
+  seed = null,
   onComplete = () => {},
   onAbort = () => {}
 } = {}) {
+  const runSeed = seed !== null ? (Number(seed) >>> 0) : ((Date.now() ^ Math.floor(Math.random() * 99999)) & 0xffff) || 1986;
+
   const root = document.createElement('div');
   root.id = 'area51Fp3dRoot';
   root.style.cssText = 'position:fixed;inset:0;z-index:9500;background:#141312;color:#e8e1d1;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;user-select:none;overflow:hidden;';
@@ -342,11 +336,11 @@ export function mountArea51Descent({
   root.innerHTML = `
     <canvas id="a51GlCanvas" style="position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;"></canvas>
     <canvas id="a51HudCanvas" style="position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;"></canvas>
-    <div style="position:fixed;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:rgba(16,15,14,0.86);border:1px solid rgba(232,225,209,0.24);border-radius:6px;backdrop-filter:blur(8px);z-index:20;">
+    <div id="a51TopBar" style="position:fixed;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:rgba(16,15,14,0.86);border:1px solid rgba(232,225,209,0.24);border-radius:6px;backdrop-filter:blur(8px);z-index:20;">
       <div style="display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:0.12em;font-weight:700;color:#f4eee0;text-transform:uppercase;">
         <span id="a51StatusDot" style="width:8px;height:8px;border-radius:50%;background:#6ee7b7;box-shadow:0 0 10px #6ee7b7;"></span>
-        <span>LEVEL 3 // AREA 51: S-4 ABYSS</span>
-        <span style="color:#9a9282;font-weight:500;">${pilotCallsign}</span>
+        <span id="a51TopTitle">LEVEL 3 // S-4 ABYSS • FLOOR 1/4</span>
+        <span style="color:#9a9282;font-weight:500;">${pilotCallsign} • SEED #${runSeed}</span>
         <span id="a51PadBadge" style="display:none;padding:2px 6px;border-radius:4px;background:rgba(16,185,129,0.18);border:1px solid rgba(110,231,183,0.55);color:#6ee7b7;font-size:9.5px;letter-spacing:0.1em;">PAD READY</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
@@ -411,8 +405,8 @@ export function mountArea51Descent({
       </div>
     </div>
 
-    <div style="position:fixed;bottom:10px;left:10px;right:10px;display:flex;align-items:flex-end;justify-content:space-between;pointer-events:none;z-index:15;gap:12px;">
-      <div style="background:rgba(16,15,14,0.84);border:1px solid rgba(232,225,209,0.22);border-radius:5px;padding:8px 12px;max-width:510px;backdrop-filter:blur(6px);">
+    <div id="a51BottomBar" style="position:fixed;bottom:10px;left:10px;right:10px;display:flex;align-items:flex-end;justify-content:space-between;pointer-events:none;z-index:15;gap:12px;">
+      <div style="background:rgba(16,15,14,0.84);border:1px solid rgba(232,225,209,0.22);border-radius:5px;padding:8px 12px;max-width:min(410px,34vw);backdrop-filter:blur(6px);">
         <div id="a51SectorLbl" style="font-size:10px;letter-spacing:0.15em;color:#6ee7b7;text-transform:uppercase;margin-bottom:2px;">GROOM DRY LAKE // HANGAR 18 APPROACH</div>
         <div id="a51Narrative" style="font-size:11px;line-height:1.4;color:#f0e9d8;">Touchdown complete. Stepping out of ${aircraftName} to board the S-4 "Sport Model" gravity craft.</div>
       </div>
@@ -437,10 +431,10 @@ export function mountArea51Descent({
   const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   const mats = createProceduralMaterials();
 
-  const initialDrones = createInitialDrones();
   const boardingRig = buildBoardingScene(mats);
-  const mineRig = buildDescentToHellScene(mats, initialDrones);
+  const cascadeRig = buildCascadeChamberScene(mats);
   const walkRig = buildWalkScene(mats);
+  let floorRig = null;
 
   let colorRT = null;
   let normalRT = null;
@@ -486,7 +480,6 @@ export function mountArea51Descent({
     viewH = Math.floor(cssH * dpr);
     hudCanvas.width = viewW;
     hudCanvas.height = viewH;
-
     camera.aspect = cssW / cssH;
     camera.updateProjectionMatrix();
 
@@ -511,7 +504,7 @@ export function mountArea51Descent({
   }
   resize();
 
-  // ==================== PROCEDURAL WEBAUDIO: S-4 GRAVITY DRIVE -> DIABLO ABYSS DRONE ====================
+  // ==================== PROCEDURAL WEBAUDIO SYNTH ====================
   let audioCtx = null, masterGain = null, droneOsc1 = null, droneOsc2 = null, droneGain = null, revOsc = null, revGain = null;
   function initAudio() {
     if (audioCtx) {
@@ -555,18 +548,22 @@ export function mountArea51Descent({
   // ==================== STATE & PERSISTENT FLIGHT PREFERENCES ====================
   const savedPrefs = loadArea51Controls();
   const state = {
-    phase: startPhase, // 'boarding' | 'mine' | 'walk'
+    phase: startPhase, // 'boarding' | 'mine' | 'cascade' | 'cutscene' | 'credits'
+    runSeed,
+    currentFloor: 1,
+    floorsCleared: 0,
+    maze: null,
     time: 0,
     boardingTime: 0,
     shutterOpen: 0,
     s4Hover: 0,
     canopySeal: 0,
-    archClear: 1.0,    // 0.0 = opaque S-4 hull arches -> 1.0 = crystal transparent viewing arches!
-    archShimmer: 0.0,  // brief phase ripple when taking damage or powering up
-    hellBlend: 0.0,    // 0.0 = Descent top -> 1.0 = Diablo Hell Portal Abyss
+    archClear: 1.0,
+    archShimmer: 0.0,
+    hellBlend: 0.0,
     paused: false,
 
-    medium: savedPrefs.medium, // 0 = Auto (Descent->Hell), 1 = Warm Vellum, 2 = Obsidian, 3 = Hellfire
+    medium: savedPrefs.medium,
     autoLevel: savedPrefs.autoLevel,
     lookMode: savedPrefs.lookMode,
     invertY: savedPrefs.invertY,
@@ -583,6 +580,7 @@ export function mountArea51Descent({
     orbs: S4_SPORT_BASELINE.startingOrbs,
     score: 0,
     dronesDestroyed: 0,
+    bossDefeated: false,
     recoil: 0,
     hitFlash: 0,
     screenShake: 0,
@@ -590,24 +588,34 @@ export function mountArea51Descent({
     fireCooldown: 0,
     orbCooldown: 0,
 
-    doorOpenTarget: 0,
-    doorOpenFrac: 0,
-    reactorHp: 100,
-    reactorAlive: true,
-    riftCoreHp: 140,
-    riftCoreAlive: true,
+    sealHp: 0,
+    sealMaxHp: 0,
+    sealAlive: true,
+    portalUnlocked: false,
     flarePos: [0, -999, 0],
     flareAge: 99,
 
-    walkDist: 4,
+    drones: [],
+    pickups: [],
+    boss: null,
+    bolts: [],
+
+    // Phase 2: Half-Life 1 Test Cart Walking Engine & Resonance Cascade state
+    walkPos: [0, 2.2, 13.5],
     walkYaw: 0,
     walkPitch: 0.02,
     walkBob: 0,
     lastStepSign: 1,
-    revealReached: false,
+    cartZ: 5.5,           // Starts at +5.5, push forward into Containment Beam at -5.2!
+    cascadeTriggered: false,
+    cascadeTimer: 0,
+    portalScale: 1.0,
+    lastCartClickZ: 5.5,
 
-    drones: initialDrones,
-    bolts: [],
+    // Phase 3 & 4: Procedural Cutscenes & Rolling Credits
+    cutsceneIdx: 0,       // 0 = Vault 18 Inverted CVN-65, 1 = Hangar 18 Dawn Seal, 2 = Eyes-Only Debrief
+    cutsceneT: 0,
+    creditsScroll: 0,
 
     keys: {},
     pointerLocked: false,
@@ -634,6 +642,7 @@ export function mountArea51Descent({
     destroyed: false
   };
 
+  const topTitleEl = root.querySelector('#a51TopTitle');
   const skipBtn = root.querySelector('#a51SkipBtn');
   const medBtn = root.querySelector('#a51MediumBtn');
   const flightBtn = root.querySelector('#a51FlightBtn');
@@ -652,6 +661,7 @@ export function mountArea51Descent({
   const padBadge = root.querySelector('#a51PadBadge');
   const statusDot = root.querySelector('#a51StatusDot');
   const controlsHintEl = root.querySelector('#a51ControlsHint');
+  const bottomBarEl = root.querySelector('#a51BottomBar');
   const abortBtn = root.querySelector('#a51AbortBtn');
   const sectorLbl = root.querySelector('#a51SectorLbl');
   const narrativeEl = root.querySelector('#a51Narrative');
@@ -666,7 +676,7 @@ export function mountArea51Descent({
     });
   }
 
-  function showStatus(msg, dur = 2.5) {
+  function showStatus(msg, dur = 2.6) {
     state.statusMsg = msg;
     state.statusTimer = dur;
   }
@@ -695,30 +705,74 @@ export function mountArea51Descent({
   function setOptionsOpen(open) {
     state.optionsOpen = Boolean(open);
     if (optsDrawer) optsDrawer.style.display = state.optionsOpen ? 'block' : 'none';
-    if (state.optionsOpen && document.pointerLockElement === glCanvas) {
-      document.exitPointerLock?.();
-    }
+    if (state.optionsOpen && document.pointerLockElement === glCanvas) document.exitPointerLock?.();
     syncHudText();
   }
 
-  function spawnDebrisBurst(origin, count = 8) {
+  function spawnDebrisBurst(origin, count = 10) {
+    if (!floorRig) return;
     let spawned = 0;
-    for (const d of mineRig.debrisPool) {
+    for (const d of floorRig.debrisPool) {
       if (d.life <= 0) {
         d.mesh.position.set(origin[0], origin[1], origin[2]);
         d.mesh.visible = true;
-        d.vel = [(Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20];
-        d.life = 1.2 + Math.random() * 0.5;
+        d.vel = [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24];
+        d.life = 1.2 + Math.random() * 0.6;
         spawned++;
         if (spawned >= count) break;
       }
     }
   }
 
+  /** Generate & mount a brand-new procedural 3D tree-maze for Floor 1..4 */
+  function loadProceduralFloor(floorNum) {
+    const maze = generateArea51Floor(floorNum, state.runSeed);
+    state.currentFloor = maze.floor;
+    state.maze = maze;
+    floorRig = buildFloorSceneFromMaze(maze, mats);
+
+    state.pos = [...maze.startPos];
+    state.vel = [0, 0, 0];
+    state.angVel = [0, 0, 0];
+    state.basis = createBasis(maze.startFwd, [0, 1, 0]);
+    state.drones = maze.enemies.map((e) => ({ ...e, pos: [...e.pos], home: [...e.home] }));
+    state.pickups = maze.pickups.map((p) => ({ ...p, pos: [...p.pos] }));
+    state.boss = maze.boss ? { ...maze.boss, pos: [...maze.boss.pos], home: [...maze.boss.home] } : null;
+    state.bolts = [];
+
+    state.sealMaxHp = maze.sealMaxHp;
+    state.sealHp = maze.sealMaxHp;
+    state.sealAlive = Boolean(maze.sealPos);
+    state.portalUnlocked = !state.sealAlive && !state.boss;
+    state.hellBlend = maze.theme.hellBlend;
+    state.flareAge = 99;
+    state.transitionFlash = 0.88;
+    state.archShimmer = 0.85;
+    if (floorNum === 1) state.archClear = 0.08;
+    else state.archClear = 1.0;
+
+    // Refill partial shields & orbs when warping to a deeper floor
+    state.shield = Math.min(S4_SPORT_BASELINE.maxShield, Math.max(state.shield, 75) + 20);
+    state.orbs = Math.min(12, Math.max(state.orbs, 6) + 2);
+
+    camera.fov = 76;
+    camera.updateProjectionMatrix();
+    showStatus(
+      maze.isBossFloor
+        ? 'FLOOR 4/4 // BOSS ARENA: ARCHON MALAKOR AWAKENS!'
+        : `FLOOR ${maze.floor}/4 // SHATTER THE SEAL TO OPEN THE WARP PORTAL`,
+      3.8
+    );
+    playTone('sine', 160, 480, 0.45, 0.22);
+    syncHudText();
+  }
+
   function enterPhase(phase) {
     state.phase = phase;
-    state.transitionFlash = 0.85;
+    state.transitionFlash = 0.88;
     state.bolts = [];
+    if (bottomBarEl) bottomBarEl.style.display = (phase === 'credits') ? 'none' : 'flex';
+
     if (phase === 'boarding') {
       state.boardingTime = 0;
       state.shutterOpen = 0;
@@ -730,35 +784,40 @@ export function mountArea51Descent({
       camera.fov = 66;
       camera.updateProjectionMatrix();
       skipBtn.style.display = 'inline-block';
+      skipBtn.textContent = 'Skip Boarding [Space]';
     } else if (phase === 'mine') {
       skipBtn.style.display = 'none';
-      state.pos = [0, 0, -2.5];
-      state.vel = [0, 0, 0];
-      state.angVel = [0, 0, 0];
-      state.basis = createBasis([0, 0, -1], [0, 1, 0]);
-      state.drones = createInitialDrones();
-      state.doorOpenTarget = 0;
-      state.doorOpenFrac = 0;
-      state.reactorHp = 100;
-      state.reactorAlive = true;
-      state.riftCoreHp = 140;
-      state.riftCoreAlive = true;
-      state.archClear = 0.05; // Arches phase-dissolve from solid hull into crystal transparency!
-      state.archShimmer = 0.9;
-      state.hellBlend = 0.0;
-      camera.fov = 76;
-      camera.updateProjectionMatrix();
-      showStatus('S-4 ARCHES PHASING TRANSPARENT // ELEMENT-115 DRIVE ONLINE', 3.4);
-    } else if (phase === 'walk') {
+      loadProceduralFloor(1);
+    } else if (phase === 'cascade') {
       skipBtn.style.display = 'none';
-      state.walkDist = 4;
-      state.pos = [0, 2.25, -4];
+      state.walkPos = [0, 2.25, 13.5];
       state.walkYaw = 0;
-      state.walkPitch = 0.02;
-      state.revealReached = false;
-      state.hellBlend = 0.18;
-      state.basis = createBasis([0, 0.02, -1], [0, 1, 0]);
+      state.walkPitch = 0.04;
+      state.cartZ = 5.5;
+      state.lastCartClickZ = 5.5;
+      state.cascadeTriggered = false;
+      state.cascadeTimer = 0;
+      state.portalScale = 1.0;
+      state.hellBlend = 0.35;
+      state.pos = [...state.walkPos];
+      state.basis = createBasis([0, 0.04, -1], [0, 1, 0]);
       camera.fov = 68;
+      camera.updateProjectionMatrix();
+      showStatus('LANDED AT ANTI-MASS CHAMBER // PUSH SAMPLE CART INTO BEAM', 4.2);
+    } else if (phase === 'cutscene') {
+      skipBtn.style.display = 'inline-block';
+      skipBtn.textContent = 'Next Scene [Space]';
+      state.cutsceneIdx = 0;
+      state.cutsceneT = 0;
+      state.hellBlend = 0.12;
+      camera.fov = 65;
+      camera.updateProjectionMatrix();
+    } else if (phase === 'credits') {
+      skipBtn.style.display = 'inline-block';
+      skipBtn.textContent = 'Claim S-4 & Return [Space]';
+      state.creditsScroll = 0;
+      state.hellBlend = 0.18;
+      camera.fov = 66;
       camera.updateProjectionMatrix();
     }
     syncHudText();
@@ -768,6 +827,14 @@ export function mountArea51Descent({
     const medNames = ['Ink: Auto (Abyss)', 'Ink: Warm Vellum', 'Ink: Obsidian', 'Ink: Hellfire'];
     medBtn.textContent = medNames[state.medium % 4];
     flightBtn.textContent = state.autoLevel ? 'Flight: Auto-Level' : 'Flight: 6-DOF Zero-G';
+
+    if (topTitleEl) {
+      if (state.phase === 'mine') topTitleEl.textContent = `LEVEL 3 // S-4 ABYSS • FLOOR ${state.currentFloor}/4`;
+      else if (state.phase === 'cascade') topTitleEl.textContent = 'LEVEL 3 // ANTI-MASS TEST CHAMBER';
+      else if (state.phase === 'cutscene') topTitleEl.textContent = `LEVEL 3 // EPILOGUE ${state.cutsceneIdx + 1}/3`;
+      else if (state.phase === 'credits') topTitleEl.textContent = 'CORONADO COWBOYS // CREDITS';
+      else topTitleEl.textContent = 'LEVEL 3 // AREA 51: HANGAR 18';
+    }
 
     if (statusDot) {
       const inHell = state.phase === 'mine' && state.hellBlend > 0.55;
@@ -814,15 +881,22 @@ export function mountArea51Descent({
       optPadStatus.style.color = state.gamepadConnected ? '#6ee7b7' : '#9a9282';
     }
     if (controlsHintEl) {
-      const lookHint = state.gamepadConnected
-        ? 'Gamepad: L-Stick Move | R-Stick Aim | LB/RB Roll | RT/LT Fire | A/B Up/Down'
-        : (state.lookMode === 'locked'
-          ? 'Look: Locked Pointer (Click Canvas to Lock, ESC Unlocks) | I Invert Y | O Options'
-          : 'Look: Tethered Virtual Stick (Move from Center to Turn) | I Invert Y | O Options');
-      controlsHintEl.innerHTML = `
-        <div>W/S Thrust | A/D Strafe | Q/E 360° Roll | Space/Shift Up/Down</div>
-        <div>${lookHint}</div>
-      `;
+      if (state.phase === 'cascade') {
+        controlsHintEl.innerHTML = `
+          <div>W/S/A/D or L-Stick: Walk &amp; Push Test Cart into Beam</div>
+          <div>Mouse / R-Stick: Look Around | I Invert Y | O Options</div>
+        `;
+      } else {
+        const lookHint = state.gamepadConnected
+          ? 'Gamepad: L-Stick Move | R-Stick Aim | LB/RB Roll | RT/LT Fire | A/B Up/Down'
+          : (state.lookMode === 'locked'
+            ? 'Look: Locked Pointer (Click Canvas to Lock, ESC Unlocks) | I Invert Y | O Options'
+            : 'Look: Tethered Virtual Stick (Move from Center to Turn) | I Invert Y | O Options');
+        controlsHintEl.innerHTML = `
+          <div>W/S Thrust | A/D Strafe | Q/E 360° Roll | Space/Shift Up/Down</div>
+          <div>${lookHint}</div>
+        `;
+      }
     }
 
     if (state.phase === 'boarding') {
@@ -835,34 +909,41 @@ export function mountArea51Descent({
         narrativeEl.textContent = 'Walking past your parked jet toward the hovering Element-115 lenticular disc. Three gravity cones hum beneath its hull.';
       } else {
         sectorLbl.textContent = 'S-4 ARCHED DOME SEALED // LAUNCH CHUTE OPENING';
-        narrativeEl.textContent = 'Dark curved arches begin phasing transparent as alien symbols ignite along their rims. Dropping into Sector S-4 Shaft 01.';
+        narrativeEl.textContent = 'Dark curved arches begin phasing transparent as alien symbols ignite along their rims. Dropping into Floor 1.';
       }
-    } else if (state.phase === 'mine') {
-      sectorLbl.textContent = getMineSectorLabel(state.pos, state.reactorAlive, state.riftCoreAlive);
+    } else if (state.phase === 'mine' && state.maze) {
+      sectorLbl.textContent = state.maze.theme.name;
       sectorLbl.style.color = state.hellBlend > 0.55 ? '#fb923c' : '#6ee7b7';
-      if (state.pos[1] < -44) {
-        if (state.pos[2] > -158) {
-          narrativeEl.textContent = 'Industrial steel gives way to impossible Gothic cathedral vaults and hanging hellfire braziers. Area 51 drilled straight into an abyss.';
-        } else {
-          narrativeEl.textContent = state.riftCoreAlive
-            ? 'GROUND ZERO: Torn Element-115 pylons encircle an accidental Portal to Hell! Shatter the crimson Rift Seal Core to stabilize the tear.'
-            : 'RIFT SEAL SHATTERED! Fly straight into the stabilized emerald Portal vortex to cross into Vault 18.';
-        }
-      } else if (state.pos[2] < -86) {
-        narrativeEl.textContent = state.reactorAlive
-          ? 'Bay 03 Excavation breached! Shatter the Element-115 Drilling Core and dive down the glowing crimson chasm torn open in the floor below it.'
-          : 'Drilling Core shattered! Dive straight down the glowing floor breach chasm into the Gothic catacombs far beneath Area 51.';
+      if (state.maze.isBossFloor) {
+        narrativeEl.textContent = state.boss && state.boss.alive
+          ? 'BOSS FIGHT: Destroy ARCHON MALAKOR guarding the Portal to Hell! Grab side Element-115 crystals to recharge Shields & Orbs.'
+          : 'ARCHON MALAKOR DESTROYED! Fly straight into the stabilized emerald Portal to land at the Anti-Mass Containment Chamber.';
       } else {
-        narrativeEl.textContent = 'S-4 Sport Model 6-DOF active. Dive down the Central Hub turbine well, shoot open the Shaft B blast door, and descend into the breach.';
+        narrativeEl.textContent = state.sealAlive
+          ? `${state.maze.theme.subtitle} Follow the waypoint chevron to the Seal Lock.`
+          : `FLOOR ${state.currentFloor} WARP PORTAL OPEN! Follow the emerald waypoint chevron and fly straight through the swirling portal.`;
       }
-    } else {
+    } else if (state.phase === 'cascade') {
+      sectorLbl.style.color = state.cascadeTriggered ? '#fb923c' : '#6ee7b7';
+      if (!state.cascadeTriggered) {
+        sectorLbl.textContent = 'ANTI-MASS SPECTROMETER // TEST CHAMBER C-33/A';
+        narrativeEl.textContent = 'S-4 docked. Walk behind the Element-115 Sample Cart on the steel rails and push it forward (W) into the vertical beam to seal the Hell Portal.';
+      } else {
+        sectorLbl.textContent = 'WARNING // RESONANCE CASCADE IN PROGRESS';
+        narrativeEl.textContent = 'Element-115 sample locked into the Anti-Mass Beam! Dimensional feedback collapsing the Portal to Hell...';
+      }
+    } else if (state.phase === 'cutscene') {
       sectorLbl.style.color = '#6ee7b7';
-      sectorLbl.textContent = state.walkDist > 52
-        ? 'VAULT 18 // GIANT REVEAL: USS ENTERPRISE (CVN-65)'
-        : 'FINAL STRETCH ON FOOT // VAULT 18 CORRIDOR';
-      narrativeEl.textContent = state.revealReached
-        ? 'Your own carrier, USS Enterprise (CVN-65), hangs upside down over the glowing Abyss inside Area 51. Press SPACE, A, or click to complete Level 3.'
-        : 'S-4 arch panels lifted open. Walk forward (W or L-Stick) down the silent light-slit corridor toward the Vault 18 overlook.';
+      if (state.cutsceneIdx === 0) {
+        sectorLbl.textContent = 'EPILOGUE I // VAULT 18: DIMENSIONAL EQUILIBRIUM';
+        narrativeEl.textContent = 'With the Hell Portal sealed, the inverted USS Enterprise (CVN-65) drifts silently above the cooling abyss.';
+      } else if (state.cutsceneIdx === 1) {
+        sectorLbl.textContent = 'EPILOGUE II // GROOM DRY LAKE, 04:18 LOCAL';
+        narrativeEl.textContent = `Hangar 18 blast shutters grind shut behind your parked ${aircraftName}. Nevada desert stillness returns.`;
+      } else {
+        sectorLbl.textContent = 'EPILOGUE III // SECTOR S-4 EYES-ONLY ARCHIVE';
+        narrativeEl.textContent = 'INCIDENT 115-B CLOSED. Press SPACE, A, or Click to roll credits.';
+      }
     }
   }
 
@@ -875,8 +956,8 @@ export function mountArea51Descent({
     state.gunSide *= -1;
     const offset = v3.add(v3.scale(state.basis.right, state.gunSide * 0.95), v3.scale(state.basis.up, -0.42));
     const start = v3.add(v3.add(state.pos, offset), v3.scale(state.basis.fwd, 1.3));
-    if (state.bolts.length >= 12) state.bolts.shift();
-    state.bolts.push({ pos: start, vel: v3.scale(state.basis.fwd, S4_SPORT_BASELINE.laserSpeed), kind: 'laser', r: 0.36, dmg: S4_SPORT_BASELINE.laserDamage, life: 1.9 });
+    if (state.bolts.length >= 16) state.bolts.shift();
+    state.bolts.push({ pos: start, vel: v3.scale(state.basis.fwd, S4_SPORT_BASELINE.laserSpeed), kind: 'laser', r: 0.42, dmg: S4_SPORT_BASELINE.laserDamage, life: 2.0 });
     playTone('sawtooth', 920 + Math.random() * 65, 175, 0.11, 0.20);
   }
 
@@ -887,8 +968,8 @@ export function mountArea51Descent({
     state.orbs--;
     state.recoil = 1.35;
     const start = v3.add(v3.add(state.pos, v3.scale(state.basis.up, -0.35)), v3.scale(state.basis.fwd, 1.6));
-    if (state.bolts.length >= 12) state.bolts.shift();
-    state.bolts.push({ pos: start, vel: v3.scale(state.basis.fwd, S4_SPORT_BASELINE.orbSpeed), kind: 'missile', r: 0.58, dmg: S4_SPORT_BASELINE.orbDamage, life: 3.1 });
+    if (state.bolts.length >= 16) state.bolts.shift();
+    state.bolts.push({ pos: start, vel: v3.scale(state.basis.fwd, S4_SPORT_BASELINE.orbSpeed), kind: 'missile', r: 0.65, dmg: S4_SPORT_BASELINE.orbDamage, life: 3.1 });
     playTone('sawtooth', 260, 58, 0.28, 0.26);
   }
 
@@ -901,40 +982,46 @@ export function mountArea51Descent({
     playTone('sine', 520, 260, 0.14, 0.14);
   }
 
+  function advanceCutsceneOrCredits() {
+    if (state.phase === 'cutscene') {
+      if (state.cutsceneIdx < 2) {
+        state.cutsceneIdx++;
+        state.cutsceneT = 0;
+        state.transitionFlash = 0.75;
+        syncHudText();
+      } else {
+        enterPhase('credits');
+      }
+    } else if (state.phase === 'credits') {
+      completeMission();
+    }
+  }
+
   function completeMission() {
     if (state.destroyed) return;
     const payload = {
-      score: state.score + 12000,
+      score: state.score + 18000,
       dronesDestroyed: state.dronesDestroyed,
       elapsedSec: Math.round(state.time),
-      revealId: 'inverted_cvn65'
+      seed: state.runSeed,
+      revealId: 'resonance_cascade_complete'
     };
     unmount();
     onComplete(payload);
   }
 
-  // ==================== BOB LAZAR S-4 ARCHED TRANSPARENT COCKPIT & ALIEN EDGE-GLYPHS ====================
+  // ==================== BOB LAZAR S-4 ARCHED TRANSPARENT COCKPIT & PHASE HUD ====================
   function traceArchPath(ctx, cx, baseY, halfW, height, shoulderH) {
-    // Seamless parabolic/pointed S-4 viewing arch with gently curved lower sill
     ctx.moveTo(cx - halfW, baseY);
     ctx.lineTo(cx - halfW, baseY - shoulderH);
-    ctx.bezierCurveTo(
-      cx - halfW, baseY - height * 0.88,
-      cx - halfW * 0.34, baseY - height * 1.03,
-      cx, baseY - height
-    );
-    ctx.bezierCurveTo(
-      cx + halfW * 0.34, baseY - height * 1.03,
-      cx + halfW, baseY - height * 0.88,
-      cx + halfW, baseY - shoulderH
-    );
+    ctx.bezierCurveTo(cx - halfW, baseY - height * 0.88, cx - halfW * 0.34, baseY - height * 1.03, cx, baseY - height);
+    ctx.bezierCurveTo(cx + halfW * 0.34, baseY - height * 1.03, cx + halfW, baseY - height * 0.88, cx + halfW, baseY - shoulderH);
     ctx.lineTo(cx + halfW, baseY);
     ctx.quadraticCurveTo(cx, baseY - height * 0.035, cx - halfW, baseY);
     ctx.closePath();
   }
 
   function sampleArchRimPoint(cx, baseY, halfW, height, shoulderH, t) {
-    // t in [0, 1] sweeps around the left pier -> curved arch crown -> right pier
     if (t < 0.22) {
       const u = t / 0.22;
       return { x: cx - halfW, y: baseY - shoulderH * u, ang: -Math.PI * 0.5 };
@@ -943,8 +1030,8 @@ export function mountArea51Descent({
       const u = (t - 0.78) / 0.22;
       return { x: cx + halfW, y: baseY - shoulderH * (1 - u), ang: Math.PI * 0.5 };
     }
-    const u = (t - 0.22) / 0.56; // 0..1 across crown
-    const theta = Math.PI * (1 - u); // PI -> 0
+    const u = (t - 0.22) / 0.56;
+    const theta = Math.PI * (1 - u);
     const x = cx + Math.cos(theta) * halfW;
     const archH = height - shoulderH;
     const sinT = Math.sin(theta);
@@ -966,7 +1053,6 @@ export function mountArea51Descent({
     const inkDim = isDark ? 'rgba(235, 224, 206, 0.34)' : 'rgba(20, 19, 22, 0.34)';
     const hullShade = isDark ? 'rgba(14, 13, 16, 0.92)' : 'rgba(26, 25, 29, 0.90)';
     const panelFill = isDark ? 'rgba(14, 12, 14, 0.88)' : 'rgba(234, 227, 210, 0.90)';
-    // Alien symbols shift subtly from Element-115 pale emerald-cyan into warm brimstone amber-gold in the deep abyss!
     const glyphR = Math.round(92 + hellT * 158);
     const glyphG = Math.round(235 - hellT * 90);
     const glyphB = Math.round(188 - hellT * 122);
@@ -982,12 +1068,11 @@ export function mountArea51Descent({
         hctx.strokeStyle = ink;
         hctx.lineWidth = Math.max(2.2, w * 0.0028);
         hctx.beginPath();
-        traceArchPath(hctx, cx, h * 0.86, w * 0.27, h * 0.77, h * 0.25);
+        traceArchPath(hctx, cx, h * 0.86, w * 0.29, h * 0.77, h * 0.25);
         hctx.stroke();
-        // Ignite the first alien symbols along the closing arch rim
         hctx.strokeStyle = glyphCol; hctx.fillStyle = glyphCol; hctx.lineWidth = 1.4;
         for (let i = 0; i < 11; i++) {
-          const pt = sampleArchRimPoint(cx, h * 0.86, w * 0.278, h * 0.78, h * 0.25, 0.14 + (i / 10) * 0.72);
+          const pt = sampleArchRimPoint(cx, h * 0.86, w * 0.298, h * 0.78, h * 0.25, 0.14 + (i / 10) * 0.72);
           drawAlienEdgeGlyph(hctx, pt.x, pt.y, pt.ang, Math.max(6, w * 0.0068), i, bf, 300 + i * 17);
         }
         hctx.restore();
@@ -995,36 +1080,27 @@ export function mountArea51Descent({
       return;
     }
 
-    if (state.phase === 'mine') {
+    if (state.phase === 'mine' && state.maze) {
       const swayX = -v3.dot(state.vel, state.basis.right) * 0.85 + (Math.random() - 0.5) * state.screenShake * 10;
       const swayY =  v3.dot(state.vel, state.basis.up) * 0.85 + state.recoil * 4.5 + (Math.random() - 0.5) * state.screenShake * 10;
 
       hctx.save();
       hctx.translate(swayX, swayY);
 
-      // 1. BOB LAZAR S-4 "SPORT MODEL" SEAMLESS INTERIOR HULL WITH 3 TRANSPARENT ARCHES!
-      // Outer hull frame masks everything EXCEPT the 3 sweeping parabolic viewing arches (even-odd rule!)
       const archBaseY = h * 0.84;
       const arches = [
-        // Center main panoramic viewing arch
-        { ax: cx,            by: archBaseY,            hw: w * 0.295, hh: h * 0.77, sh: h * 0.22, glyphs: 13, seedBase: 100 },
-        // Port flanking curved viewing arch
+        { ax: cx,             by: archBaseY,            hw: w * 0.295, hh: h * 0.77, sh: h * 0.22, glyphs: 13, seedBase: 100 },
         { ax: cx - w * 0.445, by: archBaseY + h * 0.04, hw: w * 0.115, hh: h * 0.64, sh: h * 0.18, glyphs: 7,  seedBase: 200 },
-        // Starboard flanking curved viewing arch
         { ax: cx + w * 0.445, by: archBaseY + h * 0.04, hw: w * 0.115, hh: h * 0.64, sh: h * 0.18, glyphs: 7,  seedBase: 300 }
       ];
 
-      // Draw seamless dark S-4 interior wall surrounding the 3 transparent arch cutouts
       hctx.save();
       hctx.fillStyle = hullShade;
       hctx.beginPath();
       hctx.rect(-60, -60, w + 120, h + 120);
-      for (const ar of arches) {
-        traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
-      }
+      for (const ar of arches) traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
       hctx.fill('evenodd');
 
-      // Subtle architectural crosshatch ribs across the dark S-4 arch piers
       hctx.strokeStyle = isDark ? 'rgba(235, 224, 206, 0.14)' : 'rgba(235, 228, 212, 0.18)';
       hctx.lineWidth = 1.0;
       for (const sx of [-1, 1]) {
@@ -1035,7 +1111,7 @@ export function mountArea51Descent({
       }
       hctx.restore();
 
-      // 2. TRANSPARENT-ARCH PHASE DISSOLVE EFFECT (solid hull -> crystal transparent viewing arch!)
+      // Transparent-arch dissolve wave
       const opaqueAmt = Math.max(0, 1 - state.archClear) + state.archShimmer * 0.26;
       if (opaqueAmt > 0.015) {
         hctx.save();
@@ -1045,13 +1121,11 @@ export function mountArea51Descent({
           traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
           hctx.clip();
           const sweepY = (ar.by - ar.hh) + state.archClear * ar.hh;
-          // Opaque dark hull remaining below the phase scanline
           if (state.archClear < 0.99) {
             hctx.fillStyle = hullShade;
             hctx.globalAlpha = Math.min(0.92, (1 - state.archClear) * 1.15);
             hctx.fillRect(ar.ax - ar.hw - 10, sweepY, ar.hw * 2 + 20, ar.by - sweepY + 20);
           }
-          // Glowing phase-transparency scan wave across the arch
           hctx.globalAlpha = Math.min(0.85, opaqueAmt * 1.2);
           hctx.strokeStyle = glyphCol;
           hctx.lineWidth = 2.2;
@@ -1061,40 +1135,31 @@ export function mountArea51Descent({
         hctx.restore();
       }
 
-      // 3. DOUBLE-BEVELED ARCH RIMS + PROCEDURAL ALIEN SYMBOLS AROUND EVERY ARCH EDGE!
+      // Luminous beveled arch borders + procedural alien edge-glyphs
       const glyphSz = Math.max(6.5, Math.min(11.5, w * 0.0074));
       for (const ar of arches) {
-        // Outer & inner luminous beveled arch contour
         hctx.strokeStyle = glyphGlow;
         hctx.lineWidth = Math.max(4.5, w * 0.0042);
-        hctx.beginPath();
-        traceArchPath(hctx, ar.ax, ar.by, ar.hw + 2, ar.hh + 2, ar.sh);
-        hctx.stroke();
+        hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw + 2, ar.hh + 2, ar.sh); hctx.stroke();
 
         hctx.strokeStyle = ink;
         hctx.lineWidth = Math.max(1.8, w * 0.0020);
-        hctx.beginPath();
-        traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
-        hctx.stroke();
+        hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh); hctx.stroke();
 
-        // Procedural Non-Human Alien Symbols lining the beveled rim around the transparent arch!
-        hctx.strokeStyle = glyphCol;
-        hctx.fillStyle = glyphCol;
+        hctx.strokeStyle = glyphCol; hctx.fillStyle = glyphCol;
         hctx.lineWidth = Math.max(1.25, w * 0.0012);
         for (let i = 0; i < ar.glyphs; i++) {
           const frac = 0.08 + (i / Math.max(1, ar.glyphs - 1)) * 0.84;
           const pt = sampleArchRimPoint(ar.ax, ar.by, ar.hw + glyphSz * 1.45, ar.hh + glyphSz * 1.45, ar.sh, frac);
-          const pulse = 0.72 + 0.28 * Math.sin(state.time * 2.8 + i * 0.9 + ar.seedBase);
-          hctx.globalAlpha = pulse;
+          hctx.globalAlpha = 0.72 + 0.28 * Math.sin(state.time * 2.8 + i * 0.9 + ar.seedBase);
           drawAlienEdgeGlyph(hctx, pt.x, pt.y, pt.ang, glyphSz, i + ar.seedBase, bf, ar.seedBase + i * 19);
         }
         hctx.globalAlpha = 1.0;
       }
 
-      // 4. SLEEK RECESSED CURVED LOWER ARCH SILL + 3 ELEMENT-115 GRAVITY AMPLIFIERS + HOLOGRAPHIC RADAR ORB
+      // Lower curved sill + 3 Element-115 gravity nodes + 3D Holographic Radar Orb
       const dashTop = h * 0.815;
-      hctx.strokeStyle = glyphCol;
-      hctx.lineWidth = 1.5;
+      hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5;
       sketchArc(hctx, cx, h * 1.18, w * 0.33, h * 0.38, Math.PI * 1.24, Math.PI * 1.76, bf, 53, amp * 0.7, 1);
 
       const spdFrac = Math.min(1, v3.len(state.vel) / 18);
@@ -1109,7 +1174,6 @@ export function mountArea51Descent({
         }
       }
 
-      // 3D Holographic Abyss Radar Sphere
       const orbR = Math.min(w, h) * 0.062;
       const orbY = dashTop + orbR * 1.15;
       hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5;
@@ -1123,7 +1187,7 @@ export function mountArea51Descent({
         const lx = v3.dot(d, state.basis.right);
         const ly = v3.dot(d, state.basis.up);
         const lz = v3.dot(d, state.basis.fwd);
-        const sc = 0.015;
+        const sc = 0.014;
         const bx = cx + Math.max(-orbR * 0.85, Math.min(orbR * 0.85, lx * orbR * sc));
         const by = orbY - Math.max(-orbR * 0.85, Math.min(orbR * 0.85, ly * orbR * sc));
         hctx.fillStyle = colHex;
@@ -1131,14 +1195,13 @@ export function mountArea51Descent({
         hctx.beginPath(); hctx.arc(bx, by, radius, 0, Math.PI * 2); hctx.fill();
         hctx.globalAlpha = 1.0;
       };
-      for (const dr of state.drones) {
-        if (dr.alive) plotBlip(dr.pos, dr.type === 2 ? '#fb7185' : '#e8e1d1', dr.type === 2 ? 3.5 : 2.8);
-      }
-      if (state.reactorAlive) plotBlip(DRILL_CORE_POS, '#34d399', 4.0);
-      plotBlip(state.riftCoreAlive ? RIFT_CORE_POS : HELL_PORTAL_POS, state.riftCoreAlive ? '#f97316' : '#34d399', 4.6);
+      for (const dr of state.drones) if (dr.alive) plotBlip(dr.pos, dr.type === 2 ? '#fb7185' : '#e8e1d1', 2.9);
+      for (const pk of state.pickups) if (!pk.collected) plotBlip(pk.pos, '#38bdf8', 2.8);
+      if (state.sealAlive && state.maze.sealPos) plotBlip(state.maze.sealPos, '#f97316', 4.5);
+      if (state.boss && state.boss.alive) plotBlip(state.boss.pos, '#ef4444', 5.2);
+      plotBlip(state.maze.portalPos, state.portalUnlocked ? '#34d399' : '#a855f7', 4.6);
 
-      // Compact S-4 Telemetry flanking the holographic radar sphere
-      const depthM = Math.max(0, Math.round(-state.pos[1] * 1.4));
+      // Telemetry flanking radar orb
       hctx.fillStyle = '#f0e9d8';
       hctx.font = `700 ${Math.max(10, Math.floor(w * 0.0104))}px ui-monospace, Menlo, monospace`;
       hctx.textAlign = 'right';
@@ -1147,10 +1210,71 @@ export function mountArea51Descent({
       hctx.textAlign = 'left';
       const aliveCount = state.drones.filter(d => d.alive).length;
       hctx.fillText(`ORBS ${state.orbs}  HOST ${aliveCount}`, cx + orbR + 14, orbY - 9);
-      hctx.fillStyle = state.hellBlend > 0.55 ? '#fb923c' : '#6ee7b7';
-      hctx.fillText(`DEPTH -${depthM}M`, cx + orbR + 14, orbY + 11);
+      hctx.fillStyle = state.portalUnlocked ? '#6ee7b7' : '#fb923c';
+      hctx.fillText(`FLOOR ${state.currentFloor}/4`, cx + orbR + 14, orbY + 11);
 
-      // 5. Center S-4 6-DOF Reticle + World-Up Gravity Tick + Tethered Virtual-Stick Guide
+      // Diegetic 3D Objective Waypoint Chevron (guides through the 3D tree-maze so you never get lost!)
+      const objPos = (state.boss && state.boss.alive)
+        ? state.boss.pos
+        : (state.sealAlive && state.maze.sealPos ? state.maze.sealPos : state.maze.portalPos);
+      const objLabel = (state.boss && state.boss.alive)
+        ? 'ARCHON MALAKOR'
+        : (state.sealAlive ? 'SHOOT SEAL LOCK' : (state.maze.isBossFloor ? 'LAND AT CHAMBER' : `FLOOR ${state.currentFloor} WARP PORTAL`));
+      if (objPos) {
+        const dObj = v3.sub(objPos, state.pos);
+        const distM = Math.round(v3.len(dObj));
+        const ox = v3.dot(dObj, state.basis.right);
+        const oy = v3.dot(dObj, state.basis.up);
+        const oz = v3.dot(dObj, state.basis.fwd);
+        const ang = Math.atan2(-oy, ox);
+        const indR = Math.min(w, h) * 0.145;
+        const ix = cx + Math.cos(ang) * indR;
+        const iy = cy + Math.sin(ang) * indR;
+        const objCol = state.portalUnlocked ? '#34d399' : '#fb923c';
+        if (oz < 0 || Math.hypot(ox, oy) > Math.max(4, oz * 0.32)) {
+          hctx.save();
+          hctx.translate(ix, iy);
+          hctx.rotate(ang);
+          hctx.strokeStyle = objCol; hctx.fillStyle = objCol; hctx.lineWidth = 2.0;
+          hctx.beginPath();
+          hctx.moveTo(9, 0); hctx.lineTo(-6, -6); hctx.lineTo(-3, 0); hctx.lineTo(-6, 6); hctx.closePath();
+          hctx.fill();
+          hctx.restore();
+        }
+        // Compact Objective distance tag at top of reticle
+        const oFont = Math.max(10, Math.floor(w * 0.0098));
+        hctx.font = `700 ${oFont}px ui-monospace, Menlo, monospace`;
+        const oTxt = `${objLabel} // ${distM}M`;
+        const otw = hctx.measureText(oTxt).width;
+        const oY = h * 0.12;
+        hctx.fillStyle = panelFill;
+        hctx.fillRect(cx - otw * 0.5 - 12, oY - oFont, otw + 24, oFont + 11);
+        hctx.strokeStyle = objCol; hctx.lineWidth = 1.4;
+        hctx.strokeRect(cx - otw * 0.5 - 12, oY - oFont, otw + 24, oFont + 11);
+        hctx.fillStyle = objCol; hctx.textAlign = 'center';
+        hctx.fillText(oTxt, cx, oY + 1);
+      }
+
+      // Floor 4 Boss Health Bar (Archon Malakor)
+      if (state.boss && state.boss.alive) {
+        const bw = Math.min(420, w * 0.38);
+        const bh = 14;
+        const bx = cx - bw * 0.5;
+        const by = h * 0.155;
+        const pct = Math.max(0, state.boss.hp / state.boss.maxHp);
+        hctx.fillStyle = 'rgba(14,12,14,0.90)';
+        hctx.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
+        hctx.fillStyle = state.boss.phase === 3 ? '#f43f5e' : (state.boss.phase === 2 ? '#f97316' : '#fb923c');
+        hctx.fillRect(bx, by, bw * pct, bh);
+        hctx.strokeStyle = '#f0e9d8'; hctx.lineWidth = 1.4;
+        hctx.strokeRect(bx - 4, by - 4, bw + 8, bh + 8);
+        hctx.fillStyle = '#f0e9d8';
+        hctx.font = `700 ${Math.max(10, Math.floor(w * 0.0095))}px ui-monospace, Menlo, monospace`;
+        hctx.textAlign = 'center';
+        hctx.fillText(`ARCHON MALAKOR (PHASE ${state.boss.phase}) • ${Math.ceil(state.boss.hp)}/${state.boss.maxHp}`, cx, by + bh + 16);
+      }
+
+      // Center S-4 6-DOF Reticle + Tethered Virtual-Stick Guide
       hctx.strokeStyle = accent; hctx.lineWidth = 1.65;
       const rr = Math.min(w, h) * 0.026;
       sketchArc(hctx, cx, cy, rr * 1.15, rr * 1.15, -0.5, 0.5, bf, 201, amp * 0.4, 1);
@@ -1166,9 +1290,7 @@ export function mountArea51Descent({
       if (state.lookMode === 'tethered' && !state.pointerLocked && !state.optionsOpen) {
         const dzR = Math.min(w, h) * 0.085;
         hctx.save();
-        hctx.strokeStyle = inkDim;
-        hctx.lineWidth = 1.1;
-        hctx.setLineDash([4, 5]);
+        hctx.strokeStyle = inkDim; hctx.lineWidth = 1.1; hctx.setLineDash([4, 5]);
         hctx.beginPath(); hctx.arc(cx, cy, dzR, 0, Math.PI * 2); hctx.stroke();
         hctx.setLineDash([]);
         if (state.mouseActive) {
@@ -1176,8 +1298,7 @@ export function mountArea51Descent({
           if (tLook.deflected) {
             const tx = cx + tLook.clampedX * (w * 0.44);
             const ty = cy + tLook.clampedY * (h * 0.44);
-            hctx.strokeStyle = glyphCol;
-            hctx.lineWidth = 1.45;
+            hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.45;
             sketchLine(hctx, cx, cy, tx, ty, bf, 239, amp * 0.55, 1);
             hctx.beginPath(); hctx.arc(tx, ty, 5.2, 0, Math.PI * 2); hctx.stroke();
           }
@@ -1198,51 +1319,144 @@ export function mountArea51Descent({
       }
 
       if (state.statusTimer > 0) {
-        const fontSize = Math.max(12, Math.floor(w * 0.0125));
+        const fontSize = Math.max(12, Math.floor(w * 0.0122));
         hctx.font = `700 ${fontSize}px ui-monospace, Menlo, monospace`;
         const tw = hctx.measureText(state.statusMsg).width;
-        const py = h * 0.145;
+        const py = (state.boss && state.boss.alive) ? h * 0.265 : h * 0.21;
         hctx.fillStyle = panelFill;
         hctx.fillRect(cx - tw * 0.5 - 16, py - fontSize, tw + 32, fontSize + 14);
         hctx.strokeStyle = ink; hctx.lineWidth = 1.4;
         hctx.strokeRect(cx - tw * 0.5 - 16, py - fontSize, tw + 32, fontSize + 14);
-        hctx.fillStyle = ink;
-        hctx.textAlign = 'center';
+        hctx.fillStyle = ink; hctx.textAlign = 'center';
         hctx.fillText(state.statusMsg, cx, py + 2);
       }
       hctx.restore();
-    } else {
-      // PHASE 2: VAULT 18 ON-FOOT RETICLE & INVERTED CVN-65 GIANT REVEAL CHAPTER CARD
+      return;
+    }
+
+    if (state.phase === 'cascade') {
+      // PHASE 2: HALF-LIFE 1 ON-FOOT TEST CART RETICLE & INSERTION PROGRESS
       hctx.save();
       hctx.strokeStyle = accent; hctx.lineWidth = 1.5;
-      sketchLine(hctx, cx - 7, cy, cx - 2, cy, bf, 401, amp * 0.4, 1);
-      sketchLine(hctx, cx + 2, cy, cx + 7, cy, bf, 405, amp * 0.4, 1);
-      sketchLine(hctx, cx, cy - 7, cx, cy - 2, bf, 409, amp * 0.4, 1);
-      sketchLine(hctx, cx, cy + 2, cx, cy + 7, bf, 413, amp * 0.4, 1);
-      const pct = Math.max(0, Math.min(1, state.walkDist / 74));
-      if (pct > 0.68) {
-        hctx.globalAlpha = Math.min(1, (pct - 0.68) / 0.22) * 0.96;
-        const titleTxt = 'SECTOR S-4 // VAULT 18 : USS ENTERPRISE (CVN-65?)';
-        const subTxt = '[ PRESS SPACE, A, OR CLICK TO COMPLETE LEVEL 3 & CLAIM S-4 SPORT MODEL ]';
-        const f1 = Math.max(13, Math.floor(w * 0.0155));
-        const f2 = Math.max(11, Math.floor(w * 0.0112));
-        hctx.font = `700 ${f1}px ui-monospace, Menlo, monospace`;
-        const w1 = hctx.measureText(titleTxt).width;
-        hctx.font = `600 ${f2}px ui-monospace, Menlo, monospace`;
-        const w2 = hctx.measureText(subTxt).width;
-        const boxW = Math.max(w1, w2) + 44;
-        const boxH = f1 + f2 + 34;
-        const boxY = h * 0.145 - f1 - 8;
-        hctx.fillStyle = panelFill;
-        hctx.fillRect(cx - boxW * 0.5, boxY, boxW, boxH);
-        hctx.strokeStyle = ink; hctx.lineWidth = 1.5;
-        hctx.strokeRect(cx - boxW * 0.5, boxY, boxW, boxH);
-        hctx.fillStyle = ink; hctx.textAlign = 'center';
-        hctx.font = `700 ${f1}px ui-monospace, Menlo, monospace`;
-        hctx.fillText(titleTxt, cx, h * 0.145 + 6);
-        hctx.font = `600 ${f2}px ui-monospace, Menlo, monospace`;
-        hctx.fillText(subTxt, cx, h * 0.145 + f1 + 18);
-      }
+      sketchLine(hctx, cx - 8, cy, cx - 2, cy, bf, 401, amp * 0.4, 1);
+      sketchLine(hctx, cx + 2, cy, cx + 8, cy, bf, 405, amp * 0.4, 1);
+      sketchLine(hctx, cx, cy - 8, cx, cy - 2, bf, 409, amp * 0.4, 1);
+      sketchLine(hctx, cx, cy + 2, cx, cy + 8, bf, 413, amp * 0.4, 1);
+
+      const cartPct = Math.max(0, Math.min(1, (5.5 - state.cartZ) / (5.5 - (-5.2))));
+      const titleTxt = state.cascadeTriggered
+        ? (state.cascadeTimer < 3.6 ? 'RESONANCE CASCADE // PORTAL IMPLODING!' : 'PORTAL SEALED // CONTAINMENT RESTORED')
+        : `PUSH TEST CART INTO BEAM (WALK FORWARD [W]) • ${Math.round(cartPct * 100)}%`;
+      const f1 = Math.max(12, Math.floor(w * 0.0135));
+      hctx.font = `700 ${f1}px ui-monospace, Menlo, monospace`;
+      const tw = hctx.measureText(titleTxt).width;
+      const py = h * 0.14;
+      hctx.fillStyle = panelFill;
+      hctx.fillRect(cx - tw * 0.5 - 18, py - f1, tw + 36, f1 + 16);
+      hctx.strokeStyle = state.cascadeTriggered ? '#fb923c' : '#34d399';
+      hctx.lineWidth = 1.6;
+      hctx.strokeRect(cx - tw * 0.5 - 18, py - f1, tw + 36, f1 + 16);
+      hctx.fillStyle = ink; hctx.textAlign = 'center';
+      hctx.fillText(titleTxt, cx, py + 2);
+      hctx.restore();
+      return;
+    }
+
+    if (state.phase === 'cutscene') {
+      // PHASE 3: 3 PROCEDURAL SKETCHBOOK CUTSCENE LETTERBOX + CAPTION CARDS
+      hctx.save();
+      const barH = h * 0.11;
+      hctx.fillStyle = 'rgba(12, 11, 12, 0.94)';
+      hctx.fillRect(0, 0, w, barH);
+      hctx.fillRect(0, h - barH, w, barH);
+
+      const cards = [
+        {
+          head: 'VAULT 18 // USS ENTERPRISE (CVN-65?)',
+          lines: [
+            'The resonance cascade sealed the rift below Nevada.',
+            'Above the cooling mist, your own carrier hangs upside down in impossible silence.'
+          ]
+        },
+        {
+          head: 'GROOM DRY LAKE // 04:18 LOCAL',
+          lines: [
+            `Hangar 18 blast shutters lock closed behind your parked ${aircraftName}.`,
+            'The alkali flats return to stillness before sunrise.'
+          ]
+        },
+        {
+          head: 'EYES ONLY // SECTOR S-4 INCIDENT 115-B',
+          lines: [
+            'PORTAL STATUS: SEALED. ELEMENT-115 SPORT MODEL RETAINED FOR EVALUATION.',
+            'OFFICIAL PUBLIC BRIEFING: HIGH-ALTITUDE WEATHER BALLOON.'
+          ]
+        }
+      ];
+      const card = cards[state.cutsceneIdx] || cards[0];
+      const fHead = Math.max(14, Math.floor(w * 0.017));
+      const fBody = Math.max(11, Math.floor(w * 0.0112));
+      hctx.font = `700 ${fHead}px ui-monospace, Menlo, monospace`;
+      const hw = hctx.measureText(card.head).width;
+      hctx.font = `600 ${fBody}px ui-monospace, Menlo, monospace`;
+      const maxLineW = card.lines.reduce((mx, ln) => Math.max(mx, hctx.measureText(ln).width), 0);
+      const boxW = Math.min(w * 0.88, Math.max(hw, maxLineW) + 56);
+      const boxH = state.cutsceneIdx === 2 ? 114 : 94;
+      const boxY = state.cutsceneIdx === 2 ? cy - boxH * 0.5 : barH + 16;
+      hctx.fillStyle = 'rgba(234, 227, 210, 0.94)';
+      hctx.fillRect(cx - boxW * 0.5, boxY, boxW, boxH);
+      hctx.strokeStyle = '#141312'; hctx.lineWidth = 2.0;
+      hctx.strokeRect(cx - boxW * 0.5, boxY, boxW, boxH);
+      hctx.fillStyle = '#141312'; hctx.textAlign = 'center';
+      hctx.font = `700 ${fHead}px ui-monospace, Menlo, monospace`;
+      hctx.fillText(card.head, cx, boxY + 32);
+      hctx.font = `600 ${fBody}px ui-monospace, Menlo, monospace`;
+      card.lines.forEach((ln, li) => {
+        hctx.fillText(ln, cx, boxY + 58 + li * 20);
+      });
+      hctx.restore();
+      return;
+    }
+
+    if (state.phase === 'credits') {
+      // PHASE 4: ROLLING SKETCHBOOK CREDITS OVER LIVE ORBITING 3D INVERTED CVN-65!
+      hctx.save();
+      hctx.fillStyle = 'rgba(12, 11, 13, 0.68)';
+      hctx.fillRect(0, 0, w, h);
+
+      const lines = [
+        { txt: 'CORONADO COWBOYS', big: true, col: '#fde68a' },
+        { txt: 'LEVEL 3: SECTOR S-4 ABYSS // COMPLETE', col: '#6ee7b7' },
+        { txt: '' },
+        { txt: `PILOT CALLSIGN: ${pilotCallsign}`, col: '#f4eee0' },
+        { txt: `LABYRINTH SEED: #${state.runSeed}`, col: '#f4eee0' },
+        { txt: `FLOORS CLEARED: 4 / 4 (DESCENT TO DIABLO ABYSS)`, col: '#f4eee0' },
+        { txt: `BREACH WARDEN ARCHON MALAKOR: BANISHED`, col: '#fb923c' },
+        { txt: `RESONANCE CASCADE: HELL PORTAL SEALED`, col: '#6ee7b7' },
+        { txt: `HOSTILES DESTROYED: ${state.dronesDestroyed}  •  SCORE: ${(state.score + 18000).toLocaleString()}`, col: '#fde68a' },
+        { txt: '' },
+        { txt: '// 100% PROCEDURAL THREE.JS & GLSL ENGINE //', col: '#a7f3d0' },
+        { txt: 'ZERO PREBAKED TEXTURES • ZERO SPRITES', col: '#bdb5a4' },
+        { txt: 'BOB LAZAR S-4 TRANSPARENT ARCHED COCKPIT', col: '#bdb5a4' },
+        { txt: '1995 DESCENT 6-DOF TREE-MAZE GENERATOR', col: '#bdb5a4' },
+        { txt: 'DIABLO GOTHIC CATACOMBS & PORTAL TO HELL', col: '#bdb5a4' },
+        { txt: 'ANTI-MASS SPECTROMETER TEST CART HOMAGE', col: '#bdb5a4' },
+        { txt: '' },
+        { txt: 'NEW AIRCRAFT UNLOCKED: S-4 "SPORT MODEL"', col: '#6ee7b7' },
+        { txt: '[ PRESS SPACE, A, OR CLICK TO RETURN TO HANGAR ]', col: '#fde68a' }
+      ];
+
+      const startY = h * 0.88 - state.creditsScroll * 44;
+      hctx.textAlign = 'center';
+      lines.forEach((ln, idx) => {
+        const y = startY + idx * 34;
+        if (y < 64 || y > h - 32) return;
+        hctx.font = ln.big
+          ? `900 ${Math.max(24, Math.floor(w * 0.032))}px ui-monospace, Menlo, monospace`
+          : `700 ${Math.max(12, Math.floor(w * 0.0125))}px ui-monospace, Menlo, monospace`;
+        hctx.fillStyle = ln.col || '#f0e9d8';
+        hctx.fillText(ln.txt, cx, y);
+      });
       hctx.restore();
     }
   }
@@ -1250,7 +1464,7 @@ export function mountArea51Descent({
   // ==================== SIMULATION STEP ====================
   function stepSim(dt) {
     state.time += dt;
-    state.transitionFlash = Math.max(0, state.transitionFlash - dt * 1.1);
+    state.transitionFlash = Math.max(0, state.transitionFlash - dt * 1.15);
     state.hitFlash = Math.max(0, state.hitFlash - dt * 2.5);
     state.screenShake = Math.max(0, state.screenShake - dt * 3.0);
     state.recoil = Math.max(0, state.recoil - dt * 6.5);
@@ -1259,7 +1473,6 @@ export function mountArea51Descent({
     state.orbCooldown = Math.max(0, state.orbCooldown - dt);
     state.statusTimer = Math.max(0, state.statusTimer - dt);
     state.flareAge += dt;
-    state.doorOpenFrac += (state.doorOpenTarget - state.doorOpenFrac) * Math.min(1, dt * 2.4);
 
     const gp = sampleArea51Gamepad(
       typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null,
@@ -1276,27 +1489,14 @@ export function mountArea51Descent({
       if (padEdge('toggleOptions')) setOptionsOpen(!state.optionsOpen);
       if (padEdge('toggleInvertY')) toggleInvertY();
       if (padEdge('toggleAutoLevel')) {
-        state.autoLevel = !state.autoLevel;
-        persistPrefs();
+        state.autoLevel = !state.autoLevel; persistPrefs();
         showStatus(state.autoLevel ? 'FLIGHT: AUTO-LEVEL ON' : 'FLIGHT: 6-DOF ZERO-G', 1.8);
         syncHudText();
       }
-      if (padEdge('cycleMedium')) {
-        state.medium = (state.medium + 1) % 4;
-        persistPrefs();
-        syncHudText();
-      }
+      if (padEdge('cycleMedium')) { state.medium = (state.medium + 1) % 4; persistPrefs(); syncHudText(); }
       if (padEdge('confirm')) {
-        if (state.phase === 'boarding') {
-          state.prevPadBtns.confirm = true;
-          enterPhase('mine');
-          return;
-        }
-        if (state.phase === 'walk' && state.revealReached) {
-          state.prevPadBtns.confirm = true;
-          completeMission();
-          return;
-        }
+        if (state.phase === 'boarding') { state.prevPadBtns.confirm = true; enterPhase('mine'); return; }
+        if (state.phase === 'cutscene' || state.phase === 'credits') { state.prevPadBtns.confirm = true; advanceCutsceneOrCredits(); return; }
       }
     }
     const syncPadPrev = () => {
@@ -1316,15 +1516,13 @@ export function mountArea51Descent({
       const t = state.boardingTime;
       state.shutterOpen = Math.max(0, Math.min(1, (t - 0.4) / 3.0));
       state.s4Hover = Math.sin(t * 2.4) * 0.25 + Math.max(0, (t - 7.6) * 0.20);
-
       if (t < 3.4) {
         const p = t / 3.4;
         state.pos = [Math.sin(t * 0.7) * 0.35, 2.35, 14.0 - p * 11.5];
         state.basis = createBasis([-0.08 * (1 - p), 0.04, -1], [0, 1, 0]);
       } else if (t < 7.6) {
         const p = (t - 3.4) / 4.2;
-        const bob = Math.sin(t * 7.4) * 0.07;
-        state.pos = [Math.sin(p * Math.PI) * 1.5, 2.2 + bob, 2.5 - p * 20.5];
+        state.pos = [Math.sin(p * Math.PI) * 1.5, 2.2 + Math.sin(t * 7.4) * 0.07, 2.5 - p * 20.5];
         state.basis = createBasis(v3.norm(v3.sub([0, 3.6, -28.0], state.pos)), [0, 1, 0]);
       } else if (t < 11.2) {
         const p = (t - 7.6) / 3.6;
@@ -1341,7 +1539,7 @@ export function mountArea51Descent({
     }
 
     const k = state.keys;
-    if (state.phase === 'mine') {
+    if (state.phase === 'mine' && state.maze) {
       state.flux = Math.min(S4_SPORT_BASELINE.maxFlux, state.flux + dt * S4_SPORT_BASELINE.fluxRegen);
       state.archClear = Math.min(1.0, state.archClear + dt * 0.55);
 
@@ -1351,19 +1549,11 @@ export function mountArea51Descent({
       let rollIn = (k['KeyQ'] ? 1 : 0) - (k['KeyE'] ? 1 : 0);
 
       if (state.lookMode === 'tethered' && !state.pointerLocked && state.mouseActive && !state.optionsOpen) {
-        const tLook = computeTetheredLook(state.mouseX, state.mouseY, {
-          invertY: state.invertY,
-          sensitivity: state.sensitivity
-        });
+        const tLook = computeTetheredLook(state.mouseX, state.mouseY, { invertY: state.invertY, sensitivity: state.sensitivity });
         yawIn += tLook.yawRate;
         pitchIn += tLook.pitchRate;
       }
-
-      if (gp.connected) {
-        yawIn += gp.yaw;
-        pitchIn += gp.pitch;
-        rollIn += gp.roll;
-      }
+      if (gp.connected) { yawIn += gp.yaw; pitchIn += gp.pitch; rollIn += gp.roll; }
 
       state.angVel[0] += (pitchIn * S4_SPORT_BASELINE.pitchRate - state.angVel[0]) * Math.min(1, dt * 8.5);
       state.angVel[1] += (yawIn * S4_SPORT_BASELINE.yawRate - state.angVel[1]) * Math.min(1, dt * 8.5);
@@ -1379,13 +1569,10 @@ export function mountArea51Descent({
       const strafeIn = Math.max(-1, Math.min(1, ((k['KeyD'] ? 1 : 0) - (k['KeyA'] ? 1 : 0)) + (gp.connected ? gp.strafe : 0)));
       const vertIn = Math.max(-1, Math.min(1, (((k['Space'] || k['KeyR']) ? 1 : 0) - ((k['ShiftLeft'] || k['ShiftRight'] || k['KeyC']) ? 1 : 0)) + (gp.connected ? gp.vert : 0)));
 
-      const wish = v3.add(
-        v3.add(v3.scale(state.basis.fwd, thrustIn), v3.scale(state.basis.right, strafeIn)),
-        v3.scale(state.basis.up, vertIn)
-      );
+      const wish = v3.add(v3.add(v3.scale(state.basis.fwd, thrustIn), v3.scale(state.basis.right, strafeIn)), v3.scale(state.basis.up, vertIn));
       state.vel = v3.scale(v3.add(state.vel, v3.scale(wish, S4_SPORT_BASELINE.accel * dt)), Math.exp(-dt * S4_SPORT_BASELINE.damping));
 
-      const col = resolveMineCollision(state.pos, state.vel, dt, state.doorOpenFrac, state.reactorAlive, S4_SPORT_BASELINE.shipRadius, state.riftCoreAlive);
+      const col = resolveTreeMazeCollision(state.maze, state.pos, state.vel, dt, S4_SPORT_BASELINE.shipRadius);
       state.pos = col.pos;
       state.vel = col.vel;
       if (col.hitWall && col.impactSpeed > 5.0) {
@@ -1394,117 +1581,158 @@ export function mountArea51Descent({
         playTone('sine', 110, 38, 0.08, 0.22);
       }
 
-      // Smoothly morph visual & sonic mood from Descent 1/2 top -> Diablo 1/2 Hell Portal Abyss!
-      const targetHell = getStratumDepthFactor(state.pos[1], state.pos[2]);
-      state.hellBlend += (targetHell - state.hellBlend) * Math.min(1, dt * 2.2);
-
       if (state.mouseDownLeft || (gp.connected && gp.firePrimary)) fireTachyon();
       if (gp.connected && padEdge('fireOrb')) fireSingularityOrb();
       if (gp.connected && padEdge('flare')) dropFlare();
       syncPadPrev();
 
-      // Enter the stabilized Hell Portal to step out into Vault 18!
-      if (!state.riftCoreAlive && v3.len(v3.sub(state.pos, HELL_PORTAL_POS)) < 11.5) {
-        enterPhase('walk');
+      // Side-branch Element-115 Recharge Pickups
+      for (const pk of state.pickups) {
+        if (!pk.collected && v3.len(v3.sub(state.pos, pk.pos)) < 4.5) {
+          pk.collected = true;
+          state.shield = Math.min(S4_SPORT_BASELINE.maxShield, state.shield + pk.shieldRestore);
+          state.orbs = Math.min(14, state.orbs + pk.orbsGrant);
+          state.score += 500;
+          playTone('sine', 420, 880, 0.28, 0.24);
+          showStatus(`E-115 CACHE ABSORBED // +${pk.shieldRestore} SHLD • +${pk.orbsGrant} ORBS`, 2.2);
+        }
+      }
+
+      // Check Unlocked Floor Warp Portal / Floor 4 Containment Landing Portal!
+      const warpDist = state.maze.isBossFloor ? 16.5 : 8.5;
+      if (state.portalUnlocked && v3.len(v3.sub(state.pos, state.maze.portalPos)) < warpDist) {
+        state.floorsCleared = Math.max(state.floorsCleared, state.currentFloor);
+        if (state.currentFloor < 4) {
+          loadProceduralFloor(state.currentFloor + 1);
+        } else {
+          enterPhase('cascade');
+        }
         return;
       }
 
-      // Procedural Enemy AI (Descent Drones + Diablo Horned Abyssal Sentinels)
+      // Floor 4 Boss AI: ARCHON MALAKOR (3-Phase Articulated Breach Warden!)
+      if (state.boss && state.boss.alive) {
+        const b = state.boss;
+        b.hitT = Math.max(0, b.hitT - dt * 4);
+        const hpFrac = b.hp / b.maxHp;
+        b.phase = hpFrac <= 0.32 ? 3 : (hpFrac <= 0.66 ? 2 : 1);
+        const spd = b.phase === 3 ? 1.05 : (b.phase === 2 ? 0.72 : 0.48);
+        b.orbitAng += dt * spd;
+        const tx = Math.sin(b.orbitAng) * 14.5;
+        const ty = 1.5 + Math.cos(b.orbitAng * 1.4) * 6.5;
+        const tz = -52 + Math.cos(b.orbitAng * 0.8) * 10.0;
+        b.pos[0] += (tx - b.pos[0]) * Math.min(1, dt * 1.9);
+        b.pos[1] += (ty - b.pos[1]) * Math.min(1, dt * 1.9);
+        b.pos[2] += (tz - b.pos[2]) * Math.min(1, dt * 1.9);
+
+        b.fireT -= dt;
+        if (b.fireT <= 0) {
+          b.fireT = b.phase === 3 ? 1.15 : (b.phase === 2 ? 1.55 : 2.0);
+          const aim = v3.norm(v3.sub(state.pos, b.pos));
+          if (state.bolts.length >= 16) state.bolts.shift();
+          state.bolts.push({ pos: v3.add(b.pos, v3.scale(aim, 6.2)), vel: v3.scale(aim, 30.0), kind: 'enemy', hell: true, r: 0.75, dmg: 12, life: 3.4 });
+        }
+        if (b.phase >= 2) {
+          b.novaT -= dt;
+          if (b.novaT <= 0) {
+            b.novaT = b.phase === 3 ? 3.2 : 4.6;
+            const aim = v3.norm(v3.sub(state.pos, b.pos));
+            const side = v3.norm(v3.cross(aim, [0, 1, 0]));
+            for (const spread of [-0.28, 0, 0.28]) {
+              const dirV = v3.norm(v3.add(aim, v3.scale(side, spread)));
+              if (state.bolts.length >= 16) state.bolts.shift();
+              state.bolts.push({ pos: v3.add(b.pos, v3.scale(dirV, 6.0)), vel: v3.scale(dirV, 26.0), kind: 'enemy', hell: true, r: 0.65, dmg: 10, life: 3.2 });
+            }
+            playTone('sawtooth', 120, 48, 0.35, 0.24);
+          }
+        }
+      }
+
+      // Enemy Drones / Abyssal Sentinels AI
       for (const dr of state.drones) {
         if (!dr.alive) continue;
         dr.hitT = Math.max(0, dr.hitT - dt * 4);
-        const tx = dr.home[0] + Math.sin(state.time * 0.9 + dr.phase) * 3.2;
+        const tx = dr.home[0] + Math.sin(state.time * 0.9 + dr.phase) * 3.0;
         const ty = dr.home[1] + Math.cos(state.time * 1.2 + dr.phase) * 1.8;
-        const tz = dr.home[2] + Math.cos(state.time * 0.7 + dr.phase) * 2.5;
+        const tz = dr.home[2] + Math.cos(state.time * 0.7 + dr.phase) * 2.6;
         dr.pos[0] += (tx - dr.pos[0]) * Math.min(1, dt * 1.8);
         dr.pos[1] += (ty - dr.pos[1]) * Math.min(1, dt * 1.8);
         dr.pos[2] += (tz - dr.pos[2]) * Math.min(1, dt * 1.8);
 
         const toP = v3.sub(state.pos, dr.pos);
         const distP = v3.len(toP);
-        if (distP < 38.0 && distP > 5.0) {
+        if (distP < 36.0 && distP > 5.0) {
           dr.fireT -= dt;
           if (dr.fireT <= 0) {
-            dr.fireT = (dr.type === 2 ? 1.9 : 2.4) + Math.random() * 1.4;
+            dr.fireT = (dr.type === 2 ? 2.0 : 2.5) + Math.random() * 1.4;
             const aim = v3.norm(toP);
-            if (state.bolts.length >= 12) state.bolts.shift();
-            state.bolts.push({
-              pos: v3.add(dr.pos, v3.scale(aim, dr.r + 0.6)),
-              vel: v3.scale(aim, dr.type === 2 ? 27.0 : 24.0),
-              kind: 'enemy',
-              hell: dr.type === 2,
-              r: 0.46,
-              dmg: dr.type === 2 ? 10 : 8,
-              life: 2.8
-            });
+            if (state.bolts.length >= 16) state.bolts.shift();
+            state.bolts.push({ pos: v3.add(dr.pos, v3.scale(aim, dr.r + 0.6)), vel: v3.scale(aim, 25.0), kind: 'enemy', hell: dr.type === 2, r: 0.46, dmg: 8, life: 2.8 });
           }
         }
       }
 
-      // Projectiles & Combat
+      // Continuous Segment-Checked Projectiles & Combat (ZERO tunneling past Seals, Boss, or Drones!)
       for (let i = state.bolts.length - 1; i >= 0; i--) {
         const b = state.bolts[i];
         b.life -= dt;
+        const prevPos = b.pos;
         b.pos = v3.add(b.pos, v3.scale(b.vel, dt));
 
         if (b.kind === 'enemy') {
-          if (v3.len(v3.sub(b.pos, state.pos)) < 1.85) {
+          if (distPointToSegment(state.pos, prevPos, b.pos) < 1.9 + b.r * 0.5) {
             state.shield = Math.max(10, state.shield - b.dmg);
             state.hitFlash = 0.85;
             state.screenShake = 0.65;
-            state.archShimmer = 0.95; // Transparent S-4 hull ripples as energy absorbs the hit!
+            state.archShimmer = 0.95;
             playTone('sine', 110, 38, 0.09, 0.22);
             state.bolts.splice(i, 1);
             continue;
           }
         } else {
-          // 1. Shaft B Armored Blast Door
-          if (state.doorOpenTarget < 0.5 && Math.abs(b.pos[2] + 72.0) < 1.8 && Math.abs(b.pos[1] + 22.0) < 5.5 && Math.abs(b.pos[0]) < 5.5) {
-            state.doorOpenTarget = 1;
-            playTone('sawtooth', 78, 48, 0.6, 0.24);
-            showStatus('BLAST DOOR UNLOCKED // BAY 03 EXCAVATION OPEN', 2.8);
-            state.bolts.splice(i, 1);
-            continue;
-          }
-          // 2. Stratum II Bay 03 Element-115 Drilling Reactor Core
-          if (state.reactorAlive && v3.len(v3.sub(b.pos, DRILL_CORE_POS)) < 5.2) {
-            state.reactorHp = Math.max(0, state.reactorHp - b.dmg);
-            state.screenShake = 0.55;
-            playTone('sawtooth', state.reactorHp <= 0 ? 88 : 140, 24, state.reactorHp <= 0 ? 0.72 : 0.25, 0.34);
-            if (state.reactorHp <= 0) {
-              state.reactorAlive = false;
+          // 1. Floor Seal Lock Node (Floors 1..3)
+          if (state.sealAlive && state.maze.sealPos && distPointToSegment(state.maze.sealPos, prevPos, b.pos) < 5.2 + b.r) {
+            state.sealHp = Math.max(0, state.sealHp - b.dmg);
+            state.screenShake = 0.48;
+            playTone('sawtooth', state.sealHp <= 0 ? 86 : 155, 26, state.sealHp <= 0 ? 0.72 : 0.22, 0.30);
+            if (state.sealHp <= 0) {
+              state.sealAlive = false;
+              state.portalUnlocked = true;
               state.transitionFlash = 0.65;
-              state.score += 3000;
-              spawnDebrisBurst(DRILL_CORE_POS, 16);
-              showStatus('DRILLING CORE SHATTERED! DIVE DOWN THE FLOOR BREACH CHASM!', 5.0);
+              state.score += 2500;
+              spawnDebrisBurst(state.maze.sealPos, 20);
+              showStatus(`FLOOR ${state.currentFloor} SEAL SHATTERED! ENTER THE EMERALD WARP PORTAL!`, 4.8);
             } else {
-              showStatus(`DRILLING CORE INTEGRITY: ${Math.round(state.reactorHp)}%`, 1.4);
+              showStatus(`FLOOR ${state.currentFloor} SEAL INTEGRITY: ${Math.round((state.sealHp / state.sealMaxHp) * 100)}%`, 1.4);
             }
             state.bolts.splice(i, 1);
             continue;
           }
-          // 3. Stratum IV Abyssal Rift Seal Core in front of the Hell Portal!
-          if (state.riftCoreAlive && v3.len(v3.sub(b.pos, RIFT_CORE_POS)) < 5.6) {
-            state.riftCoreHp = Math.max(0, state.riftCoreHp - b.dmg);
-            state.screenShake = 0.65;
-            playTone('sawtooth', state.riftCoreHp <= 0 ? 72 : 132, 22, state.riftCoreHp <= 0 ? 0.85 : 0.26, 0.36);
-            if (state.riftCoreHp <= 0) {
-              state.riftCoreAlive = false;
-              state.transitionFlash = 0.82;
-              state.score += 5000;
-              spawnDebrisBurst(RIFT_CORE_POS, 24);
-              showStatus('ABYSSAL RIFT SEAL SHATTERED! ENTER THE PORTAL TO VAULT 18!', 5.5);
-            } else {
-              showStatus(`ABYSSAL RIFT SEAL: ${Math.round((state.riftCoreHp / 140) * 100)}%`, 1.4);
+
+          // 2. Floor 4 Boss: ARCHON MALAKOR
+          if (state.boss && state.boss.alive && distPointToSegment(state.boss.pos, prevPos, b.pos) < state.boss.r + b.r + 0.8) {
+            state.boss.hp = Math.max(0, state.boss.hp - b.dmg);
+            state.boss.hitT = 1.0;
+            state.screenShake = 0.52;
+            playTone('sawtooth', state.boss.hp <= 0 ? 64 : 138, 22, state.boss.hp <= 0 ? 1.1 : 0.2, 0.34);
+            if (state.boss.hp <= 0) {
+              state.boss.alive = false;
+              state.bossDefeated = true;
+              state.portalUnlocked = true;
+              state.transitionFlash = 0.92;
+              state.score += 10000;
+              spawnDebrisBurst(state.boss.pos, 32);
+              showStatus('ARCHON MALAKOR BANISHED! FLY INTO THE EMERALD PORTAL TO LAND!', 6.0);
             }
             state.bolts.splice(i, 1);
             continue;
           }
-          // 4. Enemies (Descent Drones + Diablo Horned Sentinels)
+
+          // 3. Enemies
           let hitDrone = false;
           for (const dr of state.drones) {
             if (!dr.alive) continue;
-            if (v3.len(v3.sub(b.pos, dr.pos)) < dr.r + b.r + 0.6) {
+            if (distPointToSegment(dr.pos, prevPos, b.pos) < dr.r + b.r + 0.75) {
               dr.hp -= b.dmg;
               dr.hitT = 1.0;
               hitDrone = true;
@@ -1525,81 +1753,143 @@ export function mountArea51Descent({
           if (hitDrone) { state.bolts.splice(i, 1); continue; }
         }
 
-        if (b.life <= 0 || evalMineSDF(b.pos, state.doorOpenFrac, state.reactorAlive, state.riftCoreAlive) < 0.25) {
+        if (b.life <= 0 || evalTreeMazeSDF(state.maze, b.pos) < 0.2) {
           if (b.kind === 'missile') { playTone('sawtooth', 120, 28, 0.28, 0.26); state.screenShake = 0.45; }
           state.bolts.splice(i, 1);
         }
       }
 
-      // Update tumbling 3D debris shards
-      for (const d of mineRig.debrisPool) {
-        if (d.life > 0) {
-          d.life -= dt;
-          d.mesh.position.x += d.vel[0] * dt;
-          d.mesh.position.y += d.vel[1] * dt;
-          d.mesh.position.z += d.vel[2] * dt;
-          d.mesh.rotation.x += dt * 4.2;
-          d.mesh.rotation.y += dt * 3.1;
-          d.mesh.scale.setScalar(Math.max(0.01, d.life));
-          if (d.life <= 0) d.mesh.visible = false;
+      if (floorRig) {
+        for (const d of floorRig.debrisPool) {
+          if (d.life > 0) {
+            d.life -= dt;
+            d.mesh.position.x += d.vel[0] * dt;
+            d.mesh.position.y += d.vel[1] * dt;
+            d.mesh.position.z += d.vel[2] * dt;
+            d.mesh.rotation.x += dt * 4.2;
+            d.mesh.rotation.y += dt * 3.1;
+            d.mesh.scale.setScalar(Math.max(0.01, d.life));
+            if (d.life <= 0) d.mesh.visible = false;
+          }
         }
       }
 
-      // Morph procedural WebAudio synth from clean S-4 5th (38Hz/57Hz) into ominous Diablo tritone drone in deep strata!
       if (droneOsc1 && droneOsc2 && audioCtx) {
-        const baseHz = 42 - state.hellBlend * 11 + v3.len(state.vel) * 1.1;
-        const harmRatio = 1.5 - state.hellBlend * 0.086; // 1.5 (perfect 5th) -> 1.414 (Diablo tritone!)
+        const baseHz = 42 - state.hellBlend * 11 + v3.len(state.vel) * 1.0;
+        const harmRatio = 1.5 - state.hellBlend * 0.086;
         droneOsc1.frequency.setTargetAtTime(Math.max(24, baseHz), audioCtx.currentTime, 0.12);
         droneOsc2.frequency.setTargetAtTime(Math.max(32, baseHz * harmRatio), audioCtx.currentTime, 0.12);
-        revGain.gain.setTargetAtTime(0.001 + state.hellBlend * 0.06, audioCtx.currentTime, 0.25);
       }
       syncHudText();
-    } else {
-      // PHASE 2: ON-FOOT FINAL WALK TO VAULT 18 GIANT REVEAL
+    } else if (state.phase === 'cascade') {
+      // PHASE 2: BASIC FIRST-PERSON WALKING ENGINE — PUSH TEST CART INTO ANTI-MASS BEAM (HL1 HOMAGE!)
       syncPadPrev();
       const walkIn = Math.max(-1, Math.min(1, (((k['KeyW'] || k['ArrowUp']) ? 1 : 0) - ((k['KeyS'] || k['ArrowDown']) ? 1 : 0)) + (gp.connected ? gp.thrust : 0)));
       const strafe = Math.max(-1, Math.min(1, (((k['KeyD'] || k['ArrowRight']) ? 1 : 0) - ((k['KeyA'] || k['ArrowLeft']) ? 1 : 0)) + (gp.connected ? gp.strafe : 0)));
-      const prev = state.walkDist;
-      state.walkDist = Math.max(2.0, Math.min(82.0, state.walkDist + walkIn * 7.2 * dt));
-      const moved = Math.abs(state.walkDist - prev);
-      if (moved > 0.002) {
-        state.walkBob += dt * 7.8;
-        const sgn = Math.sin(state.walkBob) >= 0 ? 1 : -1;
-        if (sgn !== state.lastStepSign && sgn > 0) playTone('triangle', 105, 34, 0.09, 0.14);
-        state.lastStepSign = sgn;
-      }
-      state.pos[0] = Math.max(-3.1, Math.min(3.1, state.pos[0] + strafe * 3.4 * dt));
-      state.pos[2] = -state.walkDist;
-      state.pos[1] = 2.25 + Math.sin(state.walkBob) * 0.085 * (moved > 0.002 ? 1 : 0.15);
-
-      const revealFrac = Math.max(0, Math.min(1, (state.walkDist - 46) / 30));
-      if (state.walkDist >= 62) state.revealReached = true;
 
       if (gp.connected && (Math.abs(gp.yaw) > 0.001 || Math.abs(gp.pitch) > 0.001)) {
         state.walkYaw -= gp.yaw * 1.45 * dt;
-        state.walkPitch = Math.max(-0.75, Math.min(0.85, state.walkPitch + gp.pitch * 1.25 * dt));
+        state.walkPitch = Math.max(-0.72, Math.min(0.82, state.walkPitch + gp.pitch * 1.25 * dt));
       } else if (state.lookMode === 'tethered' && !state.pointerLocked && !state.optionsOpen) {
         const ySign = state.invertY ? 1 : -1;
-        const tgtYaw = state.mouseActive ? state.mouseX * 0.65 * state.sensitivity : Math.sin(state.time * 0.35) * 0.04;
-        const tgtPitch = state.mouseActive
-          ? Math.max(-0.72, Math.min(0.82, state.mouseY * ySign * 0.45 * state.sensitivity + revealFrac * 0.18))
-          : (0.03 + revealFrac * 0.26);
+        const tgtYaw = state.mouseActive ? state.mouseX * 0.72 * state.sensitivity : 0;
+        const tgtPitch = state.mouseActive ? Math.max(-0.68, Math.min(0.75, state.mouseY * ySign * 0.45 * state.sensitivity + 0.04)) : 0.04;
         state.walkYaw += (tgtYaw - state.walkYaw) * Math.min(1, dt * 4.5);
         state.walkPitch += (tgtPitch - state.walkPitch) * Math.min(1, dt * 4.0);
       }
-      const cy = Math.cos(state.walkYaw), sy = Math.sin(state.walkYaw);
+
+      const sy = Math.sin(state.walkYaw), cy = Math.cos(state.walkYaw);
+      const fwdX = sy, fwdZ = -cy;
+      const rightX = cy, rightZ = sy;
+      const speed = 6.2;
+      let nx = state.walkPos[0] + (fwdX * walkIn + rightX * strafe) * speed * dt;
+      let nz = state.walkPos[2] + (fwdZ * walkIn + rightZ * strafe) * speed * dt;
+
+      // Clamp cleanly inside circular Anti-Mass Spectrometer Chamber (center z = -4, radius 19)
+      const dxC = nx, dzC = nz + 4;
+      const distC = Math.hypot(dxC, dzC);
+      if (distC > 18.8) { nx = (dxC / distC) * 18.8; nz = -4 + (dzC / distC) * 18.8; }
+
+      // Physical Test-Cart Pushing Collision (Gordon Freeman HL1 style!)
+      if (!state.cascadeTriggered) {
+        const nearRail = Math.abs(nx) < 1.95;
+        const behindCart = nz > state.cartZ + 0.8 && nz < state.cartZ + 3.2;
+        if (nearRail && behindCart && nz < state.cartZ + 2.55) {
+          const pushDelta = (state.cartZ + 2.55) - nz;
+          state.cartZ = Math.max(-5.3, state.cartZ - pushDelta * 0.72);
+          nz = state.cartZ + 2.55;
+          if (Math.abs(state.cartZ - state.lastCartClickZ) > 0.75) {
+            state.lastCartClickZ = state.cartZ;
+            playTone('square', 145, 72, 0.05, 0.14);
+          }
+          if (state.cartZ <= -5.15) {
+            state.cascadeTriggered = true;
+            state.cascadeTimer = 0;
+            state.transitionFlash = 0.65;
+            state.screenShake = 1.0;
+            playTone('sawtooth', 92, 420, 1.4, 0.34);
+            showStatus('RESONANCE CASCADE INITIATED // SEALING PORTAL TO HELL!', 5.0);
+          }
+        }
+      } else {
+        state.cascadeTimer += dt;
+        state.screenShake = state.cascadeTimer < 3.8 ? Math.min(1.0, 0.45 + Math.sin(state.time * 18) * 0.35) : Math.max(0, 1 - (state.cascadeTimer - 3.8));
+        // Colossal Hell Portal violently implodes and seals shut!
+        state.portalScale = Math.max(0.001, 1.0 - Math.pow(Math.min(1, state.cascadeTimer / 3.8), 2.2));
+        if (state.cascadeTimer > 3.6 && state.cascadeTimer < 4.1) {
+          state.transitionFlash = Math.min(1.0, (state.cascadeTimer - 3.6) * 2.2);
+          playTone('sine', 440, 48, 0.9, 0.28);
+        }
+        if (state.cascadeTimer >= 5.2) {
+          enterPhase('cutscene');
+          return;
+        }
+      }
+
+      const moved = Math.hypot(nx - state.walkPos[0], nz - state.walkPos[2]);
+      if (moved > 0.003) {
+        state.walkBob += dt * 7.8;
+        const sgn = Math.sin(state.walkBob) >= 0 ? 1 : -1;
+        if (sgn !== state.lastStepSign && sgn > 0) playTone('triangle', 105, 34, 0.08, 0.12);
+        state.lastStepSign = sgn;
+      }
+      state.walkPos = [nx, 2.25 + Math.sin(state.walkBob) * 0.08 * (moved > 0.003 ? 1 : 0.1), nz];
+      state.pos = [...state.walkPos];
       const cp = Math.cos(state.walkPitch), sp = Math.sin(state.walkPitch);
       state.basis = createBasis([sy * cp, sp, -cy * cp], [0, 1, 0]);
-
-      if (revGain && audioCtx) {
-        revOsc.frequency.setTargetAtTime(110 + revealFrac * 55, audioCtx.currentTime, 0.25);
-        revGain.gain.setTargetAtTime(0.01 + revealFrac * 0.24, audioCtx.currentTime, 0.25);
-      }
       syncHudText();
+    } else if (state.phase === 'cutscene') {
+      syncPadPrev();
+      state.cutsceneT += dt;
+      if (state.cutsceneIdx === 0) {
+        // Epilogue 1: Gliding out over Vault 18 catwalk gazing up at the Inverted 3D USS Enterprise!
+        const p = Math.min(1, state.cutsceneT / 5.5);
+        state.pos = [Math.sin(p * 1.4) * 1.8, 2.25, -52 - p * 26];
+        state.basis = createBasis([0, 0.24 + p * 0.06, -0.96], [0, 1, 0]);
+      } else if (state.cutsceneIdx === 1) {
+        // Epilogue 2: Groom Lake exterior dawn — Hangar 18 shutter slowly sealing shut behind parked F-14A!
+        const p = Math.min(1, state.cutsceneT / 5.5);
+        state.shutterOpen = Math.max(0, 0.72 * (1 - p));
+        state.pos = [2.5 - p * 4.0, 2.8, 12.5 + p * 3.5];
+        state.basis = createBasis(v3.norm(v3.sub([-3.5, 4.0, -10.0], state.pos)), [0, 1, 0]);
+      } else {
+        // Epilogue 3: Eyes-Only Debrief over serene Vault 18 carrier silhouette
+        state.pos = [0, 3.0, -76];
+        state.basis = createBasis([0, 0.26, -0.96], [0, 1, 0]);
+      }
+      if (state.cutsceneT >= 6.0) advanceCutsceneOrCredits();
+      syncHudText();
+    } else if (state.phase === 'credits') {
+      syncPadPrev();
+      state.creditsScroll += dt;
+      // Orbit slowly around the Vault 18 Inverted USS Enterprise during rolling credits!
+      const ang = state.time * 0.14;
+      state.pos = [Math.sin(ang) * 18, 8.0 + Math.sin(ang * 0.6) * 3.0, -82 + Math.cos(ang) * 8];
+      state.basis = createBasis(v3.norm(v3.sub([0, 25, -126], state.pos)), [0, 1, 0]);
     }
   }
 
-  // ==================== SYNC THREE.JS PROCEDURAL SHADERS & RENDER 2-PASS SKETCHBOOK ====================
+  // ==================== RENDER 2-PASS PROCEDURAL SKETCHBOOK ====================
   const tmpMat4 = new THREE.Matrix4();
   const tmpRight = new THREE.Vector3();
   const tmpUp = new THREE.Vector3();
@@ -1613,81 +1903,82 @@ export function mountArea51Descent({
     camera.quaternion.setFromRotationMatrix(tmpMat4);
     camera.position.set(state.pos[0], state.pos[1], state.pos[2]);
 
-    // Update all procedural GLSL shader uniforms (zero prebaked textures!)
     const flareInt = state.flareAge < 12 ? Math.max(0, 1 - state.flareAge / 12) : 0;
-    for (const am of mats.animatedMaterials) {
-      am.uniforms.uTime.value = state.time;
-    }
+    for (const am of mats.animatedMaterials) am.uniforms.uTime.value = state.time;
     for (const sm of mats.surfaceMaterials) {
       sm.uniforms.uShipLightPos.value.copy(camera.position);
       sm.uniforms.uFlarePos.value.set(state.flarePos[0], state.flarePos[1], state.flarePos[2]);
       sm.uniforms.uFlareInt.value = flareInt;
     }
-    mats.hellPortal.uniforms.uStabilized.value = state.riftCoreAlive ? 0.0 : 1.0;
 
     let activeScene;
-    if (state.phase === 'boarding') {
+    if (state.phase === 'boarding' || (state.phase === 'cutscene' && state.cutsceneIdx === 1)) {
       activeScene = boardingRig.scene;
       boardingRig.shutter.position.y = 7.5 + state.shutterOpen * 12.0;
       boardingRig.s4.group.position.y = 3.55 + state.s4Hover;
       boardingRig.s4.ampGroup.rotation.y = state.time * 0.85;
-    } else if (state.phase === 'mine') {
-      activeScene = mineRig.scene;
-      mineRig.shipLight.position.copy(camera.position);
-      mineRig.turbineGroup.rotation.y = state.time * 1.1;
+    } else if (state.phase === 'mine' && floorRig) {
+      activeScene = floorRig.scene;
+      mats.hellPortal.uniforms.uStabilized.value = state.portalUnlocked ? 1.0 : 0.0;
+      floorRig.shipLight.position.copy(camera.position);
 
-      const gap = state.doorOpenFrac * 5.2;
-      mineRig.doorTop.position.y = -22 + 2.8 + gap;
-      mineRig.doorBot.position.y = -22 - 2.8 - gap;
-      mineRig.doorLock.visible = state.doorOpenFrac < 0.75;
-      mineRig.doorLock.rotation.y = state.time * 1.6;
-
-      // Stratum II Drilling Core
-      mineRig.drillGroup.visible = state.reactorAlive;
-      mineRig.reactorLight.intensity = state.reactorAlive ? (2.4 + Math.sin(state.time * 4) * 0.4) : 0.4;
-      if (state.reactorAlive) {
-        mineRig.coreMesh.rotation.y = state.time * 1.1;
-        mineRig.coreMesh.rotation.x = state.time * 0.7;
-        mineRig.ring1.rotation.set(0.8, state.time * 0.65, 0);
-        mineRig.ring2.rotation.set(-state.time * 0.55, 0.6, 0);
-      }
-
-      // Stratum III Swaying Cathedral Hellfire Braziers
-      for (const bz of mineRig.braziers) {
+      for (const tg of floorRig.turbines) tg.rotation.y = state.time * 1.15;
+      for (const bz of floorRig.braziers) {
         bz.mesh.rotation.z = Math.sin(state.time * 1.1 + bz.phase) * 0.05;
         bz.mesh.rotation.x = Math.cos(state.time * 0.85 + bz.phase) * 0.04;
       }
 
-      // Stratum IV Hell Portal & Abyssal Rift Core
-      mineRig.hellPortalGroup.rotation.z = state.time * 0.14;
-      mineRig.portalInnerRing.material = state.riftCoreAlive ? mats.hellEmber : mats.beacon;
-      mineRig.riftCoreGroup.visible = state.riftCoreAlive;
-      if (state.riftCoreAlive) {
-        mineRig.riftCoreMesh.rotation.set(state.time * 0.9, state.time * 1.3, 0);
-        mineRig.riftRing1.rotation.set(state.time * 0.7, 0.5, state.time * 0.4);
-        mineRig.riftRing2.rotation.set(-0.6, state.time * 0.85, -state.time * 0.35);
-      }
-
-      mineRig.flareLight.intensity = flareInt * 3.0;
-      mineRig.flareLight.position.set(state.flarePos[0], state.flarePos[1], state.flarePos[2]);
-      mineRig.flareMesh.visible = flareInt > 0.02;
-      mineRig.flareMesh.position.copy(mineRig.flareLight.position);
-      mineRig.flareMesh.rotation.y = state.time * 3.0;
-
-      for (let i = 0; i < mineRig.droneMeshes.length; i++) {
-        const d = state.drones[i];
-        const m = mineRig.droneMeshes[i];
-        m.visible = Boolean(d && d.alive);
-        if (d && d.alive) {
-          m.position.set(d.pos[0], d.pos[1], d.pos[2]);
-          m.lookAt(camera.position);
-          const sc = d.type === 2 ? 1.18 : (d.type === 1 ? 1.12 : 0.96);
-          m.scale.setScalar(sc);
+      if (floorRig.sealGroup) {
+        floorRig.sealGroup.visible = state.sealAlive;
+        if (state.sealAlive) {
+          floorRig.sealCore.rotation.set(state.time * 0.9, state.time * 1.3, 0);
+          floorRig.sealRing1.rotation.set(0.7, state.time * 0.8, 0);
+          floorRig.sealRing2.rotation.set(-state.time * 0.65, 0.5, 0);
         }
       }
-      for (let i = 0; i < mineRig.boltMeshes.length; i++) {
+      floorRig.portalGroup.rotation.z = state.time * 0.22;
+      floorRig.portalInnerRing.material = state.portalUnlocked ? mats.beacon : mats.hellEmber;
+
+      for (let i = 0; i < floorRig.pickupMeshes.length; i++) {
+        const pk = state.pickups[i];
+        const pm = floorRig.pickupMeshes[i];
+        pm.visible = Boolean(pk && !pk.collected);
+        if (pm.visible) {
+          pm.rotation.y = state.time * 1.6 + i;
+          pm.position.y = pk.pos[1] + Math.sin(state.time * 2.5 + i) * 0.45;
+        }
+      }
+
+      if (floorRig.bossRig && state.boss) {
+        floorRig.bossRig.group.visible = state.boss.alive;
+        if (state.boss.alive) {
+          floorRig.bossRig.group.position.set(state.boss.pos[0], state.boss.pos[1], state.boss.pos[2]);
+          floorRig.bossRig.group.lookAt(camera.position);
+          const spin = state.boss.phase === 3 ? 2.4 : (state.boss.phase === 2 ? 1.4 : 0.75);
+          floorRig.bossRig.ringA.rotation.z = state.time * spin;
+          floorRig.bossRig.ringB.rotation.set(state.time * spin * 0.7, state.time * 0.9, 0);
+          floorRig.bossRig.wingGroup.rotation.z = Math.sin(state.time * 2.4) * 0.22;
+        }
+      }
+
+      floorRig.flareLight.intensity = flareInt * 3.0;
+      floorRig.flareLight.position.set(state.flarePos[0], state.flarePos[1], state.flarePos[2]);
+      floorRig.flareMesh.visible = flareInt > 0.02;
+      floorRig.flareMesh.position.copy(floorRig.flareLight.position);
+
+      for (let i = 0; i < floorRig.droneMeshes.length; i++) {
+        const d = state.drones[i];
+        const m = floorRig.droneMeshes[i];
+        m.visible = Boolean(d && d.alive);
+        if (m.visible) {
+          m.position.set(d.pos[0], d.pos[1], d.pos[2]);
+          m.lookAt(camera.position);
+          m.scale.setScalar(d.type === 2 ? 1.18 : (d.type === 1 ? 1.1 : 0.96));
+        }
+      }
+      for (let i = 0; i < floorRig.boltMeshes.length; i++) {
         const b = state.bolts[i];
-        const m = mineRig.boltMeshes[i];
+        const m = floorRig.boltMeshes[i];
         m.visible = Boolean(b);
         if (b) {
           m.material = b.hell ? mats.hellEmber : mats.beacon;
@@ -1695,7 +1986,31 @@ export function mountArea51Descent({
           m.scale.setScalar(b.r / 0.42);
         }
       }
+    } else if (state.phase === 'cascade') {
+      activeScene = cascadeRig.scene;
+      mats.hellPortal.uniforms.uStabilized.value = state.cascadeTriggered ? Math.min(1, state.cascadeTimer / 2.2) : 0.0;
+      const rotorSpd = state.cascadeTriggered ? 6.5 : 1.1;
+      cascadeRig.rotorGroup.rotation.y = state.time * rotorSpd;
+      cascadeRig.cartGroup.position.z = state.cartZ;
+      cascadeRig.sampleCrystal.rotation.y = state.time * 2.2;
+      cascadeRig.sampleCrystal.position.y = 1.92 + Math.sin(state.time * 3.5) * 0.14;
+      const beamPulse = state.cascadeTriggered ? (1.6 + Math.sin(state.time * 28) * 0.65) : (0.95 + Math.sin(state.time * 5) * 0.12);
+      cascadeRig.beamMesh.scale.set(beamPulse, 1, beamPulse);
+      cascadeRig.hellGateGroup.rotation.z = state.time * (state.cascadeTriggered ? 2.4 : 0.25);
+      cascadeRig.hellGateGroup.scale.setScalar(state.portalScale);
+
+      // Animate procedural 3D Resonance Cascade lightning arcs!
+      for (let i = 0; i < cascadeRig.arcPool.length; i++) {
+        const arc = cascadeRig.arcPool[i];
+        arc.visible = state.cascadeTriggered && state.cascadeTimer < 4.0;
+        if (arc.visible) {
+          const ang = (i / cascadeRig.arcPool.length) * Math.PI * 2 + state.time * 3.5;
+          arc.position.set(Math.cos(ang) * 4.5, 4.0 + (i % 4) * 3.2, -10 - (i % 3) * 3.5);
+          arc.rotation.set(Math.sin(state.time * 14 + i) * 1.2, ang, Math.cos(state.time * 11 + i) * 1.4);
+        }
+      }
     } else {
+      // Vault 18 Inverted USS Enterprise (Epilogue Cutscenes & Rolling Credits Backdrop!)
       activeScene = walkRig.scene;
       walkRig.shipModel.position.y = Math.sin(state.time * 0.48) * 1.15;
       walkRig.shipModel.rotation.y = 0.42 + Math.sin(state.time * 0.16) * 0.07;
@@ -1703,18 +2018,15 @@ export function mountArea51Descent({
       walkRig.haloRing.rotation.z = state.time * 0.14;
     }
 
-    // Pass 1A: Color + Depth into colorRT
     activeScene.overrideMaterial = null;
     renderer.setRenderTarget(colorRT);
     renderer.render(activeScene, camera);
 
-    // Pass 1B: 3D Normals into normalRT
     activeScene.overrideMaterial = normalMat;
     renderer.setRenderTarget(normalRT);
     renderer.render(activeScene, camera);
     activeScene.overrideMaterial = null;
 
-    // Pass 2: 12fps Boiling Graphite, Dual-Accent Hellfire/E115 Bleed & Laplacian Sobel Contours
     postUniforms.uTime.value = state.time;
     postUniforms.uMedium.value = state.medium;
     postUniforms.uHellBlend.value = state.hellBlend;
@@ -1723,7 +2035,6 @@ export function mountArea51Descent({
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam);
 
-    // Pass 3: Bob Lazar Arched Transparent S-4 Cockpit & Alien Edge-Glyphs HUD
     drawOverlayHUD();
   }
 
@@ -1751,9 +2062,12 @@ export function mountArea51Descent({
     if (e.code === 'Space') {
       e.preventDefault();
       if (state.phase === 'boarding') { enterPhase('mine'); return; }
-      if (state.phase === 'walk' && state.revealReached) { completeMission(); return; }
+      if (state.phase === 'cutscene' || state.phase === 'credits') { advanceCutsceneOrCredits(); return; }
     }
-    if (e.code === 'Enter' && state.phase === 'boarding') { enterPhase('mine'); return; }
+    if (e.code === 'Enter') {
+      if (state.phase === 'boarding') { enterPhase('mine'); return; }
+      if (state.phase === 'cutscene' || state.phase === 'credits') { advanceCutsceneOrCredits(); return; }
+    }
     if (e.code === 'KeyX') fireSingularityOrb();
     if (e.code === 'KeyF') dropFlare();
   };
@@ -1769,13 +2083,13 @@ export function mountArea51Descent({
       const delta = computeLockedMouseDelta(e.movementX, e.movementY, {
         invertY: state.invertY,
         sensitivity: state.sensitivity,
-        baseScale: state.phase === 'walk' ? 0.0022 : 0.0024
+        baseScale: state.phase === 'cascade' ? 0.0022 : 0.0024
       });
       if (state.phase === 'mine') {
         state.basis = rotateBasis6DOF(state.basis, delta.dPitch, delta.dYaw, 0);
-      } else if (state.phase === 'walk') {
+      } else if (state.phase === 'cascade') {
         state.walkYaw += delta.walkYawDelta;
-        state.walkPitch = Math.max(-0.75, Math.min(0.85, state.walkPitch + delta.walkPitchDelta));
+        state.walkPitch = Math.max(-0.72, Math.min(0.82, state.walkPitch + delta.walkPitchDelta));
       }
     } else if (state.lookMode === 'tethered') {
       state.mouseActive = true;
@@ -1787,7 +2101,7 @@ export function mountArea51Descent({
     if (state.destroyed || e.target !== glCanvas) return;
     initAudio();
     if (state.optionsOpen) { setOptionsOpen(false); return; }
-    if (state.phase === 'walk' && state.revealReached) { completeMission(); return; }
+    if (state.phase === 'cutscene' || state.phase === 'credits') { advanceCutsceneOrCredits(); return; }
     if (state.lookMode === 'locked' && !state.pointerLocked) {
       glCanvas.requestPointerLock?.();
       return;
@@ -1808,7 +2122,11 @@ export function mountArea51Descent({
   glCanvas.addEventListener('mousedown', onMouseDown);
   glCanvas.addEventListener('contextmenu', onCtxMenu);
 
-  skipBtn.onclick = () => { initAudio(); enterPhase('mine'); };
+  skipBtn.onclick = () => {
+    initAudio();
+    if (state.phase === 'boarding') enterPhase('mine');
+    else advanceCutsceneOrCredits();
+  };
   medBtn.onclick = () => { state.medium = (state.medium + 1) % 4; persistPrefs(); syncHudText(); };
   flightBtn.onclick = () => { state.autoLevel = !state.autoLevel; persistPrefs(); syncHudText(); };
   lookBtn.onclick = () => {
@@ -1822,13 +2140,7 @@ export function mountArea51Descent({
   if (optTetherBtn) optTetherBtn.onclick = () => setLookMode('tethered', false);
   if (optLockBtn) optLockBtn.onclick = () => setLookMode('locked', false);
   if (optInvertBtn) optInvertBtn.onclick = () => toggleInvertY();
-  if (optAutoLvlBtn) {
-    optAutoLvlBtn.onclick = () => {
-      state.autoLevel = !state.autoLevel;
-      persistPrefs();
-      syncHudText();
-    };
-  }
+  if (optAutoLvlBtn) optAutoLvlBtn.onclick = () => { state.autoLevel = !state.autoLevel; persistPrefs(); syncHudText(); };
   if (optSensRange) {
     optSensRange.addEventListener('input', (ev) => {
       state.sensitivity = clampSensitivity(ev.target.value);
@@ -1864,47 +2176,46 @@ export function mountArea51Descent({
   return {
     unmount,
     jumpPhase(phase) { enterPhase(phase); render(); },
-    jumpToStratum(stratumNum = 1) {
-      enterPhase('mine');
+    jumpToFloor(floorNum = 1) {
+      state.phase = 'mine';
+      skipBtn.style.display = 'none';
+      if (bottomBarEl) bottomBarEl.style.display = 'flex';
+      loadProceduralFloor(floorNum);
       state.archClear = 1.0;
       state.archShimmer = 0.0;
       state.transitionFlash = 0.0;
-      if (stratumNum === 1) {
-        state.pos = [0, 0.2, -9.5];
-        state.basis = createBasis([0, 0, -1], [0, 1, 0]);
-        state.hellBlend = 0.0;
-      } else if (stratumNum === 2) {
-        state.doorOpenTarget = 1; state.doorOpenFrac = 1;
-        state.pos = [0, -18.5, -88.0];
-        state.basis = createBasis([0, -0.32, -0.95], [0, 1, 0]);
-        state.hellBlend = 0.32;
-      } else if (stratumNum === 3) {
-        state.doorOpenTarget = 1; state.doorOpenFrac = 1;
-        state.pos = [0, -56.5, -112.0];
-        state.basis = createBasis([0, -0.04, -1], [0, 1, 0]);
-        state.hellBlend = 0.78;
-      } else {
-        state.doorOpenTarget = 1; state.doorOpenFrac = 1;
-        state.pos = [0, -58.0, -158.0];
-        state.basis = createBasis([0, 0.0, -1], [0, 1, 0]);
-        state.hellBlend = 1.0;
+      render();
+    },
+    jumpToCascade(triggered = false) {
+      enterPhase('cascade');
+      state.transitionFlash = 0.0;
+      if (triggered) {
+        state.cartZ = -5.2;
+        state.walkPos = [0, 2.25, -2.0];
+        state.pos = [...state.walkPos];
+        state.cascadeTriggered = true;
+        state.cascadeTimer = 1.6;
+        state.portalScale = 0.72;
       }
       syncHudText();
       render();
     },
-    jumpToReveal() {
-      enterPhase('walk');
-      state.walkDist = 74;
-      state.pos = [0, 2.25, -74];
-      state.walkPitch = 0.25;
-      state.walkYaw = 0;
-      state.revealReached = true;
-      state.transitionFlash = 0;
-      state.hellBlend = 0.22;
-      state.basis = createBasis([0, Math.sin(0.25), -Math.cos(0.25)], [0, 1, 0]);
-      syncHudText();
+    jumpToCutscene(idx = 0) {
+      enterPhase('cutscene');
+      state.cutsceneIdx = idx;
+      state.cutsceneT = 2.0;
+      state.transitionFlash = 0.0;
+      stepSim(0.016);
       render();
     },
+    jumpToCredits() {
+      enterPhase('credits');
+      state.creditsScroll = 4.2;
+      state.transitionFlash = 0.0;
+      stepSim(0.016);
+      render();
+    },
+    stepSim,
     renderOnce: render,
     getState: () => state
   };

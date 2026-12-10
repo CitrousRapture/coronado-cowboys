@@ -296,11 +296,17 @@ export function createProceduralMaterials() {
   const industrialIn = createProceduralSurfaceMaterial({
     mode: 0, baseColor: [0.80, 0.78, 0.74], darkColor: [0.42, 0.44, 0.48], side: THREE.BackSide
   });
+  const basalt = createProceduralSurfaceMaterial({
+    mode: 1, baseColor: [0.62, 0.58, 0.54], darkColor: [0.24, 0.23, 0.26], emberStrength: 0.55, side: THREE.DoubleSide
+  });
   const basaltIn = createProceduralSurfaceMaterial({
     mode: 1, baseColor: [0.58, 0.54, 0.52], darkColor: [0.22, 0.21, 0.24], emberStrength: 0.75, side: THREE.BackSide
   });
   const gothicStone = createProceduralSurfaceMaterial({
     mode: 2, baseColor: [0.64, 0.60, 0.56], darkColor: [0.22, 0.20, 0.23], emberStrength: 0.45, side: THREE.DoubleSide
+  });
+  const gothicStoneIn = createProceduralSurfaceMaterial({
+    mode: 2, baseColor: [0.62, 0.58, 0.54], darkColor: [0.20, 0.18, 0.22], emberStrength: 0.40, side: THREE.BackSide
   });
   const gothicStoneSolid = createProceduralSurfaceMaterial({
     mode: 2, baseColor: [0.58, 0.54, 0.50], darkColor: [0.18, 0.16, 0.20], emberStrength: 0.22, side: THREE.FrontSide
@@ -310,8 +316,8 @@ export function createProceduralMaterials() {
   const hellfireFlame = createHellfireFlameMaterial();
   const hellPortal = createHellPortalMaterial();
 
-  const animatedMaterials = [industrial, industrialIn, basaltIn, gothicStone, gothicStoneSolid, magma, hellfireFlame, hellPortal];
-  const surfaceMaterials = [industrial, industrialIn, basaltIn, gothicStone, gothicStoneSolid];
+  const animatedMaterials = [industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid, magma, hellfireFlame, hellPortal];
+  const surfaceMaterials = [industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid];
 
   return {
     apron: new THREE.MeshLambertMaterial({ color: 0xeae5d9 }),
@@ -327,8 +333,10 @@ export function createProceduralMaterials() {
     hellEmber: new THREE.MeshBasicMaterial({ color: 0xff2205 }),   // Triggers blazing crimson-gold Hellfire bleed in Pass 2!
     industrial,
     industrialIn,
+    basalt,
     basaltIn,
     gothicStone,
+    gothicStoneIn,
     gothicStoneSolid,
     magma,
     hellfireFlame,
@@ -1118,4 +1126,464 @@ export function buildWalkScene(mats) {
   scene.add(vaultLight);
 
   return { scene, cvnGroup, shipModel, haloRing };
+}
+
+// ==================== PROCEDURAL FLOOR 4 BOSS: ARCHON MALAKOR (THE BREACH WARDEN) ====================
+export function buildArchonMalakorBoss(mats) {
+  const root = new THREE.Group();
+
+  // Armored obsidian cathedral-monolith core housing a blazing molten heart
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(3.3, 0), mats.hellEmber);
+  root.add(core);
+
+  const cage = new THREE.Mesh(new THREE.OctahedronGeometry(4.2, 0), mats.wroughtIron);
+  cage.scale.set(0.95, 1.35, 0.95);
+  root.add(cage);
+
+  // Twin colossal swept demonic horns + spiked iron crown
+  for (const sx of [-1, 1]) {
+    const hornLower = new THREE.Mesh(new THREE.ConeGeometry(0.85, 5.2, 6), mats.obsidian);
+    hornLower.position.set(sx * 3.1, 4.2, 0.4);
+    hornLower.rotation.z = sx * -0.55;
+    root.add(hornLower);
+
+    const hornTip = new THREE.Mesh(new THREE.ConeGeometry(0.42, 4.0, 5), mats.wroughtIron);
+    hornTip.position.set(sx * 5.0, 6.8, 0.7);
+    hornTip.rotation.z = sx * -0.18;
+    root.add(hornTip);
+  }
+
+  // 4 Sweeping Articulated Scythe Blade-Wings (orbit/flare on phase transitions!)
+  const wingGroup = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const side = i < 2 ? -1 : 1;
+    const tier = i % 2 === 0 ? 1 : -1;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.35, 0.55), mats.obsidian);
+    blade.position.set(side * 6.8, tier * 2.5, -1.2);
+    blade.rotation.z = side * tier * 0.42;
+    wingGroup.add(blade);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.28, 0.75), mats.hellEmber);
+    rib.position.set(side * 6.8, tier * 2.5, -0.85);
+    rib.rotation.z = side * tier * 0.42;
+    wingGroup.add(rib);
+  }
+  root.add(wingGroup);
+
+  // 2 Counter-rotating spiked iron sanctuary rings
+  const ringA = new THREE.Group();
+  ringA.add(new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.42, 6, 16), mats.wroughtIron));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.85, 4), mats.obsidian);
+    sp.position.set(Math.cos(a) * 7.6, Math.sin(a) * 7.6, 0);
+    sp.rotation.z = a - Math.PI * 0.5;
+    ringA.add(sp);
+  }
+  root.add(ringA);
+
+  const ringB = new THREE.Mesh(new THREE.TorusGeometry(8.5, 0.34, 6, 18), mats.obsidian);
+  root.add(ringB);
+
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(1.15, 8, 6), mats.hellEmber);
+  eye.position.set(0, 0.2, 3.6);
+  root.add(eye);
+
+  return { group: root, core, wingGroup, ringA, ringB };
+}
+
+// ==================== DYNAMIC 100% PROCEDURAL 3D TREE-MAZE SCENE BUILDER (FLOORS 1-4) ====================
+export function buildFloorSceneFromMaze(maze, mats) {
+  const scene = new THREE.Scene();
+  const isHellish = maze.floor >= 3;
+  scene.background = new THREE.Color(isHellish ? 0x1e1416 : 0x2c2b30);
+
+  scene.add(new THREE.HemisphereLight(isHellish ? 0xf6dcd0 : 0xf4f2ea, isHellish ? 0x3b2220 : 0x4b4d56, 1.75));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.45);
+  dir.position.set(14, 34, 16);
+  scene.add(dir);
+
+  const roomMat = maze.theme.surfaceKind === 'industrial'
+    ? mats.industrial
+    : (maze.theme.surfaceKind === 'basalt' ? mats.basalt : mats.gothicStone);
+  const shaftMat = maze.theme.surfaceKind === 'industrial'
+    ? mats.industrialIn
+    : (maze.theme.surfaceKind === 'basalt' ? mats.basaltIn : mats.gothicStoneIn);
+  const ribMat = isHellish ? mats.wroughtIron : mats.darkSteel;
+
+  const turbines = [];
+  const braziers = [];
+
+  // Reusable 6-face open-portal room mesh builder matching maze.rooms[i] 1:1
+  const buildRoomMesh = (rm) => {
+    const [cx, cy, cz] = rm.pos;
+    const [hx, hy, hz] = rm.half;
+    const wall = (w, h, px, py, pz, rx, ry) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), roomMat);
+      m.position.set(px, py, pz);
+      m.rotation.set(rx, ry, 0);
+      scene.add(m);
+    };
+    const framedZ = (zPos, holeW, holeH) => {
+      const topH = Math.max(0.1, hy - holeH * 0.5);
+      const botH = Math.max(0.1, hy - holeH * 0.5);
+      const sideW = Math.max(0.1, hx - holeW * 0.5);
+      wall(hx * 2, topH, cx, cy + hy - topH * 0.5, zPos, 0, 0);
+      wall(hx * 2, botH, cx, cy - hy + botH * 0.5, zPos, 0, 0);
+      wall(sideW, holeH, cx - hx + sideW * 0.5, cy, zPos, 0, 0);
+      wall(sideW, holeH, cx + hx - sideW * 0.5, cy, zPos, 0, 0);
+    };
+    const framedX = (xPos, holeD, holeH, rotY) => {
+      const topH = Math.max(0.1, hy - holeH * 0.5);
+      const botH = Math.max(0.1, hy - holeH * 0.5);
+      const sideD = Math.max(0.1, hz - holeD * 0.5);
+      wall(hz * 2, topH, xPos, cy + hy - topH * 0.5, cz, 0, rotY);
+      wall(hz * 2, botH, xPos, cy - hy + botH * 0.5, cz, 0, rotY);
+      wall(sideD, holeH, xPos, cy, cz - hz + sideD * 0.5, 0, rotY);
+      wall(sideD, holeH, xPos, cy, cz + hz - sideD * 0.5, 0, rotY);
+    };
+    const framedY = (yPos, holeW, holeD) => {
+      const sideX = Math.max(0.1, hx - holeW * 0.5);
+      const sideZ = Math.max(0.1, hz - holeD * 0.5);
+      wall(hx * 2, sideZ, cx, yPos, cz - hz + sideZ * 0.5, Math.PI / 2, 0);
+      wall(hx * 2, sideZ, cx, yPos, cz + hz - sideZ * 0.5, Math.PI / 2, 0);
+      wall(sideX, holeD, cx - hx + sideX * 0.5, yPos, cz, Math.PI / 2, 0);
+      wall(sideX, holeD, cx + hx - sideX * 0.5, yPos, cz, Math.PI / 2, 0);
+    };
+
+    const hHole = rm.role === 'boss' ? 12.6 : 10.6;
+    const vHole = 11.6;
+    if (rm.portals.nx) framedX(cx - hx, hHole, hHole, Math.PI / 2);
+    else wall(hz * 2, hy * 2, cx - hx, cy, cz, 0, Math.PI / 2);
+    if (rm.portals.px) framedX(cx + hx, hHole, hHole, -Math.PI / 2);
+    else wall(hz * 2, hy * 2, cx + hx, cy, cz, 0, -Math.PI / 2);
+
+    if (rm.portals.py) framedY(cy + hy, vHole, vHole);
+    else wall(hx * 2, hz * 2, cx, cy + hy, cz, Math.PI / 2, 0);
+    if (rm.portals.ny) framedY(cy - hy, vHole, vHole);
+    else if (!rm.hasLavaFloor) wall(hx * 2, hz * 2, cx, cy - hy, cz, -Math.PI / 2, 0);
+
+    if (rm.portals.pz) framedZ(cz + hz, hHole, hHole);
+    else wall(hx * 2, hy * 2, cx, cy, cz + hz, 0, Math.PI);
+    if (rm.portals.nz) framedZ(cz - hz, hHole, hHole);
+    else wall(hx * 2, hy * 2, cx, cy, cz - hz, 0, 0);
+
+    // Architectural character props per floor theme!
+    if (rm.hasLavaFloor && !rm.portals.ny) {
+      const lava = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2.04, hz * 2.04), mats.magma);
+      lava.rotation.x = -Math.PI / 2;
+      lava.position.set(cx, cy - hy + 0.08, cz);
+      scene.add(lava);
+    }
+    if (rm.portals.ny) {
+      // Glowing rim collar around every vertical drop shaft so players immediately spot vertical 3D drops!
+      const collar = new THREE.Mesh(
+        new THREE.TorusGeometry(6.0, 0.34, 6, 16),
+        isHellish ? mats.hellEmber : mats.beacon
+      );
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(cx, cy - hy + 0.16, cz);
+      scene.add(collar);
+    }
+    if (rm.hasPillars && rm.role !== 'boss') {
+      const px = hx * 0.68, pz = hz * 0.68;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const pil = isHellish
+            ? buildFlutedPillar(0.85, hy * 1.98, mats.gothicStoneSolid, mats.wroughtIron)
+            : new THREE.Mesh(new THREE.BoxGeometry(1.4, hy * 1.98, 1.4), mats.darkSteel);
+          pil.position.set(cx + sx * px, cy, cz + sz * pz);
+          scene.add(pil);
+        }
+      }
+    }
+    if (isHellish && rm.role !== 'boss') {
+      const arch = buildGothicArchRib(hx * 0.94, hy * 0.95, hy * 1.94, 1.1, 0.95, mats.gothicStoneSolid, mats.wroughtIron);
+      arch.position.set(cx, cy - hy, cz);
+      scene.add(arch);
+    }
+    if (rm.hasBraziers) {
+      const offsets = rm.role === 'boss'
+        ? [[-18, -12], [18, -12], [-18, 12], [18, 12]]
+        : [[-hx * 0.55, 0], [hx * 0.55, 0]];
+      for (const [bx, bz] of offsets) {
+        const b = buildHangingBrazier(rm.role === 'boss' ? 8.5 : 5.2, mats.wroughtIron, mats.hellfireFlame);
+        b.position.set(cx + bx, cy + hy - 0.15, cz + bz);
+        scene.add(b);
+        braziers.push({ mesh: b, phase: cx * 0.13 + cz * 0.17 + bx });
+      }
+    }
+  };
+
+  for (const rm of maze.rooms) buildRoomMesh(rm);
+
+  // Build all connecting 6-axis octagonal 3D shafts
+  for (const t of maze.tunnels) {
+    const len = t.halfLen * 2;
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(t.radius * 1.08, t.radius * 1.08, len, 8, 1, true), shaftMat);
+    cyl.position.set(t.pos[0], t.pos[1], t.pos[2]);
+    if (t.axis === 'z') { cyl.rotation.x = Math.PI / 2; cyl.rotation.y = Math.PI / 8; }
+    else if (t.axis === 'x') { cyl.rotation.z = Math.PI / 2; cyl.rotation.y = Math.PI / 8; }
+    else { cyl.rotation.y = Math.PI / 8; }
+    scene.add(cyl);
+
+    // Repeating structural bulkhead rings along shaft
+    for (let o = -t.halfLen * 0.55; o <= t.halfLen * 0.55; o += 5.8) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(t.radius * 1.01, 0.30, 6, 8), ribMat);
+      if (t.axis === 'z') { rib.position.set(t.pos[0], t.pos[1], t.pos[2] + o); rib.rotation.z = Math.PI / 8; }
+      else if (t.axis === 'x') { rib.position.set(t.pos[0] + o, t.pos[1], t.pos[2]); rib.rotation.y = Math.PI / 2; }
+      else { rib.position.set(t.pos[0], t.pos[1] + o, t.pos[2]); rib.rotation.x = Math.PI / 2; }
+      scene.add(rib);
+    }
+
+    if (t.hasTurbine) {
+      const tg = new THREE.Group();
+      tg.position.set(t.pos[0], t.pos[1], t.pos[2]);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(t.radius * 0.94, 0.25, 6, 14), mats.obsidian);
+      rim.rotation.x = Math.PI / 2;
+      tg.add(rim);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const bl = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 0.65), mats.obsidian);
+        bl.position.set(Math.cos(a) * (t.radius * 0.68), 0, Math.sin(a) * (t.radius * 0.68));
+        bl.rotation.y = -a;
+        tg.add(bl);
+      }
+      scene.add(tg);
+      turbines.push(tg);
+    }
+  }
+
+  // Floor 4 Boss Sanctum Special Architecture: Colossal Gothic Sanctuary Arches + 4 Shattered US Gov Containment Pylons!
+  if (maze.isBossFloor) {
+    for (const az of [-28, -46, -64]) {
+      const bigArch = buildGothicArchRib(27.2, 23.0, 46.8, 2.2, 1.9, mats.gothicStoneSolid, mats.wroughtIron);
+      bigArch.position.set(0, -23.8, az);
+      scene.add(bigArch);
+    }
+    for (const [px, pz, ry] of [[-17, -64, 0.55], [17, -64, -0.55], [-21, -40, 0.95], [21, -40, -0.95]]) {
+      const py = buildShatteredPylon(mats.darkSteel, mats.hellEmber);
+      py.position.set(px, -23.8, pz);
+      py.rotation.y = ry;
+      scene.add(py);
+    }
+  }
+
+  // Shootable Floor Seal Lock Node (Floors 1..3)
+  let sealGroup = null, sealCore = null, sealRing1 = null, sealRing2 = null;
+  if (maze.sealPos) {
+    sealGroup = new THREE.Group();
+    sealGroup.position.set(maze.sealPos[0], maze.sealPos[1], maze.sealPos[2]);
+    sealCore = new THREE.Mesh(new THREE.OctahedronGeometry(3.1, 0), isHellish ? mats.hellEmber : mats.beacon);
+    sealRing1 = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.34, 6, 20), mats.obsidian);
+    sealRing2 = new THREE.Mesh(new THREE.TorusGeometry(6.4, 0.28, 6, 20), ribMat);
+    sealGroup.add(sealCore, sealRing1, sealRing2);
+    scene.add(sealGroup);
+  }
+
+  // End-of-Floor Dimensional Warp Portal (Floors 1..3 = Next Floor Warp; Floor 4 = Colossal Portal to Hell!)
+  const portalGroup = new THREE.Group();
+  portalGroup.position.set(maze.portalPos[0], maze.portalPos[1], maze.portalPos[2]);
+  const pRad = maze.isBossFloor ? 15.0 : 6.8;
+  const portalDisc = new THREE.Mesh(new THREE.CircleGeometry(pRad, 32), mats.hellPortal);
+  const portalFrame = new THREE.Mesh(new THREE.TorusGeometry(pRad + 0.45, maze.isBossFloor ? 1.15 : 0.62, 8, 24), mats.wroughtIron);
+  const portalInnerRing = new THREE.Mesh(new THREE.TorusGeometry(pRad - 0.55, 0.30, 6, 28), mats.hellEmber);
+  portalGroup.add(portalDisc, portalFrame, portalInnerRing);
+
+  const shardCount = maze.isBossFloor ? 12 : 8;
+  for (let i = 0; i < shardCount; i++) {
+    const a = (i / shardCount) * Math.PI * 2;
+    const shard = new THREE.Mesh(new THREE.ConeGeometry(maze.isBossFloor ? 0.95 : 0.55, maze.isBossFloor ? 3.8 : 2.1, 5), mats.obsidian);
+    shard.position.set(Math.cos(a) * (pRad + 1.8), Math.sin(a) * (pRad + 1.8), 0);
+    shard.rotation.z = a - Math.PI * 0.5;
+    portalGroup.add(shard);
+  }
+  scene.add(portalGroup);
+
+  const portalLight = new THREE.PointLight(isHellish ? 0xff4411 : 0x66ffaa, 2.8, 72, 0);
+  portalLight.position.set(maze.portalPos[0], maze.portalPos[1], maze.portalPos[2] + 6);
+  scene.add(portalLight);
+
+  // Side-Branch Element-115 Recharge Caches
+  const pickupMeshes = maze.pickups.map((pk) => {
+    const pg = new THREE.Group();
+    pg.position.set(pk.pos[0], pk.pos[1], pk.pos[2]);
+    pg.add(new THREE.Mesh(new THREE.OctahedronGeometry(1.35, 0), mats.beacon));
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.14, 6, 14), mats.darkSteel);
+    pg.add(halo);
+    scene.add(pg);
+    return pg;
+  });
+
+  // Floor 4 Boss Mesh
+  let bossRig = null;
+  if (maze.boss) {
+    bossRig = buildArchonMalakorBoss(mats);
+    bossRig.group.position.set(maze.boss.pos[0], maze.boss.pos[1], maze.boss.pos[2]);
+    scene.add(bossRig.group);
+  }
+
+  // Ship Dynamic Headlight + Chalk Flare
+  const shipLight = new THREE.PointLight(0xffffff, 2.35, 50, 0);
+  scene.add(shipLight);
+  const flareLight = new THREE.PointLight(0x88ffcc, 0, 42, 0);
+  scene.add(flareLight);
+  const flareMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), mats.beacon);
+  flareMesh.visible = false;
+  scene.add(flareMesh);
+
+  // Procedural Enemies
+  const droneMeshes = maze.enemies.map((en) => {
+    const dm = buildProceduralEnemyMesh(en.type, mats);
+    dm.position.set(en.pos[0], en.pos[1], en.pos[2]);
+    scene.add(dm);
+    return dm;
+  });
+
+  // Projectile & 3D Debris Shard Pools
+  const boltMeshes = [];
+  for (let i = 0; i < 16; i++) {
+    const bm = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), mats.beacon);
+    bm.visible = false;
+    scene.add(bm);
+    boltMeshes.push(bm);
+  }
+  const debrisPool = [];
+  const debrisGeo = new THREE.OctahedronGeometry(0.45, 0);
+  for (let i = 0; i < 36; i++) {
+    const dm = new THREE.Mesh(debrisGeo, mats.obsidian);
+    dm.visible = false;
+    scene.add(dm);
+    debrisPool.push({ mesh: dm, vel: [0, 0, 0], life: 0 });
+  }
+
+  return {
+    scene, turbines, braziers,
+    sealGroup, sealCore, sealRing1, sealRing2,
+    portalGroup, portalInnerRing, portalLight,
+    pickupMeshes, bossRig,
+    shipLight, flareLight, flareMesh, droneMeshes, boltMeshes, debrisPool
+  };
+}
+
+// ==================== PHASE 2: HALF-LIFE 1 "ANOMALOUS MATERIALS" TEST CART & RESONANCE CASCADE ====================
+export function buildCascadeChamberScene(mats) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x222024);
+
+  scene.add(new THREE.HemisphereLight(0xf6f3ea, 0x3b3842, 1.9));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.9);
+  dir.position.set(8, 28, 16);
+  scene.add(dir);
+
+  // Circular Anti-Mass Spectrometer Test Chamber (radius 22, height 28)
+  const wallCyl = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 28, 16, 1, true), mats.industrialIn);
+  wallCyl.position.set(0, 12, -4);
+  scene.add(wallCyl);
+  const ceil = new THREE.Mesh(new THREE.CircleGeometry(22.5, 16), mats.concrete);
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.set(0, 26, -4);
+  scene.add(ceil);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(22.5, 16), mats.concrete);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, 0, -4);
+  scene.add(floor);
+
+  // Raised steel observation gallery window band high on the rear wall
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(1.1, 26, 1.4), mats.darkSteel);
+    rib.position.set(Math.cos(a) * 21.1, 13, -4 + Math.sin(a) * 21.1);
+    rib.rotation.y = -a;
+    scene.add(rib);
+  }
+
+  // Recessed steel test-cart rails leading straight from z = +9 into the center Containment Beam at z = -6!
+  for (const sx of [-1.05, 1.05]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 18), mats.darkSteel);
+    rail.position.set(sx, 0.04, 1.5);
+    scene.add(rail);
+  }
+
+  // Towering 3-Tier Rotating Anti-Mass Spectrometer Rotor Overhead (classic HL1 silhouette!)
+  const rotorGroup = new THREE.Group();
+  rotorGroup.position.set(0, 14.5, -6);
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2 + i * 2.1, 0.45, 6, 18), mats.darkSteel);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = i * 2.6;
+    rotorGroup.add(ring);
+  }
+  const emitterNozzle = new THREE.Mesh(new THREE.ConeGeometry(2.8, 5.5, 8), mats.obsidian);
+  emitterNozzle.rotation.x = Math.PI;
+  emitterNozzle.position.y = -3.8;
+  rotorGroup.add(emitterNozzle);
+  scene.add(rotorGroup);
+
+  // Floor emitter ring at z = -6
+  const floorRing = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.32, 8, 24), mats.beacon);
+  floorRing.rotation.x = Math.PI / 2;
+  floorRing.position.set(0, 0.18, -6);
+  scene.add(floorRing);
+
+  // Blinding Vertical Element-115 Containment Beam at (0, 0..16, -6)
+  const beamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 16, 12, 1, true), mats.beacon);
+  beamMesh.position.set(0, 8.0, -6);
+  scene.add(beamMesh);
+
+  // PUSHABLE 3D PROCEDURAL ELEMENT-115 SAMPLE CART (Gordon Freeman HL1 Homage!)
+  const cartGroup = new THREE.Group();
+  cartGroup.position.set(0, 0, 5.5);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 2.5), mats.darkSteel);
+  deck.position.y = 0.88;
+  cartGroup.add(deck);
+  // Rear push-handlebar frame
+  for (const sx of [-0.95, 0.95]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.35, 0.14), mats.obsidian);
+    post.position.set(sx, 1.45, 1.12);
+    cartGroup.add(post);
+  }
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.14, 0.14), mats.jetHull);
+  bar.position.set(0, 2.05, 1.12);
+  cartGroup.add(bar);
+  // 4 steel rail wheels
+  for (const sx of [-1.02, 1.02]) {
+    for (const sz of [-0.85, 0.85]) {
+      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 10), mats.obsidian);
+      wh.rotation.z = Math.PI / 2;
+      wh.position.set(sx, 0.34, sz);
+      cartGroup.add(wh);
+    }
+  }
+  // Glowing levitating Element-115 Crystal Sample on the cart cradle!
+  const cradle = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 0.42, 8), mats.obsidian);
+  cradle.position.y = 1.18;
+  cartGroup.add(cradle);
+  const sampleCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), mats.beacon);
+  sampleCrystal.position.y = 1.92;
+  cartGroup.add(sampleCrystal);
+  scene.add(cartGroup);
+
+  // Roaring Colossal Hell Portal visible directly behind the Anti-Mass Beam (implodes during Resonance Cascade!)
+  const hellGateGroup = new THREE.Group();
+  hellGateGroup.position.set(0, 8.2, -21.5);
+  const gateDisc = new THREE.Mesh(new THREE.CircleGeometry(9.6, 32), mats.hellPortal);
+  const gateFrame = new THREE.Mesh(new THREE.TorusGeometry(10.0, 0.85, 8, 24), mats.wroughtIron);
+  const gateRing = new THREE.Mesh(new THREE.TorusGeometry(9.2, 0.32, 6, 28), mats.hellEmber);
+  hellGateGroup.add(gateDisc, gateFrame, gateRing);
+  scene.add(hellGateGroup);
+
+  // 10 Procedural Resonance Cascade Lightning Arc Bolts (hidden until Cascade triggers!)
+  const arcPool = [];
+  for (let i = 0; i < 10; i++) {
+    const arc = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 14, 5), i % 2 === 0 ? mats.beacon : mats.hellEmber);
+    arc.visible = false;
+    scene.add(arc);
+    arcPool.push(arc);
+  }
+
+  const beamLight = new THREE.PointLight(0x88ffcc, 2.8, 42, 0);
+  beamLight.position.set(0, 5, -6);
+  scene.add(beamLight);
+
+  return { scene, rotorGroup, beamMesh, cartGroup, sampleCrystal, hellGateGroup, arcPool, beamLight };
 }
