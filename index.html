@@ -9,13 +9,13 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/index-ZvbgwnBX.js"></script>
+  <script type="module" crossorigin src="./bundle/index-Br0Mz-MW.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/rolldown-runtime-BLXQ4ufn.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-data-SZYjdKF_.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-CC-zp45W.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-audio-LJqGtK-x.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-hllYxONt.js">
-  <link rel="stylesheet" crossorigin href="./bundle/index-yRYOOfP1.css">
+  <link rel="modulepreload" crossorigin href="./bundle/game-data-DRdmcRXE.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-nMzMGEst.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-audio-Bg0C2ibr.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-BOsxd4kb.js">
+  <link rel="stylesheet" crossorigin href="./bundle/index-Diwiwqjd.css">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-BgVsKdmY.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
@@ -49,7 +49,7 @@
         <div class="flex items-center justify-between gap-1.5 text-[8.5px] sm:text-[10px] font-bold tracking-wider mb-1">
           <span class="text-amber-300 font-arcade inline-flex items-center gap-1.5 min-w-0">
             <span id="altInlineBadge" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 text-[8px] sm:text-[9px] font-black shrink-0">DECK</span>
-            <span id="levelBadge" class="text-sky-200 font-arcade text-[8px] sm:text-[9px] font-bold truncate">MAVERICK • LV.1</span>
+            <span id="levelBadge" class="text-sky-200 font-arcade text-[8px] sm:text-[9px] font-bold truncate">COWBOY • LV.1</span>
           </span>
           <span id="hpText" class="text-white font-arcade text-[8.5px] sm:text-[10px] font-black tabular-nums shrink-0">100/100</span>
         </div>
@@ -141,7 +141,7 @@
       </div>
     </div>
 
-    <!-- TOP GUN INSTRUCTOR UHF RADIO COMM POPUP (Pauses gameplay on Mechanic Unlocks; auto-fades for brief tactical notes) -->
+    <!-- AIR WING INSTRUCTOR UHF RADIO COMM POPUP (Pauses gameplay on Mechanic Unlocks; auto-fades for brief tactical notes) -->
     <div id="radioCommBackdrop" class="fixed inset-0 z-30 hidden bg-slate-950/65 backdrop-blur-[2px] pointer-events-auto"></div>
     <div id="radioCommPopup" class="fixed top-14 sm:top-16 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-md pointer-events-none transition-all duration-300 opacity-0 -translate-y-3">
       <div class="cockpit-panel deck-modal rounded-xl p-3 sm:p-4 border-emerald-400/70 shadow-2xl">
@@ -155,7 +155,7 @@
           </div>
           <div class="min-w-0 flex-1 text-left">
             <div class="flex items-center justify-between gap-2 mb-0.5">
-              <span id="radioCommSender" class="font-arcade text-[9px] sm:text-[10px] font-black text-emerald-300 tracking-wider truncate">UHF 243.0 • CDR "VIPER"</span>
+              <span id="radioCommSender" class="font-arcade text-[9px] sm:text-[10px] font-black text-emerald-300 tracking-wider truncate">UHF 243.0 • CDR "SABRE"</span>
               <span class="inline-flex items-end gap-0.5 h-2.5 shrink-0" aria-hidden="true">
                 <span class="radio-eq-bar h-full" style="animation-delay:0ms"></span>
                 <span class="radio-eq-bar h-full" style="animation-delay:110ms"></span>
@@ -328,87 +328,6 @@
     </div>
   </div>
 
-  <!-- CINEMATIC FULL-BLEED DAWN CARRIER TITLE SCREEN -->
-  <div id="splashOverlay" class="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-slate-950 select-none">
-    <!-- Full-bleed golden dawn carrier artwork with subtle slow Ken Burns drift -->
-    <div class="absolute inset-0 overflow-hidden pointer-events-none">
-      <img src="assets/intro_scene_1.jpg" alt="" class="title-hero-img w-full h-full object-cover object-center opacity-85" />
-      <div class="title-hero-vignette absolute inset-0"></div>
-    </div>
-
-    <!-- Top Fleet Status Bar -->
-    <div class="relative z-10 flex items-center justify-between gap-3 px-5 sm:px-9 pt-5 sm:pt-7">
-      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-950/75 border border-amber-400/45 backdrop-blur-md">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
-        <span class="font-arcade text-[9px] sm:text-[10px] font-bold tracking-[0.22em] text-amber-200">USS ENTERPRISE CVN-65 • PACIFIC FLEET</span>
-      </div>
-      <div id="splashModePill" class="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-950/70 border border-slate-700/70 backdrop-blur-md font-arcade text-[9px] font-bold tracking-[0.18em] text-sky-300">
-        DEMO MODE • LEVEL 1 PREVIEW
-      </div>
-    </div>
-
-    <!-- Center-Bottom Hero Lockup & Primary Navigation -->
-    <div class="relative z-10 flex flex-col items-center justify-end text-center px-4 sm:px-8 pb-7 sm:pb-12 pt-4 my-auto">
-      <div class="title-lockup max-w-3xl w-full mb-5 sm:mb-7">
-        <!-- Naval Aviator Wings & F-14 Crest -->
-        <div class="flex items-center justify-center gap-3 mb-2.5">
-          <div class="title-wings-rule w-16 sm:w-28"></div>
-          <svg class="w-10 h-6 sm:w-12 sm:h-7 text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.55)]" viewBox="0 0 64 32" fill="currentColor" aria-hidden="true">
-            <path d="M32 3l3.6 9.8L56 17.5l-13.5 3.6-4.2-1.8-2.6 5.9L32 28l-3.7-2.8-2.6-5.9-4.2 1.8L8 17.5l20.4-4.7L32 3zm-25 11l16-3.2L15 16l-8-2zm50 0l-8 2-8-5.2L57 14z"/>
-          </svg>
-          <div class="title-wings-rule w-16 sm:w-28"></div>
-        </div>
-        <div class="font-arcade text-[10px] sm:text-xs font-extrabold tracking-[0.34em] text-amber-200/95 mb-1.5 drop-shadow">
-          VF-1 WOLFPACK • 1986 NAVAL AVIATION
-        </div>
-        <h1 class="font-stencil text-5xl sm:text-7xl lg:text-[5.25rem] tracking-wider topgun-chrome leading-[0.94]">
-          CORONADO COWBOYS
-        </h1>
-        <p class="font-arcade text-[10px] sm:text-xs tracking-[0.26em] text-sky-200/90 font-bold mt-2.5 drop-shadow">
-          CARRIER EXTRACTION ROGUELIKE SURVIVOR
-        </p>
-      </div>
-
-      <!-- Clean Commercial Primary Nav Panel -->
-      <div class="title-nav-shell rounded-xl p-3.5 sm:p-4 w-full max-w-md flex flex-col gap-2.5">
-        <button id="splashPlayBtn" type="button" class="btn-catapult w-full py-3.5 sm:py-4 px-6 rounded-xl font-arcade text-sm sm:text-base font-black tracking-[0.22em] cursor-pointer">
-          ▶ PLAY ▶
-        </button>
-        <div class="flex items-center gap-2.5">
-          <button id="openSettingsSplashBtn" type="button" class="btn-navy flex-1 py-2.5 px-4 rounded-xl font-arcade text-xs font-black tracking-[0.16em] text-sky-100 cursor-pointer inline-flex items-center justify-center gap-2">
-            <svg class="w-4 h-4 text-amber-300" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
-            <span>SETTINGS</span>
-          </button>
-          <button id="quitDesktopBtn" type="button" class="hidden btn-danger py-2.5 px-5 rounded-xl font-arcade text-xs font-black tracking-[0.16em] text-rose-100 cursor-pointer">
-            QUIT
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- NON-INTERACTIVE CINEMATIC PIXEL-ART VIBE INTRO (TOP GUN DAWN CARRIER SEQUENCE) -->
-  <div id="storyIntroOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950 select-none overflow-hidden">
-    <!-- Ambient blurred dawn fill eliminates stark black letterbox voids on portrait & ultrawide screens -->
-    <img id="storySceneAmbient" src="assets/intro_scene_1.jpg" alt="" aria-hidden="true" class="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-30 pointer-events-none" />
-    <button id="skipIntroBtn" class="fixed top-3 right-3 sm:top-4 sm:right-5 z-50 px-3 py-1.5 rounded-md font-arcade text-[10px] font-bold tracking-widest text-slate-200 bg-slate-950/75 hover:text-amber-300 hover:bg-slate-900 border border-slate-600/70 transition cursor-pointer">
-      SKIP ▶▶
-    </button>
-    <div class="relative z-10 w-full h-full flex items-center justify-center px-0 sm:px-4">
-      <!-- Widescreen 16:9 Cinema Frame -->
-      <div id="storyIntroFrame" class="relative w-full max-w-6xl aspect-video overflow-hidden bg-black shadow-2xl border-y sm:border border-amber-400/25 sm:rounded-lg">
-        <img id="storySceneImg" src="" alt="Opening Scene" class="w-full h-full object-cover opacity-0 transition-opacity duration-1000" style="image-rendering: pixelated;" />
-        <!-- Subtle Dawn Mist & Scanline Glaze -->
-        <div class="absolute inset-0 pointer-events-none" style="background: linear-gradient(180deg, rgba(0,0,0,0.45) 0%, transparent 18%, transparent 66%, rgba(0,0,0,0.86) 100%), repeating-linear-gradient(0deg, rgba(0,0,0,0.08) 0px, rgba(0,0,0,0.08) 1px, transparent 1px, transparent 3px);"></div>
-        <!-- Subtle Cinema Caption (Cleared well below center focal subject) -->
-        <div id="storyCaptionWrap" class="absolute inset-x-0 bottom-4 sm:bottom-6 px-6 text-center pointer-events-none opacity-0 transition-opacity duration-1000">
-          <div id="storySceneStamp" class="font-arcade text-[10px] sm:text-xs font-bold tracking-[0.34em] text-amber-300 drop-shadow mb-1"></div>
-          <div id="storySceneSub" class="font-arcade text-[11px] sm:text-[13px] font-bold tracking-[0.14em] text-amber-50 drop-shadow max-w-3xl mx-auto leading-relaxed"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- SPLASH SCREEN 2: PILOT SELECT / CREATE CUSTOM PILOT PROFILE -->
   <div id="pilotSelectOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-4 bg-slate-950/78 backdrop-blur-[5px]">
     <div class="cockpit-panel deck-modal rounded-2xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl border-sky-400/55 my-auto">
@@ -432,7 +351,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-3.5">
           <div>
             <label class="block font-arcade text-[10px] text-slate-300 mb-1">CALLSIGN (MAX 12 CHARS)</label>
-            <input id="customCallsignInput" type="text" maxlength="12" placeholder="e.g. GOOSE, STRIKER" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-sky-400/50 text-white font-arcade text-xs uppercase tracking-wider focus:outline-none focus:border-amber-400" />
+            <input id="customCallsignInput" type="text" maxlength="12" placeholder="e.g. BRONCO, STRIKER" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-sky-400/50 text-white font-arcade text-xs uppercase tracking-wider focus:outline-none focus:border-amber-400" />
           </div>
           <div>
             <label class="block font-arcade text-[10px] text-slate-300 mb-1">FLIGHT SPECIALTY</label>
@@ -478,7 +397,7 @@
         </div>
         <div id="aircraftSelectPilotPill" class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-950/90 border border-sky-400/45">
           <img id="acPilotIcon" src="" alt="Pilot" class="w-9 h-9 object-contain" />
-          <span id="acPilotLabel" class="font-arcade text-[11px] font-black text-amber-300">MAVERICK</span>
+          <span id="acPilotLabel" class="font-arcade text-[11px] font-black text-amber-300">COWBOY</span>
         </div>
       </div>
       <p class="text-xs sm:text-sm text-slate-300 mb-4">Aircraft unlocks are shared across all pilots. Pair your pilot's specialty with their signature jet for a <span class="text-amber-300 font-bold">★ Synergy Bonus</span>!</p>
@@ -497,8 +416,8 @@
     </div>
   </div>
 
-  <!-- TOP-LEVEL MODE SELECTOR (STORY MODE vs ARCADE MODE vs THE PIT) -->
-  <div id="modeSelectOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-4 bg-slate-950/78 backdrop-blur-[5px]">
+  <!-- TOP-LEVEL MODE SELECTOR (ARCADE MODE vs THE PIT) -->
+  <div id="modeSelectOverlay" class="menu-scroll-overlay fixed inset-0 z-40 flex items-start justify-center p-4 bg-slate-950/78 backdrop-blur-[5px]">
     <div class="cockpit-panel deck-modal rounded-2xl max-w-5xl w-full p-5 sm:p-7 text-center shadow-2xl border-amber-400/60 my-auto">
       <div class="flex items-center justify-between gap-2 mb-3">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-amber-500/15 border border-amber-400/55 text-amber-300 text-[10px] font-arcade font-bold tracking-widest">
@@ -647,7 +566,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <div class="font-arcade text-xs font-black text-amber-300 tracking-wider">⚡ THE DUST FORGE • BONEYARD TO MYTHIC ROLLER</div>
-              <div class="font-arcade text-[8.5px] text-slate-400 tracking-wider mt-0.5">55% TRASH • 22% STANDARD • 13% MIL-SPEC • 6% CLASSIFIED • 3% TOP GUN • 1% MYTHIC CHASE</div>
+              <div class="font-arcade text-[8.5px] text-slate-400 tracking-wider mt-0.5">55% TRASH • 22% STANDARD • 13% MIL-SPEC • 6% CLASSIFIED • 3% ACE TIER • 1% MYTHIC CHASE</div>
             </div>
             <div class="text-right">
               <div id="pitForgeDustLbl" class="font-arcade text-sm font-black text-amber-300 tabular-nums">350 DUST</div>
@@ -720,7 +639,7 @@
                   <option value="trash">TRASH (EASY)</option>
                   <option value="milspec">MIL-SPEC</option>
                   <option value="classified">CLASSIFIED</option>
-                  <option value="topgun">★ TOP GUN</option>
+                  <option value="topgun">★ ACE TIER</option>
                   <option value="mythic">✦ MYTHIC BOSS</option>
                 </select>
               </div>
@@ -921,7 +840,7 @@
           <div class="space-y-2.5 text-left">
             <div>
               <label for="pitMintNameInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">CARD TITLE</label>
-              <input id="pitMintNameInput" type="text" maxlength="28" placeholder="MAVERICK F-14A" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-[11px] text-white" />
+              <input id="pitMintNameInput" type="text" maxlength="28" placeholder="COWBOY F-14A" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-[11px] text-white" />
             </div>
 
             <div>
@@ -1144,7 +1063,7 @@
               <img id="activePilotIcon" src="" alt="Pilot" class="w-12 h-12 rounded-lg bg-slate-900 border border-amber-400/60 object-contain shrink-0 p-0.5" />
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span id="activePilotName" class="font-arcade text-sm font-black text-white">MAVERICK</span>
+                  <span id="activePilotName" class="font-arcade text-sm font-black text-white">COWBOY</span>
                   <span id="activePilotLvl" class="font-arcade text-[10px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-300 font-black">LV.1</span>
                 </div>
                 <div id="pilotPerkLine" class="font-arcade text-[10px] text-sky-300 leading-snug mt-1">+10% Speed &amp; Burner</div>
@@ -1498,7 +1417,7 @@
           <div id="goMaxDist" class="font-arcade text-lg font-black text-sky-300 tabular-nums">0.0 NM</div>
         </div>
         <div class="mfd-card p-3">
-          <div class="text-[10px] font-arcade text-slate-400">MIG-28s SPLASHED</div>
+          <div class="text-[10px] font-arcade text-slate-400">BOGEYS SPLASHED</div>
           <div id="goKills" class="font-arcade text-lg font-black text-rose-300 tabular-nums">0</div>
         </div>
         <div id="goSupersCard" class="hidden mfd-card p-3">
@@ -1534,13 +1453,13 @@
     </div>
   </div>
 
-  <!-- TOPGUN ALL-TIME LEADERBOARD PLAQUE ("BEST OF THE BEST") -->
+  <!-- FLEET HALL OF ACES ALL-TIME LEADERBOARD PLAQUE -->
   <div id="leaderboardOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-5 bg-slate-950/88 backdrop-blur-md">
     <div class="cockpit-panel deck-modal rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border-amber-400/65 my-auto">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-700/80">
         <div>
-          <div class="font-arcade text-[10px] text-amber-300 tracking-[0.22em] font-bold">NAVAL FIGHTER WEAPONS SCHOOL • MIRAMAR</div>
-          <h2 class="font-stencil text-2xl sm:text-3xl topgun-chrome leading-tight">BEST OF THE BEST</h2>
+          <div class="font-arcade text-[10px] text-amber-300 tracking-[0.22em] font-bold">U.S. NAVY AIR WING • CVN-65</div>
+          <h2 class="font-stencil text-2xl sm:text-3xl topgun-chrome leading-tight">FLEET HALL OF ACES</h2>
         </div>
         <div class="flex items-center gap-1.5">
           <button id="lbTabAllBtn" class="px-2.5 py-1 rounded-lg font-arcade text-[9px] font-black bg-amber-400 text-slate-950 cursor-pointer">ALL-TIME TOP 10</button>
@@ -1620,7 +1539,7 @@
           </button>
         </div>
         <button id="devLaunchArea51Btn" type="button" class="w-full mb-4 py-2.5 px-3 rounded-xl font-arcade text-[10px] font-black tracking-wider bg-emerald-900/80 hover:bg-emerald-800 text-emerald-100 border border-emerald-400/80 shadow-md cursor-pointer transition">
-          ★ LAUNCH LEVEL 3: AREA 51 (3D S-4 DESCENT) ▶
+          ★ LAUNCH LEVEL 3: AREA 51 (3D S-4 ABYSS) ▶
         </button>
 
         <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-800">
@@ -1785,7 +1704,7 @@
         </div>
       </div>
 
-      <!-- SAVE DATA BACKUP & GUARDED DANGER ZONE -->
+      <!-- SAVE DATA BACKUP & GUARDED RESET ZONE -->
       <div class="mfd-card rounded-xl p-4 mb-4">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <div class="font-arcade text-[11px] font-black text-emerald-300 tracking-widest">SAVE DATA &amp; CAREER BACKUP</div>
@@ -1803,7 +1722,7 @@
 
         <div class="mt-3 pt-3 border-t border-rose-500/30 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="font-arcade text-[10px] font-black text-rose-300 tracking-wider">MASTER CAUTION • DANGER ZONE</div>
+            <div class="font-arcade text-[10px] font-black text-rose-300 tracking-wider">MASTER CAUTION • RESET ZONE</div>
             <div class="text-[11px] text-slate-400">Permanently erase all pilots, upgrades, unlocks, and records.</div>
           </div>
           <button id="openResetConfirmBtn" type="button" class="btn-danger px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider text-rose-100 cursor-pointer shrink-0">
