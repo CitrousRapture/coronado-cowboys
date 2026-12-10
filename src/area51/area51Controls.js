@@ -24,7 +24,7 @@ export function normalizeArea51Controls(raw) {
     invertY: Boolean(src.invertY),
     sensitivity: clampSensitivity(src.sensitivity ?? DEFAULT_AREA51_CONTROLS.sensitivity),
     autoLevel: Boolean(src.autoLevel),
-    medium: Number.isInteger(src.medium) && src.medium >= 0 && src.medium <= 2 ? src.medium : 0
+    medium: Number.isInteger(src.medium) && src.medium >= 0 && src.medium <= 4 ? src.medium : 0
   };
 }
 

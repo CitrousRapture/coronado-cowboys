@@ -82,10 +82,12 @@ export const MAZE_CELL_SIZE = 32; // Distance between adjacent 3D lattice cell c
 export const FLOOR_THEMES = Object.freeze([
   {
     floor: 1,
-    id: 'descent_mine',
-    name: 'STRATUM I // SECTOR S-4 INDUSTRIAL MINE',
-    subtitle: 'Sub-Level Black-Site Shafts. Shatter the Security Seal to ignite the Floor 1 Warp Portal.',
+    id: 'cold_storage',
+    name: 'STRATUM I // SECTOR S-4 COLD STORAGE',
+    subtitle: 'Razor-sharp black-site titanium shafts. Shatter the Security Seal to ignite the Floor 1 Warp Portal.',
     hellBlend: 0.0,
+    morph: 0.0,
+    shaderFx: Object.freeze({ peristalsis: 0.0, warp: 0.0, eyes: 0.0, nerves: 0.04, topo: 0.0, chroma: 0.0, trip: 0.0, bloom: 0.22 }),
     surfaceKind: 'industrial',
     roomCount: 7,
     targetDrops: 1,
@@ -97,9 +99,11 @@ export const FLOOR_THEMES = Object.freeze([
   {
     floor: 2,
     id: 'breached_excavation',
-    name: 'STRATUM II // THE BREACHED EXCAVATION',
-    subtitle: 'Titanium bulkheads fracture into volcanic basalt. Follow the deeper shafts to the Breach Seal.',
-    hellBlend: 0.42,
+    name: 'STRATUM II // THE FRACTURED EXCAVATION',
+    subtitle: 'Titanium bulkheads split open into volcanic basalt and glowing mineral veins. Break the Breach Seal.',
+    hellBlend: 0.30,
+    morph: 0.28,
+    shaderFx: Object.freeze({ peristalsis: 0.22, warp: 0.28, eyes: 0.08, nerves: 0.35, topo: 0.24, chroma: 0.18, trip: 0.12, bloom: 0.50 }),
     surfaceKind: 'basalt',
     roomCount: 8,
     targetDrops: 2,
@@ -110,25 +114,45 @@ export const FLOOR_THEMES = Object.freeze([
   },
   {
     floor: 3,
-    id: 'diablo_catacombs',
-    name: 'STRATUM III // CATHEDRAL CATACOMBS OF BONE & IRON',
-    subtitle: 'Area 51 drilled straight into an ancient Gothic abyss. Break the Abyssal Seal to open the Hell Gate.',
-    hellBlend: 0.85,
-    surfaceKind: 'gothic',
-    roomCount: 9,
+    id: 'calcified_ossuary',
+    name: 'STRATUM III // CALCIFIED OSSUARY',
+    subtitle: 'Steel ribs bend into vaulted bone arches as crimson tendons and watching eyes breach the catacombs.',
+    hellBlend: 0.62,
+    morph: 0.55,
+    shaderFx: Object.freeze({ peristalsis: 0.58, warp: 0.68, eyes: 0.38, nerves: 0.85, topo: 0.65, chroma: 0.45, trip: 0.38, bloom: 0.90 }),
+    surfaceKind: 'ossuary',
+    roomCount: 8,
     targetDrops: 2,
-    enemyCount: 7,
+    enemyCount: 6,
     hasLava: true,
     hasBraziers: true,
     isBossFloor: false
   },
   {
     floor: 4,
-    id: 'hell_sanctum',
-    name: 'STRATUM IV // GROUND ZERO: THE ABYSSAL SANCTUM',
-    subtitle: 'ARCHON MALAKOR guards the accidental Portal to Hell! Destroy the Breach Warden to reach the Containment Chamber.',
+    id: 'vascular_labyrinth',
+    name: 'STRATUM IV // THE VASCULAR LABYRINTH',
+    subtitle: 'Zero straight edges remain. Peristaltic living walls breathe around you; shatter the Neural Seal to reach the Core.',
+    hellBlend: 0.86,
+    morph: 0.80,
+    shaderFx: Object.freeze({ peristalsis: 1.05, warp: 1.18, eyes: 0.85, nerves: 1.35, topo: 1.15, chroma: 0.95, trip: 0.85, bloom: 1.45 }),
+    surfaceKind: 'vascular',
+    roomCount: 9,
+    targetDrops: 2,
+    enemyCount: 7,
+    hasLava: true,
+    hasBraziers: false,
+    isBossFloor: false
+  },
+  {
+    floor: 5,
+    id: 'living_core',
+    name: 'STRATUM V // GROUND ZERO: THE LIVING CORE',
+    subtitle: 'Inside a colossal beating alien organism! Destroy ARCHON MALAKOR guarding the Abyssal Portal to reach Containment.',
     hellBlend: 1.0,
-    surfaceKind: 'gothic',
+    morph: 1.0,
+    shaderFx: Object.freeze({ peristalsis: 1.45, warp: 1.55, eyes: 1.25, nerves: 1.75, topo: 1.65, chroma: 1.55, trip: 1.45, bloom: 1.95 }),
+    surfaceKind: 'living_core',
     roomCount: 2,
     targetDrops: 0,
     enemyCount: 3,
@@ -342,6 +366,36 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
     orbsGrant: 4
   }));
 
+  // 6. Place Procedural Tracking Wall Eyes & Swaying Organic Tendrils on Floors 3-4
+  const wallEyes = [];
+  const tendrils = [];
+  if (theme.floor >= 3) {
+    const eyesPerRoom = theme.floor >= 4 ? 2 : 1;
+    for (const rm of rooms) {
+      const [cx, cy, cz] = rm.pos;
+      const [hx, hy, hz] = rm.half;
+      const wallCandidates = [];
+      if (!rm.portals.nx) wallCandidates.push([cx - hx + 0.9, cy + (rng() - 0.5) * hy * 0.7, cz + (rng() - 0.5) * hz * 0.6]);
+      if (!rm.portals.px) wallCandidates.push([cx + hx - 0.9, cy + (rng() - 0.5) * hy * 0.7, cz + (rng() - 0.5) * hz * 0.6]);
+      if (!rm.portals.nz) wallCandidates.push([cx + (rng() - 0.5) * hx * 0.6, cy + (rng() - 0.5) * hy * 0.7, cz - hz + 0.9]);
+      if (!rm.portals.pz) wallCandidates.push([cx + (rng() - 0.5) * hx * 0.6, cy + (rng() - 0.5) * hy * 0.7, cz + hz - 0.9]);
+      for (let ei = 0; ei < Math.min(eyesPerRoom, wallCandidates.length); ei++) {
+        const pickIdx = Math.floor(rng() * wallCandidates.length);
+        const pos = wallCandidates.splice(pickIdx, 1)[0];
+        wallEyes.push({ pos, radius: (theme.floor >= 4 ? 1.55 : 1.15) + rng() * 0.4, phase: rng() * Math.PI * 2 });
+      }
+      const sx = rng() < 0.5 ? -1 : 1;
+      const sz = rng() < 0.5 ? -1 : 1;
+      tendrils.push({
+        start: [cx + sx * hx * 0.88, cy + hy * 0.86, cz + sz * hz * 0.45],
+        mid:   [cx + sx * hx * 0.62, cy + (rng() - 0.3) * hy * 0.45, cz + sz * hz * 0.64],
+        end:   [cx + sx * hx * 0.86, cy - hy * 0.75, cz + sz * hz * 0.82],
+        radius: 0.28 + (theme.floor >= 4 ? 0.14 : 0.0),
+        phase: rng() * Math.PI * 2
+      });
+    }
+  }
+
   const sealPos = [sealRoom.pos[0], sealRoom.pos[1], sealRoom.pos[2]];
   const portalPos = [portalRoom.pos[0], portalRoom.pos[1], portalRoom.pos[2]];
 
@@ -361,6 +415,8 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
     portalPos,
     enemies,
     pickups,
+    wallEyes,
+    tendrils,
     boss: null
   };
 }
@@ -417,8 +473,24 @@ function generateBossFloor(theme, floorSeed, rng) {
     { id: 1, pos: [ 18, -6, -32], collected: false, shieldRestore: 50, orbsGrant: 5 }
   ];
 
+  const wallEyes = [
+    { pos: [-26.5,  8, -34], radius: 2.6, phase: 0.4 },
+    { pos: [ 26.5,  8, -34], radius: 2.6, phase: 1.9 },
+    { pos: [-26.5, -5, -54], radius: 3.1, phase: 3.2 },
+    { pos: [ 26.5, -5, -54], radius: 3.1, phase: 4.7 },
+    { pos: [ -12,  22.5, -46], radius: 2.8, phase: 2.6 },
+    { pos: [  12,  22.5, -46], radius: 2.8, phase: 5.1 }
+  ];
+
+  const tendrils = [
+    { start: [-26, 22, -32], mid: [-18, 8, -38], end: [-26, -16, -42], radius: 0.55, phase: 0.2 },
+    { start: [ 26, 22, -32], mid: [ 18, 8, -38], end: [ 26, -16, -42], radius: 0.55, phase: 1.7 },
+    { start: [-26, 20, -60], mid: [-19, 4, -56], end: [-26, -18, -52], radius: 0.62, phase: 3.1 },
+    { start: [ 26, 20, -60], mid: [ 19, 4, -56], end: [ 26, -18, -52], radius: 0.62, phase: 4.6 }
+  ];
+
   const boss = {
-    name: 'ARCHON MALAKOR // THE BREACH WARDEN',
+    name: 'ARCHON MALAKOR // LIVING CORE WARDEN',
     pos: [0, 2.0, -56.0],
     home: [0, 2.0, -56.0],
     hp: 420,
@@ -433,7 +505,7 @@ function generateBossFloor(theme, floorSeed, rng) {
   };
 
   return {
-    floor: 4,
+    floor: theme.floor,
     seed: floorSeed,
     theme,
     isBossFloor: true,
@@ -445,9 +517,11 @@ function generateBossFloor(theme, floorSeed, rng) {
     sealPos: null,
     sealMaxHp: 0,
     portalRoomId: 1,
-    portalPos: [0, 0, -72.0], // Colossal Hell Portal -> after boss dies, transforms into Containment Landing Portal!
+    portalPos: [0, 0, -72.0], // Colossal Living Core Portal -> after boss dies, transforms into Containment Landing Portal!
     enemies,
     pickups,
+    wallEyes,
+    tendrils,
     boss
   };
 }

@@ -8,20 +8,50 @@ import * as THREE from 'three';
 
 // ==================== 100% PROCEDURAL WORLD-SPACE GLSL SURFACE SHADERS ====================
 const PROC_SURF_VS = `
+uniform float uTime;
+uniform float uPeristalsis;
+uniform float uWarp;
 varying vec3 vWorldPos;
 varying vec3 vWorldNorm;
+
+float vHeartbeat(float t) {
+  float cyc = fract(t * 0.72);
+  return exp(-pow((cyc - 0.14) * 14.0, 2.0)) + 0.68 * exp(-pow((cyc - 0.31) * 16.0, 2.0));
+}
+
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
+  vec3 wn = normalize(mat3(modelMatrix) * normal);
+
+  // Peristaltic breathing & organic wall warp on deep strata (0 on Floor 1 sharp geometry!)
+  if (uPeristalsis > 0.01 || uWarp > 0.01) {
+    float hb = vHeartbeat(uTime - wp.z * 0.022);
+    float wave = sin(wp.z * 0.28 - uTime * 2.1) * 0.42 + cos(wp.x * 0.26 + wp.y * 0.24 - uTime * 1.45) * 0.32 + hb * 0.48;
+    float lobe = (sin(wp.x * 0.38 + wp.z * 0.31) * cos(wp.y * 0.34 - wp.z * 0.22)) * 0.58;
+    float disp = wave * uPeristalsis * 0.55 + lobe * uWarp * 0.52;
+    wp.xyz += wn * disp;
+    // Perturb world normal analytically so Sobel ink edges breathe and ripple with the tissue!
+    vec3 pert = vec3(
+      cos(wp.x * 0.38 + wp.z * 0.31 - uTime * 1.1),
+      sin(wp.y * 0.34 - wp.z * 0.22 + uTime * 0.9),
+      cos(wp.z * 0.28 - uTime * 2.1)
+    ) * (0.14 * uPeristalsis + 0.18 * uWarp);
+    wn = normalize(wn + pert);
+  }
+
   vWorldPos = wp.xyz;
-  vWorldNorm = normalize(mat3(modelMatrix) * normal);
+  vWorldNorm = wn;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
 function createProceduralSurfaceMaterial({
-  mode = 0, // 0 = Descent industrial panels, 1 = fractured basalt, 2 = Diablo gothic ashlar stone
+  mode = 0, // 0 = sharp industrial panels, 1 = fractured basalt, 2 = calcified ossuary, 3 = living Voronoi viscera
   baseColor = [0.78, 0.76, 0.72],
   darkColor = [0.34, 0.35, 0.39],
   emberStrength = 0.0,
+  peristalsis = 0.0,
+  warp = 0.0,
+  nerveStrength = 0.0,
   side = THREE.FrontSide
 } = {}) {
   return new THREE.ShaderMaterial({
@@ -32,6 +62,9 @@ function createProceduralSurfaceMaterial({
       uBaseColor: { value: new THREE.Vector3(...baseColor) },
       uDarkColor: { value: new THREE.Vector3(...darkColor) },
       uEmberStrength: { value: emberStrength },
+      uPeristalsis: { value: peristalsis },
+      uWarp: { value: warp },
+      uNerveStrength: { value: nerveStrength },
       uShipLightPos: { value: new THREE.Vector3(0, 0, -2) },
       uFlarePos: { value: new THREE.Vector3(0, -999, 0) },
       uFlareInt: { value: 0.0 },
@@ -48,11 +81,19 @@ uniform int uMode;
 uniform vec3 uBaseColor;
 uniform vec3 uDarkColor;
 uniform float uEmberStrength;
+uniform float uPeristalsis;
+uniform float uWarp;
+uniform float uNerveStrength;
 uniform vec3 uShipLightPos;
 uniform vec3 uFlarePos;
 uniform float uFlareInt;
 uniform vec3 uHellLightPos;
 
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.yzx + 33.33);
@@ -79,77 +120,122 @@ float fbm3(vec3 p) {
   }
   return v;
 }
+vec2 voronoi2(vec2 x) {
+  vec2 n = floor(x);
+  vec2 f = fract(x);
+  float md1 = 8.0, md2 = 8.0;
+  for (int j = -1; j <= 1; j++)
+  for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j));
+    vec2 o = vec2(hash12(n + g + vec2(0.0, 1.7)), hash12(n + g + vec2(5.3, 2.9)));
+    o = 0.5 + 0.42 * sin(uTime * 1.55 + 6.2831 * o);
+    vec2 r = g + o - f;
+    float d = dot(r, r);
+    if (d < md1) { md2 = md1; md1 = d; }
+    else if (d < md2) { md2 = d; }
+  }
+  return vec2(sqrt(md1), sqrt(md2) - sqrt(md1));
+}
+float heartbeat(float t) {
+  float cyc = fract(t * 0.72);
+  return exp(-pow((cyc - 0.14) * 14.0, 2.0)) + 0.68 * exp(-pow((cyc - 0.31) * 16.0, 2.0));
+}
 
 void main() {
   vec3 N = normalize(vWorldNorm);
   if (!gl_FrontFacing) N = -N;
   vec3 P = vWorldPos;
 
-  // Triplanar-style dominant-axis UV for seamless 3D procedural masonry/paneling
   vec3 an = abs(N);
   vec2 uv = (an.y > an.x && an.y > an.z) ? P.xz : ((an.x > an.z) ? P.zy : P.xy);
 
   float pat = 1.0;
   float emberCrack = 0.0;
+  vec3 bioEmis = vec3(0.0);
+  vec3 albedo = uBaseColor;
 
   if (uMode == 0) {
-    // DESCENT 1/2: Procedural riveted titanium / brutalist concrete bulkhead panels
+    // FLOOR 1 COLD STORAGE: Crisp riveted titanium bulkheads + overhead fluorescent strips
     vec2 cell = fract(uv * 0.28);
-    float seam = smoothstep(0.02, 0.055, min(min(cell.x, 1.0 - cell.x), min(cell.y, 1.0 - cell.y)));
+    float seam = smoothstep(0.018, 0.05, min(min(cell.x, 1.0 - cell.x), min(cell.y, 1.0 - cell.y)));
     float subGrid = smoothstep(0.015, 0.04, abs(fract(uv.x * 0.56) - 0.5));
     float grit = fbm3(P * 0.32);
-    pat = mix(0.56, 1.0, seam) * mix(0.90, 1.0, subGrid) * (0.86 + grit * 0.22);
+    pat = mix(0.54, 1.0, seam) * mix(0.90, 1.0, subGrid) * (0.86 + grit * 0.22);
+    albedo = mix(uDarkColor, uBaseColor, clamp(pat, 0.0, 1.0));
+    float fluor = smoothstep(0.78, 0.94, -N.y) * smoothstep(0.28, 0.10, abs(fract(P.z * 0.12) - 0.5));
+    bioEmis += vec3(0.55, 0.92, 0.85) * fluor * 0.42;
   } else if (uMode == 1) {
-    // BREACHED EXCAVATION: Fractured volcanic basalt strata + faint glowing deep fissures
+    // FLOOR 2 FRACTURED EXCAVATION: Split basalt strata + glowing mineral fissures
     float strata = sin(P.y * 1.45 + fbm3(P * 0.24) * 5.2) * 0.5 + 0.5;
     float crackN = abs(fbm3(P * 0.35) - 0.5);
     float crack = smoothstep(0.025, 0.095, crackN);
     pat = mix(0.36, 0.96, crack) * (0.72 + strata * 0.30);
-    emberCrack = (1.0 - smoothstep(0.0, 0.045, crackN)) * uEmberStrength;
-  } else {
-    // DIABLO 1/2: Carved Gothic ashlar stone blocks + deep mortar grooves + weathered soot
+    emberCrack = (1.0 - smoothstep(0.0, 0.048, crackN)) * uEmberStrength;
+    albedo = mix(uDarkColor, uBaseColor, clamp(pat, 0.0, 1.0));
+  } else if (uMode == 2) {
+    // FLOOR 3 CALCIFIED OSSUARY: Carved bone-stone blocks + crimson tendon veins
     float row = floor(uv.y * 0.55);
     vec2 bUv = vec2(fract(uv.x * 0.32 + mod(row, 2.0) * 0.5), fract(uv.y * 0.55));
     float mortar = smoothstep(0.03, 0.085, min(min(bUv.x, 1.0 - bUv.x), min(bUv.y, 1.0 - bUv.y)));
     float blockTone = 0.80 + 0.24 * hash31(vec3(floor(uv.x * 0.32 + mod(row, 2.0) * 0.5), row, floor(P.z * 0.1)));
     float soot = fbm3(P * 0.26);
     pat = mix(0.32, 1.0, mortar) * blockTone * (0.78 + soot * 0.28);
-    float deepCr = 1.0 - smoothstep(0.0, 0.04, abs(fbm3(P * 0.28) - 0.52));
-    emberCrack = deepCr * uEmberStrength * smoothstep(-48.0, -76.0, P.y);
+    float deepCr = 1.0 - smoothstep(0.0, 0.045, abs(fbm3(P * 0.28) - 0.52));
+    emberCrack = deepCr * uEmberStrength;
+    albedo = mix(uDarkColor, uBaseColor, clamp(pat, 0.0, 1.0));
+  } else {
+    // FLOORS 4 & 5 LIVING ALIEN ORGANISM: Voronoi cellular membrane + pulsing bioluminescent nerve veins!
+    vec2 vor = voronoi2(uv * (0.34 + 0.08 * uWarp) + vec2(0.0, -uTime * 0.14 * uPeristalsis));
+    float cellMembrane = smoothstep(0.04, 0.25, vor.y);
+    float veinLine = 1.0 - smoothstep(0.0, 0.12, vor.y);
+    float hb = heartbeat(uTime - P.z * 0.02);
+    float nerveWave = pow(max(0.0, sin(P.z * 0.26 - uTime * 4.2 + vor.x * 5.0)), 5.0) * uNerveStrength;
+
+    albedo = mix(uDarkColor, uBaseColor, cellMembrane);
+    albedo = mix(albedo, vec3(0.18, 0.05, 0.26), smoothstep(0.45, 0.95, vor.x) * 0.50);
+
+    vec3 veinHue = mix(
+      vec3(1.0, 0.12, 0.42),
+      vec3(0.14, 1.0, 0.68),
+      0.5 + 0.5 * sin(P.z * 0.14 + uTime * 1.5)
+    );
+    bioEmis += veinHue * veinLine * (0.32 + 0.92 * nerveWave + 0.45 * hb * uPeristalsis) * 0.85;
   }
 
-  vec3 albedo = mix(uDarkColor, uBaseColor, clamp(pat, 0.0, 1.0));
-
-  // Procedural multi-source lighting (linear space — lifted to sRGB in Pass 2)
+  // Multi-source lighting
   vec3 hemi = mix(vec3(0.28, 0.27, 0.30), vec3(0.76, 0.74, 0.70), N.y * 0.5 + 0.5);
   vec3 sunDir = normalize(vec3(0.32, 0.85, 0.42));
-  float diff = max(dot(N, sunDir), 0.0) * 0.52;
+  float diff = max(dot(N, sunDir), 0.0) * 0.50;
 
-  // Ship dynamic headlight
   vec3 toShip = uShipLightPos - P;
   float shipDist = length(toShip);
-  float shipAtt = clamp(1.0 - shipDist / 48.0, 0.0, 1.0);
-  float shipDiff = max(dot(N, toShip / max(0.001, shipDist)), 0.0) * shipAtt * shipAtt * 1.15;
+  vec3 shipDir = toShip / max(0.001, shipDist);
+  float shipAtt = clamp(1.0 - shipDist / 50.0, 0.0, 1.0);
+  float shipDiff = max(dot(N, shipDir), 0.0) * shipAtt * shipAtt * 1.25;
 
-  // Flare dynamic light
   vec3 toFl = uFlarePos - P;
   float flDist = length(toFl);
   float flAtt = clamp(1.0 - flDist / 42.0, 0.0, 1.0) * uFlareInt;
   float flDiff = max(dot(N, toFl / max(0.001, flDist)), 0.0) * flAtt * 0.95;
 
-  // Abyssal Hell Portal + Cathedral brazier underglow
   vec3 toHell = uHellLightPos - P;
   float hellDist = length(toHell);
   float hellAtt = clamp(1.0 - hellDist / 96.0, 0.0, 1.0);
   float hellPulse = 0.88 + 0.12 * sin(uTime * 3.1 + P.z * 0.08);
   float hellDiff = (0.35 + 0.65 * max(dot(N, toHell / max(0.001, hellDist)), 0.0)) * hellAtt * hellPulse;
-  // Underglow from deep lava river below y = -66
-  float lavaGlow = clamp(1.0 - max(0.0, P.y + 68.0) / 28.0, 0.0, 1.0) * smoothstep(-95.0, -135.0, P.z) * (0.45 + 0.55 * max(-N.y, 0.0));
 
-  vec3 lit = albedo * (hemi * 0.68 + vec3(diff + shipDiff + flDiff));
-  // Subtle crimson-ember warmth in Stratum III/IV without falsely triggering pure-emissive mask on stone
-  lit += albedo * vec3(0.42, 0.24, 0.16) * (hellDiff * 0.95 + lavaGlow * 0.72);
-  // True blazing ember crack signal (high red vs green/blue triggers Pass 2 molten hellfire bleed!)
+  vec3 lit = albedo * (hemi * 0.66 + vec3(diff + shipDiff + flDiff));
+  lit += albedo * vec3(0.42, 0.22, 0.20) * (hellDiff * 0.85);
+
+  // Wet organic slime specular highlight + iridescent Fresnel rim on Floors 4-5!
+  if (uMode == 3) {
+    float wetSpec = pow(max(dot(N, shipDir), 0.0), 26.0) * shipAtt * 0.95;
+    float fres = pow(1.0 - max(dot(N, shipDir), 0.0), 3.0) * shipAtt;
+    vec3 fresCol = mix(vec3(0.95, 0.18, 0.45), vec3(0.25, 0.95, 0.82), 0.5 + 0.5 * sin(P.z * 0.12 - uTime));
+    lit += vec3(1.0, 0.88, 0.94) * wetSpec + fresCol * fres * 0.48;
+  }
+
+  lit += bioEmis;
   if (emberCrack > 0.02) {
     float flick = 0.75 + 0.25 * sin(uTime * 4.5 + P.x * 0.7 + P.z * 0.5);
     lit = mix(lit, vec3(1.0, 0.14, 0.02), clamp(emberCrack * flick, 0.0, 0.95));
@@ -287,6 +373,67 @@ void main() {
   });
 }
 
+/** 100% Procedural GLSL Tracking Wall Eye Iris Shader (faces local +Z so lookAt(camera) tracks the player!) */
+function createWallEyeMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uMorph: { value: 0.7 } },
+    vertexShader: `
+varying vec3 vLocalNorm;
+void main() {
+  vLocalNorm = normalize(normal);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+    fragmentShader: `
+precision highp float;
+varying vec3 vLocalNorm;
+uniform float uTime;
+uniform float uMorph;
+void main() {
+  vec3 N = normalize(vLocalNorm);
+  float cyc = fract(uTime * 0.72);
+  float hb = exp(-pow((cyc - 0.14) * 14.0, 2.0)) + 0.68 * exp(-pow((cyc - 0.31) * 16.0, 2.0));
+  float gaze = N.z;
+  float irisRing = smoothstep(0.68, 0.76, gaze);
+  float dilate = 0.905 - 0.038 * hb;
+  float pupil = smoothstep(dilate, dilate + 0.025, gaze);
+  float fibers = 0.72 + 0.28 * sin(atan(N.y, N.x) * 26.0 + uTime * 2.2);
+  vec3 irisCol = mix(vec3(1.0, 0.56, 0.08), vec3(0.14, 1.0, 0.74), clamp(uMorph, 0.0, 1.0)) * fibers;
+  vec3 sclera = mix(vec3(0.76, 0.22, 0.28), vec3(0.92, 0.87, 0.80), smoothstep(0.20, 0.70, gaze));
+  vec3 col = mix(sclera, irisCol * (1.15 + 0.55 * hb), irisRing);
+  col = mix(col, vec3(0.02, 0.01, 0.03), pupil);
+  gl_FragColor = vec4(col, 1.0);
+}`
+  });
+}
+
+/** 100% Procedural GLSL Bioluminescent Chitin Tendril Shader */
+function createTendrilMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: `
+varying vec3 vWorldPos;
+varying vec3 vWorldNorm;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNorm = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`,
+    fragmentShader: `
+precision highp float;
+varying vec3 vWorldPos;
+varying vec3 vWorldNorm;
+uniform float uTime;
+void main() {
+  float cyc = fract(uTime * 0.72);
+  float hb = exp(-pow((cyc - 0.14) * 14.0, 2.0)) + 0.68 * exp(-pow((cyc - 0.31) * 16.0, 2.0));
+  float wave = 0.5 + 0.5 * sin(vWorldPos.y * 1.4 - uTime * 3.2 + vWorldPos.z * 0.4);
+  vec3 col = mix(vec3(0.30, 0.06, 0.22), vec3(1.0, 0.18, 0.52), wave * 0.72 + hb * 0.28);
+  gl_FragColor = vec4(col, 1.0);
+}`
+  });
+}
+
 // ==================== SHARED PROCEDURAL MATERIAL PALETTE ====================
 export function createProceduralMaterials() {
   const industrial = createProceduralSurfaceMaterial({
@@ -296,27 +443,47 @@ export function createProceduralMaterials() {
     mode: 0, baseColor: [0.80, 0.78, 0.74], darkColor: [0.42, 0.44, 0.48], side: THREE.BackSide
   });
   const basalt = createProceduralSurfaceMaterial({
-    mode: 1, baseColor: [0.62, 0.58, 0.54], darkColor: [0.24, 0.23, 0.26], emberStrength: 0.55, side: THREE.DoubleSide
+    mode: 1, baseColor: [0.62, 0.58, 0.54], darkColor: [0.24, 0.23, 0.26], emberStrength: 0.55, peristalsis: 0.18, warp: 0.22, side: THREE.DoubleSide
   });
   const basaltIn = createProceduralSurfaceMaterial({
-    mode: 1, baseColor: [0.58, 0.54, 0.52], darkColor: [0.22, 0.21, 0.24], emberStrength: 0.75, side: THREE.BackSide
+    mode: 1, baseColor: [0.58, 0.54, 0.52], darkColor: [0.22, 0.21, 0.24], emberStrength: 0.75, peristalsis: 0.22, warp: 0.28, side: THREE.BackSide
   });
   const gothicStone = createProceduralSurfaceMaterial({
-    mode: 2, baseColor: [0.64, 0.60, 0.56], darkColor: [0.22, 0.20, 0.23], emberStrength: 0.45, side: THREE.DoubleSide
+    mode: 2, baseColor: [0.64, 0.60, 0.56], darkColor: [0.22, 0.20, 0.23], emberStrength: 0.50, peristalsis: 0.48, warp: 0.55, side: THREE.DoubleSide
   });
   const gothicStoneIn = createProceduralSurfaceMaterial({
-    mode: 2, baseColor: [0.62, 0.58, 0.54], darkColor: [0.20, 0.18, 0.22], emberStrength: 0.40, side: THREE.BackSide
+    mode: 2, baseColor: [0.62, 0.58, 0.54], darkColor: [0.20, 0.18, 0.22], emberStrength: 0.55, peristalsis: 0.58, warp: 0.68, side: THREE.BackSide
   });
   const gothicStoneSolid = createProceduralSurfaceMaterial({
-    mode: 2, baseColor: [0.58, 0.54, 0.50], darkColor: [0.18, 0.16, 0.20], emberStrength: 0.22, side: THREE.FrontSide
+    mode: 2, baseColor: [0.58, 0.54, 0.50], darkColor: [0.18, 0.16, 0.20], emberStrength: 0.28, peristalsis: 0.35, warp: 0.40, side: THREE.FrontSide
+  });
+  const vascular = createProceduralSurfaceMaterial({
+    mode: 3, baseColor: [0.78, 0.30, 0.38], darkColor: [0.36, 0.06, 0.15], peristalsis: 1.05, warp: 1.15, nerveStrength: 1.35, side: THREE.DoubleSide
+  });
+  const vascularIn = createProceduralSurfaceMaterial({
+    mode: 3, baseColor: [0.80, 0.32, 0.40], darkColor: [0.34, 0.05, 0.14], peristalsis: 1.12, warp: 1.22, nerveStrength: 1.45, side: THREE.BackSide
+  });
+  const livingCore = createProceduralSurfaceMaterial({
+    mode: 3, baseColor: [0.86, 0.26, 0.44], darkColor: [0.28, 0.04, 0.18], emberStrength: 0.40, peristalsis: 1.45, warp: 1.55, nerveStrength: 1.75, side: THREE.DoubleSide
+  });
+  const livingCoreIn = createProceduralSurfaceMaterial({
+    mode: 3, baseColor: [0.88, 0.28, 0.46], darkColor: [0.26, 0.04, 0.16], emberStrength: 0.45, peristalsis: 1.52, warp: 1.62, nerveStrength: 1.85, side: THREE.BackSide
   });
 
   const magma = createMagmaMaterial();
   const hellfireFlame = createHellfireFlameMaterial();
   const hellPortal = createHellPortalMaterial();
+  const wallEye = createWallEyeMaterial();
+  const tendril = createTendrilMaterial();
 
-  const animatedMaterials = [industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid, magma, hellfireFlame, hellPortal];
-  const surfaceMaterials = [industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid];
+  const animatedMaterials = [
+    industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid,
+    vascular, vascularIn, livingCore, livingCoreIn, magma, hellfireFlame, hellPortal, wallEye, tendril
+  ];
+  const surfaceMaterials = [
+    industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid,
+    vascular, vascularIn, livingCore, livingCoreIn
+  ];
 
   return {
     apron: new THREE.MeshLambertMaterial({ color: 0xeae5d9 }),
@@ -337,9 +504,15 @@ export function createProceduralMaterials() {
     gothicStone,
     gothicStoneIn,
     gothicStoneSolid,
+    vascular,
+    vascularIn,
+    livingCore,
+    livingCoreIn,
     magma,
     hellfireFlame,
     hellPortal,
+    wallEye,
+    tendril,
     animatedMaterials,
     surfaceMaterials
   };
@@ -849,34 +1022,45 @@ export function buildArchonMalakorBoss(mats) {
   return { group: root, core, wingGroup, ringA, ringB };
 }
 
-// ==================== DYNAMIC 100% PROCEDURAL 3D TREE-MAZE SCENE BUILDER (FLOORS 1-4) ====================
+// ==================== DYNAMIC 100% PROCEDURAL 3D TREE-MAZE SCENE BUILDER (FLOORS 1-5) ====================
 export function buildFloorSceneFromMaze(maze, mats) {
   const scene = new THREE.Scene();
+  const isOrganic = maze.floor >= 4;
   const isHellish = maze.floor >= 3;
-  scene.background = new THREE.Color(isHellish ? 0x1e1416 : 0x2c2b30);
+  scene.background = new THREE.Color(isOrganic ? 0x1c0814 : (isHellish ? 0x1e1416 : 0x2c2b30));
 
-  scene.add(new THREE.HemisphereLight(isHellish ? 0xf6dcd0 : 0xf4f2ea, isHellish ? 0x3b2220 : 0x4b4d56, 1.75));
+  scene.add(new THREE.HemisphereLight(isOrganic ? 0xf6c8dc : (isHellish ? 0xf6dcd0 : 0xf4f2ea), isOrganic ? 0x3b1228 : (isHellish ? 0x3b2220 : 0x4b4d56), 1.78));
   const dir = new THREE.DirectionalLight(0xffffff, 1.45);
   dir.position.set(14, 34, 16);
   scene.add(dir);
 
-  const roomMat = maze.theme.surfaceKind === 'industrial'
+  const kind = maze.theme.surfaceKind;
+  const roomMat = kind === 'industrial'
     ? mats.industrial
-    : (maze.theme.surfaceKind === 'basalt' ? mats.basalt : mats.gothicStone);
-  const shaftMat = maze.theme.surfaceKind === 'industrial'
+    : (kind === 'basalt' ? mats.basalt : (kind === 'vascular' ? mats.vascular : (kind === 'living_core' ? mats.livingCore : mats.gothicStone)));
+  const shaftMat = kind === 'industrial'
     ? mats.industrialIn
-    : (maze.theme.surfaceKind === 'basalt' ? mats.basaltIn : mats.gothicStoneIn);
-  const ribMat = isHellish ? mats.wroughtIron : mats.darkSteel;
+    : (kind === 'basalt' ? mats.basaltIn : (kind === 'vascular' ? mats.vascularIn : (kind === 'living_core' ? mats.livingCoreIn : mats.gothicStoneIn)));
+  const ribMat = isOrganic ? mats.tendril : (isHellish ? mats.wroughtIron : mats.darkSteel);
+
+  if (mats.wallEye && mats.wallEye.uniforms && mats.wallEye.uniforms.uMorph) {
+    mats.wallEye.uniforms.uMorph.value = maze.theme.morph || 0;
+  }
 
   const turbines = [];
   const braziers = [];
+  const wallEyeMeshes = [];
+  const tendrilMeshes = [];
+
+  // Subdivide room walls on Floors 3-5 so vertex-shader peristalsis makes them physically breathe and bulge!
+  const wallSegs = maze.floor >= 4 ? 7 : (maze.floor >= 3 ? 4 : 1);
 
   // Reusable 6-face open-portal room mesh builder matching maze.rooms[i] 1:1
   const buildRoomMesh = (rm) => {
     const [cx, cy, cz] = rm.pos;
     const [hx, hy, hz] = rm.half;
     const wall = (w, h, px, py, pz, rx, ry) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), roomMat);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h, wallSegs, wallSegs), roomMat);
       m.position.set(px, py, pz);
       m.rotation.set(rx, ry, 0);
       scene.add(m);
@@ -933,10 +1117,9 @@ export function buildFloorSceneFromMaze(maze, mats) {
       scene.add(lava);
     }
     if (rm.portals.ny) {
-      // Glowing rim collar around every vertical drop shaft so players immediately spot vertical 3D drops!
       const collar = new THREE.Mesh(
-        new THREE.TorusGeometry(6.0, 0.34, 6, 16),
-        isHellish ? mats.hellEmber : mats.beacon
+        new THREE.TorusGeometry(6.0, isOrganic ? 0.52 : 0.34, 8, isOrganic ? 22 : 16),
+        isOrganic ? mats.tendril : (isHellish ? mats.hellEmber : mats.beacon)
       );
       collar.rotation.x = Math.PI / 2;
       collar.position.set(cx, cy - hy + 0.16, cz);
@@ -946,16 +1129,18 @@ export function buildFloorSceneFromMaze(maze, mats) {
       const px = hx * 0.68, pz = hz * 0.68;
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          const pil = isHellish
-            ? buildFlutedPillar(0.85, hy * 1.98, mats.gothicStoneSolid, mats.wroughtIron)
-            : new THREE.Mesh(new THREE.BoxGeometry(1.4, hy * 1.98, 1.4), mats.darkSteel);
+          const pil = isOrganic
+            ? new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.35, hy * 1.98, 10, 6), mats.tendril)
+            : (isHellish
+              ? buildFlutedPillar(0.85, hy * 1.98, mats.gothicStoneSolid, mats.wroughtIron)
+              : new THREE.Mesh(new THREE.BoxGeometry(1.4, hy * 1.98, 1.4), mats.darkSteel));
           pil.position.set(cx + sx * px, cy, cz + sz * pz);
           scene.add(pil);
         }
       }
     }
     if (isHellish && rm.role !== 'boss') {
-      const arch = buildGothicArchRib(hx * 0.94, hy * 0.95, hy * 1.94, 1.1, 0.95, mats.gothicStoneSolid, mats.wroughtIron);
+      const arch = buildGothicArchRib(hx * 0.94, hy * 0.95, hy * 1.94, 1.1, 0.95, isOrganic ? mats.vascular : mats.gothicStoneSolid, ribMat);
       arch.position.set(cx, cy - hy, cz);
       scene.add(arch);
     }
@@ -974,19 +1159,22 @@ export function buildFloorSceneFromMaze(maze, mats) {
 
   for (const rm of maze.rooms) buildRoomMesh(rm);
 
-  // Build all connecting 6-axis octagonal 3D shafts
+  // Build all connecting 6-axis shafts: crisp 8-sided octagons on Floor 1 -> 18x12 breathing organic arteries on Floors 4-5!
+  const tunRadSegs = maze.floor >= 4 ? 18 : (maze.floor >= 3 ? 12 : 8);
+  const tunLenSegs = maze.floor >= 4 ? 12 : (maze.floor >= 3 ? 6 : 1);
+  const ribSegs = maze.floor >= 4 ? 20 : (maze.floor >= 3 ? 12 : 8);
   for (const t of maze.tunnels) {
     const len = t.halfLen * 2;
-    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(t.radius * 1.08, t.radius * 1.08, len, 8, 1, true), shaftMat);
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(t.radius * 1.08, t.radius * 1.08, len, tunRadSegs, tunLenSegs, true), shaftMat);
     cyl.position.set(t.pos[0], t.pos[1], t.pos[2]);
     if (t.axis === 'z') { cyl.rotation.x = Math.PI / 2; cyl.rotation.y = Math.PI / 8; }
     else if (t.axis === 'x') { cyl.rotation.z = Math.PI / 2; cyl.rotation.y = Math.PI / 8; }
     else { cyl.rotation.y = Math.PI / 8; }
     scene.add(cyl);
 
-    // Repeating structural bulkhead rings along shaft
+    // Repeating structural bulkhead rings (Floor 1 steel) -> organic pulsing sphincter rings (Floors 4-5)!
     for (let o = -t.halfLen * 0.55; o <= t.halfLen * 0.55; o += 5.8) {
-      const rib = new THREE.Mesh(new THREE.TorusGeometry(t.radius * 1.01, 0.30, 6, 8), ribMat);
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(t.radius * 1.01, isOrganic ? 0.44 : 0.30, 8, ribSegs), ribMat);
       if (t.axis === 'z') { rib.position.set(t.pos[0], t.pos[1], t.pos[2] + o); rib.rotation.z = Math.PI / 8; }
       else if (t.axis === 'x') { rib.position.set(t.pos[0] + o, t.pos[1], t.pos[2]); rib.rotation.y = Math.PI / 2; }
       else { rib.position.set(t.pos[0], t.pos[1] + o, t.pos[2]); rib.rotation.x = Math.PI / 2; }
@@ -1011,10 +1199,37 @@ export function buildFloorSceneFromMaze(maze, mats) {
     }
   }
 
-  // Floor 4 Boss Sanctum Special Architecture: Colossal Gothic Sanctuary Arches + 4 Shattered US Gov Containment Pylons!
+  // Tracking 3D Wall Eyes (Floors 3-5): organic eyeball embedded in fleshy socket, tracks player camera every frame!
+  if (Array.isArray(maze.wallEyes)) {
+    for (const we of maze.wallEyes) {
+      const eyeGroup = new THREE.Group();
+      eyeGroup.position.set(we.pos[0], we.pos[1], we.pos[2]);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(we.radius, 16, 12), mats.wallEye);
+      const socket = new THREE.Mesh(new THREE.TorusGeometry(we.radius * 1.04, we.radius * 0.22, 8, 16), mats.tendril);
+      eyeGroup.add(bulb, socket);
+      scene.add(eyeGroup);
+      wallEyeMeshes.push({ group: eyeGroup, baseScale: 1.0, phase: we.phase });
+    }
+  }
+
+  // Swaying Organic Bioluminescent Tendrils (Floors 3-5)
+  if (Array.isArray(maze.tendrils)) {
+    for (const td of maze.tendrils) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(...td.start),
+        new THREE.Vector3(...td.mid),
+        new THREE.Vector3(...td.end)
+      ]);
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, td.radius, 7, false), mats.tendril);
+      scene.add(mesh);
+      tendrilMeshes.push({ mesh, phase: td.phase, baseX: mesh.position.x });
+    }
+  }
+
+  // Floor 5 Living Core Boss Sanctum: Giant Ribcage Arches, Shattered Pylons, Arterial Boss Tethers & Assimilated F-14 Echo!
   if (maze.isBossFloor) {
     for (const az of [-28, -46, -64]) {
-      const bigArch = buildGothicArchRib(27.2, 23.0, 46.8, 2.2, 1.9, mats.gothicStoneSolid, mats.wroughtIron);
+      const bigArch = buildGothicArchRib(27.2, 23.0, 46.8, 2.2, 1.9, mats.livingCore, mats.tendril);
       bigArch.position.set(0, -23.8, az);
       scene.add(bigArch);
     }
@@ -1024,26 +1239,42 @@ export function buildFloorSceneFromMaze(maze, mats) {
       py.rotation.y = ry;
       scene.add(py);
     }
+    // 3 Colossal Arterial Tethers feeding the Living Core center!
+    for (const [ax, ay, az] of [[-26, 16, -54], [26, 16, -54], [0, 23, -62]]) {
+      const tetherCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(ax, ay, az),
+        new THREE.Vector3(ax * 0.48, ay * 0.42 + 2, -56),
+        new THREE.Vector3(0, 2, -56)
+      ]);
+      const tether = new THREE.Mesh(new THREE.TubeGeometry(tetherCurve, 16, 0.72, 8, false), mats.tendril);
+      scene.add(tether);
+      tendrilMeshes.push({ mesh: tether, phase: ax * 0.17 + ay * 0.11, baseX: 0 });
+    }
+    // Assimilated Naval Echo: a half-absorbed U.S. Navy F-14A jutting diagonally out of the living sanctum wall!
+    const echoJet = buildTomcat3D(mats, 1.25);
+    echoJet.position.set(-22.5, -2.5, -42.0);
+    echoJet.rotation.set(0.45, 0.92, -0.68);
+    scene.add(echoJet);
   }
 
-  // Shootable Floor Seal Lock Node (Floors 1..3)
+  // Shootable Floor Seal Lock Node (Floors 1..4)
   let sealGroup = null, sealCore = null, sealRing1 = null, sealRing2 = null;
   if (maze.sealPos) {
     sealGroup = new THREE.Group();
     sealGroup.position.set(maze.sealPos[0], maze.sealPos[1], maze.sealPos[2]);
-    sealCore = new THREE.Mesh(new THREE.OctahedronGeometry(3.1, 0), isHellish ? mats.hellEmber : mats.beacon);
-    sealRing1 = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.34, 6, 20), mats.obsidian);
+    sealCore = new THREE.Mesh(new THREE.OctahedronGeometry(3.1, 0), isOrganic ? mats.tendril : (isHellish ? mats.hellEmber : mats.beacon));
+    sealRing1 = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.34, 6, 20), isOrganic ? mats.hellEmber : mats.obsidian);
     sealRing2 = new THREE.Mesh(new THREE.TorusGeometry(6.4, 0.28, 6, 20), ribMat);
     sealGroup.add(sealCore, sealRing1, sealRing2);
     scene.add(sealGroup);
   }
 
-  // End-of-Floor Dimensional Warp Portal (Floors 1..3 = Next Floor Warp; Floor 4 = Colossal Portal to Hell!)
+  // End-of-Floor Dimensional Warp Portal (Floors 1..4 = Next Floor Warp; Floor 5 = Colossal Living Core Portal!)
   const portalGroup = new THREE.Group();
   portalGroup.position.set(maze.portalPos[0], maze.portalPos[1], maze.portalPos[2]);
   const pRad = maze.isBossFloor ? 15.0 : 6.8;
   const portalDisc = new THREE.Mesh(new THREE.CircleGeometry(pRad, 32), mats.hellPortal);
-  const portalFrame = new THREE.Mesh(new THREE.TorusGeometry(pRad + 0.45, maze.isBossFloor ? 1.15 : 0.62, 8, 24), mats.wroughtIron);
+  const portalFrame = new THREE.Mesh(new THREE.TorusGeometry(pRad + 0.45, maze.isBossFloor ? 1.15 : 0.62, 8, 24), isOrganic ? mats.tendril : mats.wroughtIron);
   const portalInnerRing = new THREE.Mesh(new THREE.TorusGeometry(pRad - 0.55, 0.30, 6, 28), mats.hellEmber);
   portalGroup.add(portalDisc, portalFrame, portalInnerRing);
 
@@ -1057,7 +1288,7 @@ export function buildFloorSceneFromMaze(maze, mats) {
   }
   scene.add(portalGroup);
 
-  const portalLight = new THREE.PointLight(isHellish ? 0xff4411 : 0x66ffaa, 2.8, 72, 0);
+  const portalLight = new THREE.PointLight(isOrganic ? 0xff22aa : (isHellish ? 0xff4411 : 0x66ffaa), 2.8, 72, 0);
   portalLight.position.set(maze.portalPos[0], maze.portalPos[1], maze.portalPos[2] + 6);
   scene.add(portalLight);
 
@@ -1072,7 +1303,7 @@ export function buildFloorSceneFromMaze(maze, mats) {
     return pg;
   });
 
-  // Floor 4 Boss Mesh
+  // Floor 5 Boss Mesh
   let bossRig = null;
   if (maze.boss) {
     bossRig = buildArchonMalakorBoss(mats);
@@ -1115,7 +1346,7 @@ export function buildFloorSceneFromMaze(maze, mats) {
   }
 
   return {
-    scene, turbines, braziers,
+    scene, turbines, braziers, wallEyeMeshes, tendrilMeshes,
     sealGroup, sealCore, sealRing1, sealRing2,
     portalGroup, portalInnerRing, portalLight,
     pickupMeshes, bossRig,

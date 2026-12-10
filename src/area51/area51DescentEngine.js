@@ -3,15 +3,15 @@
 // + 2-Pass Depth/Normal Laplacian Sobel Ink Contour, 6-Tier Graphite Crosshatching & 12fps Line Boil.
 //
 // Full Arc:
-// - Phase 0 (boarding): Groom Lake Touchdown + Parked 3D F-14A + Hangar 18 S-4 "Sport Model" Boarding
-// - Phase 1 (mine):     4-Floor Procedural 3D Tree-Maze (Fresh Seed Every Run!) with Warp Portals
-//                       Floor 1 (Descent 1/2 Mine) -> Floor 2 (Breached Excavation)
-//                       -> Floor 3 (Diablo 1/2 Gothic Catacombs) -> Floor 4 (BOSS: ARCHON MALAKOR & Hell Portal)
-//                       Inside Bob Lazar's Authentic 3-Arch Transparent S-4 Cockpit with Procedural Alien Edge-Glyphs
-// - Phase 2 (cascade):  Basic First-Person Walking Engine — Push the Element-115 Test Cart into the
-//                       Anti-Mass Containment Beam (HL1 homage) to trigger a Resonance Cascade & Seal the Hell Portal!
+// - Phase 0 (boarding): Groom Lake Touchdown + Parked 3D F-14A + Hangar 18 S-4 Lenticular Boarding
+// - Phase 1 (mine):     5-Stratum Procedural 3D Tree-Maze (Fresh Seed Every Run!) with Warp Portals
+//                       Floor 1 (Cold Storage) -> Floor 2 (Fractured Excavation) -> Floor 3 (Calcified Ossuary)
+//                       -> Floor 4 (Vascular Labyrinth) -> Floor 5 (BOSS: ARCHON MALAKOR & The Living Core)
+//                       Inside the 3-Arch Transparent S-4 Cockpit with Symbiotic Alien Edge-Glyphs
+// - Phase 2 (cascade):  Basic First-Person Walking Engine - Push the Element-115 Test Cart into the
+//                       Graviton Containment Beam to trigger a Dimensional Cascade & Seal the Hell Portal!
 // - Phase 3 (cutscene): 3 Procedural Sketchbook Cutscenes (Vault 18 Inverted CVN-65, Hangar 18 Dawn Seal, Eyes-Only Debrief)
-// - Phase 4 (credits):  Rolling Credits over Live Orbiting 3D Backdrop + Claim S-4 "Sport Model"
+// - Phase 4 (credits):  Rolling Credits over Live Orbiting 3D Backdrop + Claim S-4 Lenticular
 
 import * as THREE from 'three';
 import {
@@ -58,8 +58,13 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uNear;
 uniform float uFar;
-uniform int uMedium;       // 0 = Auto (Descent Vellum -> Diablo Brimstone), 1 = Warm Vellum, 2 = Obsidian Chalk, 3 = Hellfire Crimson
-uniform float uHellBlend;  // 0.0 at Floor 1 Descent -> 1.0 at Floor 4 Hell Sanctum
+uniform int uMedium;       // 0 = Auto (Stratum Morph), 1 = Warm Vellum, 2 = Obsidian Chalk, 3 = Hellfire Crimson, 4 = Bio-Alien UV
+uniform float uHellBlend;  // 0.0 at Floor 1 Cold Storage -> 1.0 at Floor 5 Living Core
+uniform float uMorph;      // 0.0 sharp geometry -> 1.0 living alien organism
+uniform float uTopo;       // 0.0 straight graphite hatch -> 1.65 undulating topographic contour ripples
+uniform float uChroma;     // 0.0 clean optics -> 1.55 heartbeat-synced chromatic prism split
+uniform float uTrip;       // 0.0 rigid frame -> 1.45 dream-wave hallucination UV warp
+uniform float uBloom;      // 0.22 subtle -> 1.95 bioluminescent bloom
 uniform float uBoilHz;
 uniform float uHatchDensity;
 uniform float uInkWeight;
@@ -82,6 +87,10 @@ float noise2(vec2 p) {
     f.y
   );
 }
+float heartbeat(float t) {
+  float cyc = fract(t * 0.72);
+  return exp(-pow((cyc - 0.14) * 14.0, 2.0)) + 0.68 * exp(-pow((cyc - 0.31) * 16.0, 2.0));
+}
 float pencilHatch(vec2 px, float angle, float freq, float boilSeed) {
   float c = cos(angle), s = sin(angle);
   vec2 rp = mat2(c, -s, s, c) * px;
@@ -101,17 +110,43 @@ float sampleDepthEnc(vec2 uv) {
 void main() {
   float boilStep = (uBoilHz > 0.5) ? floor(uTime * uBoilHz) : 0.0;
   float boilSeed = mod(boilStep * 13.37, 197.0);
+  float hb = heartbeat(uTime);
 
   vec2 px = gl_FragCoord.xy;
   vec2 texel = 1.0 / uRes;
-  vec2 boilOff = (vec2(noise2(px * 0.022 + boilSeed), noise2(px * 0.022 + boilSeed + 41.7)) - 0.5) * 2.15 * uWobble * texel;
-  vec2 uv = clamp(vUv + boilOff, vec2(0.001), vec2(0.999));
+  vec2 centered = vUv * 2.0 - 1.0;
+  float radDist = length(centered);
+  vec2 radDir = (radDist > 0.001) ? (centered / radDist) : vec2(0.0);
 
-  vec3 rawCol = texture2D(uColorTex, uv).rgb;
+  // Hallucination dream-wave UV warp (zero on Floor 1, intense organic breathing on Floors 4-5)
+  vec2 tripOff = vec2(0.0);
+  if (uTrip > 0.01) {
+    float waveA = sin(vUv.y * 8.5 + uTime * 2.05) * cos(vUv.x * 5.5 - uTime * 1.35);
+    float waveB = cos(vUv.x * 9.0 + uTime * 1.75) * sin(vUv.y * 6.0 + uTime * 1.45);
+    float edgeMask = smoothstep(0.05, 0.95, radDist);
+    tripOff = vec2(waveA, waveB) * (0.0068 * uTrip * (0.45 + 0.55 * edgeMask))
+            + radDir * (sin(radDist * 10.0 - uTime * 3.1) * 0.0022 * uTrip * (0.5 + 0.5 * hb));
+  }
+
+  vec2 boilOff = (vec2(noise2(px * 0.022 + boilSeed), noise2(px * 0.022 + boilSeed + 41.7)) - 0.5) * 2.15 * uWobble * texel;
+  vec2 uv = clamp(vUv + boilOff + tripOff, vec2(0.002), vec2(0.998));
+
+  // Heartbeat-synced radial chromatic prism split on deeper strata
+  vec3 rawCol;
+  if (uChroma > 0.01) {
+    vec2 caShift = radDir * (0.0018 + 0.0036 * hb) * uChroma * (0.28 + radDist * 1.15);
+    float rCh = texture2D(uColorTex, clamp(uv + caShift, vec2(0.002), vec2(0.998))).r;
+    float gCh = texture2D(uColorTex, uv).g;
+    float bCh = texture2D(uColorTex, clamp(uv - caShift, vec2(0.002), vec2(0.998))).b;
+    rawCol = vec3(rCh, gCh, bCh);
+  } else {
+    rawCol = texture2D(uColorTex, uv).rgb;
+  }
   float depth = sampleDepthEnc(uv);
 
   float accentE115 = smoothstep(0.16, 0.48, rawCol.g - max(rawCol.r, rawCol.b * 0.85));
   float accentHell = smoothstep(0.26, 0.62, rawCol.r - max(rawCol.g * 1.15, rawCol.b * 1.2));
+  float accentBio  = smoothstep(0.18, 0.58, (rawCol.r + rawCol.b) * 0.55 - rawCol.g * 0.72);
 
   vec3 srgbCol = pow(max(rawCol, vec3(0.0)), vec3(1.0 / 2.2));
   float lum = clamp(dot(srgbCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
@@ -148,13 +183,24 @@ void main() {
   float h3 = pencilHatch(px,  0.08, freq * 1.25, boilSeed + 33.0);
   float h4 = pencilHatch(px,  1.52, freq * 1.45, boilSeed + 51.0);
 
+  // Undulating psychedelic topographic contour ripples that overtake straight crosshatching on deep strata!
+  float topoLine = 0.0;
+  if (uTopo > 0.01 && depth > 0.002) {
+    float flowN = noise2(vUv * 5.2 + vec2(uTime * 0.18, -uTime * 0.24));
+    float field = lum * (14.0 + 4.5 * uTopo) + flowN * 2.8 + radDist * 3.2 - uTime * (1.55 + 0.45 * hb);
+    float contour = abs(fract(field) - 0.5) * 2.0;
+    topoLine = (1.0 - smoothstep(0.05, 0.22, contour)) * clamp(uTopo * 0.62, 0.0, 1.0) * (1.0 - fogFade * 0.7);
+  }
+
   float ink = 1.0;
   if (depth > 0.002) {
-    if (shaded < 0.74) ink = min(ink, mix(1.0, h1, smoothstep(0.74, 0.52, shaded) * 0.60));
-    if (shaded < 0.52) ink = min(ink, mix(1.0, h2, smoothstep(0.52, 0.33, shaded) * 0.74));
-    if (shaded < 0.34) ink = min(ink, mix(1.0, h3, smoothstep(0.34, 0.17, shaded) * 0.82));
-    if (shaded < 0.18) ink = min(ink, mix(1.0, h4, smoothstep(0.18, 0.04, shaded) * 0.90));
+    float hatchMix = clamp(1.0 - uTopo * 0.36, 0.38, 1.0);
+    if (shaded < 0.74) ink = min(ink, mix(1.0, h1, smoothstep(0.74, 0.52, shaded) * 0.60 * hatchMix));
+    if (shaded < 0.52) ink = min(ink, mix(1.0, h2, smoothstep(0.52, 0.33, shaded) * 0.74 * hatchMix));
+    if (shaded < 0.34) ink = min(ink, mix(1.0, h3, smoothstep(0.34, 0.17, shaded) * 0.82 * hatchMix));
+    if (shaded < 0.18) ink = min(ink, mix(1.0, h4, smoothstep(0.18, 0.04, shaded) * 0.90 * hatchMix));
     ink *= mix(0.40, 1.0, smoothstep(0.02, 0.78, shaded));
+    ink = min(ink, 1.0 - topoLine * 0.58);
   } else {
     float skyHatch = pencilHatch(px, 0.24, freq * 0.45, boilSeed * 0.5);
     float wisp = smoothstep(0.45, 0.88, noise2(px * 0.008 + vec2(uTime * 0.04, 0.0)));
@@ -163,28 +209,72 @@ void main() {
   ink = min(ink, 1.0 - edge * 0.95);
 
   float paperTooth = (noise2(px * 0.75 + boilSeed * 0.25) - 0.5) * 0.08 + (noise2(px * 0.09) - 0.5) * 0.05;
-  vec2 vigUv = vUv * 2.0 - 1.0;
-  float vig = 1.0 - dot(vigUv * vec2(0.55, 0.72), vigUv * vec2(0.55, 0.72)) * (0.42 + uHellBlend * 0.20);
+  float vig = 1.0 - dot(centered * vec2(0.55, 0.72), centered * vec2(0.55, 0.72)) * (0.42 + uHellBlend * 0.20 + hb * 0.12 * uMorph);
 
+  // Palette 1: Warm Vellum & Graphite (Floor 1 Sharp Industrial)
   vec3 vellumPaper = vec3(0.925, 0.898, 0.832) + paperTooth;
   vec3 graphiteInk = vec3(0.082, 0.080, 0.090);
   vec3 vellumCol = mix(graphiteInk, vellumPaper, clamp(ink, 0.0, 1.0));
 
+  // Palette 2: Diablo Brimstone & Bone Chalk (Floors 2-3 Excavation / Ossuary)
   vec3 abyssPaper = vec3(0.145, 0.105, 0.098) + paperTooth * 0.55;
   vec3 boneChalk  = vec3(0.88, 0.78, 0.68);
   vec3 diabloCol  = mix(abyssPaper, boneChalk, pow(clamp(ink, 0.0, 1.0), 1.15) * 0.72);
   diabloCol = mix(diabloCol, vec3(0.035, 0.024, 0.028), edge * 0.86);
 
+  // Palette 3: Obsidian Chalk (Manual High-Contrast Noir)
   vec3 darkPaper = vec3(0.066, 0.070, 0.082) + paperTooth * 0.45;
   vec3 chalk = vec3(0.89, 0.87, 0.81);
   vec3 obsidianCol = mix(darkPaper, chalk, pow(1.0 - clamp(ink, 0.0, 1.0), 0.82));
 
+  // Palette 4: Bio-Ultraviolet Living Alien Organism (Floors 4-5 Vascular & Living Core!)
+  vec3 bioVoid   = vec3(0.052, 0.022, 0.082) + paperTooth * 0.35;
+  vec3 bioFlesh  = mix(vec3(0.76, 0.18, 0.44), vec3(0.96, 0.46, 0.68), shaded);
+  vec3 bioBase   = mix(bioVoid, bioFlesh, pow(clamp(ink, 0.0, 1.0), 1.05) * 0.76);
+  // Blend actual procedural Voronoi cellular color directly into the deep organism tissue
+  bioBase = mix(bioBase, srgbCol * 1.12, 0.42);
+  vec3 bioEdgeGlow = mix(vec3(0.14, 0.96, 0.76), vec3(1.0, 0.22, 0.62), 0.5 + 0.5 * sin(vUv.y * 6.0 - uTime * 2.2));
+  vec3 bioCol = mix(bioBase, vec3(0.025, 0.010, 0.042), edge * 0.78);
+  bioCol += bioEdgeGlow * (topoLine * 0.42 + edge * 0.24 * (0.65 + 0.35 * hb));
+
   vec3 col;
-  float hellStrength = (uMedium == 0) ? uHellBlend : ((uMedium == 3) ? 1.0 : 0.0);
-  if (uMedium == 0) col = mix(vellumCol, diabloCol, smoothstep(0.08, 0.92, uHellBlend));
-  else if (uMedium == 1) col = vellumCol;
-  else if (uMedium == 2) col = obsidianCol;
-  else col = diabloCol;
+  float hellStrength = (uMedium == 0) ? uHellBlend : ((uMedium == 3 || uMedium == 4) ? 1.0 : 0.0);
+  float bioStrength  = (uMedium == 0) ? smoothstep(0.48, 0.95, uMorph) : ((uMedium == 4) ? 1.0 : 0.0);
+  if (uMedium == 0) {
+    vec3 midCol = mix(vellumCol, diabloCol, smoothstep(0.08, 0.62, uHellBlend));
+    col = mix(midCol, bioCol, bioStrength);
+  } else if (uMedium == 1) {
+    col = vellumCol;
+  } else if (uMedium == 2) {
+    col = obsidianCol;
+  } else if (uMedium == 3) {
+    col = diabloCol;
+  } else {
+    col = bioCol;
+  }
+
+  // Subtle glowing topographic ink tint on Floors 2-3 before full Bio-UV takeover
+  if (uTopo > 0.05 && bioStrength < 0.95) {
+    vec3 topoTint = mix(vec3(0.95, 0.42, 0.18), vec3(0.20, 0.96, 0.78), bioStrength);
+    col += topoTint * topoLine * 0.22 * (1.0 - bioStrength);
+  }
+
+  // 8-tap Bioluminescent Bloom around emissive veins, eyes, crystals, magma, and portals!
+  if (uBloom > 0.12) {
+    vec3 bloomAcc = vec3(0.0);
+    float bRad = (2.6 + 2.2 * clamp(uBloom, 0.0, 2.0));
+    vec2 bOff = texel * bRad;
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2( bOff.x, 0.0), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2(-bOff.x, 0.0), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2(0.0,  bOff.y), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2(0.0, -bOff.y), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    vec2 bDiag = bOff * 1.45;
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2( bDiag.x,  bDiag.y), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2(-bDiag.x,  bDiag.y), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2( bDiag.x, -bDiag.y), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    bloomAcc += max(texture2D(uColorTex, clamp(uv + vec2(-bDiag.x, -bDiag.y), vec2(0.002), vec2(0.998))).rgb - 0.48, vec3(0.0));
+    col += (bloomAcc * 0.125) * uBloom * (0.42 + 0.24 * hb);
+  }
 
   vec3 e115Glow = mix(vec3(0.18, 0.92, 0.62), vec3(0.72, 0.98, 0.88), 0.35);
   col = mix(col, e115Glow, clamp(accentE115 * 0.86, 0.0, 0.92));
@@ -194,9 +284,20 @@ void main() {
   col = mix(col, hellfireCol, clamp(accentHell * (0.82 + 0.16 * hellStrength), 0.0, 0.96));
   col += vec3(0.65, 0.12, 0.04) * accentHell * edge * 0.35;
 
-  col *= clamp(vig, 0.46, 1.04);
+  // Magenta-ultraviolet nerve & eyeball iris accent boost on Floors 4-5
+  if (bioStrength > 0.05) {
+    vec3 bioAccent = mix(vec3(0.95, 0.16, 0.58), vec3(0.24, 1.0, 0.82), 0.5 + 0.5 * sin(uTime * 2.6 + radDist * 4.0));
+    col = mix(col, bioAccent, clamp(accentBio * 0.68 * bioStrength, 0.0, 0.78));
+  }
+
+  col *= clamp(vig, 0.44, 1.04);
+  // Subtle arterial heartbeat rim pulse on deep strata
+  if (bioStrength > 0.05) {
+    float rimPulse = smoothstep(0.55, 1.25, radDist) * hb * 0.24 * bioStrength;
+    col += vec3(0.48, 0.05, 0.24) * rimPulse;
+  }
   col = mix(col, vec3(0.95, 0.22, 0.18), uHitFlash * 0.42);
-  col = mix(col, (hellStrength > 0.5 || uMedium == 2 ? vec3(0.03) : vec3(0.96, 0.94, 0.89)), uTransition);
+  col = mix(col, (hellStrength > 0.5 || bioStrength > 0.5 || uMedium == 2 ? vec3(0.03) : vec3(0.96, 0.94, 0.89)), uTransition);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -337,7 +438,7 @@ export function mountArea51Descent({
     <div id="a51TopBar" style="position:fixed;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:rgba(16,15,14,0.86);border:1px solid rgba(232,225,209,0.24);border-radius:6px;backdrop-filter:blur(8px);z-index:20;">
       <div style="display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:0.12em;font-weight:700;color:#f4eee0;text-transform:uppercase;">
         <span id="a51StatusDot" style="width:8px;height:8px;border-radius:50%;background:#6ee7b7;box-shadow:0 0 10px #6ee7b7;"></span>
-        <span id="a51TopTitle">LEVEL 3 // S-4 ABYSS • FLOOR 1/4</span>
+        <span id="a51TopTitle">LEVEL 3 // S-4 ABYSS • FLOOR 1/5</span>
         <span style="color:#9a9282;font-weight:500;">${pilotCallsign} • SEED #${runSeed}</span>
         <span id="a51PadBadge" style="display:none;padding:2px 6px;border-radius:4px;background:rgba(16,185,129,0.18);border:1px solid rgba(110,231,183,0.55);color:#6ee7b7;font-size:9.5px;letter-spacing:0.1em;">PAD READY</span>
       </div>
@@ -346,7 +447,7 @@ export function mountArea51Descent({
         <button id="a51LookBtn" style="background:rgba(34,32,30,0.92);color:#a7f3d0;border:1px solid rgba(110,231,183,0.45);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Look: Tethered</button>
         <button id="a51InvertBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Invert Y: OFF</button>
         <button id="a51FlightBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Flight: 6-DOF Zero-G</button>
-        <button id="a51MediumBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Ink: Auto (Abyss)</button>
+        <button id="a51MediumBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Ink: Auto (Stratum)</button>
         <button id="a51OptsBtn" style="background:rgba(44,41,37,0.94);color:#fde68a;border:1px solid rgba(253,230,138,0.45);border-radius:4px;padding:5px 9px;font:700 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Options [O]</button>
         <button id="a51AbortBtn" style="background:rgba(68,24,24,0.88);color:#fecaca;border:1px solid rgba(248,113,113,0.45);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Abort to Hangar</button>
       </div>
@@ -449,6 +550,11 @@ export function mountArea51Descent({
     uFar: { value: camera.far },
     uMedium: { value: 0 },
     uHellBlend: { value: 0.0 },
+    uMorph: { value: 0.0 },
+    uTopo: { value: 0.0 },
+    uChroma: { value: 0.0 },
+    uTrip: { value: 0.0 },
+    uBloom: { value: 0.22 },
     uBoilHz: { value: 12.0 },
     uHatchDensity: { value: 0.95 },
     uInkWeight: { value: 1.15 },
@@ -559,6 +665,10 @@ export function mountArea51Descent({
     archClear: 1.0,
     archShimmer: 0.0,
     hellBlend: 0.0,
+    morph: 0.0,
+    shaderFx: { peristalsis: 0.0, warp: 0.0, eyes: 0.0, nerves: 0.04, topo: 0.0, chroma: 0.0, trip: 0.0, bloom: 0.22 },
+    lastBeatIdx: -1,
+    lastBeatDub: -1,
     paused: false,
 
     medium: savedPrefs.medium,
@@ -670,7 +780,7 @@ export function mountArea51Descent({
       invertY: state.invertY,
       sensitivity: state.sensitivity,
       autoLevel: state.autoLevel,
-      medium: Math.min(2, state.medium)
+      medium: Math.min(4, state.medium)
     });
   }
 
@@ -722,7 +832,7 @@ export function mountArea51Descent({
     }
   }
 
-  /** Generate & mount a brand-new procedural 3D tree-maze for Floor 1..4 */
+  /** Generate & mount a brand-new procedural 3D tree-maze for Floor 1..5 */
   function loadProceduralFloor(floorNum) {
     const maze = generateArea51Floor(floorNum, state.runSeed);
     state.currentFloor = maze.floor;
@@ -743,6 +853,18 @@ export function mountArea51Descent({
     state.sealAlive = Boolean(maze.sealPos);
     state.portalUnlocked = !state.sealAlive && !state.boss;
     state.hellBlend = maze.theme.hellBlend;
+    state.morph = maze.theme.morph ?? 0.0;
+    state.shaderFx = {
+      peristalsis: 0.0,
+      warp: 0.0,
+      eyes: 0.0,
+      nerves: 0.04,
+      topo: 0.0,
+      chroma: 0.0,
+      trip: 0.0,
+      bloom: 0.22,
+      ...(maze.theme.shaderFx || {})
+    };
     state.flareAge = 99;
     state.transitionFlash = 0.88;
     state.archShimmer = 0.85;
@@ -757,12 +879,17 @@ export function mountArea51Descent({
     camera.updateProjectionMatrix();
     showStatus(
       maze.isBossFloor
-        ? 'FLOOR 4/4 // BOSS ARENA: ARCHON MALAKOR AWAKENS!'
-        : `FLOOR ${maze.floor}/4 // SHATTER THE SEAL TO OPEN THE WARP PORTAL`,
+        ? 'FLOOR 5/5 // LIVING CORE: ARCHON MALAKOR AWAKENS!'
+        : `FLOOR ${maze.floor}/5 // SHATTER THE SEAL TO OPEN THE WARP PORTAL`,
       3.8
     );
     playTone('sine', 160, 480, 0.45, 0.22);
     syncHudText();
+  }
+
+  function resetNeutralShaderFx(bloom = 0.22) {
+    state.morph = 0.0;
+    state.shaderFx = { peristalsis: 0.0, warp: 0.0, eyes: 0.0, nerves: 0.04, topo: 0.0, chroma: 0.0, trip: 0.0, bloom };
   }
 
   function enterPhase(phase) {
@@ -777,6 +904,7 @@ export function mountArea51Descent({
       state.canopySeal = 0;
       state.archClear = 0.0;
       state.hellBlend = 0.0;
+      resetNeutralShaderFx(0.18);
       state.pos = [0, 2.3, 14.0];
       state.basis = createBasis([0, 0.02, -1], [0, 1, 0]);
       camera.fov = 66;
@@ -797,6 +925,7 @@ export function mountArea51Descent({
       state.cascadeTimer = 0;
       state.portalScale = 1.0;
       state.hellBlend = 0.35;
+      resetNeutralShaderFx(0.42);
       state.pos = [...state.walkPos];
       state.basis = createBasis([0, 0.04, -1], [0, 1, 0]);
       camera.fov = 68;
@@ -808,6 +937,7 @@ export function mountArea51Descent({
       state.cutsceneIdx = 0;
       state.cutsceneT = 0;
       state.hellBlend = 0.12;
+      resetNeutralShaderFx(0.26);
       camera.fov = 65;
       camera.updateProjectionMatrix();
     } else if (phase === 'credits') {
@@ -815,6 +945,7 @@ export function mountArea51Descent({
       skipBtn.textContent = 'Claim S-4 & Return [Space]';
       state.creditsScroll = 0;
       state.hellBlend = 0.18;
+      resetNeutralShaderFx(0.32);
       camera.fov = 66;
       camera.updateProjectionMatrix();
     }
@@ -822,12 +953,12 @@ export function mountArea51Descent({
   }
 
   function syncHudText() {
-    const medNames = ['Ink: Auto (Abyss)', 'Ink: Warm Vellum', 'Ink: Obsidian', 'Ink: Hellfire'];
-    medBtn.textContent = medNames[state.medium % 4];
+    const medNames = ['Ink: Auto (Stratum)', 'Ink: Warm Vellum', 'Ink: Obsidian', 'Ink: Hellfire', 'Ink: Bio-Alien'];
+    medBtn.textContent = medNames[state.medium % 5];
     flightBtn.textContent = state.autoLevel ? 'Flight: Auto-Level' : 'Flight: 6-DOF Zero-G';
 
     if (topTitleEl) {
-      if (state.phase === 'mine') topTitleEl.textContent = `LEVEL 3 // S-4 ABYSS • FLOOR ${state.currentFloor}/4`;
+      if (state.phase === 'mine') topTitleEl.textContent = `LEVEL 3 // S-4 ABYSS • FLOOR ${state.currentFloor}/5`;
       else if (state.phase === 'cascade') topTitleEl.textContent = 'LEVEL 3 // GRAVITON TEST CHAMBER';
       else if (state.phase === 'cutscene') topTitleEl.textContent = `LEVEL 3 // EPILOGUE ${state.cutsceneIdx + 1}/3`;
       else if (state.phase === 'credits') topTitleEl.textContent = 'CORONADO COWBOYS // CREDITS';
@@ -835,9 +966,10 @@ export function mountArea51Descent({
     }
 
     if (statusDot) {
+      const inBio = state.phase === 'mine' && state.morph >= 0.72;
       const inHell = state.phase === 'mine' && state.hellBlend > 0.55;
-      statusDot.style.background = inHell ? '#fb7185' : '#6ee7b7';
-      statusDot.style.boxShadow = inHell ? '0 0 10px #f43f5e' : '0 0 10px #6ee7b7';
+      statusDot.style.background = inBio ? '#f472b6' : (inHell ? '#fb7185' : '#6ee7b7');
+      statusDot.style.boxShadow = inBio ? '0 0 12px #ec4899' : (inHell ? '0 0 10px #f43f5e' : '0 0 10px #6ee7b7');
     }
 
     if (state.lookMode === 'locked') {
@@ -911,7 +1043,7 @@ export function mountArea51Descent({
       }
     } else if (state.phase === 'mine' && state.maze) {
       sectorLbl.textContent = state.maze.theme.name;
-      sectorLbl.style.color = state.hellBlend > 0.55 ? '#fb923c' : '#6ee7b7';
+      sectorLbl.style.color = state.morph >= 0.72 ? '#f472b6' : (state.hellBlend > 0.55 ? '#fb923c' : '#6ee7b7');
       if (state.maze.isBossFloor) {
         narrativeEl.textContent = state.boss && state.boss.alive
           ? 'BOSS FIGHT: Destroy ARCHON MALAKOR guarding the Portal to Hell! Grab side Element-115 crystals to recharge Shields & Orbs.'
@@ -1045,17 +1177,32 @@ export function mountArea51Descent({
 
     const bf = Math.floor(state.time * 12);
     const amp = 1.25;
-    const hellT = (state.medium === 0) ? state.hellBlend : (state.medium === 3 ? 1.0 : 0.0);
-    const isDark = state.medium === 2 || hellT > 0.52;
+    const hbCyc = (state.time * 0.72) % 1;
+    const hb = Math.exp(-Math.pow((hbCyc - 0.14) * 14, 2)) + 0.68 * Math.exp(-Math.pow((hbCyc - 0.31) * 16, 2));
+    const hellT = (state.medium === 0) ? state.hellBlend : ((state.medium === 3 || state.medium === 4) ? 1.0 : 0.0);
+    const bioT = (state.medium === 0) ? Math.max(0, Math.min(1, (state.morph - 0.45) / 0.55)) : (state.medium === 4 ? 1.0 : 0.0);
+    const isDark = state.medium === 2 || hellT > 0.52 || bioT > 0.35;
     const ink = isDark ? 'rgba(235, 224, 206, 0.90)' : 'rgba(20, 19, 22, 0.92)';
     const inkDim = isDark ? 'rgba(235, 224, 206, 0.34)' : 'rgba(20, 19, 22, 0.34)';
-    const hullShade = isDark ? 'rgba(14, 13, 16, 0.92)' : 'rgba(26, 25, 29, 0.90)';
+    const hullShade = bioT > 0.25
+      ? `rgba(${Math.round(14 + bioT * 14)}, ${Math.round(13 - bioT * 5)}, ${Math.round(16 + bioT * 18)}, 0.92)`
+      : (isDark ? 'rgba(14, 13, 16, 0.92)' : 'rgba(26, 25, 29, 0.90)');
     const panelFill = isDark ? 'rgba(14, 12, 14, 0.88)' : 'rgba(234, 227, 210, 0.90)';
-    const glyphR = Math.round(92 + hellT * 158);
-    const glyphG = Math.round(235 - hellT * 90);
-    const glyphB = Math.round(188 - hellT * 122);
-    const glyphCol = `rgba(${glyphR}, ${glyphG}, ${glyphB}, 0.92)`;
-    const glyphGlow = `rgba(${glyphR}, ${glyphG}, ${glyphB}, 0.34)`;
+
+    const baseR = 92 + hellT * 158;
+    const baseG = 235 - hellT * 90;
+    const baseB = 188 - hellT * 122;
+    // Bio-symbiosis: iridescent magenta <-> bioluminescent cyan shift synced to heartbeat on deep strata!
+    const iriWave = 0.5 + 0.5 * Math.sin(state.time * 2.2 + hb * 1.4);
+    const bioR = 244 * (1 - iriWave * 0.72) + 48 * (iriWave * 0.72);
+    const bioG = 66 * (1 - iriWave * 0.72) + 245 * (iriWave * 0.72);
+    const bioB = 168 * (1 - iriWave * 0.72) + 216 * (iriWave * 0.72);
+    const glyphR = Math.round(baseR * (1 - bioT) + bioR * bioT);
+    const glyphG = Math.round(baseG * (1 - bioT) + bioG * bioT);
+    const glyphB = Math.round(baseB * (1 - bioT) + bioB * bioT);
+    const glyphAlpha = Math.min(1.0, 0.90 + hb * 0.10 * bioT);
+    const glyphCol = `rgba(${glyphR}, ${glyphG}, ${glyphB}, ${glyphAlpha.toFixed(2)})`;
+    const glyphGlow = `rgba(${glyphR}, ${glyphG}, ${glyphB}, ${(0.34 + hb * 0.28 * bioT).toFixed(2)})`;
     const accent = isDark ? glyphCol : 'rgba(22, 21, 24, 0.82)';
     const cx = w * 0.5, cy = h * 0.5;
 
@@ -1099,6 +1246,17 @@ export function mountArea51Descent({
       for (const ar of arches) traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
       hctx.fill('evenodd');
 
+      // Oil-slick iridescent symbiosis sheen along the lower S-4 dome sill on deep strata
+      if (bioT > 0.05) {
+        const slick = hctx.createLinearGradient(cx - w * 0.36, h * 0.80, cx + w * 0.36, h);
+        slick.addColorStop(0.0, `rgba(244, 63, 142, ${(0.12 * bioT).toFixed(3)})`);
+        slick.addColorStop(0.35, `rgba(139, 92, 246, ${(0.14 * bioT * (0.7 + 0.3 * hb)).toFixed(3)})`);
+        slick.addColorStop(0.68, `rgba(34, 245, 208, ${(0.14 * bioT * (0.7 + 0.3 * hb)).toFixed(3)})`);
+        slick.addColorStop(1.0, `rgba(244, 63, 142, ${(0.12 * bioT).toFixed(3)})`);
+        hctx.fillStyle = slick;
+        hctx.fillRect(0, h * 0.81, w, h * 0.22);
+      }
+
       hctx.strokeStyle = isDark ? 'rgba(235, 224, 206, 0.14)' : 'rgba(235, 228, 212, 0.18)';
       hctx.lineWidth = 1.0;
       for (const sx of [-1, 1]) {
@@ -1133,31 +1291,40 @@ export function mountArea51Descent({
         hctx.restore();
       }
 
-      // Luminous beveled arch borders + procedural alien edge-glyphs
+      // Luminous beveled arch borders + procedural alien edge-glyphs (iridescent & heartbeat-brightened on deep strata)
       const glyphSz = Math.max(6.5, Math.min(11.5, w * 0.0074));
       for (const ar of arches) {
         hctx.strokeStyle = glyphGlow;
-        hctx.lineWidth = Math.max(4.5, w * 0.0042);
+        hctx.lineWidth = Math.max(4.5, w * (0.0042 + 0.0022 * hb * bioT));
         hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw + 2, ar.hh + 2, ar.sh); hctx.stroke();
 
         hctx.strokeStyle = ink;
         hctx.lineWidth = Math.max(1.8, w * 0.0020);
         hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh); hctx.stroke();
 
-        hctx.strokeStyle = glyphCol; hctx.fillStyle = glyphCol;
         hctx.lineWidth = Math.max(1.25, w * 0.0012);
         for (let i = 0; i < ar.glyphs; i++) {
           const frac = 0.08 + (i / Math.max(1, ar.glyphs - 1)) * 0.84;
           const pt = sampleArchRimPoint(ar.ax, ar.by, ar.hw + glyphSz * 1.45, ar.hh + glyphSz * 1.45, ar.sh, frac);
-          hctx.globalAlpha = 0.72 + 0.28 * Math.sin(state.time * 2.8 + i * 0.9 + ar.seedBase);
-          drawAlienEdgeGlyph(hctx, pt.x, pt.y, pt.ang, glyphSz, i + ar.seedBase, bf, ar.seedBase + i * 19);
+          if (bioT > 0.05) {
+            const gWave = 0.5 + 0.5 * Math.sin(state.time * 3.1 + i * 0.72 + ar.seedBase * 0.03);
+            const gr = Math.round(glyphR * (1 - gWave * 0.55) + 42 * (gWave * 0.55));
+            const gg = Math.round(glyphG * (1 - gWave * 0.55) + 250 * (gWave * 0.55));
+            const gb = Math.round(glyphB * (1 - gWave * 0.55) + 224 * (gWave * 0.55));
+            const gCol = `rgb(${gr},${gg},${gb})`;
+            hctx.strokeStyle = gCol; hctx.fillStyle = gCol;
+          } else {
+            hctx.strokeStyle = glyphCol; hctx.fillStyle = glyphCol;
+          }
+          hctx.globalAlpha = Math.min(1.0, (0.72 + 0.28 * Math.sin(state.time * 2.8 + i * 0.9 + ar.seedBase)) + hb * 0.22 * bioT);
+          drawAlienEdgeGlyph(hctx, pt.x, pt.y, pt.ang, glyphSz * (1 + hb * 0.09 * bioT), i + ar.seedBase, bf, ar.seedBase + i * 19);
         }
         hctx.globalAlpha = 1.0;
       }
 
       // Lower curved sill + 3 Element-115 gravity nodes + 3D Holographic Radar Orb
       const dashTop = h * 0.815;
-      hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5;
+      hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5 + hb * 0.8 * bioT;
       sketchArc(hctx, cx, h * 1.18, w * 0.33, h * 0.38, Math.PI * 1.24, Math.PI * 1.76, bf, 53, amp * 0.7, 1);
 
       const spdFrac = Math.min(1, v3.len(state.vel) / 18);
@@ -1208,8 +1375,8 @@ export function mountArea51Descent({
       hctx.textAlign = 'left';
       const aliveCount = state.drones.filter(d => d.alive).length;
       hctx.fillText(`ORBS ${state.orbs}  HOST ${aliveCount}`, cx + orbR + 14, orbY - 9);
-      hctx.fillStyle = state.portalUnlocked ? '#6ee7b7' : '#fb923c';
-      hctx.fillText(`FLOOR ${state.currentFloor}/4`, cx + orbR + 14, orbY + 11);
+      hctx.fillStyle = state.portalUnlocked ? '#6ee7b7' : (bioT > 0.35 ? '#f472b6' : '#fb923c');
+      hctx.fillText(`FLOOR ${state.currentFloor}/5`, cx + orbR + 14, orbY + 11);
 
       // Diegetic 3D Objective Waypoint Chevron (guides through the 3D tree-maze so you never get lost!)
       const objPos = (state.boss && state.boss.alive)
@@ -1428,7 +1595,7 @@ export function mountArea51Descent({
         { txt: '' },
         { txt: `PILOT CALLSIGN: ${pilotCallsign}`, col: '#f4eee0' },
         { txt: `LABYRINTH SEED: #${state.runSeed}`, col: '#f4eee0' },
-        { txt: `FLOORS CLEARED: 4 / 4 (SUB-LEVEL ABYSS)`, col: '#f4eee0' },
+        { txt: `FLOORS CLEARED: 5 / 5 (GEOMETRY TO LIVING CORE)`, col: '#f4eee0' },
         { txt: `BREACH WARDEN ARCHON MALAKOR: BANISHED`, col: '#fb923c' },
         { txt: `DIMENSIONAL CASCADE: HELL PORTAL SEALED`, col: '#6ee7b7' },
         { txt: `HOSTILES DESTROYED: ${state.dronesDestroyed}  •  SCORE: ${(state.score + 18000).toLocaleString()}`, col: '#fde68a' },
@@ -1491,7 +1658,7 @@ export function mountArea51Descent({
         showStatus(state.autoLevel ? 'FLIGHT: AUTO-LEVEL ON' : 'FLIGHT: 6-DOF ZERO-G', 1.8);
         syncHudText();
       }
-      if (padEdge('cycleMedium')) { state.medium = (state.medium + 1) % 4; persistPrefs(); syncHudText(); }
+      if (padEdge('cycleMedium')) { state.medium = (state.medium + 1) % 5; persistPrefs(); syncHudText(); }
       if (padEdge('confirm')) {
         if (state.phase === 'boarding') { state.prevPadBtns.confirm = true; enterPhase('mine'); return; }
         if (state.phase === 'cutscene' || state.phase === 'credits') { state.prevPadBtns.confirm = true; advanceCutsceneOrCredits(); return; }
@@ -1596,11 +1763,11 @@ export function mountArea51Descent({
         }
       }
 
-      // Check Unlocked Floor Warp Portal / Floor 4 Containment Landing Portal!
+      // Check Unlocked Floor Warp Portal / Floor 5 Containment Landing Portal!
       const warpDist = state.maze.isBossFloor ? 16.5 : 8.5;
       if (state.portalUnlocked && v3.len(v3.sub(state.pos, state.maze.portalPos)) < warpDist) {
         state.floorsCleared = Math.max(state.floorsCleared, state.currentFloor);
-        if (state.currentFloor < 4) {
+        if (state.currentFloor < 5) {
           loadProceduralFloor(state.currentFloor + 1);
         } else {
           enterPhase('cascade');
@@ -1608,7 +1775,7 @@ export function mountArea51Descent({
         return;
       }
 
-      // Floor 4 Boss AI: ARCHON MALAKOR (3-Phase Articulated Breach Warden!)
+      // Floor 5 Boss AI: ARCHON MALAKOR (3-Phase Articulated Breach Warden!)
       if (state.boss && state.boss.alive) {
         const b = state.boss;
         b.hitT = Math.max(0, b.hitT - dt * 4);
@@ -1778,6 +1945,20 @@ export function mountArea51Descent({
         droneOsc1.frequency.setTargetAtTime(Math.max(24, baseHz), audioCtx.currentTime, 0.12);
         droneOsc2.frequency.setTargetAtTime(Math.max(32, baseHz * harmRatio), audioCtx.currentTime, 0.12);
       }
+      if (state.morph > 0.32) {
+        const beatPos = state.time * 0.72;
+        const beatIdx = Math.floor(beatPos);
+        const beatFrac = beatPos - beatIdx;
+        const beatStr = Math.min(1.0, (state.morph - 0.32) / 0.68);
+        if (beatFrac >= 0.12 && state.lastBeatIdx !== beatIdx) {
+          state.lastBeatIdx = beatIdx;
+          playTone('sine', 76, 28, 0.22, 0.20 * beatStr);
+        }
+        if (beatFrac >= 0.29 && state.lastBeatDub !== beatIdx) {
+          state.lastBeatDub = beatIdx;
+          playTone('sine', 64, 24, 0.18, 0.14 * beatStr);
+        }
+      }
       syncHudText();
     } else if (state.phase === 'cascade') {
       // PHASE 2: BASIC FIRST-PERSON WALKING ENGINE — PUSH TEST CART INTO ANTI-MASS BEAM (HL1 HOMAGE!)
@@ -1920,10 +2101,34 @@ export function mountArea51Descent({
       mats.hellPortal.uniforms.uStabilized.value = state.portalUnlocked ? 1.0 : 0.0;
       floorRig.shipLight.position.copy(camera.position);
 
+      const hbCyc = (state.time * 0.72) % 1;
+      const hb = Math.exp(-Math.pow((hbCyc - 0.14) * 14, 2)) + 0.68 * Math.exp(-Math.pow((hbCyc - 0.31) * 16, 2));
+
+      if (state.shaderFx.trip > 0.05) {
+        const nextFov = 76 + hb * 2.6 * state.shaderFx.trip;
+        if (Math.abs(camera.fov - nextFov) > 0.02) {
+          camera.fov = nextFov;
+          camera.updateProjectionMatrix();
+        }
+      }
+
       for (const tg of floorRig.turbines) tg.rotation.y = state.time * 1.15;
       for (const bz of floorRig.braziers) {
         bz.mesh.rotation.z = Math.sin(state.time * 1.1 + bz.phase) * 0.05;
         bz.mesh.rotation.x = Math.cos(state.time * 0.85 + bz.phase) * 0.04;
+      }
+
+      if (floorRig.wallEyeMeshes) {
+        for (const we of floorRig.wallEyeMeshes) {
+          we.group.lookAt(camera.position);
+          const sc = we.baseScale * (1.0 + hb * 0.12 * state.shaderFx.peristalsis + Math.sin(state.time * 2.1 + we.phase) * 0.04);
+          we.group.scale.setScalar(sc);
+        }
+      }
+      if (floorRig.tendrilMeshes) {
+        for (const td of floorRig.tendrilMeshes) {
+          td.mesh.position.x = td.baseX + Math.sin(state.time * 1.6 + td.phase) * 0.28;
+        }
       }
 
       if (floorRig.sealGroup) {
@@ -2028,6 +2233,11 @@ export function mountArea51Descent({
     postUniforms.uTime.value = state.time;
     postUniforms.uMedium.value = state.medium;
     postUniforms.uHellBlend.value = state.hellBlend;
+    postUniforms.uMorph.value = state.morph;
+    postUniforms.uTopo.value = state.shaderFx.topo;
+    postUniforms.uChroma.value = state.shaderFx.chroma;
+    postUniforms.uTrip.value = state.shaderFx.trip;
+    postUniforms.uBloom.value = state.shaderFx.bloom;
     postUniforms.uTransition.value = state.transitionFlash;
     postUniforms.uHitFlash.value = state.hitFlash;
     renderer.setRenderTarget(null);
@@ -2125,7 +2335,7 @@ export function mountArea51Descent({
     if (state.phase === 'boarding') enterPhase('mine');
     else advanceCutsceneOrCredits();
   };
-  medBtn.onclick = () => { state.medium = (state.medium + 1) % 4; persistPrefs(); syncHudText(); };
+  medBtn.onclick = () => { state.medium = (state.medium + 1) % 5; persistPrefs(); syncHudText(); };
   flightBtn.onclick = () => { state.autoLevel = !state.autoLevel; persistPrefs(); syncHudText(); };
   lookBtn.onclick = () => {
     initAudio();
