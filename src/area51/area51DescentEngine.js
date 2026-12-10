@@ -18,9 +18,7 @@ import {
   S4_SPORT_BASELINE,
   v3,
   createBasis,
-  rotateBasis6DOF
-} from './area51MineSdf.js';
-import {
+  rotateBasis6DOF,
   generateArea51Floor,
   evalTreeMazeSDF,
   resolveTreeMazeCollision

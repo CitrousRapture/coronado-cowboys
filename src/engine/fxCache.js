@@ -577,31 +577,22 @@ export function createFXCache() {
     const img = g.createImageData(sz, sz);
     const d = img.data;
     const seeds = {
-      coronado: 211, miramar: 241, pax: 277, chinalake: 307,
       hormuz: 379, hormuz_z2: 389, hormuz_z3: 401, hormuz_z4: 419
     };
-    const seed = (seeds[theme] || 211) + (isNight ? 500 : 0);
+    const seed = (seeds[theme] || 379) + (isNight ? 500 : 0);
     // 3-stop topographic biome ramps: [low Valley, mid Ground, high Ridge]
     const pals = isNight ? {
-      coronado:  { lo: [9, 17, 30],  mid: [14, 24, 40], hi: [24, 36, 56],  accent: [251, 191, 36] },
-      miramar:   { lo: [12, 11, 24], mid: [20, 17, 34], hi: [32, 26, 48],  accent: [251, 191, 36] },
-      pax:       { lo: [6, 18, 22],  mid: [10, 28, 30], hi: [16, 40, 38],  accent: [148, 163, 184] },
-      chinalake: { lo: [14, 12, 24], mid: [22, 18, 32], hi: [35, 28, 44],  accent: [249, 115, 22] },
       hormuz:    { lo: [18, 14, 16], mid: [28, 22, 24], hi: [44, 34, 32],  accent: [251, 191, 36] },
       hormuz_z2: { lo: [20, 14, 13], mid: [34, 23, 18], hi: [50, 34, 26],  accent: [245, 158, 11] },
       hormuz_z3: { lo: [24, 12, 18], mid: [40, 18, 24], hi: [62, 28, 32],  accent: [249, 115, 22] },
       hormuz_z4: { lo: [18, 8, 14],  mid: [30, 13, 20], hi: [46, 20, 28],  accent: [244, 63, 94] }
     } : {
-      coronado:  { lo: [52, 74, 52],   mid: [76, 94, 65],   hi: [126, 112, 82],  accent: [44, 66, 46] },
-      miramar:   { lo: [76, 52, 44],   mid: [110, 74, 58],  hi: [152, 106, 78],  accent: [64, 80, 56] },
-      pax:       { lo: [26, 62, 52],   mid: [38, 84, 64],   hi: [68, 108, 72],   accent: [18, 52, 42] },
-      chinalake: { lo: [92, 66, 62],   mid: [134, 96, 82],  hi: [184, 152, 124], accent: [216, 196, 168] },
       hormuz:    { lo: [132, 92, 56],  mid: [176, 130, 82], hi: [216, 178, 124], accent: [104, 68, 42] },
       hormuz_z2: { lo: [122, 76, 44],  mid: [168, 108, 58], hi: [210, 152, 92],  accent: [88, 50, 28] },
       hormuz_z3: { lo: [96, 44, 38],   mid: [142, 68, 50],  hi: [192, 106, 72],  accent: [66, 26, 28] },
       hormuz_z4: { lo: [48, 24, 32],   mid: [76, 38, 46],   hi: [112, 58, 62],   accent: [218, 92, 56] }
     };
-    const pal = pals[theme] || pals.coronado;
+    const pal = pals[theme] || pals.hormuz;
     const isHormuz = typeof theme === 'string' && theme.startsWith('hormuz');
     const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -621,21 +612,15 @@ export function createFXCache() {
 
         let rgb = elev < 0.52 ? lerp3(pal.lo, pal.mid, elev / 0.52) : lerp3(pal.mid, pal.hi, (elev - 0.52) / 0.48);
 
-        // Biome-specific micro-details (cracked alkali salt veins, pine canopy dither, scrub dots, night city lights!)
+        // Biome-specific micro-details (Zagros wadis, basalt fire veins, coastal night lights)
         if (!isNight) {
-          if (theme === 'pax' && w2 > 0.56 && grain > 0.48) {
-            rgb = lerp3(rgb, pal.accent, 0.52); // dense pine clusters
-          } else if (theme === 'chinalake' && Math.abs(w2 - 0.50) < 0.032) {
-            rgb = lerp3(rgb, pal.accent, 0.34); // pale alkali dry-lakebed veins
-          } else if (theme === 'hormuz_z4' && Math.abs(w2 - 0.52) < 0.034 && grain > 0.62) {
+          if (theme === 'hormuz_z4' && Math.abs(w2 - 0.52) < 0.034 && grain > 0.62) {
             rgb = lerp3(rgb, pal.accent, 0.44); // subtle glowing oil-fire basalt fissure veins
           } else if (isHormuz && Math.abs(w2 - 0.52) < 0.04) {
             rgb = lerp3(rgb, pal.accent, 0.38); // rocky Zagros desert wadi canyons
-          } else if ((theme === 'coronado' || theme === 'miramar') && grain > 0.78 && elev < 0.65) {
-            rgb = lerp3(rgb, pal.accent, 0.32); // chaparral scrub stippling
           }
         } else {
-          if ((theme === 'coronado' || theme === 'miramar' || isHormuz) && w2 > 0.64 && grain > 0.89) {
+          if (isHormuz && w2 > 0.64 && grain > 0.89) {
             rgb = lerp3(rgb, pal.accent, 0.72); // subtle midnight coastal city street-light glints
           }
         }

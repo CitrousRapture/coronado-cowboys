@@ -207,7 +207,6 @@ export function createWorldRenderer(deps) {
     spriteReady,
     FXCache,
     BgCache,
-    RealWorldGeo,
     AudioFX,
     hasPixi,
     pixiVfx,
@@ -219,13 +218,6 @@ export function createWorldRenderer(deps) {
     drawRelicPowers,
     drawCatShotDeckCrewWorld,
     drawCatShotOverlay,
-    renderStoryCutscene,
-    renderNinjaMiniGame,
-    renderVolleyballMiniGame,
-    renderOClubMiniGame,
-    ninjaMiniGame,
-    volleyballMiniGame,
-    oClubMiniGame,
     getGamepadFrame,
     getRuntimeSettings,
     getActiveQualityPreset
@@ -1442,7 +1434,7 @@ export function createWorldRenderer(deps) {
 
     if (!usedWebGLSea) {
       // Fallback 2-Layer Living Ocean Swells & Sunlit Shimmer when WebGL2 is unavailable
-      if (_curMapTh !== 'miramar' && _curMapTh !== 'chinalake' && _curMapTh !== 'area51' && FXCache.oceanTile) {
+      if (_curMapTh !== 'area51' && FXCache.oceanTile) {
         if (!FXCache._oceanPat) FXCache._oceanPat = ctx.createPattern(FXCache.oceanTile, 'repeat');
         if (!FXCache._shimmerPat) FXCache._shimmerPat = ctx.createPattern(FXCache.oceanShimmerTile, 'repeat');
         const vw = W + 260, vh = H + 260;
@@ -1473,7 +1465,7 @@ export function createWorldRenderer(deps) {
       const startY = Math.floor((state.camY - H * 0.6) / tile) * tile;
       const endY = state.camY + H * 0.6 + tile;
       const _pal = getActivePalette();
-      if (_curMapTh !== 'miramar' && _curMapTh !== 'chinalake' && _curMapTh !== 'area51' && FXCache.oceanFoamTile) {
+      if (_curMapTh !== 'area51' && FXCache.oceanFoamTile) {
         if (!FXCache._foamPat) FXCache._foamPat = ctx.createPattern(FXCache.oceanFoamTile, 'repeat');
         const vw = W + 260, vh = H + 260;
         const vx0 = state.camX - vw * 0.5, vy0 = state.camY - vh * 0.5;
@@ -1537,9 +1529,7 @@ export function createWorldRenderer(deps) {
 
     // Nautical Threat Rings (only show unlocked corridors!) + Glowing AWACS ROE Boundary Ring
     const _dfOcean = getDevFlags();
-    const _roeVis = (state && state.storyMode && state.storyMode.active)
-      ? { maxPx: Infinity, maxZone: -1 }
-      : ((_dfOcean && _dfOcean.noRoeWall) ? { maxPx: Infinity, maxZone: 4 } : getClearedAirspaceInfo());
+    const _roeVis = (_dfOcean && _dfOcean.noRoeWall) ? { maxPx: Infinity, maxZone: 4 } : getClearedAirspaceInfo();
     const _camDist = Math.hypot(state.camX, state.camY);
     const _viewDiag = Math.hypot(W, H) * 0.6 + 60;
     const _ringRads = [SAFE_ZONE_PX, 2240, 5040, 10640];
@@ -1582,238 +1572,7 @@ export function createWorldRenderer(deps) {
       }
     }
 
-    if (curMap.theme === 'coronado') {
-      RealWorldGeo.drawSanDiegoWorld(state.camX, state.camY, p, state.time);
-    } else if (curMap.baseType === 'airbase') {
-      const th = curMap.theme;
-      const isNight = !!(state && state.isNightOps && !p.superActive);
-      const dayColors = {
-        miramar:   { bg: '#5b4037', patch: 'rgba(146, 94, 68, 0.36)', accent: 'rgba(110, 76, 114, 0.22)', tower: '#f5b971' },
-        pax:       { bg: '#264440', patch: 'rgba(46, 112, 102, 0.34)', accent: 'rgba(128, 158, 92, 0.22)', tower: '#a8d5a2' },
-        chinalake: { bg: '#573c46', patch: 'rgba(136, 86, 104, 0.34)', accent: 'rgba(92, 134, 152, 0.22)', tower: '#e5a4b8' }
-      };
-      const nightColors = {
-        miramar:   { bg: '#100d18', patch: 'rgba(30, 27, 46, 0.55)', accent: 'rgba(24, 34, 54, 0.48)', tower: '#fde047' },
-        pax:       { bg: '#09161b', patch: 'rgba(12, 34, 42, 0.55)', accent: 'rgba(14, 42, 36, 0.45)', tower: '#4ade80' },
-        chinalake: { bg: '#110d17', patch: 'rgba(34, 24, 38, 0.55)', accent: 'rgba(22, 32, 48, 0.45)', tower: '#f97316' }
-      };
-      const landColors = (isNight ? nightColors[th] : dayColors[th]) || { bg: '#475741', patch: 'rgba(100,100,80,0.3)', accent: 'rgba(40,80,50,0.3)', tower: '#fde047' };
-
-      ctx.save();
-      const landPat = FXCache.getLandPattern(ctx, th, isNight);
-      if (th === 'pax') {
-        // LEVEL 4: NAS PATUXENT RIVER — Seamless fBm Chesapeake Peninsula + 3-Band Surf/Sand Shoreline + Test Piers!
-        ctx.beginPath();
-        ctx.moveTo(-3200, -2400); ctx.lineTo(180, -1450); ctx.lineTo(310, -220);
-        ctx.lineTo(260, 240); ctx.lineTo(-140, 1020); ctx.lineTo(-760, 2600);
-        ctx.lineTo(-3200, 2600); ctx.closePath();
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = isNight ? 'rgba(56, 189, 248, 0.14)' : 'rgba(14, 165, 233, 0.28)';
-        ctx.lineWidth = 34; ctx.stroke();
-        ctx.strokeStyle = isNight ? 'rgba(186, 230, 253, 0.20)' : 'rgba(224, 242, 254, 0.42)';
-        ctx.lineWidth = 21; ctx.stroke();
-        ctx.strokeStyle = isNight ? 'rgba(71, 85, 105, 0.52)' : '#e2c286';
-        ctx.lineWidth = 13; ctx.stroke();
-        ctx.fillStyle = landPat || landColors.bg;
-        ctx.fill();
-
-        // Naval Test Piers + moored telemetry craft + Chesapeake lighted channel buoys
-        ctx.fillStyle = isNight ? '#334155' : '#475569';
-        ctx.fillRect(225, -45, 84, 18); ctx.fillRect(225, 22, 72, 14);
-        ctx.fillStyle = isNight ? '#64748b' : '#cbd5e1';
-        ctx.fillRect(262, -55, 24, 8); ctx.fillRect(256, 38, 22, 7);
-        if (isNight) {
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath(); ctx.arc(306, -36, 3, 0, Math.PI * 2); ctx.arc(294, 29, 3, 0, Math.PI * 2); ctx.fill();
-        }
-        for (let b = 0; b < 6; b++) {
-          const bx = 420 + b * 115, by = -260 + b * 140;
-          const blink = Math.sin(state.time * 4.5 + b * 1.3) > -0.2;
-          ctx.fillStyle = b % 2 === 0 ? (blink ? '#ef4444' : '#7f1d1d') : (blink ? '#4ade80' : '#14532d');
-          ctx.beginPath(); ctx.arc(bx, by, isNight ? 5.2 : 4.5, 0, Math.PI * 2); ctx.fill();
-        }
-      } else {
-        // Seamless pre-baked fBm topographic biome tile (1 GPU blit — zero flat fill or blocky ellipses!)
-        ctx.fillStyle = landPat || landColors.bg;
-        ctx.fillRect(state.camX - W, state.camY - H, W * 2, H * 2);
-      }
-
-      // Sparse Theater-Specific Tactical Range Markings (Bombing Bullseyes, Miramar Blocks)
-      const gTile = 340;
-      const gx0 = Math.floor((state.camX - W * 0.7) / gTile) * gTile;
-      const gy0 = Math.floor((state.camY - H * 0.7) / gTile) * gTile;
-      for (let gy = gy0; gy < state.camY + H * 0.7 + gTile; gy += gTile) {
-        for (let gx = gx0; gx < state.camX + W * 0.7 + gTile; gx += gTile) {
-          const h = Math.sin(gx * 0.017 + gy * 0.031) * 43758.5453;
-          const frac = h - Math.floor(h);
-          if (th === 'miramar' && frac > 0.68) {
-            ctx.fillStyle = isNight ? 'rgba(15, 23, 42, 0.62)' : 'rgba(30, 41, 59, 0.26)';
-            ctx.fillRect(gx + 55, gy + 60, 74, 42);
-            ctx.fillStyle = isNight ? 'rgba(251, 191, 36, 0.68)' : 'rgba(253, 224, 71, 0.24)';
-            ctx.fillRect(gx + 65, gy + 70, 10, 6); ctx.fillRect(gx + 92, gy + 82, 10, 6);
-            if (isNight) {
-              ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
-              ctx.fillRect(gx + 108, gy + 68, 6, 4);
-            }
-          } else if (th === 'chinalake' && frac > 0.68) {
-            ctx.strokeStyle = isNight ? 'rgba(251, 146, 60, 0.36)' : 'rgba(254, 240, 138, 0.38)'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 46, 0, Math.PI * 2); ctx.stroke();
-            ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 20, 0, Math.PI * 2); ctx.stroke();
-            ctx.fillStyle = isNight ? 'rgba(239, 68, 68, 0.78)' : 'rgba(251, 146, 60, 0.58)';
-            ctx.beginPath(); ctx.arc(gx + 140, gy + 140, 4.2, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      }
-
-      // THEATER-SPECIFIC ICONIC LANDMARKS & FUN DETAILS!
-      if (th === 'miramar') {
-        // I-15 Freeway west of NAS Miramar with live moving California traffic headlights & taillights!
-        ctx.strokeStyle = isNight ? '#1e293b' : '#334155'; ctx.lineWidth = 20;
-        ctx.beginPath(); ctx.moveTo(-340, state.camY - H); ctx.lineTo(-340, state.camY + H); ctx.stroke();
-        ctx.strokeStyle = isNight ? 'rgba(251, 191, 36, 0.55)' : 'rgba(253, 224, 71, 0.5)'; ctx.lineWidth = 2; ctx.setLineDash([12, 12]);
-        ctx.beginPath(); ctx.moveTo(-340, state.camY - H); ctx.lineTo(-340, state.camY + H); ctx.stroke();
-        ctx.setLineDash([]);
-        const carSpan = H * 1.6;
-        for (let ci = 0; ci < 9; ci++) {
-          const cyN = state.camY - carSpan * 0.5 + (((ci * 185 - state.time * 130) % carSpan) + carSpan) % carSpan;
-          const cyS = state.camY - carSpan * 0.5 + (((ci * 210 + state.time * 115) % carSpan) + carSpan) % carSpan;
-          ctx.fillStyle = isNight ? '#fef08a' : '#f8fafc'; ctx.fillRect(-336, cyN - 5, 4, 8);
-          ctx.fillStyle = '#ef4444'; ctx.fillRect(-336, cyN + 3, 4, 2.5);
-          ctx.fillStyle = isNight ? '#fef08a' : '#e2e8f0'; ctx.fillRect(-346, cyS + 3, 4, 8);
-          ctx.fillStyle = '#ef4444'; ctx.fillRect(-346, cyS - 1, 4, 2.5);
-        }
-        // Iconic TOPGUN O'Club & Sandy Beach Volleyball Court beside the Miramar apron!
-        ctx.fillStyle = isNight ? '#7c5d36' : '#e7c68c';
-        ctx.fillRect(-220, 48, 56, 32);
-        ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.4;
-        ctx.strokeRect(-218, 50, 52, 28);
-        ctx.beginPath(); ctx.moveTo(-192, 50); ctx.lineTo(-192, 78); ctx.stroke();
-      } else if (th === 'pax') {
-        // Shore-Based TC-7 Steam Catapult & Arresting Gear Test Track + Rotating Telemetry Dish!
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(-198, -110, 26, 175);
-        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(-185, -100); ctx.lineTo(-185, 55); ctx.stroke();
-        ctx.save(); ctx.translate(155, -88); ctx.rotate(state.time * 1.6);
-        ctx.fillStyle = isNight ? 'rgba(56, 189, 248, 0.16)' : 'rgba(56, 189, 248, 0.10)';
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 140, -0.3, 0.3); ctx.closePath(); ctx.fill();
-        ctx.restore();
-      } else if (th === 'chinalake') {
-        // China Lake Dry Alkali Lakebed + SNORT Supersonic Rocket Sled Track (periodic Mach-5 test streak!)
-        ctx.fillStyle = isNight ? 'rgba(71, 85, 105, 0.24)' : 'rgba(235, 214, 180, 0.36)';
-        ctx.beginPath(); ctx.ellipse(340, -260, 290, 195, 0.3, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = isNight ? '#475569' : '#64748b'; ctx.lineWidth = 7;
-        ctx.beginPath(); ctx.moveTo(230, -520); ctx.lineTo(230, 520); ctx.stroke();
-        ctx.strokeStyle = isNight ? '#f97316' : '#fef08a'; ctx.lineWidth = 1.6; ctx.setLineDash([8, 12]);
-        ctx.beginPath(); ctx.moveTo(230, -520); ctx.lineTo(230, 520); ctx.stroke();
-        ctx.setLineDash([]);
-        const sledPhase = (state.time * 0.24) % 1;
-        if (sledPhase < 0.38) {
-          const sy = 500 - (sledPhase / 0.38) * 1000;
-          ctx.fillStyle = '#f97316';
-          ctx.beginPath(); ctx.moveTo(226, sy + 8); ctx.lineTo(234, sy + 8); ctx.lineTo(230, sy + 58); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = '#fef9c3';
-          ctx.fillRect(227, sy - 6, 6, 16);
-        }
-      }
-
-      // MAIN AIRBASE APRON, RUNWAYS, PIANO-KEY THRESHOLDS & NIGHT LIGHTING PACKAGE
-      ctx.fillStyle = isNight ? '#1e293b' : '#475569';
-      ctx.fillRect(-142, -125, 275, 240);
-      if (isNight) {
-        const apCol = 'rgba(251, 191, 36, 0.22)';
-        const apGrad = ctx.createRadialGradient(-90, 0, 12, -90, 0, 105);
-        apGrad.addColorStop(0, apCol);
-        apGrad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = apGrad;
-        ctx.fillRect(-160, -130, 210, 260);
-      }
-
-      ctx.fillStyle = '#0f172a';
-      const rwLen = 305;
-      ctx.fillRect(-26, -rwLen / 2, 52, rwLen);
-      if (th === 'miramar' || th === 'chinalake') {
-        ctx.fillRect(42, -rwLen / 2 + 25, 44, rwLen - 50);
-      } else {
-        ctx.save(); ctx.rotate(-0.48); ctx.fillRect(-148, -19, 296, 38); ctx.restore();
-      }
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
-      for (const ty of [-rwLen / 2 + 8, rwLen / 2 - 19]) {
-        for (let px = -20; px <= 16; px += 6) ctx.fillRect(px, ty, 3, 11);
-      }
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.82)';
-      ctx.lineWidth = 2.2; ctx.setLineDash([12, 10]);
-      ctx.beginPath(); ctx.moveTo(0, -rwLen / 2 + 24); ctx.lineTo(0, rwLen / 2 - 24); ctx.stroke();
-      ctx.setLineDash([]);
-
-      if (isNight) {
-        for (let ry = -rwLen / 2 + 12; ry <= rwLen / 2 - 12; ry += 24) {
-          ctx.fillStyle = (Math.abs(ry) > rwLen / 2 - 36 ? '#4ade80' : '#fde047');
-          ctx.beginPath(); ctx.arc(-26, ry, 2.4, 0, Math.PI * 2); ctx.arc(26, ry, 2.4, 0, Math.PI * 2); ctx.fill();
-        }
-        const rabIdx = Math.floor(state.time * 9) % 5;
-        for (let ri = 0; ri < 5; ri++) {
-          const ry = rwLen / 2 + 92 - ri * 18;
-          const lit = ri === rabIdx;
-          ctx.fillStyle = lit ? '#ffffff' : 'rgba(74, 222, 128, 0.45)';
-          ctx.beginPath(); ctx.arc(0, ry, lit ? 4.4 : 2.2, 0, Math.PI * 2); ctx.fill();
-        }
-        for (let pi = 0; pi < 4; pi++) {
-          ctx.fillStyle = pi < 2 ? '#ef4444' : '#ffffff';
-          ctx.beginPath(); ctx.arc(-48 + pi * 5.5, rwLen / 2 - 42, 2.2, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-
-      ctx.fillStyle = isNight ? '#475569' : '#cbd5e1';
-      ctx.fillRect(-126, -80, 58, 36); ctx.fillRect(-126, -24, 58, 36); ctx.fillRect(-126, 32, 58, 36);
-      if (th === 'miramar') {
-        ctx.font = '800 8px Orbitron, sans-serif'; ctx.fillStyle = isNight ? '#fde047' : '#1e293b'; ctx.textAlign = 'center';
-        ctx.fillText('TOPGUN', -97, -59);
-      }
-      if (isNight) {
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.62)';
-        ctx.fillRect(-70, -76, 3, 28); ctx.fillRect(-70, -20, 3, 28); ctx.fillRect(-70, 36, 3, 28);
-        const bAng = state.time * 2.2;
-        ctx.save(); ctx.translate(84, -44); ctx.rotate(bAng);
-        ctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(135, -18); ctx.lineTo(135, 18); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.18)';
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-135, -16); ctx.lineTo(-135, 16); ctx.closePath(); ctx.fill();
-        ctx.restore();
-      }
-      ctx.fillStyle = isNight ? '#334155' : '#64748b'; ctx.fillRect(72, -56, 24, 24);
-      ctx.fillStyle = Math.floor(state.time * 4) % 2 === 0 ? '#ef4444' : landColors.tower;
-      ctx.beginPath(); ctx.arc(84, -44, 4.2, 0, Math.PI * 2); ctx.fill();
-
-      if (state.mode === 'playing' && state.trapGrace <= 0) {
-        const canTrap = canLandAtBase(p);
-        const pulse = 0.55 + Math.sin(state.time * 8) * 0.35;
-        if (canTrap && !state.allBossesCleared) {
-          for (let ch = 0; ch < 3; ch++) {
-            const cy = rwLen / 2 + 28 + ch * 32;
-            const cAlpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(state.time * 7 - ch * 1.1));
-            ctx.strokeStyle = isNight ? `rgba(74, 222, 128, ${cAlpha})` : `rgba(253, 224, 71, ${cAlpha})`;
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.moveTo(-22 - ch * 4, cy + 12); ctx.lineTo(0, cy); ctx.lineTo(22 + ch * 4, cy + 12);
-            ctx.stroke();
-          }
-        }
-        ctx.strokeStyle = canTrap ? `rgba(74, 222, 128, ${pulse})` : `rgba(251, 191, 36, ${pulse})`;
-        ctx.lineWidth = 2.8; ctx.setLineDash([7, 5]);
-        ctx.strokeRect(-42, -92, 84, 184); ctx.setLineDash([]);
-        if (state.trapProgress > 0) {
-          ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 5;
-          ctx.beginPath(); ctx.arc(0, 0, 62, -Math.PI / 2, -Math.PI / 2 + state.trapProgress * Math.PI * 2); ctx.stroke();
-        }
-        ctx.font = '800 10px Orbitron, sans-serif'; ctx.textAlign = 'center';
-        const msg = state.trapProgress > 0
-          ? `TOUCHDOWN ${curMap.baseCall}... ${Math.round(state.trapProgress * 100)}%`
-          : (canTrap ? `★ LAND AT ${curMap.baseCall} TO BANK` : '▼ SWAP TO HARD DECK TO LAND');
-        fillOutlinedText(msg, 0, -rwLen / 2 - 14, canTrap ? '#4ade80' : '#fde047', '#000000', 3.4);
-      }
-      ctx.restore();
-    } else {
+    {
       // ============================================================
       // CARRIER THEATERS: USS ENTERPRISE (CVN-65) & REALISTIC CSG SCREEN
       // 3-Pass Water-Wake Interaction: (1) Ship Wakes -> (2) Live Ocean Whitecaps & Swell Shimmer over Wakes -> (3) Ship Hulls!
@@ -2211,7 +1970,7 @@ export function createWorldRenderer(deps) {
     }
 
     // SH-3H SEA KING "PLANE GUARD" VERTREP STATION (Launches off deck on Zone 2 unlock!)
-    if (!(state.storyMode && state.storyMode.active) && sessionUnlocks.vertrep) {
+    if (sessionUnlocks.vertrep) {
       const vp = state.vertrepPos || { x: 250, y: -95, t: 1 };
       const vOnCd = (state.vertrepCd || 0) > 0;
       const vCdMax = Math.max(1, state.vertrepCdMax || getVertrepCooldownSec(Boolean(state._hasActiveBoss)));
@@ -3631,25 +3390,6 @@ export function createWorldRenderer(deps) {
         manualAim.clearTriggers();
       }
     }
-    if (state && (state.mode === 'story_cutscene' || state.mode === 'minigame_ninja' || state.mode === 'minigame_volleyball' || state.mode === 'minigame_oclub')) {
-      if (hasPixi()) pixiVfx.syncFrame({ W, H, viewW, viewH, camZoom, dt: frameDt, time: state.time, active: false });
-      if (state.mode === 'story_cutscene') { renderStoryCutscene(); return; }
-      if (state.mode === 'minigame_ninja') {
-        if (renderNinjaMiniGame) renderNinjaMiniGame();
-        else if (ninjaMiniGame && ninjaMiniGame.render) ninjaMiniGame.render();
-        return;
-      }
-      if (state.mode === 'minigame_volleyball') {
-        if (renderVolleyballMiniGame) renderVolleyballMiniGame();
-        else if (volleyballMiniGame && volleyballMiniGame.render) volleyballMiniGame.render();
-        return;
-      }
-      if (state.mode === 'minigame_oclub') {
-        if (renderOClubMiniGame) renderOClubMiniGame();
-        else if (oClubMiniGame && oClubMiniGame.render) oClubMiniGame.render();
-        return;
-      }
-    }
     const altCam = getAltCam();
     const softBoundary = getSoftBoundary();
     const engageCue = getEngageCue();
@@ -3959,64 +3699,6 @@ export function createWorldRenderer(deps) {
     if (state.mode === 'boss_death_cinematic' && state.zone4DeathSeq) {
       drawZone4DeathCinematic(ctx, state.zone4DeathSeq, SPRITES, state.time);
     }
-    if (state.storyMode && state.storyMode.active && state.storyMode.cougar && !state.storyMode.cougarLanded) {
-      const cg = state.storyMode.cougar;
-      const distToBoatNM = (Math.hypot(cg.x, cg.y) / getTheaterPxPerNm(getCurrentMap().theme)).toFixed(1);
-      const escortPulse = 0.5 + 0.5 * Math.sin(state.time * 5.2);
-      const nearPlayer = Math.hypot(p.x - cg.x, p.y - cg.y) < 420;
-      ctx.save();
-      ctx.translate(cg.x, cg.y);
-      // Escort radius halo
-      ctx.strokeStyle = nearPlayer ? `rgba(56, 189, 248, ${0.42 + escortPulse * 0.25})` : `rgba(251, 191, 36, ${0.35 + escortPulse * 0.2})`;
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([7, 6]);
-      ctx.beginPath();
-      ctx.arc(0, 0, 44 + escortPulse * 4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.save();
-      ctx.rotate(cg.heading + Math.PI / 2);
-      // Twin jet exhaust plumes
-      const plLen = 14 + Math.sin(state.time * 36) * 3;
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.72)';
-      ctx.beginPath(); ctx.ellipse(-6, 32, 3.2, plLen, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(6, 32, 3.2, plLen, 0, 0, Math.PI * 2); ctx.fill();
-      if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -30, -32, 60, 64);
-      ctx.restore();
-      ctx.font = '900 9px Orbitron, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = nearPlayer ? '#38bdf8' : '#fde047';
-      ctx.fillText(`★ COUGAR • ${distToBoatNM} NM TO BOAT`, 0, -44);
-      ctx.restore();
-    }
-    if (state.storyMode && state.storyMode.active && state.storyMode.iceman) {
-      const ic = state.storyMode.iceman;
-      const wingPulse = 0.5 + 0.5 * Math.sin(state.time * 6.0);
-      ctx.save();
-      ctx.translate(ic.x, ic.y);
-      // Subtle cyan allied wingman halo
-      ctx.strokeStyle = `rgba(56, 189, 248, ${0.32 + wingPulse * 0.22})`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 36 + wingPulse * 3, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.save();
-      ctx.rotate(ic.heading + Math.PI / 2);
-      const abLen = (ic.abOn ? 20 : 12) + Math.sin(state.time * 42) * 3.5;
-      ctx.fillStyle = ic.abOn ? 'rgba(56, 189, 248, 0.85)' : 'rgba(251, 146, 60, 0.7)';
-      ctx.beginPath(); ctx.ellipse(-6.5, 32, 3.4, abLen, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(6.5, 32, 3.4, abLen, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(240, 249, 255, 0.92)';
-      ctx.beginPath(); ctx.ellipse(-6.5, 29, 1.5, abLen * 0.45, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(6.5, 29, 1.5, abLen * 0.45, 0, 0, Math.PI * 2); ctx.fill();
-      if (spriteReady('f14')) ctx.drawImage(SPRITES.f14, -30, -32, 60, 64);
-      ctx.restore();
-      ctx.font = '900 9px Orbitron, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillText('★ ICEMAN (WINGMAN)', 0, -40);
-      ctx.restore();
-    }
 
     // Boss fight edge vignette disabled (no beat-synced visual effects)
 
@@ -4114,9 +3796,7 @@ export function createWorldRenderer(deps) {
     }
     // Pit-style Soft Restricted-Airspace Perimeter (world-space crimson exterior haze + marching dashed border)
     const _dfVis = getDevFlags();
-    const _roeSoftVis = ((_dfVis && _dfVis.noRoeWall) || (state && state.storyMode && state.storyMode.active))
-      ? { maxPx: Infinity, maxZone: 4 }
-      : getClearedAirspaceInfo();
+    const _roeSoftVis = (_dfVis && _dfVis.noRoeWall) ? { maxPx: Infinity, maxZone: 4 } : getClearedAirspaceInfo();
     if (_roeSoftVis.maxPx < Infinity) {
       drawArcadeSoftBoundaryWorld(ctx, {
         camX: state.camX,

@@ -2,6 +2,81 @@
 // Generates a non-overlapping 3D branching tree on a cubic lattice with mandatory verticality (+/-Y),
 // randomized event/seal ordering, side-branch Element-115 caches, and exact 1:1 analytical SDF collision.
 
+export const S4_SPORT_BASELINE = Object.freeze({
+  shipRadius: 1.45,
+  accel: 38.0,
+  damping: 2.35,
+  pitchRate: 1.72,
+  yawRate: 1.82,
+  rollRate: 2.25,
+  maxShield: 100,
+  maxFlux: 100,
+  fluxRegen: 5.8,
+  laserCooldown: 0.13,
+  laserSpeed: 74.0,
+  laserDamage: 18,
+  orbCooldown: 0.55,
+  orbSpeed: 48.0,
+  orbDamage: 58,
+  startingOrbs: 10
+});
+
+export const v3 = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ],
+  len: (a) => Math.hypot(a[0], a[1], a[2]),
+  norm: (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  },
+  rotAxis: (v, axis, ang) => {
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const k = v3.norm(axis);
+    const kv = v3.dot(k, v);
+    const kxv = v3.cross(k, v);
+    return [
+      v[0] * c + kxv[0] * s + k[0] * kv * (1 - c),
+      v[1] * c + kxv[1] * s + k[1] * kv * (1 - c),
+      v[2] * c + kxv[2] * s + k[2] * kv * (1 - c)
+    ];
+  }
+};
+
+export function createBasis(fwdVec = [0, 0, -1], upVec = [0, 1, 0]) {
+  const fwd = v3.norm(fwdVec);
+  const right = v3.norm(v3.cross(fwd, upVec));
+  const up = v3.norm(v3.cross(right, fwd));
+  return { fwd, right, up };
+}
+
+export function rotateBasis6DOF(basis, pitchRad, yawRad, rollRad) {
+  let { fwd, right, up } = basis;
+  if (Math.abs(pitchRad) > 1e-6) {
+    fwd = v3.rotAxis(fwd, right, pitchRad);
+    up = v3.rotAxis(up, right, pitchRad);
+  }
+  if (Math.abs(yawRad) > 1e-6) {
+    fwd = v3.rotAxis(fwd, up, yawRad);
+    right = v3.rotAxis(right, up, yawRad);
+  }
+  if (Math.abs(rollRad) > 1e-6) {
+    up = v3.rotAxis(up, fwd, -rollRad);
+    right = v3.rotAxis(right, fwd, -rollRad);
+  }
+  fwd = v3.norm(fwd);
+  right = v3.norm(v3.cross(fwd, up));
+  up = v3.norm(v3.cross(right, fwd));
+  return { fwd, right, up };
+}
+
 export const MAZE_CELL_SIZE = 32; // Distance between adjacent 3D lattice cell centers
 
 export const FLOOR_THEMES = Object.freeze([

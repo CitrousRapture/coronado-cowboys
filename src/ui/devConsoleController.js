@@ -28,7 +28,6 @@ export function mapKonamiKey(e, expected = null) {
 
 export const DEV_DEFAULT_FLAGS = {
   unlockAllLevels: true,
-  unlockStoryMode: true,
   unlockAllAircraft: true,
   unlockAllPilots: true,
   unlockAllSystems: true,
@@ -41,8 +40,7 @@ export const DEV_DEFAULT_FLAGS = {
 };
 
 export const DEV_UNLOCK_TOGGLES = [
-  { key: 'unlockAllLevels',   label: 'All 6 Theaters',   sub: 'Indian Ocean → Area 51' },
-  { key: 'unlockStoryMode',   label: 'Story Mode Hub',   sub: 'Unlock Story Campaign & Chapters' },
+  { key: 'unlockAllLevels',   label: 'All 3 Theaters',   sub: 'Indian Ocean → Hormuz → Area 51' },
   { key: 'unlockAllAircraft', label: 'All 12 Aircraft',  sub: 'Includes 4 Secret Bonus Planes' },
   { key: 'unlockAllPilots',   label: 'All 8 Pilots',     sub: 'Maverick through MAJ Spooky' },
   { key: 'unlockAllSystems',  label: 'All Systems Open', sub: 'Altitude, Missiles, AB, Super' }
@@ -76,7 +74,6 @@ export function createDevConsoleController(deps = {}) {
     setSelectedMapIdx,
     clampSelectedMapIdx,
     getMaxUnlockedMapIdx,
-    isStoryModeUnlockedForPlayer,
     openModeSelect,
     invalidateAircraftBonusCache,
     invalidatePilotTalentCache,
@@ -157,13 +154,6 @@ export function createDevConsoleController(deps = {}) {
     refreshDevConsoleBtn();
     if (typeof syncPlaytestWallUI === 'function') syncPlaytestWallUI();
 
-    if (typeof isStoryModeUnlockedForPlayer === 'function' && !isStoryModeUnlockedForPlayer(store)) {
-      const sh = getEl('storyHubOverlay');
-      if (sh && !sh.classList.contains('hidden') && typeof openModeSelect === 'function') {
-        openModeSelect();
-      }
-    }
-
     if (typeof refreshRecordLine === 'function') refreshRecordLine();
     if (typeof renderMapSelector === 'function') renderMapSelector();
     if (typeof renderPilotSelector === 'function') renderPilotSelector();
@@ -178,7 +168,6 @@ export function createDevConsoleController(deps = {}) {
     const store = resolveStore();
     if (!store) return;
     if (!store.devFlags) store.devFlags = { ...DEV_DEFAULT_FLAGS };
-    if (store.devFlags.unlockStoryMode === undefined) store.devFlags.unlockStoryMode = true;
     const df = store.devFlags;
     const gateBox = getEl('devModeGateBox');
     const ctrlBox = getEl('devModeControlsBox');

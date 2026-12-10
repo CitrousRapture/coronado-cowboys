@@ -6,7 +6,7 @@
 
 export const PLAYTEST_WALL_ENABLED = true;
 export const PLAYTEST_MAX_LEVEL_IDX = 2; // Arcade Level 1 (Indian Ocean) + Level 2 (Strait of Hormuz) + Level 3 (Area 51 3D)
-export const PLAYTEST_ALLOWED_MAP_IDXS = Object.freeze([0, 6, 5]); // MAPS[0] indian_ocean, MAPS[6] persian_gulf, MAPS[5] area51
+export const PLAYTEST_ALLOWED_MAP_IDXS = Object.freeze([0, 1, 2]); // MAPS[0] indian_ocean, MAPS[1] persian_gulf, MAPS[2] area51
 
 export function isDevOverrideActive(profileStore) {
   return Boolean(profileStore && profileStore.devMode);
@@ -14,16 +14,6 @@ export function isDevOverrideActive(profileStore) {
 
 export function isDemoModeActive(profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
   return Boolean(wallEnabled && !isDevOverrideActive(profileStore));
-}
-
-export function isStoryModeUnlockedForPlayer(profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
-  if (!wallEnabled) return true;
-  if (isDevOverrideActive(profileStore)) {
-    const df = profileStore.devFlags;
-    if (df && df.unlockStoryMode === false) return false;
-    return true;
-  }
-  return false;
 }
 
 export function shouldAllowUnlockPastLevel1(profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {
@@ -41,16 +31,13 @@ export function isTheaterUnlockedForPlayer(levelIdx, profileStore, baseUnlocked,
   return false;
 }
 
-export function clampSelectedMapIdx(requestedIdx, profileStore, maxUnlockedIdx = 6, wallEnabled = PLAYTEST_WALL_ENABLED) {
+export function clampSelectedMapIdx(requestedIdx, profileStore, maxUnlockedIdx = 2, wallEnabled = PLAYTEST_WALL_ENABLED) {
   const req = Math.floor(requestedIdx || 0);
+  const hi = Math.max(0, Math.min(2, Number.isFinite(maxUnlockedIdx) ? Math.floor(maxUnlockedIdx) : 0));
   if (!wallEnabled || isDevOverrideActive(profileStore)) {
-    const hi = Math.max(0, Number.isFinite(maxUnlockedIdx) ? Math.floor(maxUnlockedIdx) : 0);
     return Math.max(0, Math.min(hi, req));
   }
-  // In playtest/demo mode, allow Level 1 (0), Level 2 Hormuz (6), and Level 3 Area 51 (5) once unlocked!
-  if (req === 6 && maxUnlockedIdx >= 6) return 6;
-  if (req === 5 && maxUnlockedIdx >= 5) return 5;
-  return 0;
+  return Math.max(0, Math.min(Math.min(PLAYTEST_MAX_LEVEL_IDX, hi), req));
 }
 
 export function shouldLoopLevel1OnClear(curMapId, profileStore, wallEnabled = PLAYTEST_WALL_ENABLED) {

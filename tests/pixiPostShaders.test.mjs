@@ -46,12 +46,9 @@ test('THEATER_GRADE_MODES, SHADER_OPTICS_MODES, and POST_FX_CFG expose expected 
 
 test('resolveTheaterGradeMode prioritizes superActive > isNight > theater theme (including area51)', () => {
   assert.equal(resolveTheaterGradeMode({ theme: 'ocean' }), THEATER_GRADE_MODES.ocean);
-  assert.equal(resolveTheaterGradeMode({ theme: 'coronado' }), THEATER_GRADE_MODES.ocean);
   assert.equal(resolveTheaterGradeMode({ theme: 'hormuz' }), THEATER_GRADE_MODES.hormuz);
   assert.equal(resolveTheaterGradeMode({ theme: 'persian_gulf' }), THEATER_GRADE_MODES.hormuz);
   assert.equal(resolveTheaterGradeMode({ theme: 'desert' }), THEATER_GRADE_MODES.desert);
-  assert.equal(resolveTheaterGradeMode({ theme: 'chinalake' }), THEATER_GRADE_MODES.desert);
-  assert.equal(resolveTheaterGradeMode({ theme: 'miramar' }), THEATER_GRADE_MODES.desert);
   assert.equal(resolveTheaterGradeMode({ theme: 'area51' }), THEATER_GRADE_MODES.area51);
   assert.equal(resolveTheaterGradeMode({ theme: 'groom_lake' }), THEATER_GRADE_MODES.area51);
 

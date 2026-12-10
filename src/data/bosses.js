@@ -300,85 +300,11 @@ export const SURFACE_BOSSES_OCEAN = {
   }
 };
 
-export const SURFACE_BOSSES_LAND = {
-  1: {
-    key: 'shilkaCmd', bossMusic: 'boss_naval1',
-    title: 'HARD DECK BOSS • SOVIET COMMAND TANK "VOLGA"',
-    shortName: 'CMD TANK "VOLGA"',
-    sprite: 'groundBoss',
-    isSurface: true, isNaval: false,
-    hp: 3900, speed: 48, r: 44, drawSize: 152, fireRate: 1.18,
-    killsNeeded: 48, score: 2600, xp: 115, crDrop: 150, intelDrop: 1, partDrop: 2
-  },
-  2: {
-    key: 'juggernaut', bossMusic: 'boss_naval2',
-    title: 'HARD DECK BOSS • T-80U TWIN-CANNON JUGGERNAUT',
-    shortName: 'T-80U JUGGERNAUT',
-    sprite: 'groundBoss',
-    isSurface: true, isNaval: false,
-    hp: 6900, speed: 44, r: 50, drawSize: 170, fireRate: 0.96,
-    killsNeeded: 62, score: 4200, xp: 170, crDrop: 230, intelDrop: 2, partDrop: 3
-  },
-  3: {
-    key: 'mamont', bossMusic: 'boss_naval3',
-    title: 'HARD DECK BOSS • "MAMONT" MOBILE SAM FORTRESS',
-    shortName: 'MAMONT SAM FORTRESS',
-    sprite: 'groundBoss',
-    isSurface: true, isNaval: false,
-    hp: 11400, speed: 38, r: 56, drawSize: 188, fireRate: 0.84,
-    killsNeeded: 74, score: 6800, xp: 240, crDrop: 330, intelDrop: 3, partDrop: 4
-  },
-  4: {
-    key: 'kremlin86', bossMusic: 'boss_naval4',
-    title: 'FINAL GROUND BOSS • "KREMLIN-86" LAND CRUISER',
-    shortName: 'KREMLIN-86 CRUISER',
-    sprite: 'groundBoss',
-    isSurface: true, isNaval: false,
-    hp: 17800, speed: 34, r: 64, drawSize: 204, fireRate: 0.74,
-    killsNeeded: 90, score: 12000, xp: 360, crDrop: 500, intelDrop: 4, partDrop: 5
-  }
-};
-
-// LEVEL 2: CORONADO (NAS NORTH ISLAND) — 8 BRAND-NEW SOVIET BOSSES (4 AIR + 4 COASTAL/NAVAL)!
-export const STAGE_BOSSES_L2 = {
-  1: {
-    key: 'backfire', bossMusic: 'boss_air1',
-    title: 'CORONADO Z1 BOSS • Tu-22M3 "BACKFIRE-C" BOMBER',
-    shortName: 'Tu-22M3 "BACKFIRE"',
-    sprite: 'backfire',
-    hp: 3400, speed: 96, r: 54, drawSize: 156, fireRate: 1.15,
-    killsNeeded: 40, score: 3200, xp: 140, crDrop: 185, intelDrop: 1, partDrop: 2
-  },
-  2: {
-    key: 'mainstay', bossMusic: 'boss_air2',
-    title: 'CORONADO Z2 BOSS • A-50 "MAINSTAY" AWACS COMMAND',
-    shortName: 'A-50 "MAINSTAY"',
-    sprite: 'mainstay',
-    hp: 7400, speed: 78, r: 58, drawSize: 168, fireRate: 0.92,
-    killsNeeded: 54, score: 5000, xp: 195, crDrop: 270, intelDrop: 2, partDrop: 3
-  },
-  3: {
-    key: 'blackjackBoss', bossMusic: 'boss_air3',
-    title: 'CORONADO Z3 BOSS • Tu-160 "BLACKJACK-M" WHITE SWAN',
-    shortName: 'Tu-160 "BLACKJACK-M"',
-    sprite: 'blackjack',
-    hp: 12200, speed: 146, r: 58, drawSize: 172, fireRate: 0.78,
-    killsNeeded: 66, score: 7600, xp: 265, crDrop: 365, intelDrop: 3, partDrop: 4
-  },
-  4: {
-    key: 'ferret', bossMusic: 'boss_air4',
-    title: 'CORONADO FINAL AIR • MiG-37B "FERRET-E" STEALTH PROTOTYPE',
-    shortName: 'MiG-37B "FERRET-E"',
-    sprite: 'ferret',
-    hp: 18500, speed: 178, r: 52, drawSize: 158, fireRate: 0.66,
-    killsNeeded: 82, score: 13500, xp: 410, crDrop: 550, intelDrop: 5, partDrop: 6
-  }
-};
-
+// LEVEL 2: STRAIT OF HORMUZ — SURFACE NAVAL BOSS TABLE
 export const SURFACE_BOSSES_L2 = {
   1: {
     key: 'zubr', bossMusic: 'boss_naval1',
-    title: 'CORONADO Z1 SURFACE • "ZUBR" POMORNIK ASSAULT HOVERCRAFT',
+    title: 'HORMUZ Z1 SURFACE • "ZUBR" POMORNIK ASSAULT HOVERCRAFT',
     shortName: '"ZUBR" HOVERCRAFT',
     sprite: 'zubr',
     isSurface: true, isNaval: true,
@@ -387,7 +313,7 @@ export const SURFACE_BOSSES_L2 = {
   },
   2: {
     key: 'udaloy', bossMusic: 'boss_naval2',
-    title: 'CORONADO Z2 SURFACE • UDALOY-II DESTROYER "CHABANENKO"',
+    title: 'HORMUZ Z2 SURFACE • UDALOY-II DESTROYER "CHABANENKO"',
     shortName: 'UDALOY-II "CHABANENKO"',
     sprite: 'moskva',
     isSurface: true, isNaval: true,
@@ -396,7 +322,7 @@ export const SURFACE_BOSSES_L2 = {
   },
   3: {
     key: 'typhoon', bossMusic: 'boss_naval3',
-    title: 'CORONADO Z3 SURFACE • "TYPHOON" AKULA-941 BALLISTIC SUB',
+    title: 'HORMUZ Z3 SURFACE • "TYPHOON" AKULA-941 BALLISTIC SUB',
     shortName: '"TYPHOON" SSBN-941',
     sprite: 'typhoon',
     isSurface: true, isNaval: true,
@@ -405,7 +331,7 @@ export const SURFACE_BOSSES_L2 = {
   },
   4: {
     key: 'tbilisi', bossMusic: 'boss_naval4',
-    title: 'CORONADO FINAL FLEET • CARRIER CRUISER "TBILISI"',
+    title: 'HORMUZ FINAL FLEET • CARRIER CRUISER "TBILISI"',
     shortName: 'CARRIER "TBILISI"',
     sprite: 'tbilisi',
     isSurface: true, isNaval: true,
@@ -414,264 +340,17 @@ export const SURFACE_BOSSES_L2 = {
   }
 };
 
-// LEVEL 3: NAS MIRAMAR — FIGHTERTOWN USA (8 BRAND-NEW SOVIET DESERT INVASION BOSSES!)
-export const STAGE_BOSSES_L3 = {
-  1: {
-    key: 'halo', bossMusic: 'boss_air1',
-    title: 'MIRAMAR Z1 AIR • Mi-26 "HALO" HEAVY GUNSHIP',
-    shortName: 'Mi-26 "HALO"',
-    sprite: 'halo',
-    hp: 4200, speed: 78, r: 58, drawSize: 168, fireRate: 1.06,
-    killsNeeded: 42, score: 4000, xp: 170, crDrop: 225, intelDrop: 1, partDrop: 2
-  },
-  2: {
-    key: 'candid', bossMusic: 'boss_air2',
-    title: 'MIRAMAR Z2 AIR • Il-76 "CANDID" COMMAND GUNSHIP',
-    shortName: 'Il-76 "CANDID"',
-    sprite: 'mainstay',
-    hp: 8600, speed: 84, r: 60, drawSize: 172, fireRate: 0.88,
-    killsNeeded: 56, score: 6200, xp: 230, crDrop: 325, intelDrop: 2, partDrop: 3
-  },
-  3: {
-    key: 'mriya', bossMusic: 'boss_air3',
-    title: 'MIRAMAR Z3 AIR • An-225 "MRIYA-X" SKY-FORTRESS',
-    shortName: 'An-225 "MRIYA-X"',
-    sprite: 'mriya',
-    hp: 14200, speed: 72, r: 68, drawSize: 204, fireRate: 0.76,
-    killsNeeded: 68, score: 9400, xp: 315, crDrop: 440, intelDrop: 3, partDrop: 4
-  },
-  4: {
-    key: 'firefox', bossMusic: 'boss_air4',
-    title: 'MIRAMAR FINAL AIR • "FIREFOX-86" MiG-31M HYPERSONIC',
-    shortName: '"FIREFOX-86" MiG-31M',
-    sprite: 'firefox',
-    hp: 22000, speed: 192, r: 54, drawSize: 166, fireRate: 0.62,
-    killsNeeded: 84, score: 16500, xp: 490, crDrop: 660, intelDrop: 5, partDrop: 6
-  }
-};
-
-export const SURFACE_BOSSES_L3 = {
-  1: {
-    key: 'tunguska', bossMusic: 'boss_naval1',
-    title: 'MIRAMAR Z1 GROUND • 2S6 "TUNGUSKA" RADAR AA BATTERY',
-    shortName: '2S6 "TUNGUSKA"',
-    sprite: 'tunguska',
-    isSurface: true, isNaval: false,
-    hp: 5400, speed: 52, r: 52, drawSize: 152, fireRate: 1.02,
-    killsNeeded: 48, score: 4200, xp: 175, crDrop: 235, intelDrop: 1, partDrop: 2
-  },
-  2: {
-    key: 'scud', bossMusic: 'boss_naval2',
-    title: 'MIRAMAR Z2 GROUND • "SCUD-B" MAZ-543 BALLISTIC LAUNCHER',
-    shortName: '"SCUD-B" LAUNCHER',
-    sprite: 'groundBoss',
-    isSurface: true, isNaval: false,
-    hp: 9200, speed: 46, r: 58, drawSize: 184, fireRate: 0.88,
-    killsNeeded: 62, score: 6600, xp: 240, crDrop: 340, intelDrop: 2, partDrop: 3
-  },
-  3: {
-    key: 'obj279', bossMusic: 'boss_naval3',
-    title: 'MIRAMAR Z3 GROUND • "OBJECT 279" NUCLEAR QUAD-TRACK TANK',
-    shortName: '"OBJECT 279" SUPER-TANK',
-    sprite: 'obj279',
-    isSurface: true, isNaval: false,
-    hp: 15000, speed: 48, r: 62, drawSize: 176, fireRate: 0.76,
-    killsNeeded: 76, score: 9800, xp: 330, crDrop: 465, intelDrop: 3, partDrop: 4
-  },
-  4: {
-    key: 'tsar86', bossMusic: 'boss_naval4',
-    title: 'MIRAMAR FINAL GROUND • "TSAR-86" ARMORED LAND-DREADNOUGHT',
-    shortName: '"TSAR-86" DREADNOUGHT',
-    sprite: 'tsar86',
-    isSurface: true, isNaval: false,
-    hp: 23500, speed: 36, r: 74, drawSize: 224, fireRate: 0.64,
-    killsNeeded: 90, score: 18000, xp: 520, crDrop: 720, intelDrop: 5, partDrop: 6
-  }
-};
-
-// LEVEL 4: NAS PATUXENT RIVER — CHESAPEAKE BAY (8 SECRET SOVIET TEST-RANGE & NAVAL BOSSES!)
-export const STAGE_BOSSES_L4 = {
-  1: {
-    key: 'albatross', bossMusic: 'boss_air1',
-    title: 'PAX RIVER Z1 AIR • BERIEV A-40 "ALBATROSS" JET BOAT',
-    shortName: 'A-40 "ALBATROSS"',
-    sprite: 'backfire',
-    hp: 5200, speed: 94, r: 58, drawSize: 168, fireRate: 1.00,
-    killsNeeded: 44, score: 5000, xp: 205, crDrop: 270, intelDrop: 2, partDrop: 2
-  },
-  2: {
-    key: 'felon', bossMusic: 'boss_air2',
-    title: 'PAX RIVER Z2 AIR • Su-57 "FELON-86" T-50 STEALTH',
-    shortName: 'Su-57 "FELON-86"',
-    sprite: 'felon',
-    hp: 10200, speed: 168, r: 52, drawSize: 162, fireRate: 0.82,
-    killsNeeded: 58, score: 7800, xp: 275, crDrop: 380, intelDrop: 2, partDrop: 3
-  },
-  3: {
-    key: 'spiral50', bossMusic: 'boss_air3',
-    title: 'PAX RIVER Z3 AIR • "SPIRAL-50" MiG-105 SPACEPLANE',
-    shortName: '"SPIRAL-50" SPACEPLANE',
-    sprite: 'buran',
-    hp: 16800, speed: 158, r: 56, drawSize: 168, fireRate: 0.72,
-    killsNeeded: 70, score: 11800, xp: 370, crDrop: 520, intelDrop: 3, partDrop: 4
-  },
-  4: {
-    key: 'tu2000', bossMusic: 'boss_air4',
-    title: 'PAX RIVER FINAL AIR • Tu-2000 "SATAN-86" HYPERSONIC',
-    shortName: 'Tu-2000 "SATAN-86"',
-    sprite: 'tu2000',
-    hp: 26000, speed: 196, r: 62, drawSize: 192, fireRate: 0.58,
-    killsNeeded: 86, score: 21000, xp: 580, crDrop: 790, intelDrop: 5, partDrop: 6
-  }
-};
-
-export const SURFACE_BOSSES_L4 = {
-  1: {
-    key: 'lun', bossMusic: 'boss_naval1',
-    title: 'PAX RIVER Z1 BAY • "LUN" MD-160 MISSILE EKRANOPLAN',
-    shortName: '"LUN" EKRANOPLAN',
-    sprite: 'lun',
-    isSurface: true, isNaval: true,
-    hp: 6400, speed: 92, r: 56, drawSize: 186, fireRate: 0.96,
-    killsNeeded: 50, score: 5200, xp: 210, crDrop: 280, intelDrop: 2, partDrop: 2
-  },
-  2: {
-    key: 'bora', bossMusic: 'boss_naval2',
-    title: 'PAX RIVER Z2 BAY • "BORA" DERGACH MISSILE CATAMARAN',
-    shortName: '"BORA" CATAMARAN',
-    sprite: 'zubr',
-    isSurface: true, isNaval: true,
-    hp: 11000, speed: 78, r: 54, drawSize: 172, fireRate: 0.84,
-    killsNeeded: 64, score: 8200, xp: 285, crDrop: 395, intelDrop: 2, partDrop: 3
-  },
-  3: {
-    key: 'oscar', bossMusic: 'boss_naval3',
-    title: 'PAX RIVER Z3 BAY • "OSCAR-II" KURSK CRUISE-MISSILE SUB',
-    shortName: '"OSCAR-II" SSGN',
-    sprite: 'oscar',
-    isSurface: true, isNaval: true,
-    hp: 17800, speed: 48, r: 64, drawSize: 220, fireRate: 0.72,
-    killsNeeded: 78, score: 12400, xp: 390, crDrop: 550, intelDrop: 3, partDrop: 4
-  },
-  4: {
-    key: 'ulyanovsk', bossMusic: 'boss_naval4',
-    title: 'PAX RIVER FINAL FLEET • "ULYANOVSK" NUCLEAR SUPERCARRIER',
-    shortName: 'CARRIER "ULYANOVSK"',
-    sprite: 'ulyanovsk',
-    isSurface: true, isNaval: true,
-    hp: 28000, speed: 34, r: 78, drawSize: 280, fireRate: 0.60,
-    killsNeeded: 92, score: 22500, xp: 620, crDrop: 840, intelDrop: 6, partDrop: 7
-  }
-};
-
-// LEVEL 5: NAWS CHINA LAKE — MOJAVE WEAPONS RANGE (8 BLACK-PROJECT SOVIET SUPER-BOSSES!)
-export const STAGE_BOSSES_L5 = {
-  1: {
-    key: 'freestyleBoss', bossMusic: 'boss_air1',
-    title: 'CHINA LAKE Z1 AIR • Yak-141M "FREESTYLE-X" VTOL',
-    shortName: 'Yak-141M "FREESTYLE-X"',
-    sprite: 'freestyle',
-    hp: 6400, speed: 128, r: 54, drawSize: 162, fireRate: 0.94,
-    killsNeeded: 46, score: 6200, xp: 245, crDrop: 325, intelDrop: 2, partDrop: 3
-  },
-  2: {
-    key: 'mig41', bossMusic: 'boss_air2',
-    title: 'CHINA LAKE Z2 AIR • MiG-41 "PAK-DP" MACH-4 INTERCEPTOR',
-    shortName: 'MiG-41 "PAK-DP"',
-    sprite: 'mig41',
-    hp: 12400, speed: 205, r: 54, drawSize: 172, fireRate: 0.76,
-    killsNeeded: 60, score: 9800, xp: 330, crDrop: 460, intelDrop: 2, partDrop: 4
-  },
-  3: {
-    key: 'checkmate', bossMusic: 'boss_air3',
-    title: 'CHINA LAKE Z3 AIR • Su-75 "CHECKMATE-86" STEALTH',
-    shortName: 'Su-75 "CHECKMATE-86"',
-    sprite: 'felon',
-    hp: 20000, speed: 184, r: 56, drawSize: 172, fireRate: 0.68,
-    killsNeeded: 74, score: 15000, xp: 440, crDrop: 630, intelDrop: 4, partDrop: 5
-  },
-  4: {
-    key: 'buranOmega', bossMusic: 'boss_air4',
-    title: 'CHINA LAKE FINAL AIR • "BURAN-OMEGA" ORBITAL RAILGUN',
-    shortName: '"BURAN-OMEGA" RAILGUN',
-    sprite: 'tu2000',
-    hp: 32000, speed: 174, r: 66, drawSize: 204, fireRate: 0.56,
-    killsNeeded: 88, score: 26500, xp: 680, crDrop: 940, intelDrop: 6, partDrop: 7
-  }
-};
-
-export const SURFACE_BOSSES_L5 = {
-  1: {
-    key: 'pantsir', bossMusic: 'boss_naval1',
-    title: 'CHINA LAKE Z1 GROUND • "PANTSIR-86" RADAR SAM BATTERY',
-    shortName: '"PANTSIR-86" SAM',
-    sprite: 'tunguska',
-    isSurface: true, isNaval: false,
-    hp: 7600, speed: 56, r: 54, drawSize: 162, fireRate: 0.92,
-    killsNeeded: 52, score: 6600, xp: 255, crDrop: 340, intelDrop: 2, partDrop: 3
-  },
-  2: {
-    key: 'iskander', bossMusic: 'boss_naval2',
-    title: 'CHINA LAKE Z2 GROUND • "ISKANDER-86" HYPERSONIC CRAWLER',
-    shortName: '"ISKANDER-86" CRAWLER',
-    sprite: 's400',
-    isSurface: true, isNaval: false,
-    hp: 13200, speed: 50, r: 58, drawSize: 186, fireRate: 0.80,
-    killsNeeded: 66, score: 10400, xp: 345, crDrop: 480, intelDrop: 2, partDrop: 4
-  },
-  3: {
-    key: 's400Boss', bossMusic: 'boss_naval3',
-    title: 'CHINA LAKE Z3 GROUND • "S-400 TRIUMF-X" COMMAND FORTRESS',
-    shortName: '"S-400 TRIUMF-X"',
-    sprite: 's400',
-    isSurface: true, isNaval: false,
-    hp: 21500, speed: 46, r: 64, drawSize: 204, fireRate: 0.68,
-    killsNeeded: 80, score: 15800, xp: 465, crDrop: 670, intelDrop: 4, partDrop: 5
-  },
-  4: {
-    key: 'katyushaOmega', bossMusic: 'boss_naval4',
-    title: 'CHINA LAKE FINAL GROUND • "KATYUSHA-OMEGA" ATOMIC CRAWLER',
-    shortName: '"KATYUSHA-OMEGA"',
-    sprite: 'katyusha',
-    isSurface: true, isNaval: false,
-    hp: 34000, speed: 38, r: 78, drawSize: 238, fireRate: 0.58,
-    killsNeeded: 94, score: 28000, xp: 720, crDrop: 990, intelDrop: 6, partDrop: 8
-  }
-};
-
-// Level 3 (Area 51 / Groom Lake) 2D alien boss tables scrapped to make room for First-Person 3D mode.
-
-// Auto-upgrade Levels 2-5 & Land Surface bosses to the Epic Milestone standard (1.85x HP + unique Classified Relics!)
+// Auto-upgrade Level 2 Surface bosses to the Epic Milestone standard (1.85x HP + unique Classified Relics!)
 (() => {
-  const L2_AIR_REL = [null, 'backfire_burner', 'krivak_sonar', 'ekranoplan_fin', 'kosmos_reactor'];
   const L2_SRF_REL = [null, 'tunguska_radar', 'moskva_bazalt', 'buran_heatshield', 'red_october_drive'];
-  const L3_AIR_REL = [null, 'tunguska_radar', 'backfire_burner', 'stealth_coating', 'kosmos_reactor'];
-  const L3_SRF_REL = [null, 'moskva_bazalt', 'ekranoplan_fin', 'kirov_aegis', 'red_october_drive'];
-  const L4_AIR_REL = [null, 'ekranoplan_fin', 'stealth_coating', 'foxbat_scramjet', 'kosmos_reactor'];
-  const L4_SRF_REL = [null, 'krivak_sonar', 'ekranoplan_fin', 'kirov_aegis', 'red_october_drive'];
-  const L5_AIR_REL = [null, 'stealth_coating', 'backfire_burner', 'foxbat_scramjet', 'kosmos_reactor'];
-  const L5_SRF_REL = [null, 'tunguska_radar', 'moskva_bazalt', 'kirov_aegis', 'red_october_drive'];
-
-  const upgradeTable = (tbl, relArr, hpScale = 1.85) => {
-    if (!tbl) return;
-    for (let z = 1; z <= 4; z++) {
-      const b = tbl[z];
-      if (!b) continue;
-      b.hp = Math.round(b.hp * hpScale);
-      b.score = Math.round(b.score * 1.35);
-      b.crDrop = Math.round((b.crDrop || 180) * 1.35);
-      if (!b.relicId && relArr && relArr[z]) b.relicId = relArr[z];
-    }
-  };
-  upgradeTable(SURFACE_BOSSES_LAND, L2_SRF_REL, 1.85);
-  upgradeTable(STAGE_BOSSES_L2, L2_AIR_REL, 1.85);
-  upgradeTable(SURFACE_BOSSES_L2, L2_SRF_REL, 1.85);
-  upgradeTable(STAGE_BOSSES_L3, L3_AIR_REL, 1.85);
-  upgradeTable(SURFACE_BOSSES_L3, L3_SRF_REL, 1.85);
-  upgradeTable(STAGE_BOSSES_L4, L4_AIR_REL, 1.85);
-  upgradeTable(SURFACE_BOSSES_L4, L4_SRF_REL, 1.85);
-  upgradeTable(STAGE_BOSSES_L5, L5_AIR_REL, 1.85);
-  upgradeTable(SURFACE_BOSSES_L5, L5_SRF_REL, 1.85);
+  for (let z = 1; z <= 4; z++) {
+    const b = SURFACE_BOSSES_L2[z];
+    if (!b) continue;
+    b.hp = Math.round(b.hp * 1.85);
+    b.score = Math.round(b.score * 1.35);
+    b.crDrop = Math.round((b.crDrop || 180) * 1.35);
+    if (!b.relicId && L2_SRF_REL[z]) b.relicId = L2_SRF_REL[z];
+  }
 })();
 
 // ============================================================

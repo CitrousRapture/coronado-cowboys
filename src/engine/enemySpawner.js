@@ -116,10 +116,6 @@ export function selectEnemyType({
   zone1Kills = 0,
   rng = Math.random
 }) {
-  const isCoronado = theme === 'coronado';
-  const isMiramar = theme === 'miramar';
-  const isPax = theme === 'pax';
-  const isChinaLake = theme === 'chinalake';
   const isHormuz = theme === 'hormuz';
 
   // Level 1 (Indian Ocean): clean cumulative 1 Air + 1 Hard Deck per zone progression
@@ -135,31 +131,6 @@ export function selectEnemyType({
       }
       return threatLvl >= 2 ? (rng() < 0.52 ? 'tank' : (rng() < 0.80 ? 'hind' : 'bmp')) : (rng() < 0.56 ? 'bmp' : 'tank');
     }
-    if (isCoronado) {
-      if (onOcean) {
-        if (threatLvl >= 3) return rng() < 0.45 ? 'ka50' : 'ekranoplan';
-        return (threatLvl >= 2 && rng() < 0.58) ? 'ekranoplan' : 'frigate';
-      }
-      if (threatLvl >= 3) return rng() < 0.56 ? 'ka50' : (rng() < 0.72 ? 'hind' : 'tank');
-      return rng() < 0.62 ? 'hind' : 'tank';
-    }
-    if (isMiramar) {
-      if (threatLvl >= 3) return rng() < 0.45 ? 'ka50' : (rng() < 0.78 ? 'tank' : 'hind');
-      if (threatLvl === 2) return rng() < 0.42 ? 'hind' : (rng() < 0.78 ? 'tank' : 'bmp');
-      return rng() < 0.52 ? 'tank' : 'bmp';
-    }
-    if (isPax) {
-      if (onOcean) {
-        if (threatLvl >= 3) return rng() < 0.52 ? 'ekranoplan' : 'ka50';
-        return rng() < 0.55 ? 'ekranoplan' : 'frigate';
-      }
-      return threatLvl >= 3 ? (rng() < 0.55 ? 'ka50' : 'tank') : (rng() < 0.55 ? 'hind' : 'tank');
-    }
-    if (isChinaLake) {
-      if (threatLvl >= 3) return rng() < 0.52 ? 'ka50' : 'tank';
-      if (threatLvl === 2) return rng() < 0.45 ? 'ka50' : (rng() < 0.78 ? 'tank' : 'hind');
-      return rng() < 0.48 ? 'hind' : 'tank';
-    }
     if (onOcean) return 'frigate';
     const tankChance = threatLvl >= 2 ? 0.48 : 0.34;
     return rng() < tankChance ? 'tank' : 'bmp';
@@ -170,30 +141,6 @@ export function selectEnemyType({
     if (threatLvl >= 3) return r < 0.34 ? 'flanker' : (r < 0.64 ? 'foxhound' : (r < 0.86 ? 'su34' : 'flogger'));
     if (threatLvl === 2) return r < 0.36 ? 'flogger' : (r < 0.68 ? 'flanker' : (r < 0.88 ? 'fishbed' : 'mig28'));
     return r < 0.42 ? 'flogger' : (r < 0.76 ? 'fishbed' : 'mig28');
-  }
-  if (isCoronado) {
-    if (threatLvl >= 4) return r < 0.32 ? 'mig144' : (r < 0.58 ? 'su34' : (r < 0.80 ? 'blackjack' : 'berkut'));
-    if (threatLvl === 3) return r < 0.30 ? 'su34' : (r < 0.55 ? 'foxhound' : (r < 0.78 ? 'blackjack' : 'frogfoot'));
-    if (threatLvl === 2) return r < 0.28 ? 'flanker' : (r < 0.58 ? 'frogfoot' : (r < 0.82 ? 'flogger' : 'fishbed'));
-    return r < 0.42 ? 'fishbed' : (r < 0.78 ? 'flogger' : 'flanker');
-  }
-  if (isMiramar) {
-    if (threatLvl >= 4) return r < 0.36 ? 'mig144' : (r < 0.64 ? 'su34' : (r < 0.84 ? 'berkut' : 'blackjack'));
-    if (threatLvl === 3) return r < 0.32 ? 'su34' : (r < 0.60 ? 'berkut' : (r < 0.82 ? 'foxhound' : 'blackjack'));
-    if (threatLvl === 2) return r < 0.34 ? 'foxhound' : (r < 0.64 ? 'flanker' : (r < 0.84 ? 'frogfoot' : 'flogger'));
-    return r < 0.44 ? 'flanker' : (r < 0.76 ? 'frogfoot' : 'flogger');
-  }
-  if (isPax) {
-    if (threatLvl >= 4) return r < 0.38 ? 'mig144' : (r < 0.66 ? 'berkut' : (r < 0.86 ? 'su34' : 'blackjack'));
-    if (threatLvl === 3) return r < 0.34 ? 'berkut' : (r < 0.62 ? 'su34' : (r < 0.84 ? 'foxhound' : 'blackjack'));
-    if (threatLvl === 2) return r < 0.36 ? 'foxhound' : (r < 0.66 ? 'su34' : (r < 0.86 ? 'flanker' : 'freestyle'));
-    return r < 0.42 ? 'flanker' : (r < 0.74 ? 'foxhound' : 'freestyle');
-  }
-  if (isChinaLake) {
-    if (threatLvl >= 4) return r < 0.44 ? 'mig144' : (r < 0.74 ? 'berkut' : 'su34');
-    if (threatLvl === 3) return r < 0.36 ? 'mig144' : (r < 0.66 ? 'berkut' : (r < 0.86 ? 'su34' : 'freestyle'));
-    if (threatLvl === 2) return r < 0.36 ? 'berkut' : (r < 0.68 ? 'foxhound' : 'freestyle');
-    return r < 0.40 ? 'foxhound' : (r < 0.72 ? 'freestyle' : 'su34');
   }
 
   const scoutCut = zone1Kills < 12 ? 0.60 : 0.35;
@@ -267,9 +214,7 @@ export function createSpawnedEnemy({
   const threat = getThreatInfo(distNM);
   const surfaceProb = isLevel1
     ? 0.36
-    : (selectedMapIdx === 0
-        ? 0.18
-        : (currentMap.theme === 'miramar' ? 0.78 : (currentMap.theme === 'chinalake' ? 0.28 : 0.48)));
+    : (selectedMapIdx === 0 ? 0.18 : 0.48);
   const plane = planeOverride !== null
     ? planeOverride
     : (altitudeUnlocked ? (rng() < surfaceProb ? 0 : 1) : 1);
@@ -351,17 +296,16 @@ export function createSpawnedEnemy({
   const isL1SwarmFodder = isLevel1 && homeZone === 1;
   const effHp = isL1SwarmFodder ? Math.max(16, Math.round(c.hp * 0.85)) : c.hp;
   const earlyL1Ease = (mapId === 'indian_ocean' && threat.lvl <= 1 && state.kills < 10);
-  const earlyL2Ease = (mapId === 'coronado' && threat.lvl <= 1 && state.kills < 10);
-  const earlyLateEase = (mapId !== 'indian_ocean' && mapId !== 'coronado' && threat.lvl <= 1 && state.kills < 8);
+  const earlyL2Ease = (mapId === 'persian_gulf' && threat.lvl <= 1 && state.kills < 10);
   const swarmFireEase = isL1SwarmFodder ? 1.50 : 1.15;
   const effFireRate = c.fireRate > 0
-    ? Math.max(0.95, c.fireRate * swarmFireEase * (earlyL1Ease ? 1.32 : (earlyL2Ease ? 1.22 : (earlyLateEase ? 1.15 : 1.0))))
+    ? Math.max(0.95, c.fireRate * swarmFireEase * (earlyL1Ease ? 1.32 : (earlyL2Ease ? 1.22 : 1.0)))
     : 0;
   const initFireTimer = earlyL1Ease
     ? (1.75 + rng() * 1.15)
     : (isL1SwarmFodder
         ? (1.25 + rng() * 1.35)
-        : (earlyL2Ease ? (1.25 + rng() * 0.75) : (earlyLateEase ? (1.05 + rng() * 0.65) : (0.85 + rng() * 1.0))));
+        : (earlyL2Ease ? (1.25 + rng() * 0.75) : (0.85 + rng() * 1.0)));
 
   return {
     id: rng(),

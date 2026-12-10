@@ -23,7 +23,6 @@ import { createSaveService, GRAPHICS_QUALITY_PRESETS } from "../platform/saveSer
 import { createPlatformBridge } from "../platform/platformBridge.js";
 import { createAudioManager } from "../audio/audioManager.js";
 import { createFXCache } from "../engine/fxCache.js";
-import { createRealWorldGeo } from "../engine/realWorldGeo.js";
 import {
   getBossMaxRadius,
   clampBossSpawnPos,
@@ -123,7 +122,6 @@ import {
   PLAYTEST_MAX_LEVEL_IDX,
   isDevOverrideActive,
   isDemoModeActive,
-  isStoryModeUnlockedForPlayer,
   shouldAllowUnlockPastLevel1,
   shouldAllowUnlockPastLevel2,
   isTheaterUnlockedForPlayer,
@@ -290,7 +288,6 @@ import {
   THEATER_PALETTES,
   MAPS,
   ARCADE_MAPS,
-  PAX_LAND_POLY,
   SAFE_ZONE_NM,
   SAFE_ZONE_PX,
   ESCORT_CIWS_PX,
@@ -366,16 +363,8 @@ import {
   LEVEL1_EPIC_BOSS_KEYS,
   STAGE_BOSSES,
   SURFACE_BOSSES_OCEAN,
-  SURFACE_BOSSES_LAND,
-  STAGE_BOSSES_L2,
   SURFACE_BOSSES_L2,
-  STAGE_BOSSES_HORMUZ,
-  STAGE_BOSSES_L3,
-  SURFACE_BOSSES_L3,
-  STAGE_BOSSES_L4,
-  SURFACE_BOSSES_L4,
-  STAGE_BOSSES_L5,
-  SURFACE_BOSSES_L5
+  STAGE_BOSSES_HORMUZ
 } from "../data/bosses.js";
 import {
   HANGAR_UPGRADES,
@@ -396,15 +385,11 @@ import { createSettingsView } from "../ui/settingsView.js";
 import { SPRITE_URLS, PORTRAIT_URLS, createSpriteAtlas } from "../data/spriteAtlas.js";
 import { createCinematicIntroController } from "../ui/cinematicIntro.js";
 import { createDevConsoleController } from "../ui/devConsoleController.js";
-import { createStoryModeEngine } from "../story/storyModeEngine.js";
 import { createHangarAndCareerUI } from "../ui/hangarAndCareerUI.js";
 import { createEnemySpawnAndBossSystem } from "../engine/enemySpawnAndBosses.js";
 import { createArsenalSystem } from "../engine/arsenalSystem.js";
 import { createDamageAndLootSystem } from "../engine/damageAndLootSystem.js";
 import { createWorldRenderer } from "../vfx/worldRenderer.js";
-import { createNinjaMiniGame } from "../story/miniGameNinja.js";
-import { createVolleyballMiniGame } from "../story/miniGameVolleyball.js";
-import { createOClubMiniGame } from "../story/miniGameOClub.js";
 import {
   collectTrailSegmentHits,
   createAfterburnerTrailState,
@@ -726,22 +711,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function getCurrentMap() { return MAPS[selectedMapIdx] || MAPS[0]; }
 
       // ============================================================
-      // REAL-WORLD GEOGRAPHIC PROJECTION + LIVE OSM OVERPASS STREAMER
-      // & PROCEDURAL 90s ARCADE TERRAIN STYLER
-      // ============================================================
-      const RealWorldGeo = createRealWorldGeo({
-        getCtx: () => ctx,
-        getViewport: () => ({ W, H }),
-        getState: () => state,
-        getFXCache: () => FXCache,
-        getSprites: () => SPRITES,
-        spriteReady,
-        canLandAtBase,
-        fillOutlinedText,
-        isLiveOverpassAllowed: () => Boolean(saveService.loadSettings().allowLiveOverpass)
-      });
-
-      // ============================================================
       // STAGE BOSSES (1 UNIQUE COLD WAR / SECRET SOVIET BOSS PER STAGE!)
       // ============================================================
       // ============================================================
@@ -776,7 +745,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           droneAngle: 0, trailHist: []
         };
       }
-      // Level 1 boss tables & PAX_LAND_POLY imported from ../data/bosses.js & ../data/theaters.js
+      // Level 1 & Level 2 boss tables imported from ../data/bosses.js
 
       let _activeCorridorSeed = DEFAULT_HORMUZ_SEED;
       let _activeCorridorCache = null;
@@ -801,8 +770,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           const cor = getActiveCorridor();
           return cor ? isCorridorWaterAt(cor, x, y) : isHormuzOceanAt(x, y);
         }
-        if (cm.theme === 'coronado') return RealWorldGeo.isWaterAt(x, y);
-        if (cm.theme === 'pax') return !RealWorldGeo.pointInPoly(x, y, PAX_LAND_POLY);
         return false;
       }
 
@@ -829,7 +796,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function getActiveRoeMaxPx() {
         const df = getDevFlags();
-        if ((df && df.noRoeWall) || (state && state.storyMode && state.storyMode.active)) return Infinity;
+        if (df && df.noRoeWall) return Infinity;
         return getClearedAirspaceInfo().maxPx;
       }
 
@@ -868,22 +835,15 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function getStageBossCfg(stageLvl) {
         const th = getCurrentMap().theme;
         if (th === 'area51') return null;
-        if (th === 'chinalake') return STAGE_BOSSES_L5[stageLvl];
-        if (th === 'pax') return STAGE_BOSSES_L4[stageLvl];
-        if (th === 'miramar') return STAGE_BOSSES_L3[stageLvl];
         if (th === 'hormuz') return STAGE_BOSSES_HORMUZ[stageLvl];
-        if (th === 'coronado') return STAGE_BOSSES_L2[stageLvl];
         return STAGE_BOSSES[stageLvl];
       }
 
       function getSurfaceBossCfg(stageLvl, x, y) {
         const th = getCurrentMap().theme;
         if (th === 'area51') return null;
-        if (th === 'chinalake') return SURFACE_BOSSES_L5[stageLvl];
-        if (th === 'pax') return SURFACE_BOSSES_L4[stageLvl];
-        if (th === 'miramar') return SURFACE_BOSSES_L3[stageLvl];
-        if (th === 'coronado' || th === 'hormuz') return SURFACE_BOSSES_L2[stageLvl];
-        return isOceanAt(x, y) ? SURFACE_BOSSES_OCEAN[stageLvl] : SURFACE_BOSSES_LAND[stageLvl];
+        if (th === 'hormuz') return SURFACE_BOSSES_L2[stageLvl];
+        return SURFACE_BOSSES_OCEAN[stageLvl];
       }
 
       // ============================================================
@@ -952,35 +912,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const df = getDevFlags();
         if (df && df.unlockAllLevels) return true;
         if (typeof profileStore !== 'undefined' && profileStore && profileStore.level3Unlocked) return true;
-        if (typeof profile !== 'undefined' && profile && profile.clearedMaps && (profile.clearedMaps.coronado || profile.clearedMaps.persian_gulf)) return true;
-        return false;
-      }
-      function isLevel4Unlocked() {
-        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
-        const df = getDevFlags();
-        if (df && df.unlockAllLevels) return true;
-        if (typeof profileStore !== 'undefined' && profileStore && profileStore.level4Unlocked) return true;
-        if (typeof profile !== 'undefined' && profile && profile.clearedMaps && profile.clearedMaps.miramar) return true;
-        return false;
-      }
-      function isLevel5Unlocked() {
-        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
-        const df = getDevFlags();
-        if (df && df.unlockAllLevels) return true;
-        if (typeof profileStore !== 'undefined' && profileStore && profileStore.level5Unlocked) return true;
-        if (typeof profile !== 'undefined' && profile && profile.clearedMaps && profile.clearedMaps.pax_river) return true;
-        return false;
-      }
-      function isLevel6Unlocked() {
-        if (!shouldAllowUnlockPastLevel2(typeof profileStore !== 'undefined' ? profileStore : null)) return false;
-        const df = getDevFlags();
-        if (df && df.unlockAllLevels) return true;
-        if (typeof profileStore !== 'undefined' && profileStore && profileStore.level6Unlocked) return true;
-        if (typeof profile !== 'undefined' && profile && profile.clearedMaps && (profile.clearedMaps.china_lake || profile.clearedMaps.persian_gulf)) return true;
+        if (typeof profile !== 'undefined' && profile && profile.clearedMaps && profile.clearedMaps.persian_gulf) return true;
         return false;
       }
       function getMaxUnlockedMapIdx() {
-        if (isLevel2Unlocked() || isLevel3Unlocked() || isLevel6Unlocked()) return 6;
+        if (isLevel3Unlocked()) return 2;
+        if (isLevel2Unlocked()) return 1;
         return 0;
       }
       function getVisibleAircraft() {
@@ -991,22 +928,17 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         const byId = (ids) => ids.map(id => AIRCRAFT.find(a => a.id === id)).filter(Boolean);
         if (profile && profile.clearedMaps && profile.clearedMaps.area51) return AIRCRAFT.slice();
-        if (isLevel6Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4']);
-        if (isLevel5Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71']);
-        if (isLevel4Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'sr71']);
-        if (isLevel3Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b']);
-        return isLevel2Unlocked() ? byId(['f14', 'f18', 'ea6b']) : byId(['f14']);
+        if (isLevel3Unlocked()) return byId(['f14', 'f18', 'a6', 'ea6b', 'f35', 'f22', 'sr71', 's4']);
+        return isLevel2Unlocked() ? byId(['f14', 'f18', 'a6', 'ea6b']) : byId(['f14']);
       }
       function getVisiblePilots() {
         const df = getDevFlags();
         if (df && df.unlockAllPilots) return BUILTIN_PILOTS.slice();
-        if (isLevel6Unlocked()) return BUILTIN_PILOTS.slice();
-        if (isLevel5Unlocked()) return BUILTIN_PILOTS.slice(0, 7);
-        if (isLevel4Unlocked()) return BUILTIN_PILOTS.slice(0, 6);
-        if (isLevel3Unlocked()) return [BUILTIN_PILOTS[0], BUILTIN_PILOTS[1], BUILTIN_PILOTS[2], BUILTIN_PILOTS[4]];
-        return isLevel2Unlocked() ? [BUILTIN_PILOTS[0], BUILTIN_PILOTS[1]] : [BUILTIN_PILOTS[0]];
+        if (profile && profile.clearedMaps && profile.clearedMaps.area51) return BUILTIN_PILOTS.slice();
+        if (isLevel3Unlocked()) return BUILTIN_PILOTS.slice(0, 7);
+        return isLevel2Unlocked() ? [BUILTIN_PILOTS[0], BUILTIN_PILOTS[1], BUILTIN_PILOTS[2], BUILTIN_PILOTS[4]] : [BUILTIN_PILOTS[0]];
       }
-      function unlockCoronadoAndHornet() {
+      function unlockHormuzAndHornet() {
         profileStore.level2Unlocked = true;
         const owned = getOwnedAircraft();
         if (!owned.includes('f18')) profileStore.ownedAircraft = [...owned, 'f18'];
@@ -1014,66 +946,21 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (!hasFittedMissileTree('f18')) profile.freeMissilePickByAc.f18 = true;
         profile.selectedAircraft = 'f18';
         _acCacheKey = '';
-        selectedMapIdx = 6;
-        profile.currentCampaignIdx = 6;
-        saveProfile();
-      }
-      function unlockMiramarAndIntruder() {
-        profileStore.level2Unlocked = true;
-        profileStore.level3Unlocked = true;
-        const owned = getOwnedAircraft();
-        if (!owned.includes('a6')) profileStore.ownedAircraft = [...owned, 'a6'];
-        if (!profile.freeMissilePickByAc) profile.freeMissilePickByAc = {};
-        if (!hasFittedMissileTree('a6')) profile.freeMissilePickByAc.a6 = true;
-        profile.selectedAircraft = 'a6';
-        _acCacheKey = '';
-        selectedMapIdx = 2;
-        profile.currentCampaignIdx = 2;
-        saveProfile();
-      }
-      function unlockPaxAndF35() {
-        profileStore.level2Unlocked = true;
-        profileStore.level3Unlocked = true;
-        profileStore.level4Unlocked = true;
-        const owned = getOwnedAircraft();
-        if (!owned.includes('f35')) profileStore.ownedAircraft = [...owned, 'f35'];
-        if (!profile.freeMissilePickByAc) profile.freeMissilePickByAc = {};
-        if (!hasFittedMissileTree('f35')) profile.freeMissilePickByAc.f35 = true;
-        profile.selectedAircraft = 'f35';
-        _acCacheKey = '';
-        selectedMapIdx = 3;
-        profile.currentCampaignIdx = 3;
-        saveProfile();
-      }
-      function unlockChinaLakeAndF22() {
-        profileStore.level2Unlocked = true;
-        profileStore.level3Unlocked = true;
-        profileStore.level4Unlocked = true;
-        profileStore.level5Unlocked = true;
-        const owned = getOwnedAircraft();
-        if (!owned.includes('f22')) profileStore.ownedAircraft = [...owned, 'f22'];
-        if (!profile.freeMissilePickByAc) profile.freeMissilePickByAc = {};
-        if (!hasFittedMissileTree('f22')) profile.freeMissilePickByAc.f22 = true;
-        profile.selectedAircraft = 'f22';
-        _acCacheKey = '';
-        selectedMapIdx = 4;
-        profile.currentCampaignIdx = 4;
+        selectedMapIdx = 1;
+        profile.currentCampaignIdx = 1;
         saveProfile();
       }
       function unlockArea51AndS4() {
         profileStore.level2Unlocked = true;
         profileStore.level3Unlocked = true;
-        profileStore.level4Unlocked = true;
-        profileStore.level5Unlocked = true;
-        profileStore.level6Unlocked = true;
         const owned = getOwnedAircraft();
         if (!owned.includes('s4')) profileStore.ownedAircraft = [...owned, 's4'];
         if (!profile.freeMissilePickByAc) profile.freeMissilePickByAc = {};
         if (!hasFittedMissileTree('s4')) profile.freeMissilePickByAc.s4 = true;
         profile.selectedAircraft = 's4';
         _acCacheKey = '';
-        selectedMapIdx = 5;
-        profile.currentCampaignIdx = 5;
+        selectedMapIdx = 2;
+        profile.currentCampaignIdx = 2;
         saveProfile();
       }
 
@@ -2326,16 +2213,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (typeof invalidateAircraftBonusCache === 'function') invalidateAircraftBonusCache();
           if (typeof syncUnlockHud === 'function') syncUnlockHud();
         } else if (curMap.id === 'indian_ocean') {
-          unlockCoronadoAndHornet();
+          unlockHormuzAndHornet();
         } else if (curMap.id === 'persian_gulf') {
-          unlockArea51AndS4();
-        } else if (curMap.id === 'coronado') {
-          unlockMiramarAndIntruder();
-        } else if (curMap.id === 'miramar') {
-          unlockPaxAndF35();
-        } else if (curMap.id === 'pax_river') {
-          unlockChinaLakeAndF22();
-        } else if (curMap.id === 'china_lake') {
           unlockArea51AndS4();
         } else {
           selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
@@ -2444,16 +2323,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (typeof invalidateAircraftBonusCache === 'function') invalidateAircraftBonusCache();
             if (typeof syncUnlockHud === 'function') syncUnlockHud();
           } else if (clearedId === 'indian_ocean') {
-            unlockCoronadoAndHornet();
+            unlockHormuzAndHornet();
           } else if (clearedId === 'persian_gulf') {
-            unlockArea51AndS4();
-          } else if (clearedId === 'coronado') {
-            unlockMiramarAndIntruder();
-          } else if (clearedId === 'miramar') {
-            unlockPaxAndF35();
-          } else if (clearedId === 'pax_river') {
-            unlockChinaLakeAndF22();
-          } else if (clearedId === 'china_lake') {
             unlockArea51AndS4();
           } else {
             selectedMapIdx = clampSelectedMapIdx(selectedMapIdx, profileStore, getMaxUnlockedMapIdx());
@@ -2585,10 +2456,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getMaxUnlockedMapIdx,
         isLevel2Unlocked,
         isLevel3Unlocked,
-        isLevel4Unlocked,
-        isLevel5Unlocked,
-        isLevel6Unlocked,
-        getStoryProgress: () => (typeof getStoryProgress === 'function' ? getStoryProgress() : {}),
         loadLeaderboard,
         getLbLastEntryId: () => lbLastEntryId,
         syncLivePlayerUpgrades,
@@ -2673,7 +2540,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         state.player.visualPlane = 0;
         const _relaunchTargetPlane = resolveCatapultTargetPlane({
           altitudeUnlocked: Boolean(sessionUnlocks.altitude),
-          isStoryMode: Boolean(state.storyMode && state.storyMode.active),
+          isStoryMode: false,
           forceHardDeck: false
         });
         state.catShot = {
@@ -3208,7 +3075,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         getSelectedPilotData,
         getAircraftTreeBonuses,
         getPilotTalentBonuses,
-        getStoryProgress: () => (typeof getStoryProgress === 'function' ? getStoryProgress() : {}),
         hasRelicOpt,
         getActiveCorridor,
         manualAim,
@@ -3293,8 +3159,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         updateReadyRoomBadges: (...a) => updateReadyRoomBadges(...a),
         spawnStageBoss: (...a) => spawnStageBoss(...a),
         spawnSurfaceBoss: (...a) => spawnSurfaceBoss(...a),
-        handleStoryKill: (...a) => handleStoryKill(...a),
-        failStoryMission: (...a) => failStoryMission(...a),
         spawnBossBreakoffDebris: (...a) => spawnBossBreakoffDebris(...a),
         startBearDeathCinematic: (...a) => startBearDeathCinematic(...a),
         startSokolDeathCinematic: (...a) => startSokolDeathCinematic(...a),
@@ -3365,21 +3229,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             AudioFX.playTrack('dangerzone', true, 'ocean');
           } else {
             AudioFX.playTrack(_mTheme, true, null);
-            if (_mTheme === 'coronado' && !profile.coronadoBriefed) {
-              profile.coronadoBriefed = true;
-              saveProfile();
-              setTimeout(() => {
-                if (state && state.mode === 'playing') {
-                  queueInstructorNote(
-                    'viper',
-                    'UHF 243.0 • CDR "VIPER" — NASNI CORONADO',
-                    `"Welcome home to NAS North Island! You pulled Iceman out of the Indian Ocean—now train up in the F/A-18C Hornet. San Diego Bay and the coast are a 50/50 mix of MiGs and surface armor. Own both altitudes!"`,
-                    '★ LEVEL 2: CORONADO • F/A-18C HORNET HYBRID TRAINING ★',
-                    true
-                  );
-                }
-              }, 950);
-            }
           }
         } else {
           AudioFX.pauseMusic(false);
@@ -3410,7 +3259,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         p.visualPlane = 0;
         const _climbTgt = resolveCatapultTargetPlane({
           altitudeUnlocked: Boolean(sessionUnlocks.altitude),
-          isStoryMode: Boolean(state.storyMode && state.storyMode.active),
+          isStoryMode: false,
           forceHardDeck: Boolean(cs.forceHardDeck)
         });
         cs.targetPlane = _climbTgt;
@@ -3489,7 +3338,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           cs._deckInit = true;
           cs.targetPlane = resolveCatapultTargetPlane({
             altitudeUnlocked: Boolean(sessionUnlocks.altitude),
-            isStoryMode: Boolean(state.storyMode && state.storyMode.active),
+            isStoryMode: false,
             forceHardDeck: Boolean(cs.forceHardDeck)
           });
           if (!cs.phase) {
@@ -3712,7 +3561,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
 
         // ★ PASS 2: TEXACO 11 (KA-6D AERIAL REFUELING TANKER) & UNMARKED OCEAN DISCOVERIES (ARCADE ONLY)
-        if (!(state.storyMode && state.storyMode.active) && state.mode === 'playing') {
+        if (state.mode === 'playing') {
           const _curThTx = getCurrentMap().theme;
           const _pDistNM = Math.hypot(p.x, p.y) / getTheaterPxPerNm(_curThTx);
           const _fuelRatio = p.fuel / Math.max(1, p.maxFuel);
@@ -3779,7 +3628,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
           // 2) UNMARKED OCEAN DISCOVERIES (Ocean & Coastal Pacific theaters, strictly forward/flanking cone over water!)
           state.inSquall = false;
-          const _isOceanTheater = getCurrentMap().baseType !== 'airbase' || getCurrentMap().id === 'coronado' || getCurrentMap().id === 'pax_river';
+          const _isOceanTheater = getCurrentMap().baseType !== 'airbase';
           if (_isOceanTheater) {
             if (state.discoveryCd > 0) state.discoveryCd = Math.max(0, state.discoveryCd - dt);
             if (state.discoveryCd <= 0 && state.discoveries.length < 2 && _pDistNM >= 3.6) {
@@ -3881,7 +3730,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state.mode !== 'playing' && typeof AudioFX.setAfterburner === 'function') {
           AudioFX.setAfterburner(false, { owner: 'flight' });
         }
-        if (state.mode === 'story_cutscene') { updateStoryCutscene(dt); return; }
         if (state.wind) {
           const w = state.wind;
           const wt = state.time + w.seed;
@@ -3897,9 +3745,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           w.steamOffX = (w.steamOffX || 0) + Math.cos(w.angle) * 54 * dt;
           w.steamOffY = (w.steamOffY || 0) + Math.sin(w.angle) * 54 * dt;
         }
-        if (state.mode === 'minigame_ninja') { updateNinjaMiniGame(dt); return; }
-        if (state.mode === 'minigame_volleyball') { updateVolleyballMiniGame(dt); return; }
-        if (state.mode === 'minigame_oclub') { updateOClubMiniGame(dt); return; }
         if (state.mode === 'catshot') { updateCatShot(dt); return; }
         if (state.mode === 'towerBuzz' && state.towerBuzz) {
           state.time += dt;
@@ -4582,7 +4427,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               showBanner(`⚠ ENTERING ${threat.name} • LOOT ${threat.lootMult.toFixed(1)}×! ⚠`, 'border-rose-400 text-amber-300');
             }
             // ZONE 2 UNLOCK: SH-3H Sea King VERTREP launches off the Carrier / NASNI deck onto starboard station! (Skip camera snap on one-way Hormuz run)
-            if (!_isHormuzCorridor && !(state.storyMode && state.storyMode.active) && threat.lvl >= 2 && !sessionUnlocks.vertrep) {
+            if (!_isHormuzCorridor && threat.lvl >= 2 && !sessionUnlocks.vertrep) {
               sessionUnlocks.vertrep = true;
               state.vertrepPos = { x: 0, y: 18, t: 0 };
               state.radioCamFocus = { type: 'vertrep', x: 115, y: -35, savedCamX: state.camX, savedCamY: state.camY };
@@ -5035,7 +4880,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             p.superCooldown = 0;
             checkSuperArmed();
           }
-          const _roe = ((_dfRun && _dfRun.noRoeWall) || (state && state.storyMode && state.storyMode.active))
+          const _roe = (_dfRun && _dfRun.noRoeWall)
             ? { maxPx: Infinity, maxNM: Infinity, maxZone: 4, lockedNext: null }
             : getClearedAirspaceInfo();
           const _sbRes = stepArcadeSoftBoundary(softBoundary, {
@@ -5054,7 +4899,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
           const _frontierInfo = getClearedAirspaceInfo();
           const _corFlight = getActiveCorridor();
-          const _engageActive = !(state.storyMode && state.storyMode.active) && !state.allBossesCleared && !_corFlight;
+          const _engageActive = !state.allBossesCleared && !_corFlight;
           const _ecRes = stepArcadeEngageCue(engageCue, {
             x: p.x,
             y: p.y,
@@ -5396,7 +5241,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           }
 
           // Unskippable Distance-Gated & Kill-Triggered Hormuz Zone Boss Milestones (1 -> 2 -> 3 -> 4)
-          if (!state.allBossesCleared && !(state.storyMode && state.storyMode.active)) {
+          if (!state.allBossesCleared) {
             const msBoss = checkHormuzBossMilestone({
               corridor: _activeCor,
               player: p,
@@ -5758,7 +5603,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (state.trapGrace <= 0 && onDeck && canLandAtBase(p)) {
           state.trapProgress += dt / 0.72;
           if (state.trapProgress >= 1.0) {
-            if (!(state.storyMode && state.storyMode.active)) {
+            if (true) {
               const _trapEval = evaluateCarrierTrap(p);
               if (_trapEval.bolter) {
                 recordGreenieTrap(_trapEval);
@@ -5815,7 +5660,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         // Update Carrier-Zone SH-3H Sea King VERTREP Flyover Drop-Off & Deep-Zone KC-130F Skyhook!
         if (state.vertrepCd > 0) state.vertrepCd = Math.max(0, state.vertrepCd - dt);
         if (state.skyhookCd > 0) state.skyhookCd = Math.max(0, state.skyhookCd - dt);
-        if (!(state.storyMode && state.storyMode.active) && sessionUnlocks.vertrep && state.vertrepPos && state.vertrepPos.t >= 0.95) {
+        if (sessionUnlocks.vertrep && state.vertrepPos && state.vertrepPos.t >= 0.95) {
           // During boss fights, slide Sea King VERTREP safely outside the red Carrier lockout circle!
           const targetVx = _bossLockout ? 368 : 250;
           const targetVy = _bossLockout ? -115 : -95;
@@ -5895,9 +5740,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state.bossBeatHit = false;
           state.bossBeatEnergy = 0;
         }
-        if (state.storyMode && state.storyMode.active) {
-          updateStoryMode(dt);
-        } else if (threat.spawnMult > 0 && !state.allBossesCleared && !bossActiveNow) {
+        if (threat.spawnMult > 0 && !state.allBossesCleared && !bossActiveNow) {
           const _isL1 = getCurrentMap().id === 'indian_ocean';
           const _isL1Z1 = _isL1 && threat.lvl <= 1;
           // Hidden dynamic spawn director: quietly steps global spawn pacing every ~7s from HP band & kill tempo
@@ -6671,7 +6514,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
                 const by = e.y - Math.sin(e.angle) * (e.r * 1.15);
                 pushParticle({ x: bx, y: by, plane: 0, vx: (Math.random()-0.5)*16, vy: (Math.random()-0.5)*16, life: 0.75, maxLife: 0.75, size: 7 + Math.random()*5, color: 'rgba(224,242,254,0.45)' });
               }
-            } else if (bk === 'kosmos' || bk === 'zetaPrime' || bk === 'overlordCore') {
+            } else if (bk === 'kosmos') {
               // Massive Orbital Station / Area 51 Mothership slowly drifts and rotates its weapons ring!
               e.spinAngle = (e.spinAngle || 0) + eDt * 0.55;
               const driftAng = Math.atan2(dy, dx);
@@ -7890,7 +7733,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         }
         if (skyhookBtn && skyhookFill && skyhookStatus) {
           const showSk = !!sessionUnlocks.skyhook && (hasHold || !!state.skyhook || state.skyhookCd > 0);
-          skyhookBtn.classList.toggle('hidden', !showSk || !!(state && state.storyMode && state.storyMode.active));
+          skyhookBtn.classList.toggle('hidden', !showSk);
           if (showSk) {
             if (state.skyhook) {
               setHudWidth(skyhookFill, '100%');
@@ -8024,18 +7867,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const geoEl = HUD_DOM.geoStatusText;
         if (geoEl) {
           const cm = getCurrentMap();
-          if (cm.theme === 'coronado') {
-            const ll = RealWorldGeo.worldToLatLng(p.x, p.y);
-            const osm = RealWorldGeo.getLiveTileCount();
-            setHudText(geoEl, `${state.isNightOps ? 'NIGHT OPS • ' : ''}${ll.lat.toFixed(2)}°N ${Math.abs(ll.lng).toFixed(2)}°W${osm > 0 ? ' • OSM LIVE' : ' • SD COAST'}`);
+          if (state.wind) {
+            // Compass bearing wind is blowing FROM (e.g. 360°/000° = North, matching carrier bow heading!)
+            const fromDeg = (Math.round(((state.wind.angle - Math.PI * 0.5) * 180 / Math.PI)) + 360) % 360;
+            setHudText(geoEl, `${state.isNightOps ? 'NIGHT OPS • ' : ''}${cm.baseCall} • WOD ${String(fromDeg).padStart(3, '0')}° ${Math.round(state.wind.knots)}KT`);
           } else {
-            if (state.wind) {
-              // Compass bearing wind is blowing FROM (e.g. 360°/000° = North, matching carrier bow heading!)
-              const fromDeg = (Math.round(((state.wind.angle - Math.PI * 0.5) * 180 / Math.PI)) + 360) % 360;
-              setHudText(geoEl, `${state.isNightOps ? 'NIGHT OPS • ' : ''}${cm.baseCall} • WOD ${String(fromDeg).padStart(3, '0')}° ${Math.round(state.wind.knots)}KT`);
-            } else {
-              setHudText(geoEl, cm.baseCall);
-            }
+            setHudText(geoEl, cm.baseCall);
           }
         }
 
@@ -8213,7 +8050,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         spriteReady,
         FXCache,
         BgCache,
-        RealWorldGeo,
         AudioFX,
         hasPixi,
         pixiVfx,
@@ -8221,10 +8057,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         drawRelicPowers,
         drawCatShotDeckCrewWorld,
         drawCatShotOverlay,
-        renderStoryCutscene: (...a) => renderStoryCutscene(...a),
-        renderNinjaMiniGame: (...a) => renderNinjaMiniGame(...a),
-        renderVolleyballMiniGame: (...a) => renderVolleyballMiniGame(...a),
-        renderOClubMiniGame: (...a) => renderOClubMiniGame(...a),
         setLastRenderDt: (dtVal) => { _lastRenderDt = dtVal; },
         homeBeaconPos,
         getPrimaryBoss
@@ -8399,7 +8231,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         engageCue = createArcadeEngageCueState();
         weakspotGlint = createWeakspotGlintState();
         syncDynamicCameraTransform();
-        if (typeof getStoryProgress === 'function' && getStoryProgress().campaignCleared && !(state.storyMode && state.storyMode.active)) { state.player.weapons.wingman = (state.player.weapons.wingman || 0) + 1; }
         if (showPreflight) {
           const pfOv = document.getElementById('preflightOverlay');
           const pfBar = document.getElementById('preflightFuelBar');
@@ -8452,11 +8283,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           state.mode = 'paused';
           canvas.classList.remove('manual-aim-cursor');
           AudioFX.pauseMusic(true);
-          const storyHubPauseBtn = document.getElementById('pauseStoryHubBtn');
-          if (storyHubPauseBtn) {
-            const inStory = Boolean(state.storyMode && state.storyMode.active);
-            storyHubPauseBtn.classList.toggle('hidden', !inStory);
-          }
           pauseOverlay.classList.remove('hidden'); pauseOverlay.classList.add('flex');
           syncControlSchemeUI(true);
           syncGunControlHudPill(true);
@@ -8484,7 +8310,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         menuNavigator.clearFocus();
         if (state) {
           state.mode = 'title';
-          state.storyMode = null;
           state.midMissionDocked = false;
           state.catShot = null;
           state.collisionHitstopTimer = 0;
@@ -8492,11 +8317,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         lastTime = null;
         simAccum = 0;
         AudioFX.playTrack('menu', false);
-        if (destination === 'story' && typeof openStoryHub === 'function') {
-          openStoryHub();
-        } else {
-          openModeSelect();
-        }
+        openModeSelect();
       }
 
       function toggleManualGuns(preferredSource = null) {
@@ -8585,35 +8406,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (gpFrame.pressed.confirm || gpFrame.held.fire) {
             AudioFX.unlock();
             triggerCatapultShot();
-          }
-          return;
-        }
-        if (mode === 'story_cutscene') {
-          if (gpFrame.pressed.confirm || gpFrame.pressed.back) {
-            AudioFX.unlock();
-            AudioFX.click();
-            finishActiveStoryCutscene();
-          }
-          return;
-        }
-        if (mode === 'minigame_oclub') {
-          if (gpFrame.pressed.pause) {
-            AudioFX.click();
-            openStoryHub();
-            AudioFX.playTrack('menu', false);
-            return;
-          }
-          if (gpFrame.pressed.lane0) triggerOClubLane(0);
-          if (gpFrame.pressed.lane1) triggerOClubLane(1);
-          if (gpFrame.pressed.lane2) triggerOClubLane(2);
-          if (gpFrame.pressed.lane3) triggerOClubLane(3);
-          return;
-        }
-        if (mode === 'minigame_ninja' || mode === 'minigame_volleyball') {
-          if (gpFrame.pressed.pause) {
-            AudioFX.click();
-            openStoryHub();
-            AudioFX.playTrack('menu', false);
           }
           return;
         }
@@ -8778,23 +8570,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) {
             e.preventDefault();
             launchIntoCatapult1();
-          }
-          return;
-        }
-        if (state.mode === 'story_cutscene') {
-          if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
-            e.preventDefault();
-            AudioFX.click();
-            finishActiveStoryCutscene();
-          }
-          return;
-        }
-        if (state.mode === 'minigame_ninja' || state.mode === 'minigame_volleyball' || state.mode === 'minigame_oclub') {
-          if (!e.repeat && e.code === 'Escape') {
-            e.preventDefault();
-            AudioFX.click();
-            openStoryHub();
-            AudioFX.playTrack('menu', false);
           }
           return;
         }
@@ -9258,16 +9033,12 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       document.getElementById('startBtn').addEventListener('click', startGame);
       document.getElementById('restartBtn').addEventListener('click', () => {
-        if (state && state.storyMode && state.storyMode.active) startStoryMissionById(state.storyMode.missionId);
-        else startGame();
+        startGame();
       });
       document.getElementById('restartFromPauseBtn').addEventListener('click', () => {
         AudioFX.pauseMusic(false);
-        if (state && state.storyMode && state.storyMode.active) startStoryMissionById(state.storyMode.missionId);
-        else startGame();
+        startGame();
       });
-      const _pauseStoryBtn = document.getElementById('pauseStoryHubBtn');
-      if (_pauseStoryBtn) _pauseStoryBtn.addEventListener('click', () => exitMissionFromPause('story'));
       const _pauseMenuBtn = document.getElementById('pauseReturnMenuBtn');
       if (_pauseMenuBtn) _pauseMenuBtn.addEventListener('click', () => exitMissionFromPause('menu'));
       document.getElementById('launchFromHangarBtn').addEventListener('click', () => {
@@ -9310,13 +9081,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (b) b.addEventListener('click', () => { AudioFX.unlock(); openLeaderboard(); });
       });
 
-      const _selStoryBtn = document.getElementById('selectStoryModeBtn');
-      if (_selStoryBtn) _selStoryBtn.addEventListener('click', () => {
-        if (!isStoryModeUnlockedForPlayer(profileStore)) return;
-        AudioFX.unlock();
-        AudioFX.click();
-        openStoryHub();
-      });
       const _selArcadeBtn = document.getElementById('selectArcadeModeBtn');
       if (_selArcadeBtn) _selArcadeBtn.addEventListener('click', () => { AudioFX.unlock(); AudioFX.click(); openArcadeTitle(); });
 
@@ -9347,7 +9111,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function openPitHub(tab = 'binder') {
         hideAllMajorOverlays();
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
-        if (state) { state.mode = 'title'; state.storyMode = null; }
+        if (state) { state.mode = 'title'; }
         pitHub.openPitHub(tab);
       }
 
@@ -9395,96 +9159,54 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       // SHARED MODE OVERLAYS & PLAYTEST WALL UI
       // ============================================================
       function hideAllMajorOverlays() {
-        ['modeSelectOverlay','storyHubOverlay','storyResultOverlay','pitHubOverlay','pitMintOverlay','pitArenaOverlay','pitPostMatchOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','pauseOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
+        ['modeSelectOverlay','pitHubOverlay','pitMintOverlay','pitArenaOverlay','pitPostMatchOverlay','titleOverlay','hangarOverlay','readyRoomOverlay','pilotSelectOverlay','aircraftSelectOverlay','pauseOverlay','gameOverOverlay','pitstopOverlay'].forEach(id => {
           const el = document.getElementById(id);
           if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
-        });
-        ['ninjaControlsHud', 'storyObjHud', 'skipCutsceneBtn', 'minigameExitBtn'].forEach(id => {
-          const el = document.getElementById(id);
-          if (el) el.classList.add('hidden');
         });
       }
 
       function syncPlaytestWallUI() {
         const demoOn = isDemoModeActive(profileStore);
-        const storyOpen = isStoryModeUnlockedForPlayer(profileStore);
 
         const splashPill = document.getElementById('splashModePill');
         if (splashPill) {
-          splashPill.textContent = demoOn ? 'DEMO MODE • LEVEL 1 PREVIEW' : '5 THEATERS + SECRET • PIXI WEBGL FX';
+          splashPill.textContent = '3 THEATERS • 3D AREA 51 FINALE';
         }
 
         const subtitle = document.getElementById('modeSelectSubtitle');
         if (subtitle) {
-          subtitle.textContent = demoOn ? 'DEMO MODE • MORE MODES COMING SOON' : 'SELECT YOUR DEPLOYMENT MODE';
+          subtitle.textContent = 'SELECT YOUR DEPLOYMENT MODE';
         }
-
-        const btn = document.getElementById('selectStoryModeBtn');
-        const badge = document.getElementById('storyModeTopBadge');
-        const subTag = document.getElementById('storyModeSubTag');
-        const footer = document.getElementById('storyModeFooterRow');
-        const ctaText = document.getElementById('storyModeCtaText');
-        const ctaArrow = document.getElementById('storyModeCtaArrow');
-        if (btn) {
-          btn.disabled = !storyOpen;
-          btn.setAttribute('aria-disabled', storyOpen ? 'false' : 'true');
-          btn.className = storyOpen
-            ? 'mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-amber-500/60 hover:border-amber-300'
-            : 'mfd-card p-5 transition flex flex-col justify-between gap-4 border-slate-700/60 opacity-40 grayscale cursor-not-allowed select-none';
-        }
-        if (badge) {
-          badge.textContent = storyOpen ? '6 MISSIONS + 3 ARCADE' : 'COMING SOON';
-          badge.className = storyOpen
-            ? 'px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[10px] font-black tracking-wider'
-            : 'px-2.5 py-0.5 rounded bg-slate-700 text-slate-200 font-arcade text-[10px] font-black tracking-wider';
-        }
-        if (subTag) {
-          subTag.textContent = storyOpen ? 'LTJG MAVERICK' : 'DEMO LOCKED';
-          subTag.className = storyOpen
-            ? 'font-arcade text-[10px] text-amber-300 font-bold'
-            : 'font-arcade text-[10px] text-slate-400 font-bold';
-        }
-        if (footer) {
-          footer.className = storyOpen
-            ? 'pt-3 border-t border-amber-400/30 font-arcade text-[11px] font-black text-amber-300 tracking-wider flex items-center justify-between'
-            : 'pt-3 border-t border-slate-700/50 font-arcade text-[11px] font-black text-slate-400 tracking-wider flex items-center justify-between';
-        }
-        if (ctaText) ctaText.textContent = storyOpen ? 'ENTER STORY BRIEFING' : 'COMING SOON';
-        if (ctaArrow) ctaArrow.textContent = storyOpen ? '▶' : 'LOCKED';
 
         const arcBadge = document.getElementById('arcadeModeTopBadge');
         const arcSub = document.getElementById('arcadeModeSubTag');
         const arcTitle = document.getElementById('arcadeModeTitleText');
         const arcDesc = document.getElementById('arcadeModeDescText');
         const arcCta = document.getElementById('arcadeModeCtaText');
-        if (arcBadge) arcBadge.textContent = demoOn ? 'DEMO MODE' : 'FULL RELEASE';
-        if (arcSub) arcSub.textContent = demoOn ? 'LEVELS 1-2 • INDIAN OCEAN & HORMUZ' : '3 ARCADE THEATERS';
-        if (arcTitle) arcTitle.textContent = demoOn ? 'DEMO MODE' : 'ARCADE MODE';
+        if (arcBadge) arcBadge.textContent = demoOn ? 'CAMPAIGN' : 'DEV MODE';
+        if (arcSub) arcSub.textContent = '3 THEATERS • 3D FINALE';
+        if (arcTitle) arcTitle.textContent = 'ARCADE MODE';
         if (arcDesc) {
-          arcDesc.textContent = demoOn
-            ? 'Play Level 1 (Indian Ocean) as LTJG Maverick in the F-14A Tomcat. Clear Level 1 to unlock Level 2 (Strait of Hormuz) and the F/A-18A Hornet. Level 3 (Area 51) and Story Mode coming soon.'
-            : 'The full open-skies extraction survivor: 8 pilots, 12 aircraft (including 4 secret unlocks), Ready Room ribbons & medals, Strait of Hormuz canyon run, and squadron leaderboards.';
+          arcDesc.textContent = '3-level naval campaign: Indian Ocean (CVN-65), Strait of Hormuz (CVN-68), and the 100% procedural 3D Area 51 S-4 Abyss finale.';
         }
-        if (arcCta) arcCta.textContent = demoOn ? 'ENTER DEMO FLIGHT DECK' : 'ENTER FLIGHT DECK';
+        if (arcCta) arcCta.textContent = 'ENTER FLIGHT DECK';
 
         const fdBadge = document.getElementById('flightDeckModeBadge');
         const fdBadgeTxt = document.getElementById('flightDeckModeBadgeText');
-        if (fdBadgeTxt) fdBadgeTxt.textContent = demoOn ? 'DEMO MODE • FLIGHT DECK' : 'ARCADE FLIGHT DECK';
+        if (fdBadgeTxt) fdBadgeTxt.textContent = 'ARCADE FLIGHT DECK';
         if (fdBadge) {
-          fdBadge.className = demoOn
-            ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/18 border border-amber-400/60 text-amber-200 text-[10px] font-arcade font-bold tracking-widest shrink-0'
-            : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 border border-sky-400/55 text-sky-300 text-[10px] font-arcade font-bold tracking-widest shrink-0';
+          fdBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-500/15 border border-sky-400/55 text-sky-300 text-[10px] font-arcade font-bold tracking-widest shrink-0';
         }
         const theaterSub = document.getElementById('theaterHeaderSub');
         if (theaterSub) {
-          theaterSub.textContent = demoOn ? 'DEMO MODE • LEVELS 2-3 COMING SOON' : 'DEV ACCESS • ALL THEATERS';
+          theaterSub.textContent = demoOn ? '3-LEVEL CAMPAIGN' : 'DEV ACCESS • ALL 3 THEATERS';
         }
       }
 
       function openModeSelect() {
         hideAllMajorOverlays();
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
-        if (state) { state.mode = 'title'; state.storyMode = null; }
+        if (state) { state.mode = 'title'; }
         syncPlaytestWallUI();
         if (typeof refreshDevConsoleBtn === 'function') refreshDevConsoleBtn();
         const ov = document.getElementById('modeSelectOverlay');
@@ -9494,7 +9216,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       function openArcadeTitle() {
         hideAllMajorOverlays();
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
-        if (state) { state.mode = 'title'; state.storyMode = null; }
+        if (state) { state.mode = 'title'; }
         titleOverlay.classList.remove('hidden'); titleOverlay.classList.add('flex');
         syncPlaytestWallUI();
         renderPilotSelector();
@@ -9503,142 +9225,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         refreshRecordLine();
         if (typeof refreshDevConsoleBtn === 'function') refreshDevConsoleBtn();
       }
-
-      // ============================================================
-      // STORY MODE ENGINE & 3 RETRO MINI-GAMES (extracted to ../story/)
-      // ============================================================
-      const ninjaMiniGame = createNinjaMiniGame({
-        getState: () => state,
-        setState: (ns) => { state = ns; },
-        createInitialState,
-        getView: () => ({ W, H, camZoom }),
-        getCtx: () => ctx,
-        hudLayer,
-        keys,
-        getGpFrame: () => gpFrame,
-        getActiveGlyphs,
-        AudioFX,
-        SPRITES,
-        spriteReady,
-        hideAllMajorOverlays,
-        getStoryProgress: () => storyMode.getStoryProgress(),
-        saveProfile,
-        showStoryResultModal: (opts) => storyMode.showStoryResultModal(opts),
-        onNextMission: () => storyMode.startStoryMission2()
-      });
-
-      const volleyballMiniGame = createVolleyballMiniGame({
-        getState: () => state,
-        setState: (ns) => { state = ns; },
-        createInitialState,
-        getView: () => ({ W, H }),
-        getCtx: () => ctx,
-        hudLayer,
-        keys,
-        getGpFrame: () => gpFrame,
-        getActiveGlyphs,
-        getTouchSteer: () => ninjaMiniGame.getTouchSteer(),
-        getTouchBoost: () => ninjaMiniGame.getTouchBoost(),
-        syncMiniGameTouchHud: (mode) => ninjaMiniGame.syncTouchHud(mode),
-        fillOutlinedText,
-        AudioFX,
-        hideAllMajorOverlays,
-        getStoryProgress: () => storyMode.getStoryProgress(),
-        flushPendingCareerXP,
-        saveProfile,
-        showStoryResultModal: (opts) => storyMode.showStoryResultModal(opts),
-        onNextMission: () => storyMode.startStoryMission3()
-      });
-
-      const oclubMiniGame = createOClubMiniGame({
-        getState: () => state,
-        setState: (ns) => { state = ns; },
-        createInitialState,
-        getView: () => ({ W, H, camZoom }),
-        getCtx: () => ctx,
-        canvas,
-        hudLayer,
-        getActiveScheme: () => activeScheme,
-        getGpFrame: () => gpFrame,
-        getActiveGlyphs,
-        syncMiniGameTouchHud: (mode) => ninjaMiniGame.syncTouchHud(mode),
-        fillOutlinedText,
-        AudioFX,
-        hideAllMajorOverlays,
-        getStoryProgress: () => storyMode.getStoryProgress(),
-        flushPendingCareerXP,
-        saveProfile,
-        showStoryResultModal: (opts) => storyMode.showStoryResultModal(opts),
-        onNextMission: () => storyMode.startStoryMission4()
-      });
-
-      const storyMode = createStoryModeEngine({
-        getState: () => state,
-        setState: (ns) => { state = ns; },
-        createInitialState,
-        getView: () => ({ W, H }),
-        getCtx: () => ctx,
-        hudLayer,
-        profileStore,
-        getProfile: () => profile,
-        setProfile: (np) => { profile = np; },
-        clearSelectedPilotCfgCache: () => { selectedPilotCfgCache = null; },
-        setSelectedMapIdx: (idx) => { selectedMapIdx = idx; },
-        sessionUnlocks,
-        applySessionUnlockHUD: () => { if (typeof syncUnlockHud === "function") syncUnlockHud(); },
-        nextEnemyUid: () => (++enemyUid),
-        getCurrentMap,
-        getEffectiveThreatInfo,
-        getGpFrame: () => gpFrame,
-        getActiveGlyphs,
-        AudioFX,
-        platformBridge,
-        SPRITES,
-        spriteReady,
-        PORTRAIT_URLS,
-        PORTRAIT_IMGS,
-        portraitReady,
-        hideAllMajorOverlays,
-        openModeSelect,
-        openArcadeTitle,
-        saveProfile,
-        flushPendingCareerXP,
-        updateWeaponsHud,
-        showBanner,
-        queueInstructorNote,
-        checkSuperArmed,
-        pushTracer,
-        damageEnemy,
-        drawWorldOceanAndCarrier,
-        drawCatShotDeckCrewWorld,
-        launchArea51Mode,
-        miniGames: {
-          startNinja: () => ninjaMiniGame.start(),
-          startVolleyball: () => volleyballMiniGame.start(),
-          startOClub: () => oclubMiniGame.start()
-        }
-      });
-
-      ninjaMiniGame.bindEvents();
-      oclubMiniGame.bindEvents();
-      storyMode.bindEvents();
-
-      const getStoryProgress = storyMode.getStoryProgress;
-      const openStoryHub = storyMode.openStoryHub;
-      const startStoryMissionById = storyMode.startStoryMissionById;
-      const finishActiveStoryCutscene = storyMode.finishActiveStoryCutscene;
-      const updateStoryCutscene = storyMode.updateStoryCutscene;
-      const renderStoryCutscene = storyMode.renderStoryCutscene;
-      const handleStoryKill = storyMode.handleStoryKill;
-      const updateStoryMode = storyMode.updateStoryMode;
-      const failStoryMission = storyMode.failStoryMission;
-      const updateNinjaMiniGame = ninjaMiniGame.update;
-      const renderNinjaMiniGame = ninjaMiniGame.render;
-      const updateVolleyballMiniGame = volleyballMiniGame.update;
-      const renderVolleyballMiniGame = volleyballMiniGame.render;
-      const updateOClubMiniGame = oclubMiniGame.update;
-      const renderOClubMiniGame = oclubMiniGame.render;
-      const triggerOClubLane = oclubMiniGame.triggerLane;
 
       // ============================================================
       // SECRET KONAMI CODE DEVELOPER / TEST MODE (extracted to ../ui/devConsoleController.js)
@@ -9658,7 +9244,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         setSelectedMapIdx: (idx) => { selectedMapIdx = idx; },
         clampSelectedMapIdx,
         getMaxUnlockedMapIdx,
-        isStoryModeUnlockedForPlayer,
         openModeSelect,
         invalidateAircraftBonusCache,
         invalidatePilotTalentCache,
@@ -9869,8 +9454,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ...(window.CoronadoPlatform || {}),
           platform: platformBridge,
           save: saveService,
-          audio: AudioFX,
-          geo: RealWorldGeo
+          audio: AudioFX
         };
       }
       platformBridge.onHardwareBack(() => {
@@ -10105,7 +9689,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           wallEnabled: PLAYTEST_WALL_ENABLED,
           demoMode: isDemoModeActive(profileStore),
           devMode: isDevOverrideActive(profileStore),
-          storyAllowed: isStoryModeUnlockedForPlayer(profileStore),
           selectedMapIdx,
           currentMapId: getCurrentMap().id,
           currentCampaignIdx: profile.currentCampaignIdx,
@@ -10113,7 +9696,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           ownedAircraft: [...getOwnedAircraft()],
           visibleAircraft: getVisibleAircraft().map(a => a.id),
           selectedAircraft: getSelectedAircraftCfg().id,
-          levelsUnlocked: [true, isLevel2Unlocked(), isLevel3Unlocked(), isLevel4Unlocked(), isLevel5Unlocked(), isLevel6Unlocked()]
+          levelsUnlocked: [true, isLevel2Unlocked(), isLevel3Unlocked()]
         }),
         activateDevTestMode: () => activateDevTestMode(),
         disableDevTestMode: () => disableDevTestMode(),

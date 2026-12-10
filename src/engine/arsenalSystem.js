@@ -203,9 +203,6 @@ export function createArsenalSystem({
     const frenzyRofMult = Math.max(0.65, (1 + (p.gunFrenzyStacks || 0) * 0.05 + (_tb.hasGunOverclock && abBoostActive ? 0.25 : 0) + (abBoostActive ? _pt.abRofBonus : 0) + (p.lvlOverchargeTimer > 0 ? 0.40 : 0) + _bearRelicRof + _cardRofBonus) * _pt.rofMult);
     let gunDmgMult = baseDmgMult * _tb.gunDmgMult * _pt.gunDmgMult * frenzyDmgMult * (1 + (_cmWep ? (_cmWep.gunDmgBonus || 0) : 0));
     let mslDmgMult = baseDmgMult * _tb.missileDmgMult * _pt.missileDmgMult * (1 + (_cmWep ? (_cmWep.munitionDmgBonus || 0) : 0)) * (hasRelicOpt('sniper_pierce') ? 1.40 : 1.0);
-    const _storyProg = typeof getStoryProgress === 'function' ? getStoryProgress() : null;
-    const _tgTrophyDmg = (_storyProg && _storyProg.campaignCleared && !(state && state.storyMode && state.storyMode.active)) ? 1.12 : 1.0;
-    gunDmgMult *= _tgTrophyDmg; mslDmgMult *= _tgTrophyDmg;
     const dmgMult = Math.max(gunDmgMult, mslDmgMult);
 
     const _gcSpdMult = getPlayerGlassCannonSpeedDmgMult(_curAc, p);

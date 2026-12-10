@@ -535,7 +535,7 @@ export function resolveAirframeLightRig(spriteKey) {
 
 export function resolveZoneLightingPreset({ theme = 'pacific', threatLvl = 0, isNightOps = false } = {}) {
   if (isNightOps) return AIRFRAME_LIGHTING_PRESETS.night_ops;
-  if (theme === 'hormuz' || theme === 'miramar' || theme === 'chinalake') {
+  if (theme === 'hormuz') {
     return AIRFRAME_LIGHTING_PRESETS.hormuz_noon;
   }
   if (threatLvl >= 3) return AIRFRAME_LIGHTING_PRESETS.zone4_crimson;

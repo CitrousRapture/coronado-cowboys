@@ -3,10 +3,26 @@ import assert from 'node:assert/strict';
 
 import {
   FLOOR_THEMES,
+  v3,
+  createBasis,
+  rotateBasis6DOF,
   generateArea51Floor,
   evalTreeMazeSDF,
   resolveTreeMazeCollision
 } from '../src/area51/area51MazeGenerator.js';
+
+test('6-DOF orthonormal basis preserves orthogonality across arbitrary pitch, yaw, and 360-degree rolls', () => {
+  let b = createBasis();
+  for (let i = 0; i < 240; i++) {
+    b = rotateBasis6DOF(b, 0.043, -0.031, 0.067);
+    assert.ok(Math.abs(v3.len(b.fwd) - 1) < 1e-6);
+    assert.ok(Math.abs(v3.len(b.right) - 1) < 1e-6);
+    assert.ok(Math.abs(v3.len(b.up) - 1) < 1e-6);
+    assert.ok(Math.abs(v3.dot(b.fwd, b.right)) < 1e-6);
+    assert.ok(Math.abs(v3.dot(b.fwd, b.up)) < 1e-6);
+    assert.ok(Math.abs(v3.dot(b.right, b.up)) < 1e-6);
+  }
+});
 
 test('procedural 3D tree-maze generates non-overlapping connected 3D layouts across 30 seeds and all 4 floors', () => {
   for (let seed = 1001; seed < 1031; seed++) {

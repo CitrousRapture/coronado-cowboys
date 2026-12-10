@@ -295,15 +295,13 @@ export function createSaveService(options = {}) {
       ? parsed.ownedAircraft.slice()
       : ['f14'];
 
-    ['level2Unlocked', 'level3Unlocked', 'level4Unlocked', 'level5Unlocked', 'level6Unlocked', 'devMode'].forEach((flag) => {
+    ['level2Unlocked', 'level3Unlocked', 'devMode'].forEach((flag) => {
       if (parsed[flag]) store[flag] = true;
     });
+    if (parsed.level6Unlocked) store.level3Unlocked = true;
 
     if (parsed.devFlags && typeof parsed.devFlags === 'object') {
       store.devFlags = { ...parsed.devFlags };
-    }
-    if (parsed.storyProgress && typeof parsed.storyProgress === 'object') {
-      store.storyProgress = { ...parsed.storyProgress };
     }
     if (parsed.controlSettings && typeof parsed.controlSettings === 'object') {
       store.controlSettings = normCtrl(parsed.controlSettings);
@@ -314,9 +312,12 @@ export function createSaveService(options = {}) {
       Object.keys(parsed.profiles).forEach((k) => {
         const p = parsed.profiles[k] || {};
         const base = makeDefault();
+        const rawIdx = p.currentCampaignIdx;
+        const migratedIdx = rawIdx === 6 ? 1 : (rawIdx === 5 ? 2 : (rawIdx >= 0 && rawIdx <= 2 ? rawIdx : 0));
         store.profiles[k] = {
           ...base,
           ...p,
+          currentCampaignIdx: migratedIdx,
           clearedMaps: { ...(p.clearedMaps || {}) },
           ownedAircraft: Array.isArray(p.ownedAircraft) && p.ownedAircraft.length ? p.ownedAircraft.slice() : ['f14'],
           selectedAircraft: p.selectedAircraft || 'f14',

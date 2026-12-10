@@ -18,19 +18,17 @@ import {
   stepFormationWingmanSteering
 } from '../src/engine/formationSystem.js';
 
-test('Arcade Mode uses the focused 3-level roster (Indian Ocean, Strait of Hormuz, Area 51) without breaking Story Mode MAPS indices', () => {
+test('Arcade Mode and MAPS share the focused 3-level roster (Indian Ocean, Strait of Hormuz, Area 51)', () => {
   assert.equal(ARCADE_MAPS.length, 3);
+  assert.equal(MAPS.length, 3);
   assert.deepEqual(ARCADE_MAPS.map((m) => m.id), ['indian_ocean', 'persian_gulf', 'area51']);
   assert.equal(MAPS[ARCADE_MAPS[1].mapIdx].theme, 'hormuz');
   assert.equal(MAPS[ARCADE_MAPS[1].mapIdx].usesRingZones, false);
   assert.ok(THEATER_PALETTES.hormuz);
 
-  // Story Mode hardcoded indices stay intact!
   assert.equal(MAPS[0].id, 'indian_ocean');
-  assert.equal(MAPS[1].id, 'coronado');
-  assert.equal(MAPS[2].id, 'miramar');
-  assert.equal(MAPS[4].id, 'china_lake');
-  assert.equal(MAPS[5].id, 'area51');
+  assert.equal(MAPS[1].id, 'persian_gulf');
+  assert.equal(MAPS[2].id, 'area51');
 });
 
 test('Strait of Hormuz geography keeps staging basin, oil rigs, and curved shipping lane in water while marking Iran, Oman, and islands as land', () => {

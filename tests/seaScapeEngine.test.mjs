@@ -59,13 +59,9 @@ test('SEA_SCAPE_PRESETS defines all 6 distinct theater & outer-ring palettes wit
   assert.ok(Number.isFinite(LOCKED_WIND_ANGLE));
 });
 
-test('isOceanTheaterTheme distinguishes ocean/coastal theaters from desert/land maps', () => {
+test('isOceanTheaterTheme distinguishes ocean/coastal theaters from non-ocean maps', () => {
   assert.equal(isOceanTheaterTheme('ocean'), true);
   assert.equal(isOceanTheaterTheme('hormuz'), true);
-  assert.equal(isOceanTheaterTheme('coronado'), true);
-  assert.equal(isOceanTheaterTheme('pax'), true);
-  assert.equal(isOceanTheaterTheme('miramar'), false);
-  assert.equal(isOceanTheaterTheme('chinalake'), false);
   assert.equal(isOceanTheaterTheme('area51'), false);
 });
 

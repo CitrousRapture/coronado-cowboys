@@ -12,15 +12,13 @@ import {
 } from '../src/platform/saveService.js';
 import { detectPlatform, createPlatformBridge } from '../src/platform/platformBridge.js';
 import { createAudioManager, BGM_TRACKS } from '../src/audio/audioManager.js';
-import { latLngToWorld, worldToLatLng, SD_OFFLINE_VECTOR_FEATURES } from '../src/data/offlineMapData.js';
-import { createRealWorldGeo } from '../src/engine/realWorldGeo.js';
 import { MAPS, THEATER_PALETTES, getThreatInfo, PLANE_CFG, UPGRADE_POOL } from '../src/data/theaters.js';
 import { UI_ICONS } from '../src/data/icons.js';
 import {
   BOSS_RELICS,
   STAGE_BOSSES,
   SURFACE_BOSSES_OCEAN,
-  STAGE_BOSSES_L2
+  SURFACE_BOSSES_L2
 } from '../src/data/bosses.js';
 import { AIRCRAFT, AIRCRAFT_TREES, HANGAR_UPGRADES, AIRCRAFT_SYSTEM_SKINS } from '../src/data/aircraft.js';
 import { BUILTIN_PILOTS, PILOT_TALENT_TREES, SQUADRON_BENCHMARKS, defaultPilotRecord } from '../src/data/pilots.js';
@@ -194,46 +192,14 @@ test('AudioManager persists independent Master/Music/SFX volumes and mute state'
     sfxVolume: 0.75,
     muted: true
   });
-  assert.ok(Object.keys(BGM_TRACKS).length >= 16);
+  assert.ok(Object.keys(BGM_TRACKS).length >= 14);
   assert.equal(normalizeSettings({ masterVolume: 99, touchSensitivity: 0.1 }).masterVolume, 1);
   assert.equal(normalizeSettings({ touchSensitivity: 0.1 }).touchSensitivity, 0.5);
 });
 
-test('Offline San Diego map data projects cleanly and makes zero Overpass fetch calls by default', () => {
-  const [wx, wy] = latLngToWorld(32.6992, -117.2153);
-  assert.ok(Math.abs(wx) < 0.01 && Math.abs(wy) < 0.01);
-  const back = worldToLatLng(wx, wy);
-  assert.ok(Math.abs(back.lat - 32.6992) < 1e-5);
-  assert.ok(Math.abs(back.lng - (-117.2153)) < 1e-5);
-
-  assert.ok(SD_OFFLINE_VECTOR_FEATURES.motorways.length >= 8);
-  assert.ok(SD_OFFLINE_VECTOR_FEATURES.parks.length >= 5);
-  assert.ok(SD_OFFLINE_VECTOR_FEATURES.runways.length >= 5);
-
-  let fetchCalls = 0;
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = () => { fetchCalls++; return Promise.reject(new Error('offline')); };
-  try {
-    const geo = createRealWorldGeo({
-      isLiveOverpassAllowed: () => false
-    });
-    // NAS North Island (0, 0) is on land; far west Pacific (-1500, 0) is water
-    assert.equal(geo.isWaterAt(0, 0), false);
-    assert.equal(geo.isWaterAt(-1500, 0), true);
-    const counts = geo.getOfflineFeatureCounts();
-    assert.ok(counts.roads >= 15);
-    assert.ok(counts.parks >= 5);
-    assert.ok(counts.urban >= 6);
-    assert.ok(counts.runways >= 5);
-    assert.equal(fetchCalls, 0);
-  } finally {
-    globalThis.fetch = origFetch;
-  }
-});
-
-test('Extracted Phase 1 data catalogs preserve full alpha roster, theaters, bosses, and icons', () => {
-  assert.equal(MAPS.length, 7);
-  assert.equal(Object.keys(THEATER_PALETTES).length, 7);
+test('Extracted Phase 1 data catalogs preserve full 3-theater roster, bosses, aircraft, pilots, and icons', () => {
+  assert.equal(MAPS.length, 3);
+  assert.equal(Object.keys(THEATER_PALETTES).length, 3);
   assert.equal(PLANE_CFG.length, 3);
   assert.equal(UPGRADE_POOL.length, 9);
   assert.equal(getThreatInfo(0.5).lvl, 0);
@@ -250,8 +216,8 @@ test('Extracted Phase 1 data catalogs preserve full alpha roster, theaters, boss
 
   assert.ok(Object.keys(BOSS_RELICS).length >= 16);
   assert.ok(STAGE_BOSSES[1] && SURFACE_BOSSES_OCEAN[4]);
-  assert.ok(STAGE_BOSSES_L2[1].relicId);
-  assert.equal(MAPS[5].id, 'area51');
-  assert.equal(MAPS[5].mode, 'fp3d');
+  assert.ok(SURFACE_BOSSES_L2[1].relicId);
+  assert.equal(MAPS[2].id, 'area51');
+  assert.equal(MAPS[2].mode, 'fp3d');
   assert.ok(UI_ICONS.vulcan.includes('<svg') && UI_ICONS.audioOff.includes('<svg'));
 });

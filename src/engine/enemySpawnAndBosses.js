@@ -6,16 +6,8 @@ import {
   BOSS_RELICS,
   STAGE_BOSSES,
   SURFACE_BOSSES_OCEAN,
-  SURFACE_BOSSES_LAND,
-  STAGE_BOSSES_L2,
   SURFACE_BOSSES_L2,
-  STAGE_BOSSES_HORMUZ,
-  STAGE_BOSSES_L3,
-  SURFACE_BOSSES_L3,
-  STAGE_BOSSES_L4,
-  SURFACE_BOSSES_L4,
-  STAGE_BOSSES_L5,
-  SURFACE_BOSSES_L5
+  STAGE_BOSSES_HORMUZ
 } from '../data/bosses.js';
 import { createSpawnedEnemy } from './enemySpawner.js';
 import {
@@ -125,22 +117,15 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
   function defaultGetStageBossCfg(stageLvl) {
     const th = getCurrentMap().theme;
     if (th === 'area51') return null;
-    if (th === 'chinalake') return STAGE_BOSSES_L5[stageLvl];
-    if (th === 'pax') return STAGE_BOSSES_L4[stageLvl];
-    if (th === 'miramar') return STAGE_BOSSES_L3[stageLvl];
     if (th === 'hormuz') return STAGE_BOSSES_HORMUZ[stageLvl];
-    if (th === 'coronado') return STAGE_BOSSES_L2[stageLvl];
     return STAGE_BOSSES[stageLvl];
   }
 
   function defaultGetSurfaceBossCfg(stageLvl, x, y) {
     const th = getCurrentMap().theme;
     if (th === 'area51') return null;
-    if (th === 'chinalake') return SURFACE_BOSSES_L5[stageLvl];
-    if (th === 'pax') return SURFACE_BOSSES_L4[stageLvl];
-    if (th === 'miramar') return SURFACE_BOSSES_L3[stageLvl];
-    if (th === 'coronado' || th === 'hormuz') return SURFACE_BOSSES_L2[stageLvl];
-    return isOceanAt(x, y) ? SURFACE_BOSSES_OCEAN[stageLvl] : SURFACE_BOSSES_LAND[stageLvl];
+    if (th === 'hormuz') return SURFACE_BOSSES_L2[stageLvl];
+    return SURFACE_BOSSES_OCEAN[stageLvl];
   }
 
   const getStageBossCfg = typeof getStageBossCfgDep === 'function'

@@ -121,18 +121,6 @@ function getOceanSwellPalette(theme, isNight, glintColor) {
     };
   }
 
-  if (theme === 'pax' || theme === 'coronado') {
-    return {
-      buckets: [
-        'rgba(125, 198, 212, 0.05)',
-        'rgba(165, 220, 232, 0.09)',
-        'rgba(205, 236, 245, 0.13)'
-      ],
-      glintOuter: glintColor || 'rgba(254, 235, 200, 0.26)',
-      glintCore: 'rgba(255, 251, 235, 0.58)'
-    };
-  }
-
   // Default Level 1 sunlit Pacific ('ocean')
   return {
     buckets: [

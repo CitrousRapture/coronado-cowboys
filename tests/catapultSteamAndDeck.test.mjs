@@ -174,7 +174,7 @@ test('true-scale Carrier Battle Group projection places escorts at realistic NM 
 
   assert.equal(OCEAN_PX_PER_NM, 6816);
   assert.equal(getTheaterPxPerNm('ocean'), 6816);
-  assert.equal(getTheaterPxPerNm('coronado'), 140);
+  assert.equal(getTheaterPxPerNm('hormuz'), 140);
 
   const cg52 = OCEAN_CVBG_ESCORTS[0];
   const cgDistNm = Math.hypot(cg52.x, cg52.y) / OCEAN_PX_PER_NM;

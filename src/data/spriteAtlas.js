@@ -185,11 +185,7 @@ export const SPRITE_URLS = {
   mig41Night: "assets/sprite_mig41_night.png",
   s400Night: "assets/sprite_s400_night.png",
   katyushaNight: "assets/sprite_katyusha_night.png",
-  freestyleNight: "assets/sprite_freestyle_night.png",
-  lmHotelDel: "assets/landmark_hotel_del.png",
-  lmSdStadium: "assets/landmark_sd_stadium.png",
-  lmPointLoma: "assets/landmark_point_loma.png",
-  lmEmbarcadero: "assets/landmark_embarcadero.png"
+  freestyleNight: "assets/sprite_freestyle_night.png"
 };
 
 export const PORTRAIT_URLS = {

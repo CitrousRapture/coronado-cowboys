@@ -72,7 +72,7 @@ export function createDamageAndLootSystem(deps) {
     triggerRelicOnKill,
     fireRelicHomingBolt,
 
-    // Progression, unlock, story & boss spawn callbacks
+    // Progression, unlock & boss spawn callbacks
     checkSessionUnlocks,
     checkZone1MunitionsUnlock,
     checkSuperArmed,
@@ -84,8 +84,6 @@ export function createDamageAndLootSystem(deps) {
     updateReadyRoomBadges,
     spawnStageBoss,
     spawnSurfaceBoss,
-    handleStoryKill,
-    failStoryMission,
 
     // Boss death cinematics & debris
     spawnBossBreakoffDebris,
@@ -375,13 +373,11 @@ export function createDamageAndLootSystem(deps) {
       addFloatingText(p.x, p.y - 34, '★ OVERDRIVE! ★', '#38bdf8', 12);
     }
 
-    const _isL1Arcade = (getCurrentMap().id === 'indian_ocean') && !(state.storyMode && state.storyMode.active);
+    const _isL1Arcade = (getCurrentMap().id === 'indian_ocean');
     const _isL1SwarmFodder = _isL1Arcade && e.type !== 'boss' && (e.homeZone || 1) === 1;
     const _isL1Elite = _isL1Arcade && e.type !== 'boss' && (e.homeZone || 1) >= 2;
     const isBig = !_isL1SwarmFodder && (e.type === 'bomber' || e.type === 'boss' || e.type === 'tank' || e.type === 'frigate' || e.type === 'tarantul' || e.type === 'berkut' || e.type === 'freestyle' || e.type === 'blackjack' || e.type === 'ekranoplan' || e.type === 'frogfoot');
-    if (state.storyMode && state.storyMode.active) {
-      handleStoryKill(e);
-    } else if (e.type !== 'boss') {
+    if (e.type !== 'boss') {
       const zLvl = getEffectiveThreatInfo(Math.hypot(p.x, p.y) / 140).lvl;
       if (zLvl >= 1) {
         state.zoneKills[zLvl] = (state.zoneKills[zLvl] || 0) + 1;
@@ -572,7 +568,7 @@ export function createDamageAndLootSystem(deps) {
               ? (0.28 + _l1EliteTier * 0.08) * _ptKill.dropRateMult
               : 0.17 * scan * Math.sqrt(lm)));
     const _crBase = isBig ? (_isL1Arcade ? 32 : 24) : (_isL1SwarmFodder ? 16 : (_isL1Elite ? (24 + _l1EliteTier * 6) : 10));
-    if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, _crChance)) {
+    if (Math.random() < Math.min(0.95, _crChance)) {
       state.pickups.push({ kind: 'credit', x: e.x + (Math.random() * 24 - 12), y: e.y - 8, plane: e.plane, val: Math.round(_crBase * lm * jackMult), r: _isL1Arcade ? 8.5 : 8, life: 25 });
     }
     const _intelChance = e.type === 'boss'
@@ -584,7 +580,7 @@ export function createDamageAndLootSystem(deps) {
               : (_isL1Elite
                   ? (0.10 + _l1EliteTier * 0.06) * _ptKill.dropRateMult
                   : 0.035 * scan * lm)));
-    if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, _intelChance)) {
+    if (Math.random() < Math.min(0.95, _intelChance)) {
       state.pickups.push({ kind: 'intel', x: e.x - 14, y: e.y + 8, plane: e.plane, val: jackMult, r: 9, life: 25 });
     }
     const _partChance = e.type === 'boss'
@@ -596,7 +592,7 @@ export function createDamageAndLootSystem(deps) {
               : (_isL1Elite
                   ? (0.09 + _l1EliteTier * 0.06) * _ptKill.dropRateMult
                   : 0.024 * scan * lm)));
-    if (!(state.storyMode && state.storyMode.active) && Math.random() < Math.min(0.95, _partChance)) {
+    if (Math.random() < Math.min(0.95, _partChance)) {
       state.pickups.push({ kind: 'part', x: e.x + 14, y: e.y + 8, plane: e.plane, val: (e.type === 'boss' ? 2 : 1) * jackMult, r: 9, life: 25 });
     }
     const _emblemChance = _isL1SwarmFodder
@@ -607,7 +603,7 @@ export function createDamageAndLootSystem(deps) {
     }
 
     // ★ TOP GUN MULTI-KILL SPLASH CHAIN REWARD SYSTEM!
-    if (state.multiKill && !(state.storyMode && state.storyMode.active)) {
+    if (state.multiKill) {
       const mk = state.multiKill;
       mk.count = (mk.timer > 0 ? mk.count : 0) + 1;
       mk.maxTimer = (isBig || e.type === 'boss') ? 4.8 : 4.2;
@@ -789,7 +785,7 @@ export function createDamageAndLootSystem(deps) {
     while (p.xpNext > 0 && p.xp >= p.xpNext && _pGuard++ < 50) {
       p.xp -= p.xpNext; p.level++;
       p.xpNext = Math.round(58 * Math.pow(1.45, p.level - 1));
-      if (!(state && state.storyMode && state.storyMode.active)) state.pendingLevelUps++;
+      state.pendingLevelUps++;
       if (_ptXp.lvlUpOvercharge) {
         p.lvlOverchargeTimer = 5.0;
         addFloatingText(p.x, p.y - 52, '★ GOLDEN OVERCHARGE (5s)!', '#fde047', 12);
@@ -1135,10 +1131,6 @@ export function createDamageAndLootSystem(deps) {
     const state = getState();
     const profile = getProfile();
     const sessionUnlocks = getSessionUnlocks();
-    if (state && state.storyMode && state.storyMode.active) {
-      failStoryMission();
-      return;
-    }
     state.mode = 'gameover';
     // Roguelike Death Reset: Keep Pilot Progression (Career LVL/XP, Pilot Talents, Theater/Aircraft/Pilot unlocks)
     // and Banked Vault Currency (Credits/Intel/Parts) SAFE — reset airframe upgrades, weapon trees & sortie unlocks to fresh start!

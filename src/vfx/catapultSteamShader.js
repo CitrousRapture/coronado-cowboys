@@ -190,7 +190,7 @@ export function resolveCatapultSteamPalette({ theme = 'ocean', threatLvl = 0, is
       floodCol: [1.00, 0.74, 0.34]
     };
   }
-  if (theme === 'hormuz' || theme === 'coronado' || theme === 'miramar') {
+  if (theme === 'hormuz') {
     return {
       nightMix: 0.0,
       sunCol: [1.00, 0.98, 0.92],

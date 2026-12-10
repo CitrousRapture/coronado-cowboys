@@ -136,10 +136,6 @@ export function createHangarAndCareerUI(deps = {}) {
     getMaxUnlockedMapIdx,
     isLevel2Unlocked,
     isLevel3Unlocked,
-    isLevel4Unlocked,
-    isLevel5Unlocked,
-    isLevel6Unlocked,
-    getStoryProgress,
     loadLeaderboard,
     getLbLastEntryId,
     syncLivePlayerUpgrades,
@@ -241,8 +237,7 @@ export function createHangarAndCareerUI(deps = {}) {
       profileStore,
       activePilotData: getSelectedPilotData(),
       activePilotCfg: getSelectedPilotCfg(),
-      levelUnlocks: [true, isLevel2Unlocked(), isLevel3Unlocked(), isLevel4Unlocked(), isLevel5Unlocked(), isLevel6Unlocked()],
-      storyCleared: !!(typeof getStoryProgress === "function" && getStoryProgress().campaignCleared),
+      levelUnlocks: [true, isLevel2Unlocked(), isLevel3Unlocked()],
       renderNavyRibbonBar,
       renderGreenieBoardHTML
     });
@@ -1338,7 +1333,7 @@ export function createHangarAndCareerUI(deps = {}) {
     const arcadeUnlocks = [
       true,
       isLevel2Unlocked(),
-      isLevel3Unlocked() || isLevel6Unlocked()
+      isLevel3Unlocked()
     ];
     const validArcadeIdxs = ARCADE_MAPS.map((am) => am.mapIdx);
     let selectedMapIdx = getSelectedMapIdx();
@@ -1357,7 +1352,6 @@ export function createHangarAndCareerUI(deps = {}) {
     if (!grid) return;
     grid.className = 'grid grid-cols-3 gap-2';
     grid.innerHTML = '';
-    const demoOn = isDemoModeActive(profileStore);
     ARCADE_MAPS.forEach((am, slotIdx) => {
       const idx = am.mapIdx;
       const m = MAPS[idx] || MAPS[0];
@@ -1373,7 +1367,8 @@ export function createHangarAndCareerUI(deps = {}) {
         btn.setAttribute('aria-disabled', 'true');
         btn.dataset.locked = 'true';
         btn.className = 'rounded-lg py-2 px-2 text-center border font-arcade text-[10px] font-black transition opacity-50 grayscale cursor-not-allowed select-none bg-slate-900/55 text-slate-300 border-slate-600/70';
-        btn.innerHTML = `<div>LEVEL ${am.arcadeNum}</div><div class="text-[8.5px] text-slate-400 truncate">${demoOn ? 'COMING SOON' : 'LOCKED'}</div>`;
+        const lockHint = slotIdx === 1 ? 'CLEAR L1' : (slotIdx === 2 ? 'CLEAR L2' : 'LOCKED');
+        btn.innerHTML = `<div>LEVEL ${am.arcadeNum}</div><div class="text-[8.5px] text-slate-400 truncate">${lockHint}</div>`;
       } else {
         btn.disabled = false;
         btn.setAttribute('aria-disabled', 'false');

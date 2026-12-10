@@ -60,8 +60,7 @@ export function renderShadowbox({
     { id: 'trap1', name: 'TAILHOOK QUALIFIED', sub: 'Complete 1 Carrier Trap', done: totTraps >= 1 },
     { id: 'night1', name: 'MIDNIGHT AVIATOR', sub: 'Log a Night Ops Carrier Trap', done: nightTraps >= 1 },
     { id: 'mystery', name: 'CLASSIFIED CONTACT', sub: 'Scan the "?" Ocean Anomaly', done: mysteryDone },
-    { id: 'area51', name: 'BLACK PROJECT ACE', sub: 'Clear All 6 Combat Theaters', done: clearedMapsCount >= mapsList.length },
-    { id: 'story', name: 'TOPGUN TROPHY', sub: 'Clear Story Campaign (+1 Arcade Wingman & +12% DMG)', done: Boolean(storyCleared) }
+    { id: 'area51', name: 'BLACK PROJECT ACE', sub: 'Clear All 3 Combat Theaters', done: clearedMapsCount >= mapsList.length }
   ];
   const honorsDone = honors.filter((h) => h.done).length;
 
@@ -82,7 +81,7 @@ export function renderShadowbox({
     </div>
   `;
 
-  const pilotHints = ['UNLOCKED', 'CLEAR L1', 'CLEAR L2', 'CLEAR L3', 'CLEAR L2', 'CLEAR L3', 'CLEAR L4', 'CLEAR L5'];
+  const pilotHints = ['UNLOCKED', 'CLEAR L1', 'CLEAR L1', 'CLEAR L2', 'CLEAR L1', 'CLEAR L2', 'CLEAR L2', 'CLEAR L3'];
   const pilotsHtml = `
     <div>
       <div class="flex items-center justify-between mb-2">

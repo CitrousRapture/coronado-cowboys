@@ -133,15 +133,6 @@ export function fireEnemyWeapon({
           emit({ x: e.x, y: e.y, vx: Math.cos(a) * (265 + ph * 18), vy: Math.sin(a) * (265 + ph * 18), plane: e.plane, r: 6, color: '#22d3ee', life: 4.2 });
         }
       }
-    } else if (bk === 'zetaPrime' || bk === 'overlordCore' || bk === 'pleiadian' || bk === 'dreadTriangle' || bk === 'fooPrime') {
-      const rawSpokes = (bk === 'zetaPrime' || bk === 'overlordCore') ? (12 + ph * 4) : (8 + ph * 3);
-      const spokes = scaleBossSalvoCount(rawSpokes, 8, config);
-      const spd = 225 + ph * 22;
-      for (let k = 0; k < spokes; k++) {
-        const a = e.phaseTimer * 1.55 + (k / spokes) * Math.PI * 2;
-        const col = k % 2 === 0 ? '#34d399' : '#e879f9';
-        emit({ x: e.x, y: e.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, plane: k % 2, r: 6.4, color: col, life: 4.8 });
-      }
     } else if (bk === 'tu2000' || bk === 'felon' || bk === 'spiral50' || bk === 'mig41' || bk === 'checkmate' || bk === 'buranOmega') {
       const half = scaleBossHalfSpread(ph >= 3 ? 4 : (ph === 2 ? 3 : 2), 2, config);
       const spd = (bk === 'tu2000' ? 350 : 320) + ph * 26;

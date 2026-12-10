@@ -141,12 +141,7 @@ export function resolveTheaterGradeMode({ theme, isNight, superActive } = {}) {
   if (key === 'area51' || key === 'groom_lake' || key === 's4') {
     return THEATER_GRADE_MODES.area51;
   }
-  if (
-    key === 'desert' ||
-    key === 'miramar' ||
-    key === 'chinalake' ||
-    key === 'china_lake'
-  ) {
+  if (key === 'desert') {
     return THEATER_GRADE_MODES.desert;
   }
   if (key === 'night' || key === 'night_ops') {

@@ -7,7 +7,6 @@ import {
   PLAYTEST_MAX_LEVEL_IDX,
   isDevOverrideActive,
   isDemoModeActive,
-  isStoryModeUnlockedForPlayer,
   shouldAllowUnlockPastLevel1,
   isTheaterUnlockedForPlayer,
   clampSelectedMapIdx,
@@ -23,27 +22,25 @@ test('playtest wall defaults to enabled and allows Level 1 + Level 2 (Hormuz) + 
   assert.equal(PLAYTEST_MAX_LEVEL_IDX, 2);
 });
 
-test('normal player (Demo Mode): Level 2 Hormuz and Level 3 Area 51 unlock progressively while Story Mode and Level 4+ stay walled off', () => {
+test('normal player (Demo Mode): Level 2 Hormuz and Level 3 Area 51 unlock progressively across clean 0..2 map indices', () => {
   const normalStore = { devMode: false, level2Unlocked: true, level3Unlocked: true };
   assert.equal(isDevOverrideActive(normalStore), false);
   assert.equal(isDemoModeActive(normalStore), true);
-  assert.equal(isStoryModeUnlockedForPlayer(normalStore), false);
   assert.equal(shouldAllowUnlockPastLevel1(normalStore), true);
 
-  // Level 1 always unlocked; Level 2 & Level 3 unlocked when baseUnlocked is true; Level 4+ walled off
+  // Level 1 always unlocked; Level 2 & Level 3 unlocked when baseUnlocked is true; indices >= 3 walled off
   assert.equal(isTheaterUnlockedForPlayer(0, normalStore, true), true);
   assert.equal(isTheaterUnlockedForPlayer(1, normalStore, false), false);
   assert.equal(isTheaterUnlockedForPlayer(1, normalStore, true), true);
   assert.equal(isTheaterUnlockedForPlayer(2, normalStore, false), false);
   assert.equal(isTheaterUnlockedForPlayer(2, normalStore, true), true);
-  for (let idx = 3; idx <= 5; idx++) {
-    assert.equal(isTheaterUnlockedForPlayer(idx, normalStore, true), false);
-  }
-  assert.equal(clampSelectedMapIdx(6, normalStore, 6), 6);
-  assert.equal(clampSelectedMapIdx(5, normalStore, 6), 5);
-  assert.equal(clampSelectedMapIdx(6, normalStore, 0), 0);
-  assert.equal(clampSelectedMapIdx(5, normalStore, 0), 0);
-  assert.equal(clampSelectedMapIdx(4, normalStore, 6), 0);
+  assert.equal(isTheaterUnlockedForPlayer(3, normalStore, true), false);
+
+  assert.equal(clampSelectedMapIdx(1, normalStore, 2), 1);
+  assert.equal(clampSelectedMapIdx(2, normalStore, 2), 2);
+  assert.equal(clampSelectedMapIdx(1, normalStore, 0), 0);
+  assert.equal(clampSelectedMapIdx(2, normalStore, 1), 1);
+  assert.equal(clampSelectedMapIdx(5, normalStore, 2), 2);
   assert.equal(shouldLoopLevel1OnClear('indian_ocean', normalStore), false);
   assert.equal(shouldLoopLevel1OnClear('persian_gulf', normalStore), false);
   assert.equal(shouldLoopLevel1OnClear('area51', normalStore), true);
@@ -140,31 +137,29 @@ test('Demo Mode level clear reset: clears boss/upgrade/weapon state while preser
   assert.deepEqual(profile.clearedMaps, { indian_ocean: true });
 });
 
-test('dev mode: retains complete unrestricted access to Story Mode, Levels 2-6, and campaign progression', () => {
+test('dev mode: retains complete unrestricted access to all 3 theaters and campaign progression', () => {
   const devStore = {
     devMode: true,
-    devFlags: { unlockAllLevels: true, unlockStoryMode: true }
+    devFlags: { unlockAllLevels: true }
   };
   assert.equal(isDevOverrideActive(devStore), true);
   assert.equal(isDemoModeActive(devStore), false);
-  assert.equal(isStoryModeUnlockedForPlayer(devStore), true);
   assert.equal(shouldAllowUnlockPastLevel1(devStore), true);
 
-  for (let idx = 0; idx <= 5; idx++) {
+  for (let idx = 0; idx <= 2; idx++) {
     assert.equal(isTheaterUnlockedForPlayer(idx, devStore, true), true);
   }
-  assert.equal(clampSelectedMapIdx(5, devStore, 5), 5);
-  assert.equal(clampSelectedMapIdx(2, devStore, 3), 2);
+  assert.equal(clampSelectedMapIdx(2, devStore, 2), 2);
+  assert.equal(clampSelectedMapIdx(1, devStore, 2), 1);
   assert.equal(shouldLoopLevel1OnClear('indian_ocean', devStore), false);
 });
 
 test('dev mode: respects individual Dev Console toggles when toggled OFF', () => {
   const devToggledOff = {
     devMode: true,
-    devFlags: { unlockAllLevels: false, unlockStoryMode: false }
+    devFlags: { unlockAllLevels: false }
   };
   assert.equal(isDevOverrideActive(devToggledOff), true);
-  assert.equal(isStoryModeUnlockedForPlayer(devToggledOff), false);
   assert.equal(isTheaterUnlockedForPlayer(0, devToggledOff, true), true);
   assert.equal(isTheaterUnlockedForPlayer(1, devToggledOff, false), false);
   assert.equal(isTheaterUnlockedForPlayer(1, devToggledOff, true), true);
@@ -173,9 +168,8 @@ test('dev mode: respects individual Dev Console toggles when toggled OFF', () =>
 test('disabling wall flag opens everything cleanly for future release', () => {
   const normalStore = { devMode: false };
   assert.equal(isDemoModeActive(normalStore, false), false);
-  assert.equal(isStoryModeUnlockedForPlayer(normalStore, false), true);
   assert.equal(shouldAllowUnlockPastLevel1(normalStore, false), true);
   assert.equal(isTheaterUnlockedForPlayer(2, normalStore, true, false), true);
-  assert.equal(clampSelectedMapIdx(3, normalStore, 5, false), 3);
+  assert.equal(clampSelectedMapIdx(2, normalStore, 2, false), 2);
   assert.equal(shouldLoopLevel1OnClear('indian_ocean', normalStore, false), false);
 });

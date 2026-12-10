@@ -13,7 +13,7 @@ import { selectZoneBossToSpawn } from '../src/engine/bossBounds.js';
 import {
   LEVEL1_EPIC_BOSS_KEYS,
   STAGE_BOSSES,
-  STAGE_BOSSES_L2,
+  STAGE_BOSSES_HORMUZ,
   SURFACE_BOSSES_OCEAN
 } from '../src/data/bosses.js';
 
@@ -130,7 +130,7 @@ test('computeVlastitelDeathPose transitions cleanly through breakup, plunge, spl
 test('Vlastitel is placed in Level 1 Zone 2 (Angels 20) and spawns strictly before Moskva', () => {
   assert.equal(STAGE_BOSSES[2].key, 'vlastitel');
   assert.ok(STAGE_BOSSES[2].title.startsWith('ZONE 2 AIR BOSS'), 'title identifies Level 1 Zone 2 Air Boss');
-  assert.notEqual(STAGE_BOSSES_L2[2].key, 'vlastitel', 'Level 2 Coronado uses its own separate boss table');
+  assert.notEqual(STAGE_BOSSES_HORMUZ[2].key, 'vlastitel', 'Level 2 Hormuz uses its own separate boss table');
   assert.equal(LEVEL1_EPIC_BOSS_KEYS.has('vlastitel'), true);
   assert.equal(LEVEL1_EPIC_BOSS_KEYS.has('sokolHydrofoil'), true);
 

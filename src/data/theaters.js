@@ -9,37 +9,13 @@ export const THEATER_PALETTES = {
     swell: 'rgba(56, 189, 248, 0.15)', foam: 'rgba(224, 242, 254, 0.24)', glint: 'rgba(254, 240, 138, 0.17)',
     wash: null, baseHue: 0
   },
-  miramar: {
-    seaTop: '#182444', seaBot: '#0b1326',
-    sunInner: 'rgba(245, 186, 110, 0.30)', sunMid: 'rgba(194, 92, 82, 0.16)',
-    disc0: 'rgba(253, 224, 178, 0.32)', disc1: 'rgba(217, 119, 87, 0.26)', disc2: 'rgba(159, 64, 92, 0.20)',
-    stripe: 'rgba(24, 36, 68, 0.44)',
-    swell: 'rgba(165, 152, 212, 0.14)', foam: 'rgba(235, 220, 206, 0.22)', glint: 'rgba(245, 208, 148, 0.16)',
-    wash: 'rgba(120, 74, 110, 0.035)', baseHue: 6
-  },
-  pax: {
-    seaTop: '#0d2f3a', seaBot: '#05171f',
-    sunInner: 'rgba(214, 228, 138, 0.28)', sunMid: 'rgba(58, 148, 144, 0.15)',
-    disc0: 'rgba(224, 236, 172, 0.30)', disc1: 'rgba(94, 176, 164, 0.24)', disc2: 'rgba(72, 108, 142, 0.20)',
-    stripe: 'rgba(12, 42, 52, 0.46)',
-    swell: 'rgba(94, 184, 176, 0.15)', foam: 'rgba(206, 232, 222, 0.22)', glint: 'rgba(204, 226, 156, 0.16)',
-    wash: 'rgba(32, 112, 108, 0.04)', baseHue: -10
-  },
-  chinalake: {
-    seaTop: '#241c3c', seaBot: '#0f0c20',
-    sunInner: 'rgba(232, 158, 168, 0.30)', sunMid: 'rgba(132, 92, 154, 0.16)',
-    disc0: 'rgba(238, 198, 186, 0.30)', disc1: 'rgba(196, 114, 146, 0.24)', disc2: 'rgba(116, 78, 148, 0.20)',
-    stripe: 'rgba(34, 24, 58, 0.48)',
-    swell: 'rgba(164, 134, 196, 0.15)', foam: 'rgba(226, 212, 234, 0.22)', glint: 'rgba(236, 178, 176, 0.17)',
-    wash: 'rgba(126, 72, 132, 0.045)', baseHue: 14
-  },
-  coronado: {
-    seaTop: '#191a3d', seaBot: '#08091f',
-    sunInner: 'rgba(236, 164, 146, 0.32)', sunMid: 'rgba(148, 112, 164, 0.16)',
-    disc0: 'rgba(246, 216, 168, 0.32)', disc1: 'rgba(214, 122, 134, 0.26)', disc2: 'rgba(104, 92, 168, 0.22)',
-    stripe: 'rgba(22, 26, 58, 0.48)',
-    swell: 'rgba(108, 178, 184, 0.16)', foam: 'rgba(232, 214, 222, 0.22)', glint: 'rgba(242, 198, 150, 0.18)',
-    wash: 'rgba(98, 76, 146, 0.045)', baseHue: -14
+  hormuz: {
+    seaTop: '#0b4a5e', seaBot: '#052536',
+    sunInner: 'rgba(253, 224, 130, 0.36)', sunMid: 'rgba(245, 158, 11, 0.18)',
+    disc0: 'rgba(254, 243, 199, 0.34)', disc1: 'rgba(251, 146, 60, 0.24)', disc2: 'rgba(20, 184, 166, 0.20)',
+    stripe: 'rgba(10, 68, 86, 0.44)',
+    swell: 'rgba(45, 212, 191, 0.18)', foam: 'rgba(240, 253, 250, 0.28)', glint: 'rgba(254, 240, 138, 0.22)',
+    wash: 'rgba(217, 119, 6, 0.035)', baseHue: -8
   },
   area51: {
     seaTop: '#131826', seaBot: '#060810',
@@ -48,14 +24,6 @@ export const THEATER_PALETTES = {
     stripe: 'rgba(16, 20, 32, 0.54)',
     swell: 'rgba(128, 158, 176, 0.15)', foam: 'rgba(176, 212, 194, 0.22)', glint: 'rgba(166, 206, 178, 0.17)',
     wash: 'rgba(64, 118, 96, 0.045)', baseHue: 18
-  },
-  hormuz: {
-    seaTop: '#0b4a5e', seaBot: '#052536',
-    sunInner: 'rgba(253, 224, 130, 0.36)', sunMid: 'rgba(245, 158, 11, 0.18)',
-    disc0: 'rgba(254, 243, 199, 0.34)', disc1: 'rgba(251, 146, 60, 0.24)', disc2: 'rgba(20, 184, 166, 0.20)',
-    stripe: 'rgba(10, 68, 86, 0.44)',
-    swell: 'rgba(45, 212, 191, 0.18)', foam: 'rgba(240, 253, 250, 0.28)', glint: 'rgba(254, 240, 138, 0.22)',
-    wash: 'rgba(217, 119, 6, 0.035)', baseHue: -8
   }
 };
 
@@ -67,54 +35,25 @@ export const MAPS = [
     theme: 'ocean'
   },
   {
-    id: 'coronado', num: 2, short: 'CORONADO',
-    name: 'Coronado Island • NAS North Island (NASNI)',
-    baseType: 'airbase', baseShort: 'NASNI', baseCall: 'NAS NORTH ISLAND',
-    theme: 'coronado'
-  },
-  {
-    id: 'miramar', num: 3, short: 'MIRAMAR',
-    name: 'NAS Miramar • Fightertown USA, CA',
-    baseType: 'airbase', baseShort: 'NKX', baseCall: 'NAS MIRAMAR',
-    theme: 'miramar'
-  },
-  {
-    id: 'pax_river', num: 4, short: 'PAX RIVER',
-    name: 'NAS Patuxent River • Chesapeake Bay, MD',
-    baseType: 'airbase', baseShort: 'NHK', baseCall: 'NAS PAX RIVER',
-    theme: 'pax'
-  },
-  {
-    id: 'china_lake', num: 5, short: 'CHINA LAKE',
-    name: 'NAWS China Lake • Mojave Desert, CA',
-    baseType: 'airbase', baseShort: 'NID', baseCall: 'NAWS CHINA LAKE',
-    theme: 'chinalake'
+    id: 'persian_gulf', num: 2, short: 'HORMUZ',
+    name: 'Level 2: Persian Gulf • Strait of Hormuz (CVN-68)',
+    baseType: 'carrier', baseShort: 'CVN-68', baseCall: 'USS NIMITZ',
+    theme: 'hormuz', usesRingZones: false
   },
   {
     id: 'area51', num: 3, short: '★ AREA 51',
     name: 'Level 3 (Final): Groom Lake • Area 51, Nevada',
     baseType: 'airbase', baseShort: 'KXTA', baseCall: 'GROOM LAKE • AREA 51',
     theme: 'area51', secret: true, mode: 'fp3d', usesRingZones: false
-  },
-  {
-    id: 'persian_gulf', num: 2, short: 'HORMUZ',
-    name: 'Level 2: Persian Gulf • Strait of Hormuz (CVN-68)',
-    baseType: 'carrier', baseShort: 'CVN-68', baseCall: 'USS NIMITZ',
-    theme: 'hormuz', usesRingZones: false
   }
 ];
 
-// Focused 3-Level Arcade Mode Campaign Roster (Story Mode retains full MAPS indices)
+// Focused 3-Level Arcade Campaign Roster
 export const ARCADE_MAPS = Object.freeze([
   Object.freeze({ mapIdx: 0, arcadeNum: 1, id: 'indian_ocean', short: 'IND OCEAN',  name: MAPS[0].name }),
-  Object.freeze({ mapIdx: 6, arcadeNum: 2, id: 'persian_gulf', short: 'HORMUZ',     name: MAPS[6].name }),
-  Object.freeze({ mapIdx: 5, arcadeNum: 3, id: 'area51',       short: '★ AREA 51',  name: MAPS[5].name })
+  Object.freeze({ mapIdx: 1, arcadeNum: 2, id: 'persian_gulf', short: 'HORMUZ',     name: MAPS[1].name }),
+  Object.freeze({ mapIdx: 2, arcadeNum: 3, id: 'area51',       short: '★ AREA 51',  name: MAPS[2].name })
 ]);
-
-export const PAX_LAND_POLY = [
-  [-3200, -2400], [180, -1450], [310, -220],
-  [260, 240], [-140, 1020], [-760, 2600], [-3200, 2600]
-];
 
 export const SAFE_ZONE_NM = 1.9;
 export const SAFE_ZONE_PX = Math.round(SAFE_ZONE_NM * 140);

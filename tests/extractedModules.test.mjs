@@ -96,16 +96,14 @@ test('SPRITE_URLS and PORTRAIT_URLS preserve all required sprite and portrait pa
     'hormuzSilkworm',
     'hormuzLeviathan',
     'hormuzOilRig',
-    'hormuzRadar',
-    'lmHotelDel',
-    'lmEmbarcadero'
+    'hormuzRadar'
   ];
   for (const key of requiredSprites) {
     assert.equal(typeof SPRITE_URLS[key], 'string', `missing SPRITE_URLS.${key}`);
     assert.ok(SPRITE_URLS[key].startsWith('assets/'), `unexpected path for ${key}: ${SPRITE_URLS[key]}`);
     assert.ok(SPRITE_URLS[key].endsWith('.png'), `expected .png for ${key}: ${SPRITE_URLS[key]}`);
   }
-  assert.ok(Object.keys(SPRITE_URLS).length >= 180, 'expected full sprite atlas catalog');
+  assert.ok(Object.keys(SPRITE_URLS).length >= 175, 'expected full sprite atlas catalog');
 
   const requiredPortraits = ['maverick', 'iceman', 'viper', 'hollywood', 'sparks', 'paddles', 'ghost', 'spooky'];
   assert.deepEqual(Object.keys(PORTRAIT_URLS), requiredPortraits);
@@ -241,7 +239,6 @@ test('KONAMI_SEQ has length 10 and mapKonamiKey handles Arrows, WASD, B, and A',
 test('DEV_DEFAULT_FLAGS, DEV_UNLOCK_TOGGLES, and DEV_CHEAT_TOGGLES expose all expected flag keys', () => {
   const expectedKeys = [
     'unlockAllLevels',
-    'unlockStoryMode',
     'unlockAllAircraft',
     'unlockAllPilots',
     'unlockAllSystems',
@@ -254,7 +251,6 @@ test('DEV_DEFAULT_FLAGS, DEV_UNLOCK_TOGGLES, and DEV_CHEAT_TOGGLES expose all ex
   ];
   assert.deepEqual(Object.keys(DEV_DEFAULT_FLAGS), expectedKeys);
   assert.equal(DEV_DEFAULT_FLAGS.unlockAllLevels, true);
-  assert.equal(DEV_DEFAULT_FLAGS.unlockStoryMode, true);
   assert.equal(DEV_DEFAULT_FLAGS.unlockAllAircraft, true);
   assert.equal(DEV_DEFAULT_FLAGS.unlockAllPilots, true);
   assert.equal(DEV_DEFAULT_FLAGS.unlockAllSystems, true);
@@ -311,8 +307,7 @@ test('createDevConsoleController handles Konami entry, activation, toggles, and 
     getSelectedMapIdx: () => selectedMapIdx,
     setSelectedMapIdx: (idx) => { selectedMapIdx = idx; },
     clampSelectedMapIdx: (idx) => idx,
-    getMaxUnlockedMapIdx: () => 5,
-    isStoryModeUnlockedForPlayer: () => true,
+    getMaxUnlockedMapIdx: () => 2,
     showBanner: (msg) => banners.push(msg),
     doc,
     win

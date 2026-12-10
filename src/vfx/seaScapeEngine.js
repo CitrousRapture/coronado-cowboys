@@ -21,7 +21,7 @@
 
 export const LOCKED_WIND_ANGLE = -0.42;
 
-export const OCEAN_THEATER_THEMES = Object.freeze(['ocean', 'hormuz', 'coronado', 'pax']);
+export const OCEAN_THEATER_THEMES = Object.freeze(['ocean', 'hormuz']);
 
 export function isOceanTheaterTheme(theme) {
   return OCEAN_THEATER_THEMES.includes(theme || 'ocean');

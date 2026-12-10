@@ -21,7 +21,6 @@ const OVERLAY_PRIORITY = [
   'readyRoomOverlay',
   'preflightOverlay',
   'pitHubOverlay',
-  'storyHubOverlay',
   'aircraftSelectOverlay',
   'pilotSelectOverlay',
   'modeSelectOverlay',
@@ -35,7 +34,6 @@ const BACK_BUTTON_MAP = {
   pitMintOverlay: ['pitMintCloseBtn'],
   pitHubOverlay: ['pitBackToModesBtn'],
   storyIntroOverlay: ['skipIntroBtn'],
-  storyResultOverlay: ['storyResultHubBtn'],
   leaderboardOverlay: ['closeLeaderboardBtn'],
   shadowboxOverlay: ['closeShadowboxBtn'],
   radioCommPopup: ['radioCommDismissBtn'],
@@ -43,7 +41,6 @@ const BACK_BUTTON_MAP = {
   pitstopOverlay: ['pitstopResumeBtn'],
   hangarOverlay: ['closeHangarBtn'],
   readyRoomOverlay: ['closeReadyRoomBtn'],
-  storyHubOverlay: ['storyBackToModesBtn'],
   aircraftSelectOverlay: ['backToPilotSelectBtn'],
   pilotSelectOverlay: ['cancelCreatePilotBtn', 'pilotToDeckBtn'],
   titleOverlay: ['arcadeSwitchModeBtn']
