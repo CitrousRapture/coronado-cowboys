@@ -44,7 +44,7 @@ export const CARD_RARITIES = Object.freeze({
   }),
   topgun: Object.freeze({
     id: 'topgun',
-    label: '★ TOP GUN',
+    label: '★ ACE TIER',
     mult: 2.4,
     rankGain: 2,
     baseWeight: 4,
@@ -78,7 +78,7 @@ export const GRAIL_CAPSTONES = Object.freeze([
     category: 'FLIGHT GRAIL',
     icon: 'sweep',
     requiresMunitions: false,
-    name: 'TOP GUN: MACH GHOST',
+    name: 'ACE TIER: MACH GHOST',
     desc: 'Unchained TF30 flight envelope! +25% Airspeed & G-Turn, -40% Roll Cooldown, and every Barrel Roll unleashes a 190px sonic shockwave + 3s Hyper-Fire.',
     chips: ['+25% SPD/TURN', '-40% ROLL CD', 'ROLL SONIC BOOM']
   }),
@@ -89,7 +89,7 @@ export const GRAIL_CAPSTONES = Object.freeze([
     category: 'RIO GRAIL',
     icon: 'flares',
     requiresMunitions: false,
-    name: "GOOSE'S GUARDIAN",
+    name: "RIO'S GUARDIAN",
     desc: 'Full Hull Repair + +45 Max Hull, +30% Boss/Elite Dmg & EGO XP, and ALE-39 flares auto-fire on near-miss converting bullets into homing golden sparks!',
     chips: ['FULL REPAIR +45 HP', '+30% BOSS DMG', 'AUTO COUNTER-FLARES']
   }),
@@ -196,14 +196,14 @@ export const TACTICAL_EARLY_CARDS = Object.freeze([
     id: 'rio_lock',
     category: 'RIO / UTILITY',
     icon: 'wingman',
-    name: 'RIO "Goose" Radar Lock',
+    name: 'RIO Precision Radar Lock',
     maxStacks: 4,
     requiresMunitions: false,
     build(rarity) {
       const bossPct = Math.round(13 * rarity.mult);
       const xpPct = Math.round(12 * rarity.mult);
       return {
-        desc: `Goose calls high-value threat locks from the back seat: +${bossPct}% Dmg vs Bosses & Elites and +${xpPct}% EGO XP gain.`,
+        desc: `Your RIO calls high-value threat locks from the back seat: +${bossPct}% Dmg vs Bosses & Elites and +${xpPct}% EGO XP gain.`,
         chips: [`+${bossPct}% BOSS DMG`, `+${xpPct}% EGO XP`],
         effect: { bossDmgBonus: bossPct / 100, xpBonus: xpPct / 100 }
       };

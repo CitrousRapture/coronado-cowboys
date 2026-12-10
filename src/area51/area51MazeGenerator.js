@@ -84,7 +84,7 @@ export const FLOOR_THEMES = Object.freeze([
     floor: 1,
     id: 'descent_mine',
     name: 'STRATUM I // SECTOR S-4 INDUSTRIAL MINE',
-    subtitle: '1995 Descent Black-Site Shafts. Shatter the Security Seal to ignite the Floor 1 Warp Portal.',
+    subtitle: 'Sub-Level Black-Site Shafts. Shatter the Security Seal to ignite the Floor 1 Warp Portal.',
     hellBlend: 0.0,
     surfaceKind: 'industrial',
     roomCount: 7,

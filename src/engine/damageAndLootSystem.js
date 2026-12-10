@@ -428,11 +428,11 @@ export function createDamageAndLootSystem(deps) {
       } else if (e.bossStageLvl === 1) {
         checkZone1MunitionsUnlock({ announce: true });
       } else if (e.bossStageLvl === 2 && state.bossDefeatedStages[2] && state.surfaceBossDefeatedStages[2]) {
-        queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "JESTER" • WEAPONS', `"Zone 2 air and surface threats are down! Airspace cleared past 36 NM into the Danger Zone, stay sharp."`, 'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)');
+        queueInstructorNote('hollywood', 'UHF 255.4 • LCDR "DEALER" • WEAPONS', `"Zone 2 air and surface threats are down! Airspace cleared past 36 NM into the Kill Box, stay sharp."`, 'NEXT SECTOR: ZONE 3 KILL BOX (36+ NM)');
       } else if (e.bossStageLvl === 3 && state.bossDefeatedStages[3] && state.surfaceBossDefeatedStages[3]) {
-        queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Zone 3 cleared! One last sector, push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
+        queueInstructorNote('iceman', 'UHF 305.2 • LT "FROST" • FLIGHT LEAD', `"Zone 3 cleared! One last sector, push past 76 NM into Black-Ops airspace for the final orbital threat."`, 'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)');
       } else if (!e.isSurface && e.bossStageLvl === 3) {
-        queueInstructorNote('iceman', 'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD', `"Buran-X neutralized. Drop to Hard Deck and sink Zone 3's battlecruiser to open Black-Ops airspace."`, 'ZONE 3 OBJECTIVE: SINK HARD DECK BOSS');
+        queueInstructorNote('iceman', 'UHF 305.2 • LT "FROST" • FLIGHT LEAD', `"Buran-X neutralized. Drop to Hard Deck and sink Zone 3's battlecruiser to open Black-Ops airspace."`, 'ZONE 3 OBJECTIVE: SINK HARD DECK BOSS');
       }
       if (e.hormuzKind === 'hormuz_leviathan' && Array.isArray(state.worldLandmarks)) {
         if (!state.worldLandmarks.some((lm) => lm.kind === 'hormuz_platform_wreck')) {
@@ -475,7 +475,7 @@ export function createDamageAndLootSystem(deps) {
         );
         queueInstructorNote(
           'viper',
-          'UHF 243.0 • CDR "VIPER" • TOPGUN CO',
+          'UHF 243.0 • CDR "SABRE" • AIR WING CO',
           _winCor
             ? `"Island Zero is sinking and the Strait of Hormuz is wide open! USS Nimitz just steamed into the northern Gulf of Oman Basin right ahead of you. Follow the gold trace and SLAM THE AFTERBURNER (${_abKey}) past her tower to spill the Air Boss's coffee!"`
             : (_nextDemoUnlock
@@ -610,7 +610,7 @@ export function createDamageAndLootSystem(deps) {
       mk.timer = mk.maxTimer;
       if (mk.count > (state.bestMultiKill || 0)) state.bestMultiKill = mk.count;
       let tier = null;
-      if (mk.count >= 10) tier = { label: 'TOP GUN FURBALL!', color: '#f43f5e', mult: 2.50, cr: 85, ab: 25, chg: 20, hp: 0, ring: '#f43f5e', milestone: (mk.count === 10 || mk.count % 5 === 0) };
+      if (mk.count >= 10) tier = { label: 'ACE FURBALL!', color: '#f43f5e', mult: 2.50, cr: 85, ab: 25, chg: 20, hp: 0, ring: '#f43f5e', milestone: (mk.count === 10 || mk.count % 5 === 0) };
       else if (mk.count >= 7) tier = { label: 'GUNS! GUNS! GUNS!', color: '#f97316', mult: 2.00, cr: 50, ab: 20, chg: 15, hp: 0, ring: '#fb923c', milestone: (mk.count === 7) };
       else if (mk.count >= 5) tier = { label: 'ACE IN A DAY!', color: '#fde047', mult: 1.75, cr: 30, ab: 15, chg: 8, hp: 10, ring: '#fde047', milestone: (mk.count === 5) };
       else if (mk.count >= 4) tier = { label: 'FOUR-SHIP SWEEP!', color: '#38bdf8', mult: 1.50, cr: 18, ab: 8, chg: 0, hp: 0, ring: '#38bdf8', milestone: (mk.count === 4) };
@@ -751,7 +751,7 @@ export function createDamageAndLootSystem(deps) {
       saveProfile();
       queueInstructorNote(
         'hollywood',
-        'UHF 255.4 • LCDR "JESTER" — DAMAGE CONTROL',
+        'UHF 255.4 • LCDR "DEALER" • DAMAGE CONTROL',
         `"Taking fire! Watch your HULL BAR—your jet will visibly spark, trail smoke, and burn as airframe integrity drops. Grab Airframe repair cards on level-up or swing back to base to patch up before you go down!"`,
         '★ HULL INTEGRITY & BATTLE DAMAGE SYSTEM ★',
         true
@@ -1181,7 +1181,7 @@ export function createDamageAndLootSystem(deps) {
     if (_goRank) {
       if (_lbRes && _lbRes.rank > 0 && _lbRes.rank <= 10) {
         _goRank.textContent = _lbRes.rank === 1
-          ? '★ NEW #1 ALL-TIME TOPGUN RECORD! BEST OF THE BEST! ★'
+          ? '★ NEW #1 ALL-TIME FLEET RECORD! TOP OF THE BOARD! ★'
           : `★ RANKED #${_lbRes.rank} ON THE ALL-TIME TOPGUN PLAQUE! ★`;
         _goRank.classList.remove('hidden');
       } else {

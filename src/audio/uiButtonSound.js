@@ -23,7 +23,6 @@ export const COMBAT_HUD_BUTTON_IDS = new Set([
 ]);
 
 export const POSITIVE_BUTTON_IDS = new Set([
-  'splashPlayBtn',
   'startBtn',
   'confirmPreflightBtn',
   'radioCommDismissBtn',
@@ -62,10 +61,8 @@ export const POSITIVE_BUTTON_IDS = new Set([
 
 export const NEGATIVE_BUTTON_IDS = new Set([
   'pauseBtn',
-  'quitDesktopBtn',
   'pauseQuitDesktopBtn',
   'settingsQuitDesktopBtn',
-  'skipIntroBtn',
   'cancelCreatePilotBtn',
   'cancelResetBtn',
   'confirmResetBtn',

@@ -148,7 +148,7 @@ export const BOSS_RELICS = {
   stealth_coating: {
     id: 'stealth_coating', short: 'BLACK-OPS SKIN', name: 'CHINA LAKE STEALTH RAM COATING',
     color: '#c084fc', glow: '#38bdf8', bonusCr: 440, bonusParts: 4,
-    desc: 'Choose 1 of 3 Skunk-Works Stealth Systems!',
+    desc: 'Choose 1 of 3 Black-Projects Stealth Systems!',
     options: [
       { key: 'phase_dodge', short: 'COUNTER-CLOAK', name: 'RADAR-ABSORBENT COUNTER-CLOAK', tag: 'EVADE SALVO', color: '#c084fc',
         desc: '+24% Evasion. Every time you evade a hit, you automatically fire 3 Homing Stealth Darts and gain a 1.5s speed surge.' },

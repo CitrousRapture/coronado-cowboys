@@ -62,8 +62,8 @@ export const PIT_CARD_TIERS = Object.freeze({
   }),
   topgun: Object.freeze({
     id: 'topgun',
-    label: '★ TOP GUN',
-    shortLabel: 'TOP GUN',
+    label: '★ ACE TIER',
+    shortLabel: 'ACE TIER',
     order: 4,
     dustValue: 220,
     rollWeight: 3,

@@ -12,10 +12,10 @@ export const SPECIALTIES = {
 };
 
 export const BUILTIN_PILOTS = [
-  { id: 'maverick',  callsign: 'MAVERICK',  helmet: 'maverick',  specialty: 'hotshot',   ...SPECIALTIES.hotshot },
-  { id: 'iceman',    callsign: 'ICEMAN',    helmet: 'iceman',    specialty: 'tactician', ...SPECIALTIES.tactician },
-  { id: 'viper',     callsign: 'VIPER',     helmet: 'viper',     specialty: 'veteran',   ...SPECIALTIES.veteran },
-  { id: 'hollywood', callsign: 'HOLLYWOOD', helmet: 'hollywood', specialty: 'salvage',   ...SPECIALTIES.salvage },
+  { id: 'maverick',  callsign: 'COWBOY',    helmet: 'maverick',  specialty: 'hotshot',   ...SPECIALTIES.hotshot },
+  { id: 'iceman',    callsign: 'FROST',     helmet: 'iceman',    specialty: 'tactician', ...SPECIALTIES.tactician },
+  { id: 'viper',     callsign: 'SABRE',     helmet: 'viper',     specialty: 'veteran',   ...SPECIALTIES.veteran },
+  { id: 'hollywood', callsign: 'FLASH',     helmet: 'hollywood', specialty: 'salvage',   ...SPECIALTIES.salvage },
   { id: 'sparks',    callsign: 'SPARKS',    helmet: 'sparks',    specialty: 'ew',        ...SPECIALTIES.ew },
   { id: 'paddles',   callsign: 'PADDLES',   helmet: 'paddles',   specialty: 'lso',       ...SPECIALTIES.lso },
   { id: 'ghost',     callsign: 'GHOST',     helmet: 'ghost',     specialty: 'testpilot', ...SPECIALTIES.testpilot },
@@ -240,7 +240,7 @@ export const PILOT_TALENT_TREES = {
     ]
   },
   testpilot: {
-    title: 'SKUNK WORKS MACH',
+    title: 'BLACK PROJECTS MACH',
     subtitle: 'Experimental Prototype Ace • Blistering airspeed, evasion & kinetic crits',
     accent: 'indigo',
     favAcIds: ['sr71', 'x29', 'f22', 's4'],
@@ -332,9 +332,9 @@ export function defaultPilotRecord() {
 }
 
 export const SQUADRON_BENCHMARKS = [
-  { id: 'seed_viper',     callsign: 'VIPER',     helmet: 'viper',     aircraft: 'F-14A',   theater: 'CORONADO',  score: 18500, kills: 94, maxNM: 72.4, outcome: 'BUZZED',  isSeed: true },
-  { id: 'seed_iceman',    callsign: 'ICEMAN',    helmet: 'iceman',    aircraft: 'F/A-18C', theater: 'CHINA LAKE',score: 14200, kills: 76, maxNM: 58.1, outcome: 'BUZZED',  isSeed: true },
-  { id: 'seed_jester',    callsign: 'JESTER',    helmet: 'hollywood', aircraft: 'A-6E',    theater: 'PAX RIVER', score: 10800, kills: 58, maxNM: 41.5, outcome: 'TRAPPED', isSeed: true },
-  { id: 'seed_hollywood', callsign: 'HOLLYWOOD', helmet: 'hollywood', aircraft: 'F-14A',   theater: 'MIRAMAR',   score: 7400,  kills: 42, maxNM: 29.0, outcome: 'TRAPPED', isSeed: true },
-  { id: 'seed_wolfman',   callsign: 'WOLFMAN',   helmet: 'maverick',  aircraft: 'F-14A',   theater: 'IND OCEAN', score: 4600,  kills: 28, maxNM: 19.6, outcome: 'TRAPPED', isSeed: true }
+  { id: 'seed_viper',     callsign: 'SABRE',     helmet: 'viper',     aircraft: 'F-14A',   theater: 'AREA 51',   score: 18500, kills: 94, maxNM: 72.4, outcome: 'BUZZED',  isSeed: true },
+  { id: 'seed_iceman',    callsign: 'FROST',     helmet: 'iceman',    aircraft: 'F/A-18C', theater: 'HORMUZ',    score: 14200, kills: 76, maxNM: 58.1, outcome: 'BUZZED',  isSeed: true },
+  { id: 'seed_jester',    callsign: 'DEALER',    helmet: 'hollywood', aircraft: 'A-6E',    theater: 'HORMUZ',    score: 10800, kills: 58, maxNM: 41.5, outcome: 'TRAPPED', isSeed: true },
+  { id: 'seed_hollywood', callsign: 'FLASH',     helmet: 'hollywood', aircraft: 'F-14A',   theater: 'IND OCEAN', score: 7400,  kills: 42, maxNM: 29.0, outcome: 'TRAPPED', isSeed: true },
+  { id: 'seed_wolfman',   callsign: 'HOUND',     helmet: 'maverick',  aircraft: 'F-14A',   theater: 'IND OCEAN', score: 4600,  kills: 28, maxNM: 19.6, outcome: 'TRAPPED', isSeed: true }
 ];

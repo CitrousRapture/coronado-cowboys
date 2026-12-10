@@ -319,7 +319,7 @@ function distPointToSegment(p, a, b) {
  */
 export function mountArea51Descent({
   aircraftName = 'F-14A TOMCAT',
-  pilotCallsign = 'MAVERICK',
+  pilotCallsign = 'COWBOY',
   startPhase = 'boarding',
   seed = null,
   onComplete = () => {},
@@ -406,7 +406,7 @@ export function mountArea51Descent({
     <div id="a51BottomBar" style="position:fixed;bottom:10px;left:10px;right:10px;display:flex;align-items:flex-end;justify-content:space-between;pointer-events:none;z-index:15;gap:12px;">
       <div style="background:rgba(16,15,14,0.84);border:1px solid rgba(232,225,209,0.22);border-radius:5px;padding:8px 12px;max-width:min(410px,34vw);backdrop-filter:blur(6px);">
         <div id="a51SectorLbl" style="font-size:10px;letter-spacing:0.15em;color:#6ee7b7;text-transform:uppercase;margin-bottom:2px;">GROOM DRY LAKE // HANGAR 18 APPROACH</div>
-        <div id="a51Narrative" style="font-size:11px;line-height:1.4;color:#f0e9d8;">Touchdown complete. Stepping out of ${aircraftName} to board the S-4 "Sport Model" gravity craft.</div>
+        <div id="a51Narrative" style="font-size:11px;line-height:1.4;color:#f0e9d8;">Touchdown complete. Stepping out of ${aircraftName} to board the S-4 Lenticular gravity craft.</div>
       </div>
       <div id="a51ControlsHint" style="background:rgba(16,15,14,0.80);border:1px solid rgba(232,225,209,0.18);border-radius:5px;padding:6px 10px;font-size:10px;line-height:1.48;color:#bdb5a4;text-align:right;backdrop-filter:blur(6px);">
         <div>W/S Thrust | A/D Strafe | Q/E 360° Roll | Space/Shift Up/Down</div>
@@ -801,7 +801,7 @@ export function mountArea51Descent({
       state.basis = createBasis([0, 0.04, -1], [0, 1, 0]);
       camera.fov = 68;
       camera.updateProjectionMatrix();
-      showStatus('LANDED AT ANTI-MASS CHAMBER // PUSH SAMPLE CART INTO BEAM', 4.2);
+      showStatus('LANDED AT GRAVITON CHAMBER // PUSH SAMPLE CART INTO BEAM', 4.2);
     } else if (phase === 'cutscene') {
       skipBtn.style.display = 'inline-block';
       skipBtn.textContent = 'Next Scene [Space]';
@@ -828,7 +828,7 @@ export function mountArea51Descent({
 
     if (topTitleEl) {
       if (state.phase === 'mine') topTitleEl.textContent = `LEVEL 3 // S-4 ABYSS • FLOOR ${state.currentFloor}/4`;
-      else if (state.phase === 'cascade') topTitleEl.textContent = 'LEVEL 3 // ANTI-MASS TEST CHAMBER';
+      else if (state.phase === 'cascade') topTitleEl.textContent = 'LEVEL 3 // GRAVITON TEST CHAMBER';
       else if (state.phase === 'cutscene') topTitleEl.textContent = `LEVEL 3 // EPILOGUE ${state.cutsceneIdx + 1}/3`;
       else if (state.phase === 'credits') topTitleEl.textContent = 'CORONADO COWBOYS // CREDITS';
       else topTitleEl.textContent = 'LEVEL 3 // AREA 51: HANGAR 18';
@@ -903,7 +903,7 @@ export function mountArea51Descent({
         sectorLbl.textContent = 'GROOM DRY LAKE // TOUCHDOWN COMPLETE';
         narrativeEl.textContent = `Parked ${aircraftName} outside Hangar 18. Blast shutters grinding open as the desert turns to pencil and ink.`;
       } else if (state.boardingTime < 7.4) {
-        sectorLbl.textContent = 'HANGAR 18 // S-4 "SPORT MODEL" TEST ARTICLE';
+        sectorLbl.textContent = 'HANGAR 18 // S-4 "LENTICULAR" TEST ARTICLE';
         narrativeEl.textContent = 'Walking past your parked jet toward the hovering Element-115 lenticular disc. Three gravity cones hum beneath its hull.';
       } else {
         sectorLbl.textContent = 'S-4 ARCHED DOME SEALED // LAUNCH CHUTE OPENING';
@@ -915,7 +915,7 @@ export function mountArea51Descent({
       if (state.maze.isBossFloor) {
         narrativeEl.textContent = state.boss && state.boss.alive
           ? 'BOSS FIGHT: Destroy ARCHON MALAKOR guarding the Portal to Hell! Grab side Element-115 crystals to recharge Shields & Orbs.'
-          : 'ARCHON MALAKOR DESTROYED! Fly straight into the stabilized emerald Portal to land at the Anti-Mass Containment Chamber.';
+          : 'ARCHON MALAKOR DESTROYED! Fly straight into the stabilized emerald Portal to land at the Graviton Containment Chamber.';
       } else {
         narrativeEl.textContent = state.sealAlive
           ? `${state.maze.theme.subtitle} Follow the waypoint chevron to the Seal Lock.`
@@ -924,11 +924,11 @@ export function mountArea51Descent({
     } else if (state.phase === 'cascade') {
       sectorLbl.style.color = state.cascadeTriggered ? '#fb923c' : '#6ee7b7';
       if (!state.cascadeTriggered) {
-        sectorLbl.textContent = 'ANTI-MASS SPECTROMETER // TEST CHAMBER C-33/A';
+        sectorLbl.textContent = 'GRAVITON SPECTROMETER // TEST CHAMBER C-33/A';
         narrativeEl.textContent = 'S-4 docked. Walk behind the Element-115 Sample Cart on the steel rails and push it forward (W) into the vertical beam to seal the Hell Portal.';
       } else {
-        sectorLbl.textContent = 'WARNING // RESONANCE CASCADE IN PROGRESS';
-        narrativeEl.textContent = 'Element-115 sample locked into the Anti-Mass Beam! Dimensional feedback collapsing the Portal to Hell...';
+        sectorLbl.textContent = 'WARNING // DIMENSIONAL CASCADE IN PROGRESS';
+        narrativeEl.textContent = 'Element-115 sample locked into the Graviton Containment Beam! Dimensional feedback collapsing the Portal to Hell...';
       }
     } else if (state.phase === 'cutscene') {
       sectorLbl.style.color = '#6ee7b7';
@@ -1343,7 +1343,7 @@ export function mountArea51Descent({
 
       const cartPct = Math.max(0, Math.min(1, (5.5 - state.cartZ) / (5.5 - (-5.2))));
       const titleTxt = state.cascadeTriggered
-        ? (state.cascadeTimer < 3.6 ? 'RESONANCE CASCADE // PORTAL IMPLODING!' : 'PORTAL SEALED // CONTAINMENT RESTORED')
+        ? (state.cascadeTimer < 3.6 ? 'DIMENSIONAL CASCADE // PORTAL IMPLODING!' : 'PORTAL SEALED // CONTAINMENT RESTORED')
         : `PUSH TEST CART INTO BEAM (WALK FORWARD [W]) • ${Math.round(cartPct * 100)}%`;
       const f1 = Math.max(12, Math.floor(w * 0.0135));
       hctx.font = `700 ${f1}px ui-monospace, Menlo, monospace`;
@@ -1372,7 +1372,7 @@ export function mountArea51Descent({
         {
           head: 'VAULT 18 // USS ENTERPRISE (CVN-65?)',
           lines: [
-            'The resonance cascade sealed the rift below Nevada.',
+            'The dimensional cascade sealed the rift below Nevada.',
             'Above the cooling mist, your own carrier hangs upside down in impossible silence.'
           ]
         },
@@ -1386,7 +1386,7 @@ export function mountArea51Descent({
         {
           head: 'EYES ONLY // SECTOR S-4 INCIDENT 115-B',
           lines: [
-            'PORTAL STATUS: SEALED. ELEMENT-115 SPORT MODEL RETAINED FOR EVALUATION.',
+            'PORTAL STATUS: SEALED. ELEMENT-115 LENTICULAR CRAFT RETAINED FOR EVALUATION.',
             'OFFICIAL PUBLIC BRIEFING: HIGH-ALTITUDE WEATHER BALLOON.'
           ]
         }
@@ -1428,19 +1428,19 @@ export function mountArea51Descent({
         { txt: '' },
         { txt: `PILOT CALLSIGN: ${pilotCallsign}`, col: '#f4eee0' },
         { txt: `LABYRINTH SEED: #${state.runSeed}`, col: '#f4eee0' },
-        { txt: `FLOORS CLEARED: 4 / 4 (DESCENT TO DIABLO ABYSS)`, col: '#f4eee0' },
+        { txt: `FLOORS CLEARED: 4 / 4 (SUB-LEVEL ABYSS)`, col: '#f4eee0' },
         { txt: `BREACH WARDEN ARCHON MALAKOR: BANISHED`, col: '#fb923c' },
-        { txt: `RESONANCE CASCADE: HELL PORTAL SEALED`, col: '#6ee7b7' },
+        { txt: `DIMENSIONAL CASCADE: HELL PORTAL SEALED`, col: '#6ee7b7' },
         { txt: `HOSTILES DESTROYED: ${state.dronesDestroyed}  •  SCORE: ${(state.score + 18000).toLocaleString()}`, col: '#fde68a' },
         { txt: '' },
         { txt: '// 100% PROCEDURAL THREE.JS & GLSL ENGINE //', col: '#a7f3d0' },
         { txt: 'ZERO PREBAKED TEXTURES • ZERO SPRITES', col: '#bdb5a4' },
-        { txt: 'BOB LAZAR S-4 TRANSPARENT ARCHED COCKPIT', col: '#bdb5a4' },
-        { txt: '1995 DESCENT 6-DOF TREE-MAZE GENERATOR', col: '#bdb5a4' },
-        { txt: 'DIABLO GOTHIC CATACOMBS & PORTAL TO HELL', col: '#bdb5a4' },
-        { txt: 'ANTI-MASS SPECTROMETER TEST CART HOMAGE', col: '#bdb5a4' },
+        { txt: 'S-4 TRANSPARENT ARCHED COCKPIT', col: '#bdb5a4' },
+        { txt: 'PROCEDURAL 6-DOF 3D TREE-MAZE GENERATOR', col: '#bdb5a4' },
+        { txt: 'GOTHIC CATACOMBS & PORTAL TO THE ABYSS', col: '#bdb5a4' },
+        { txt: 'GRAVITON SPECTROMETER CONTAINMENT FINALE', col: '#bdb5a4' },
         { txt: '' },
-        { txt: 'NEW AIRCRAFT UNLOCKED: S-4 "SPORT MODEL"', col: '#6ee7b7' },
+        { txt: 'NEW AIRCRAFT UNLOCKED: S-4 "LENTICULAR"', col: '#6ee7b7' },
         { txt: '[ PRESS SPACE, A, OR CLICK TO RETURN TO HANGAR ]', col: '#fde68a' }
       ];
 
@@ -1826,7 +1826,7 @@ export function mountArea51Descent({
             state.transitionFlash = 0.65;
             state.screenShake = 1.0;
             playTone('sawtooth', 92, 420, 1.4, 0.34);
-            showStatus('RESONANCE CASCADE INITIATED // SEALING PORTAL TO HELL!', 5.0);
+            showStatus('DIMENSIONAL CASCADE INITIATED // SEALING PORTAL TO HELL!', 5.0);
           }
         }
       } else {

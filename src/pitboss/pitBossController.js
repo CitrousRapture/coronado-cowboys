@@ -1499,7 +1499,7 @@ export function createPitBossController({
             ${statusNotice ? `<div class="px-2.5 py-2 rounded bg-[#260c04] border border-[#ff6b1a]/70 text-[10.5px] text-[#ffd4a3] font-semibold">${esc(statusNotice)}</div>` : ''}
 
             <div class="flex gap-2">
-              <input id="pbJoinCodeInput" type="text" maxlength="8" placeholder="MATCH CODE (e.g. VIPER7)" class="flex-1 px-2.5 py-2 rounded bg-[#050912] border border-blue-900/80 focus:border-[#ff6b1a] outline-none font-arcade text-[10px] font-black tracking-widest text-white uppercase" />
+              <input id="pbJoinCodeInput" type="text" maxlength="8" placeholder="MATCH CODE (e.g. SABRE7)" class="flex-1 px-2.5 py-2 rounded bg-[#050912] border border-blue-900/80 focus:border-[#ff6b1a] outline-none font-arcade text-[10px] font-black tracking-widest text-white uppercase" />
               <button id="pbJoinAsyncBtn" type="button" class="px-3 py-2 rounded bg-[#081d42] hover:bg-[#0f2f66] border border-blue-400/80 font-arcade text-[9.5px] font-black text-blue-100 cursor-pointer whitespace-nowrap">JOIN</button>
             </div>
 

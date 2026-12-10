@@ -65,7 +65,7 @@ test('computePilotAircraftSynergy matches canonical pairs and returns null on no
   const f14 = AIRCRAFT.find((a) => a.id === 'f14');
   const a6 = AIRCRAFT.find((a) => a.id === 'a6');
   const syn = computePilotAircraftSynergy(mav, f14);
-  assert.ok(syn && syn.name.includes('NEED FOR SPEED'));
+  assert.ok(syn && syn.name.includes('REDLINE THRUST'));
   assert.equal(computePilotAircraftSynergy(mav, a6), null);
 });
 

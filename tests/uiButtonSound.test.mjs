@@ -25,7 +25,7 @@ function makeBtn({ id = '', textContent = '', className = '', dataset = {}, disa
 
 test('classifyUiButtonSound routes affirmative/forward UI actions to positive and back/close/cancel/skip/destructive/locked actions to negative', () => {
   // Positive buttons
-  assert.equal(classifyUiButtonSound(makeBtn({ id: 'splashPlayBtn', textContent: 'PLAY' })), 'positive');
+  assert.equal(classifyUiButtonSound(makeBtn({ id: 'selectArcadeModeBtn', textContent: 'ARCADE MODE' })), 'positive');
   assert.equal(classifyUiButtonSound(makeBtn({ id: 'startBtn', textContent: 'LAUNCH SORTIE' })), 'positive');
   assert.equal(classifyUiButtonSound(makeBtn({ id: 'radioCommDismissBtn', textContent: 'ROGER THAT ▶' })), 'positive');
   assert.equal(classifyUiButtonSound(makeBtn({ id: 'openHangarTitleBtn', textContent: 'HANGAR' })), 'positive');
@@ -92,7 +92,7 @@ test('installGlobalUiButtonAudio routes capture-phase clicks to clickPositive an
   assert.equal(typeof captureListener, 'function');
 
   // Positive button click
-  captureListener({ target: makeBtn({ id: 'splashPlayBtn', textContent: 'PLAY' }) });
+  captureListener({ target: makeBtn({ id: 'selectArcadeModeBtn', textContent: 'ARCADE MODE' }) });
   assert.deepEqual(calls, ['unlock', 'positive']);
 
   // Negative button click

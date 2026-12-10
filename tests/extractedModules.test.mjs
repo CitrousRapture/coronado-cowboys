@@ -8,11 +8,6 @@ import {
 } from '../src/data/spriteAtlas.js';
 
 import {
-  INTRO_MEDIA_SLOTS,
-  createCinematicIntroController
-} from '../src/ui/cinematicIntro.js';
-
-import {
   KONAMI_SEQ,
   DEV_DEFAULT_FLAGS,
   DEV_UNLOCK_TOGGLES,
@@ -138,73 +133,7 @@ test('createSpriteAtlas() works safely in Node without global Image and exposes 
 });
 
 // ============================================================
-// 2. Cinematic Intro Tests
-// ============================================================
-
-test('INTRO_MEDIA_SLOTS contains at least 6 valid scenes with animation classes and positive durations', () => {
-  assert.ok(Array.isArray(INTRO_MEDIA_SLOTS.scenes));
-  assert.ok(INTRO_MEDIA_SLOTS.scenes.length >= 6);
-  for (const sc of INTRO_MEDIA_SLOTS.scenes) {
-    assert.ok(typeof sc.img === 'string' && sc.img.startsWith('assets/'));
-    assert.ok(['intro-anim-rise', 'intro-anim-push', 'intro-anim-pan'].includes(sc.animClass));
-    assert.ok(typeof sc.durationMs === 'number' && sc.durationMs > 1000);
-    assert.ok(typeof sc.stamp === 'string' && sc.stamp.length > 0);
-    assert.ok(typeof sc.sub === 'string' && sc.sub.length > 0);
-  }
-});
-
-test('createCinematicIntroController starts, skips, and cleans up intro timers safely', () => {
-  const { doc, win, map } = createFakeDom({
-    splashOverlay: [],
-    storyIntroOverlay: ['hidden'],
-    storySceneImg: [],
-    storySceneAmbient: [],
-    storyCaptionWrap: [],
-    storySceneStamp: [],
-    storySceneSub: [],
-    splashPlayBtn: [],
-    skipIntroBtn: []
-  });
-
-  const calls = [];
-  const AudioFX = {
-    unlock: () => calls.push('unlock'),
-    playTrack: (name, loop) => calls.push(`track:${name}:${loop}`)
-  };
-
-  const intro = createCinematicIntroController({
-    AudioFX,
-    renderPilotSelector: () => calls.push('renderPilotSelector'),
-    renderHelmetPicker: () => calls.push('renderHelmetPicker'),
-    openModeSelect: () => calls.push('openModeSelect'),
-    doc,
-    win
-  });
-
-  intro.bindIntroUiEvents();
-  map.get('splashPlayBtn').dispatchEvent('click');
-
-  assert.equal(map.get('splashOverlay').classList.contains('hidden'), true);
-  assert.equal(map.get('storyIntroOverlay').classList.contains('hidden'), false);
-  assert.equal(map.get('storyIntroOverlay').classList.contains('flex'), true);
-  assert.deepEqual(calls, ['unlock', 'track:menu:false']);
-
-  map.get('skipIntroBtn').dispatchEvent('click');
-
-  assert.equal(map.get('storyIntroOverlay').classList.contains('hidden'), true);
-  assert.equal(map.get('storyIntroOverlay').classList.contains('flex'), false);
-  assert.deepEqual(calls, [
-    'unlock',
-    'track:menu:false',
-    'renderPilotSelector',
-    'renderHelmetPicker',
-    'openModeSelect'
-  ]);
-  intro.clearIntroTimers();
-});
-
-// ============================================================
-// 3. Dev Console Controller Tests
+// 2. Dev Console Controller Tests
 // ============================================================
 
 test('KONAMI_SEQ has length 10 and mapKonamiKey handles Arrows, WASD, B, and A', () => {

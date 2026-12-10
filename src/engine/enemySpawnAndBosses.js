@@ -460,7 +460,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
     showBanner('★ ALTITUDE SWAP UNLOCKED! HARD DECK HOSTILES DETECTED! ★', 'border-amber-400 text-amber-200');
     queueInstructorNote(
       'iceman',
-      'UHF 305.2 • LT "ICEMAN" — FLIGHT LEAD',
+      'UHF 305.2 • LT "FROST" • FLIGHT LEAD',
       `"Tally-Ho great work on the Bear, you really stuffed her good! We've got a whole new can of worms down low you'd better take a look at. Press E or tap ALT to drop to Hard Deck (slows the altitude you leave to near-stasis). Remember dude, you can't just be spamming this one... last time you yakked all over the VFDs and the entire cockpit smelled like Der Schnitzel for the rest of the hop."`,
       '★ UNLOCKED: HARD DECK / ALTITUDE SWAP (E / ALT BTN) ★',
       true
@@ -791,14 +791,14 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       if (state.surfaceBossDefeatedStages[2]) {
         queueInstructorNote(
           'hollywood',
-          'UHF 255.4 • LCDR "JESTER" • WEAPONS',
-          `"Vlastitel is in the drink and Zone 2 is clear! Push past 36 NM into the Danger Zone, stay sharp."`,
-          'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)'
+          'UHF 255.4 • LCDR "DEALER" • WEAPONS',
+          `"Vlastitel is in the drink and Zone 2 is clear! Push past 36 NM into the Kill Box, stay sharp."`,
+          'NEXT SECTOR: ZONE 3 KILL BOX (36+ NM)'
         );
       } else {
         queueInstructorNote(
           'hollywood',
-          'UHF 255.4 • LCDR "JESTER" • WEAPONS',
+          'UHF 255.4 • LCDR "DEALER" • WEAPONS',
           `"Baba Yaga's atomic blimp is splashing down! That clears the skies over Zone 2. Drop to Hard Deck and sink the Zubr assault hovercraft to open Zone 3."`,
           'ZONE 2 OBJECTIVE: SINK P-12322 "ZUBR" ON HARD DECK'
         );
@@ -985,9 +985,9 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
     if (stLvl === 2 && state.bossDefeatedStages[2] && state.surfaceBossDefeatedStages[2]) {
       queueInstructorNote(
         'hollywood',
-        'UHF 255.4 • LCDR "JESTER" • WEAPONS',
-        `"Matryoshka Warlord is under the waves and Zone 2 is clear! Airspace authorized past 36 NM into the Danger Zone, stay sharp."`,
-        'NEXT SECTOR: ZONE 3 DANGER ZONE (36+ NM)'
+        'UHF 255.4 • LCDR "DEALER" • WEAPONS',
+        `"Matryoshka Warlord is under the waves and Zone 2 is clear! Airspace authorized past 36 NM into the Kill Box, stay sharp."`,
+        'NEXT SECTOR: ZONE 3 KILL BOX (36+ NM)'
       );
     }
     const clearedCount = [1, 2, 3, 4].reduce((acc, z) => acc + (state.surfaceBossDefeatedStages[z] ? 1 : 0) + (state.bossDefeatedStages[z] ? 1 : 0), 0);
@@ -1180,7 +1180,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       if (stLvl === 3 && !state.surfaceBossDefeatedStages[3]) {
         queueInstructorNote(
           'iceman',
-          'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD',
+          'UHF 305.2 • LT "FROST" • FLIGHT LEAD',
           `"Caspian Sea Monster is scrap metal! Heads up, massive radar return inbound across BOTH altitudes: the Beriev Be-2500 Neptun is closing in!"`,
           'ZONE 3 APEX TITAN: BERIEV Be-2500 "NEPTUN"'
         );
@@ -1190,7 +1190,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       if (stLvl === 3 && state.bossDefeatedStages[3] && state.surfaceBossDefeatedStages[3]) {
         queueInstructorNote(
           'iceman',
-          'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD',
+          'UHF 305.2 • LT "FROST" • FLIGHT LEAD',
           `"Both Zone 3 ekranoplan titans are down! Airspace cleared past 76 NM into Black-Ops territory for the final orbital threat."`,
           'FINAL SECTOR: ZONE 4 BLACK-OPS (76+ NM)'
         );
@@ -1361,7 +1361,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
       if (stLvl === 4 && !state.surfaceBossDefeatedStages[4]) {
         queueInstructorNote(
           'iceman',
-          'UHF 305.2 • LT "ICEMAN" • FLIGHT LEAD',
+          'UHF 305.2 • LT "FROST" • FLIGHT LEAD',
           `"Six-rotor helicarrier is in the drink! One final bogey left on the ocean deck: the colossal Bartini A-57 supersonic flying-boat bomber!"`,
           'FINAL BOSS: BARTINI A-57 "SPUTNIK EMPRESS"'
         );
@@ -1435,7 +1435,7 @@ export function createEnemySpawnAndBossSystem(deps = {}) {
         syncUnlockHud();
         queueInstructorNote(
           'viper',
-          'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+          'UHF 243.0 • CDR "SABRE" • AIR WING CO',
           `"I know she looks like a big fat slow ugly commie Bear, and it is, but rumors are she can really move when pissed off."`,
           getSelectedAircraftCfg().hasAfterburner
             ? '★ UNLOCKED: AFTERBURNER (HOLD SHIFT / BURNER BTN)'

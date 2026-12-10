@@ -749,7 +749,7 @@ export function createHangarAndCareerUI(deps = {}) {
             ? `☕ TOWER BUZZED! ★ NEW AIRFRAME UNLOCKED: ${haul.unlockedAircraftName}! Pilot Career saved • Level & Upgrades reset → ${haul.nextMapName}${cdTxt}`
             : `${haul.buzzCleared ? '☕ TOWER BUZZED! ' : '★ '}DEMO LEVEL 1 CLEARED! Pilot Career saved • Level & Upgrades reset → ${haul.nextMapName}${cdTxt}`)
           : (haul.rescuedIceman
-            ? `★ LT "ICEMAN" RESCUED! RTB TO NASNI CORONADO — F/A-18C HORNET & LEVEL 2 UNLOCKED! (+${haul.credits} CR${cdTxt})`
+            ? `★ LT "FROST" RESCUED! F/A-18C HORNET & LEVEL 2 (STRAIT OF HORMUZ) UNLOCKED! (+${haul.credits} CR${cdTxt})`
             : (haul.buzzCleared
               ? `☕ TOWER BUZZED! +${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS → NEXT: ${haul.nextMapName}${cdTxt}`
               : `+${haul.credits} CR • +${haul.intel} INTEL • +${haul.parts} PARTS (Peak ${haul.maxNM.toFixed(1)} NM)${haul.checkpointSaved ? ' • ✓ MISSION STATE SAVED AT BASE!' : ''}${cdTxt}`));
@@ -1066,8 +1066,8 @@ export function createHangarAndCareerUI(deps = {}) {
     if (swPilotBtn) swPilotBtn.classList.toggle('hidden', !l2Open);
     if (descEl) {
       descEl.textContent = l2Open
-        ? 'Squadron Active: LTJG MAVERICK & rescued LT ICEMAN cleared for Indian Ocean & NASNI Coronado.'
-        : 'Level 1 Deployment: LTJG MAVERICK assigned to VF-1.';
+        ? 'Squadron Active: LTJG COWBOY & rescued LT FROST cleared for Indian Ocean & Strait of Hormuz.'
+        : 'Level 1 Deployment: LTJG COWBOY assigned to VF-1.';
     }
 
     if (!roster) return;

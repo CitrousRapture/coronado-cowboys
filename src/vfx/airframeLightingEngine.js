@@ -236,7 +236,7 @@ export const AIRFRAME_LIGHT_RIGS = {
     defaults: { sheen: 0.40, chrome: 0.0, machHeat: 0.0, stealth: 0.0, burnerMachHeat: 0.0, isProp: true }
   },
   s4saucer: {
-    label: 'S-4 Sport Model',
+    label: 'S-4 Lenticular',
     portTip: [0.04, 0.50],
     stbdTip: [0.96, 0.50],
     strobePos: [0.50, 0.50],
@@ -248,7 +248,7 @@ export const AIRFRAME_LIGHT_RIGS = {
   },
   // Batch 2A: Core Soviet Air Wing (pixel-measured UV hardpoints)
   mig28: {
-    label: 'MiG-28 Aggressor',
+    label: 'MiG-21 Aggressor',
     portTip: [0.02, 0.64],
     stbdTip: [0.98, 0.64],
     strobePos: [0.50, 0.48],
@@ -458,7 +458,7 @@ export const AIRFRAME_LIGHT_RIGS = {
     defaults: { sheen: 0.46, chrome: 0.0, machHeat: 0.0, stealth: 0.10, burnerMachHeat: 0.26 }
   },
   firefox: {
-    label: 'MiG-31 Firefox',
+    label: 'MiG-31M Interceptor',
     portTip: [0.02, 0.79],
     stbdTip: [0.98, 0.79],
     strobePos: [0.50, 0.48],

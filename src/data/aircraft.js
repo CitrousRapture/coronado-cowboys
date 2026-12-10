@@ -5,7 +5,7 @@ export const HANGAR_UPGRADES = [
   { id: 'vulcanCore', name: 'M61A1 Overclock', icon: 'vulcan', maxLvl: 5, crCost: 100, partCost: 1, desc: '+18% base Vulcan & weapon damage on every sortie.' },
   { id: 'titanium', name: 'Grumman Titanium Hull', icon: 'hull', maxLvl: 5, crCost: 85, partCost: 1, desc: '+20 permanent starting Max Hull on every launch.' },
   { id: 'startSidewinder', name: 'Pre-Arm AIM-9L Rack', icon: 'sidewinder', maxLvl: 2, crCost: 150, partCost: 2, desc: 'Launch off Catapult 1 already armed with AIM-9L Sidewinders!' },
-  { id: 'startFlares', name: 'Pre-Arm Goose Flares', icon: 'flares', maxLvl: 2, crCost: 140, partCost: 2, desc: 'Launch already equipped with automatic Chaff & Flare bursts!' },
+  { id: 'startFlares', name: 'Pre-Arm ALE-39 Flares', icon: 'flares', maxLvl: 2, crCost: 140, partCost: 2, desc: 'Launch already equipped with automatic Chaff & Flare bursts!' },
   { id: 'salvageRig', name: 'Pacific Salvage Scanner', icon: 'scanner', maxLvl: 4, crCost: 95, partCost: 1, desc: '+25% Loot/EGO magnet pull & higher Salvage drop rates!' }
 ];
 
@@ -18,7 +18,7 @@ export const AIRCRAFT_SYSTEM_SKINS = {
   f14: {
     inflight: {
       wingman:     { name: 'VF-1 Tomcat Wingman',    tag: 'WINGMAN',     desc: (l) => l === 0 ? 'Calls in an F-14 wingman flying formation on your plane.' : `Lvl ${l+1}: +1 F-14 escort (up to 4).` },
-      flares:      { name: 'Goose Chaff & Flares',   tag: 'DEFENSE',     desc: (l) => l === 0 ? 'Periodic IR flare ring that clears enemy fire & scorches close bogeys.' : `Lvl ${l+1}: Wider flare burst & faster cycle.` },
+      flares:      { name: 'ALE-39 Chaff & Flares',  tag: 'DEFENSE',     desc: (l) => l === 0 ? 'Periodic IR flare ring that clears enemy fire & scorches close bogeys.' : `Lvl ${l+1}: Wider flare burst & faster cycle.` },
       afterburner: { name: 'F110 Afterburner Core',  tag: 'SUPER STATE', desc: (l) => `Lvl ${l+1}: +30% faster Super charge & +2.2s longer ★ Inverted Mode.` },
       sweep:       { name: 'Variable-Sweep Wings',   tag: 'AGILITY',     desc: (l) => `Lvl ${l+1}: +14% airspeed, longer Barrel-Roll i-frames & wider magnet.` },
       hull:        { name: 'Grumman Airframe',       tag: 'REPAIR',      desc: () => 'Repairs +35 F-14 Hull immediately and boosts Max Hull by +20.' }
@@ -28,7 +28,7 @@ export const AIRCRAFT_SYSTEM_SKINS = {
       vulcanCore:      { name: 'M61A1 Overclock',        desc: '+18% base Vulcan & weapon damage on every sortie.' },
       titanium:        { name: 'Grumman Titanium Hull',  desc: '+20 starting Max Hull on every launch.' },
       startSidewinder: { name: 'Pre-Arm AIM-9L Rack',    desc: 'Launch already armed with AIM-9L Sidewinders!' },
-      startFlares:     { name: 'Pre-Arm Goose Flares',   desc: 'Launch already equipped with automatic Chaff & Flare bursts!' },
+      startFlares:     { name: 'Pre-Arm ALE-39 Flares',  desc: 'Launch already equipped with automatic Chaff & Flare bursts!' },
       salvageRig:      { name: 'Pacific Salvage Scanner',desc: '+25% Loot/EGO magnet pull & higher Salvage drop rates!' }
     }
   },
@@ -354,7 +354,7 @@ export const AIRCRAFT = [
     }
   },
   {
-    id: 's4', short: 'S-4 UFO', name: 'S-4 "SPORT MODEL"', role: 'ELEMENT-115',
+    id: 's4', short: 'S-4 UFO', name: 'S-4 "LENTICULAR"', role: 'ELEMENT-115',
     roleColor: 'text-emerald-300', cost: 999,
     sprite: 's4saucer', sweptSprite: null, bellySprite: null,
     hasSwingWings: false, hasAfterburner: true, hasLexVapor: false, hasGroundSplash: true,
@@ -480,7 +480,7 @@ export const AIRCRAFT_TREES = {
       { id: 'h_g3_he',         tier: 3, branch: true, name: 'Mk-20 Rockeye 20mm HE', icon: 'vulcan', cr: 115, prt: 2, reqAny: ['h_g2_highalpha', 'h_g2_flir'], desc: '+24% gun dmg, +40% vs Hard Deck armor/ships & 54px dual-plane frag bursts!' },
       { id: 'h_g3_jhmcs',      tier: 3, branch: true, name: 'JHMCS Helmet Cueing Sight', icon: 'scanner', cr: 115, prt: 2, reqAny: ['h_g2_highalpha', 'h_g2_flir'], desc: 'Off-boresight snap-shots chain emerald-cyan beams to +2 extra targets simultaneously!' },
       { id: 'h_g4_twin_pod',   tier: 4, name: 'Twin Wing-Root Gun Synchro', icon: 'vulcan', cr: 175, prt: 3, reqAny: ['h_g3_he', 'h_g3_jhmcs'], desc: 'Launch with +2 permanent M61A2 ranks & +1 simultaneous gun stream!' },
-      { id: 'h_g5_superhornet',tier: 5, name: 'F404-GE-402 "Stinger" Overdrive', icon: 'afterburner', cr: 250, prt: 4, req: ['h_g4_twin_pod'], desc: 'SNOWBALL: Gun splashes stack +5% ROF & +6% dmg (max 12×) + restore +2% fuel per kill!' }
+      { id: 'h_g5_superhornet',tier: 5, name: 'F404-GE-402 "Afterburn" Overdrive', icon: 'afterburner', cr: 250, prt: 4, req: ['h_g4_twin_pod'], desc: 'SNOWBALL: Gun splashes stack +5% ROF & +6% dmg (max 12×) + restore +2% fuel per kill!' }
     ],
     missiles: [
       { id: 'h_m1_aim9x',      tier: 1, branch: true, name: 'AIM-9X / Zuni Dual-Mode', icon: 'sidewinder', cr: 100, prt: 1, req: [], desc: 'Dual-plane munitions locking targets on your current altitude (Angels 20 OR Hard Deck) outside Guns Ring.' },
@@ -578,7 +578,7 @@ export const AIRCRAFT_TREES = {
       { id: 'sr_g2_darts',  tier: 2, name: 'Mach-3 Darts',      cr: 170, prt: 2, req: ['sr_g1_laser'],  desc: '+24% Gun Dmg & +18% Sniper Range.' },
       { id: 'sr_g3_ti',     tier: 3, name: 'Titanium Heat-Sink',cr: 290, prt: 3, req: ['sr_g2_darts'],  desc: '+25% Fire Rate while Afterburner is active.' },
       { id: 'sr_g4_rail',   tier: 4, name: 'Hypersonic Rail',   cr: 440, prt: 4, req: ['sr_g3_ti'],     desc: '+30% Gun Dmg & +1 beam stream.' },
-      { id: 'sr_g5_skunk',  tier: 5, name: 'Skunk Works Apex',  cr: 620, prt: 5, req: ['sr_g4_rail'],   desc: '+42% Gun Dmg & blazing Mach-3 cyclic rate.' }
+      { id: 'sr_g5_skunk',  tier: 5, name: 'Black Projects Apex',  cr: 620, prt: 5, req: ['sr_g4_rail'],   desc: '+42% Gun Dmg & blazing Mach-3 cyclic rate.' }
     ],
     missiles: [
       { id: 'sr_m1_falcon', tier: 1, name: 'AIM-47 Falcon',     cr: 160, prt: 1, req: [],               desc: 'Equips Mach-4 long-range Falcon spears (+1).' },

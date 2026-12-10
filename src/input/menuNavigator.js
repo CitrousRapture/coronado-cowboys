@@ -6,9 +6,6 @@ const OVERLAY_PRIORITY = [
   'settingsOverlay',
   'devModeOverlay',
   'pitMintOverlay',
-  'splashOverlay',
-  'storyIntroOverlay',
-  'storyResultOverlay',
   'leaderboardOverlay',
   'shadowboxOverlay',
   'radioCommPopup',
@@ -33,7 +30,6 @@ const BACK_BUTTON_MAP = {
   devModeOverlay: ['closeDevModeBtn', 'closeDevModeGateBtn'],
   pitMintOverlay: ['pitMintCloseBtn'],
   pitHubOverlay: ['pitBackToModesBtn'],
-  storyIntroOverlay: ['skipIntroBtn'],
   leaderboardOverlay: ['closeLeaderboardBtn'],
   shadowboxOverlay: ['closeShadowboxBtn'],
   radioCommPopup: ['radioCommDismissBtn'],
@@ -251,23 +247,6 @@ export function createMenuNavigator({ onFocusChange = null } = {}) {
       p.navUp || p.navDown || p.navLeft || p.navRight ||
       p.confirm || p.back || p.tabLeft || p.tabRight || p.pause
     );
-
-    // Special cinematic intro skip
-    if (overlay.id === 'storyIntroOverlay') {
-      if (p.confirm || p.back || p.pause) {
-        const skip = document.getElementById('skipIntroBtn');
-        if (skip) skip.click();
-        return true;
-      }
-      return false;
-    }
-
-    // Pressing Start/Pause on title screen launches immediately
-    if (overlay.id === 'splashOverlay' && p.pause) {
-      const playBtn = document.getElementById('splashPlayBtn');
-      if (playBtn) playBtn.click();
-      return true;
-    }
 
     const focusables = getFocusableList(overlay);
     if (overlay.id !== lastOverlayId) {

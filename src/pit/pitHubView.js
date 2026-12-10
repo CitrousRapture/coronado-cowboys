@@ -1282,7 +1282,7 @@ export function createPitHubController({
     const input = getEl('pitMintNameInput');
     if (input) {
       const acShort = (snapshot.aircraftName || 'F-14A').split(' ')[0];
-      const tag = loggedCallsign || snapshot.pilotCallsign || 'MAVERICK';
+      const tag = loggedCallsign || snapshot.pilotCallsign || 'COWBOY';
       input.value = prevCount > 0 ? `${tag} ${acShort} #${prevCount + 1}`.slice(0, 28) : `${tag} ${acShort}`;
     }
 

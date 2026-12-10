@@ -383,7 +383,6 @@ import { renderLeaderboardTable } from "../ui/leaderboardView.js";
 import { renderShadowbox } from "../ui/shadowboxView.js";
 import { createSettingsView } from "../ui/settingsView.js";
 import { SPRITE_URLS, PORTRAIT_URLS, createSpriteAtlas } from "../data/spriteAtlas.js";
-import { createCinematicIntroController } from "../ui/cinematicIntro.js";
 import { createDevConsoleController } from "../ui/devConsoleController.js";
 import { createHangarAndCareerUI } from "../ui/hangarAndCareerUI.js";
 import { createEnemySpawnAndBossSystem } from "../engine/enemySpawnAndBosses.js";
@@ -1300,7 +1299,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
       const SESSION_MILESTONES = [
         {
           key: 'afterburner', zoneReq: 1, zoneKillsReq: 20, shortLabel: 'BURNER', blocking: true,
-          portrait: 'viper', sender: 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+          portrait: 'viper', sender: 'UHF 243.0 • CDR "SABRE" • AIR WING CO',
           line: () => `"I know she looks like a big fat slow ugly commie Bear, and it is, but rumors are she can really move when pissed off."`,
           badge: () => getSelectedAircraftCfg().hasAfterburner
             ? '★ UNLOCKED: AFTERBURNER (HOLD SHIFT / BURNER BTN)'
@@ -1308,7 +1307,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         },
         {
           key: 'superState', zoneReq: 4, zoneKillsReq: 30, shortLabel: 'SUPER MODE', blocking: true,
-          portrait: 'viper', sender: 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+          portrait: 'viper', sender: 'UHF 243.0 • CDR "SABRE" • AIR WING CO',
           line: () => {
             const sName = (getSelectedAircraftCfg().superName || '★ INVERTED').replace(/^★\s*/, '');
             return `"Kosmos-86 orbital platform detected, throwing everything at us! Full squadron authority granted: build 100% Burn + 10× streak, then Space for ${sName}!"`;
@@ -1354,13 +1353,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             showBanner('★ MUNITIONS TREE UNLOCKED! RTB TO USS ENTERPRISE FOR YOUR FREE MUNITIONS FIT! ★', 'border-amber-300 text-amber-200');
             queueInstructorNote(
               'hollywood',
-              'UHF 255.4 • LCDR "JESTER" • WEAPONS',
+              'UHF 255.4 • LCDR "DEALER" • WEAPONS',
               `"Zone 1 threats neutralized! Command just authorized your wing pylons. The Munitions Tree is open, return to USS Enterprise to fit your first munitions system FREE OF CHARGE!"`,
               '★ RTB TO BASE: CLAIM FREE MUNITIONS TREE UPGRADE ★',
               true
             );
           } else {
-            queueInstructorNote('viper', 'UHF 243.0 • CDR "VIPER" • TOPGUN CO', `"Zone 1 bosses cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
+            queueInstructorNote('viper', 'UHF 243.0 • CDR "SABRE" • AIR WING CO', `"Zone 1 bosses cleared! Push outward past 16 NM into Contested Waters, faster bogeys waiting out there."`, 'NEXT SECTOR: ZONE 2 CONTESTED WATERS (16+ NM)');
           }
         }
         return true;
@@ -2170,7 +2169,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
           aircraftId: _mintAc.id,
           aircraftName: _mintAc.name,
           pilotId: _mintPilot.id,
-          pilotCallsign: _mintPilot.callsign || 'MAVERICK',
+          pilotCallsign: _mintPilot.callsign || 'COWBOY',
           mapName: curMap.name,
           maxHp: Math.round(_pMint.maxHp || 120),
           level: _pMint.level || 1,
@@ -3242,7 +3241,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             if (state && state.mode === 'playing') {
               queueInstructorNote(
                 'viper',
-                _isHzLaunch ? 'UHF 243.0 • CDR "VIPER" • STRAIT OF HORMUZ' : 'UHF 243.0 • CDR "VIPER" — TOPGUN CO',
+                _isHzLaunch ? 'UHF 243.0 • CDR "SABRE" • STRAIT OF HORMUZ' : 'UHF 243.0 • CDR "SABRE" • AIR WING CO',
                 _isHzLaunch
                   ? `"Good shot off Nimitz! Carve the canyon at Hard Deck to break cliff SAM locks for a +35% Trench Bonus and blow oil rigs for fuel, or pop Angels 20 to cut corners and snipe rim radars!"`
                   : `"Good shot off Catapult 1, kid. You're climbing to Angels 20 on Close-In Guns—fly past the ${_z1NmLbl} perimeter and splash bogeys. Land over Enterprise anytime to bank and save!"`,
@@ -3799,7 +3798,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             state.camY += (midY - state.camY) * Math.min(1, dt * 4);
             if (d < 22) {
               c.phase = 'hoist'; c.timer = 0;
-              addFloatingText(midX, midY - 36, 'RESCUE HOIST — GOT MAVERICK & GOOSE!', '#4ade80', 11);
+              addFloatingText(midX, midY - 36, 'RESCUE HOIST — AIRCREW RECOVERED!', '#4ade80', 11);
               AudioFX.coinLoot();
             }
           } else if (c.phase === 'hoist') {
@@ -7390,7 +7389,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               clearBulletsInRadius(state.enemyBullets, p.x, p.y, 175, p.plane);
               spawnRing(p.x, p.y, '#fde047', 16, 175, p.plane);
               AudioFX.chaff();
-              addFloatingText(p.x, p.y - 34, "★ GOOSE'S GUARDIAN!", '#fde047', 12);
+              addFloatingText(p.x, p.y - 34, "★ RIO'S GUARDIAN!", '#fde047', 12);
               for (let gs = 0; gs < 3; gs++) {
                 fireRelicHomingBolt(p.x, p.y, p.plane, 48 + p.level * 5, '#fde047', 640, 0);
               }
@@ -7592,8 +7591,8 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         if (p.capstones) {
           const capMeta = [
             { slot: 'guns', label: '★ ANVIL', title: "M61A1 Devil's Anvil (Guns Grail)" },
-            { slot: 'flight', label: '★ GHOST', title: 'Top Gun: Mach Ghost (Flight Grail)' },
-            { slot: 'defense', label: '★ GUARD', title: "Goose's Guardian (RIO Grail)" },
+            { slot: 'flight', label: '★ GHOST', title: 'Ace Tier: Mach Ghost (Flight Grail)' },
+            { slot: 'defense', label: '★ GUARD', title: "RIO's Guardian (RIO Grail)" },
             { slot: 'munitions', label: '★ ALPHA', title: 'AWG-9 Alpha Dominance (Munitions Grail)' }
           ];
           for (const cm of capMeta) {
@@ -8150,7 +8149,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         const pilot = getSelectedPilotCfg();
         activeArea51Controller = mountArea51Descent({
           aircraftName: ac ? ac.name : 'F-14A TOMCAT',
-          pilotCallsign: pilot ? pilot.callsign : 'MAVERICK',
+          pilotCallsign: pilot ? pilot.callsign : 'COWBOY',
           startPhase,
           onComplete: (res = {}) => {
             const { score = 12000, dronesDestroyed = 0 } = res;
@@ -8190,7 +8189,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
               parts: 4,
               maxNM: 0,
               buzzCleared: true,
-              unlockedAircraftName: 'S-4 "SPORT MODEL"',
+              unlockedAircraftName: 'S-4 "LENTICULAR"',
               nextMapName: getCurrentMap().name,
               careerDebrief
             });
@@ -9124,7 +9123,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             aircraftId: getSelectedAircraftCfg().id,
             aircraftName: getSelectedAircraftCfg().name,
             pilotId: getSelectedPilotCfg().id,
-            pilotCallsign: getSelectedPilotCfg().callsign || 'MAVERICK',
+            pilotCallsign: getSelectedPilotCfg().callsign || 'COWBOY',
             mapName: getCurrentMap().name,
             maxHp: (state && state.player && state.player.maxHp) || 165,
             level: (state && state.player && state.player.level) || 6,
@@ -9167,11 +9166,6 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       function syncPlaytestWallUI() {
         const demoOn = isDemoModeActive(profileStore);
-
-        const splashPill = document.getElementById('splashModePill');
-        if (splashPill) {
-          splashPill.textContent = '3 THEATERS • 3D AREA 51 FINALE';
-        }
 
         const subtitle = document.getElementById('modeSelectSubtitle');
         if (subtitle) {
@@ -9316,13 +9310,13 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         hangarOverlay.classList.add('hidden'); hangarOverlay.classList.remove('flex');
         pilotSelectOverlay.classList.add('hidden'); pilotSelectOverlay.classList.remove('flex');
         hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
-        if (splashOverlay) splashOverlay.classList.remove('hidden');
         state = createInitialState('title');
         renderPilotSelector();
         renderAircraftBayUI();
         renderMapSelector();
         refreshRecordLine();
         syncUnlockHud();
+        openModeSelect();
         if (typeof settingsView !== 'undefined' && settingsView) settingsView.refresh();
         render();
       }
@@ -9395,7 +9389,7 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         settingsView.open(triggerEl);
       };
 
-      ['openSettingsSplashBtn', 'openSettingsModeBtn', 'openSettingsStoryBtn', 'openSettingsTitleBtn', 'openSettingsPauseBtn'].forEach((id) => {
+      ['openSettingsModeBtn', 'openSettingsTitleBtn', 'openSettingsPauseBtn'].forEach((id) => {
         const btn = document.getElementById(id);
         if (btn) {
           btn.addEventListener('click', (e) => {
@@ -9482,24 +9476,14 @@ export function startCoronadoGame(pixiVfx, services = {}) {
 
       // renderHelmetPicker & renderPilotSelector extracted to ../ui/hangarAndCareerUI.js
 
-      // ============================================================
-      // NON-INTERACTIVE 16-BIT PIXEL-ART CINEMATIC INTRO SEQUENCE (extracted to ../ui/cinematicIntro.js)
-      // ============================================================
-      const splashOverlay = document.getElementById('splashOverlay');
-      const storyIntroOverlay = document.getElementById('storyIntroOverlay');
       const pilotSelectOverlay = document.getElementById('pilotSelectOverlay');
       const createPilotBox = document.getElementById('createPilotBox');
-      const cinematicIntro = createCinematicIntroController({
-        AudioFX,
-        renderPilotSelector,
-        renderHelmetPicker,
-        openModeSelect,
-        splashOverlay,
-        storyIntroOverlay
-      });
-      const dismissSplashToStoryIntro = cinematicIntro.dismissSplashToStoryIntro;
-      const endStoryIntroToPilotSelect = cinematicIntro.endStoryIntroToPilotSelect;
-      cinematicIntro.bindIntroUiEvents();
+      const _unlockMenuAudioOnce = () => {
+        AudioFX.unlock();
+        if (state && state.mode === 'title') AudioFX.playTrack('menu', false);
+      };
+      window.addEventListener('pointerdown', _unlockMenuAudioOnce, { once: true });
+      window.addEventListener('keydown', _unlockMenuAudioOnce, { once: true });
 
       const aircraftSelectOverlay = document.getElementById('aircraftSelectOverlay');
       const confirmPilotBtn = document.getElementById('confirmPilotBtn');
@@ -9776,9 +9760,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         syncPlaytestWallUI();
         refreshDevConsoleBtn();
         renderPilotSelector();
+        renderHelmetPicker();
         renderAircraftBayUI();
         renderMapSelector();
         state = createInitialState('title');
+        openModeSelect();
         refreshRecordLine();
         syncControlSchemeUI(true);
         lastTime = null;

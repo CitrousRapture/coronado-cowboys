@@ -42,7 +42,7 @@ export const DEV_DEFAULT_FLAGS = {
 export const DEV_UNLOCK_TOGGLES = [
   { key: 'unlockAllLevels',   label: 'All 3 Theaters',   sub: 'Indian Ocean → Hormuz → Area 51' },
   { key: 'unlockAllAircraft', label: 'All 12 Aircraft',  sub: 'Includes 4 Secret Bonus Planes' },
-  { key: 'unlockAllPilots',   label: 'All 8 Pilots',     sub: 'Maverick through MAJ Spooky' },
+  { key: 'unlockAllPilots',   label: 'All 8 Pilots',     sub: 'Cowboy through MAJ Spooky' },
   { key: 'unlockAllSystems',  label: 'All Systems Open', sub: 'Altitude, Missiles, AB, Super' }
 ];
 

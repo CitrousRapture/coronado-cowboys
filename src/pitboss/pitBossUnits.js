@@ -473,7 +473,7 @@ export function buildPitBossDatasheet(card) {
   const sheet = {
     cardId: safeCard.id || `unit_${acId}`,
     title: safeCard.title || `${acId.toUpperCase()} FIGHTER`,
-    callsign: safeCard.callsign || 'VIPER',
+    callsign: safeCard.callsign || 'SABRE',
     aircraftId: acId,
     aircraftName: safeCard.aircraftName || acId.toUpperCase(),
     rarity,
@@ -511,7 +511,7 @@ export const PIT_BOSS_LOANER_CARDS = Object.freeze([
     title: 'VF-1 WOLFPACK LEAD',
     aircraftId: 'f14',
     aircraftName: 'F-14A Tomcat',
-    callsign: 'MAVERICK',
+    callsign: 'COWBOY',
     maxHp: 112,
     weapons: { vulcan: 3, sidewinder: 2, sparrow: 1, phoenix: 2, flares: 2, sweep: 2 },
     cardMods: { speedBonus: 0.12, gunDmgBonus: 0.12 },

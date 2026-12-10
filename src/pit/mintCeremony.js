@@ -31,14 +31,14 @@ export const MINT_FINISH_CHOICES = Object.freeze([
 ]);
 
 export const MINT_MOTTO_CHOICES = Object.freeze([
-  'PATTERN WAS FULL',
+  'DECK IS HOT',
   'AIR BOSS SPILLED',
   '3-WIRE LEGEND',
   'HARD DECK KING',
-  'NO POINTS FOR 2ND',
+  'FIRST TO THE MERGE',
   'MACH 1 BREW',
   'CLEAN TRAP',
-  'DANGER ZONE ACE'
+  'KILL BOX ACE'
 ]);
 
 export function getMintGradeMeta(grade = 0) {

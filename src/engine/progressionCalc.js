@@ -599,7 +599,7 @@ export function computePilotTalentBonuses(pl, pData, ac, pilotTalentTrees) {
 export function computePilotAircraftSynergy(pl, ac) {
   if (!pl || !ac) return null;
   if (pl.specialty === 'hotshot' && (ac.id === 'f14' || ac.id === 'f22' || ac.id === 'sr71')) {
-    return { name: '★ NEED FOR SPEED', desc: '+15% Air-to-Air Dmg & +20% Burner Recharge', airDmg: 1.15, groundDmg: 1.0, hull: 0, loot: 1.0, abCharge: 1.20, splashR: 1.0 };
+    return { name: '★ REDLINE THRUST', desc: '+15% Air-to-Air Dmg & +20% Burner Recharge', airDmg: 1.15, groundDmg: 1.0, hull: 0, loot: 1.0, abCharge: 1.20, splashR: 1.0 };
   }
   if (pl.specialty === 'tactician' && (ac.id === 'f18' || ac.id === 'f35' || ac.id === 'ea6b')) {
     return { name: '★ ICE COLD STRIKE', desc: '+15% All-Target Weapon Dmg & Precision', airDmg: 1.15, groundDmg: 1.15, hull: 0, loot: 1.0, abCharge: 1.0, splashR: 1.0 };
@@ -617,7 +617,7 @@ export function computePilotAircraftSynergy(pl, ac) {
     return { name: '★ OK 3-WIRE', desc: '+25 Hull, +20% Loot & 2× Call-the-Ball Trap Bonus', airDmg: 1.06, groundDmg: 1.14, hull: 25, loot: 1.20, abCharge: 1.0, splashR: 1.15 };
   }
   if (pl.specialty === 'testpilot' && (ac.id === 'sr71' || ac.id === 'x29' || ac.id === 'f22' || ac.id === 's4')) {
-    return { name: '★ SKUNK WORKS MACH', desc: '+20% Air-to-Air Dmg & +25% Burner Recharge', airDmg: 1.20, groundDmg: 1.08, hull: 0, loot: 1.0, abCharge: 1.25, splashR: 1.0 };
+    return { name: '★ BLACK PROJECTS MACH', desc: '+20% Air-to-Air Dmg & +25% Burner Recharge', airDmg: 1.20, groundDmg: 1.08, hull: 0, loot: 1.0, abCharge: 1.25, splashR: 1.0 };
   }
   if (pl.specialty === 'gunship' && (ac.id === 'ac130' || ac.id === 'f18' || ac.id === 'a6')) {
     return { name: '★ DANGER CLOSE', desc: '+35 Armor Hull & +55% Explosive Splash Radius', airDmg: 1.10, groundDmg: 1.22, hull: 35, loot: 1.0, abCharge: 1.0, splashR: 1.55 };
