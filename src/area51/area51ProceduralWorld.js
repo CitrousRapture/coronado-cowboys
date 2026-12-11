@@ -5,6 +5,7 @@
 // -> Ground Zero: The Accidental Portal to Hell (Stratum IV) -> Vault 18 Inverted CVN-65 Reveal.
 
 import * as THREE from 'three';
+import { createFresnelPlasmaMaterial, makeTeardropDiamondGeometry } from './area51WeaponRig.js';
 
 // ==================== 100% PROCEDURAL WORLD-SPACE GLSL SURFACE SHADERS ====================
 const PROC_SURF_VS = `
@@ -227,12 +228,19 @@ void main() {
   vec3 lit = albedo * (hemi * 0.66 + vec3(diff + shipDiff + flDiff));
   lit += albedo * vec3(0.42, 0.22, 0.20) * (hellDiff * 0.85);
 
-  // Wet organic slime specular highlight + iridescent Fresnel rim on Floors 4-5!
-  if (uMode == 3) {
-    float wetSpec = pow(max(dot(N, shipDir), 0.0), 26.0) * shipAtt * 0.95;
-    float fres = pow(1.0 - max(dot(N, shipDir), 0.0), 3.0) * shipAtt;
+  // PBR micro-specular & Fresnel rim highlights across all strata (metallic titanium -> basalt -> wet alien viscera)
+  float ndv = max(dot(N, shipDir), 0.0);
+  float rim = pow(1.0 - ndv, 3.0) * shipAtt;
+  if (uMode == 0) {
+    float metalSpec = pow(ndv, 32.0) * shipAtt * 0.62 * pat;
+    lit += vec3(0.72, 0.88, 1.0) * metalSpec + vec3(0.24, 0.56, 0.82) * rim * 0.24;
+  } else if (uMode == 1 || uMode == 2) {
+    float stoneSpec = pow(ndv, 18.0) * shipAtt * 0.34 * pat;
+    lit += vec3(0.95, 0.72, 0.52) * stoneSpec + vec3(0.82, 0.32, 0.14) * rim * 0.22;
+  } else {
+    float wetSpec = pow(ndv, 26.0) * shipAtt * 0.95;
     vec3 fresCol = mix(vec3(0.95, 0.18, 0.45), vec3(0.25, 0.95, 0.82), 0.5 + 0.5 * sin(P.z * 0.12 - uTime));
-    lit += vec3(1.0, 0.88, 0.94) * wetSpec + fresCol * fres * 0.48;
+    lit += vec3(1.0, 0.88, 0.94) * wetSpec + fresCol * rim * 0.48;
   }
 
   lit += bioEmis;
@@ -476,9 +484,16 @@ export function createProceduralMaterials() {
   const wallEye = createWallEyeMaterial();
   const tendril = createTendrilMaterial();
 
+  const lanceBoltMat = createFresnelPlasmaMaterial(0xf4fcff, 0x26b4ff, 1.85);
+  const prismBoltMat = createFresnelPlasmaMaterial(0xfff4d0, 0xff6e14, 1.80);
+  const orbRingMat = createFresnelPlasmaMaterial(0xd4fff2, 0x10e8a8, 1.85);
+  const enemyPlasmaMat = createFresnelPlasmaMaterial(0xffe0c8, 0xff2808, 1.75);
+  const blackHoleMat = new THREE.MeshBasicMaterial({ color: 0x020305 });
+
   const animatedMaterials = [
     industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid,
-    vascular, vascularIn, livingCore, livingCoreIn, magma, hellfireFlame, hellPortal, wallEye, tendril
+    vascular, vascularIn, livingCore, livingCoreIn, magma, hellfireFlame, hellPortal, wallEye, tendril,
+    lanceBoltMat, prismBoltMat, orbRingMat, enemyPlasmaMat
   ];
   const surfaceMaterials = [
     industrial, industrialIn, basalt, basaltIn, gothicStone, gothicStoneIn, gothicStoneSolid,
@@ -486,17 +501,22 @@ export function createProceduralMaterials() {
   ];
 
   return {
-    apron: new THREE.MeshLambertMaterial({ color: 0xeae5d9 }),
-    concrete: new THREE.MeshLambertMaterial({ color: 0xd4cfc3 }),
-    concreteIn: new THREE.MeshLambertMaterial({ color: 0xcfcac0, side: THREE.BackSide }),
-    concreteDbl: new THREE.MeshLambertMaterial({ color: 0xcfcac0, side: THREE.DoubleSide }),
-    darkSteel: new THREE.MeshLambertMaterial({ color: 0x767a84 }),
-    obsidian: new THREE.MeshLambertMaterial({ color: 0x3b3f4a }),
-    wroughtIron: new THREE.MeshLambertMaterial({ color: 0x2a2830 }),
-    jetHull: new THREE.MeshLambertMaterial({ color: 0xdde1e6 }),
+    apron: new THREE.MeshStandardMaterial({ color: 0xded9cd, roughness: 0.85, metalness: 0.08 }),
+    concrete: new THREE.MeshStandardMaterial({ color: 0xc8c3b8, roughness: 0.82, metalness: 0.12 }),
+    concreteIn: new THREE.MeshStandardMaterial({ color: 0xc0bbb0, roughness: 0.82, metalness: 0.12, side: THREE.BackSide }),
+    concreteDbl: new THREE.MeshStandardMaterial({ color: 0xc0bbb0, roughness: 0.82, metalness: 0.12, side: THREE.DoubleSide }),
+    darkSteel: new THREE.MeshStandardMaterial({ color: 0x626c7c, roughness: 0.34, metalness: 0.72 }),
+    obsidian: new THREE.MeshStandardMaterial({ color: 0x2f3442, roughness: 0.24, metalness: 0.82 }),
+    wroughtIron: new THREE.MeshStandardMaterial({ color: 0x28262e, roughness: 0.42, metalness: 0.68 }),
+    jetHull: new THREE.MeshStandardMaterial({ color: 0xd0d6df, roughness: 0.36, metalness: 0.54 }),
     beacon: new THREE.MeshBasicMaterial({ color: 0x00ff88 }),      // Triggers emerald Element-115 accent in Pass 2
     enemyEye: new THREE.MeshBasicMaterial({ color: 0x22ffaa }),
     hellEmber: new THREE.MeshBasicMaterial({ color: 0xff2205 }),   // Triggers blazing crimson-gold Hellfire bleed in Pass 2!
+    lanceBoltMat,
+    prismBoltMat,
+    orbRingMat,
+    enemyPlasmaMat,
+    blackHoleMat,
     industrial,
     industrialIn,
     basalt,
@@ -1328,13 +1348,35 @@ export function buildFloorSceneFromMaze(maze, mats) {
     return dm;
   });
 
-  // Projectile & 3D Debris Shard Pools
+  // Projectile & 3D Debris Shard Pools (Teardrop-Diamond Lance, Amber Prism, Black-Hole Orb, Enemy Shard)
+  const teardropGeo = makeTeardropDiamondGeometry(8);
+  const prismGeo = new THREE.OctahedronGeometry(0.42, 0);
+  prismGeo.scale(0.65, 0.65, 1.85);
+  const orbCoreGeo = new THREE.SphereGeometry(0.55, 12, 10);
+  const orbRingGeo = new THREE.TorusGeometry(0.95, 0.11, 6, 16);
+  const enemyShardGeo = new THREE.OctahedronGeometry(0.52, 0);
+
   const boltMeshes = [];
-  for (let i = 0; i < 16; i++) {
-    const bm = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), mats.beacon);
-    bm.visible = false;
-    scene.add(bm);
-    boltMeshes.push(bm);
+  for (let i = 0; i < 28; i++) {
+    const grp = new THREE.Group();
+    const lanceMesh = new THREE.Mesh(teardropGeo, mats.lanceBoltMat);
+    lanceMesh.scale.set(0.95, 0.95, 1.35);
+    const prismMesh = new THREE.Mesh(prismGeo, mats.prismBoltMat);
+    const orbGroup = new THREE.Group();
+    orbGroup.add(new THREE.Mesh(orbCoreGeo, mats.blackHoleMat));
+    const ringA = new THREE.Mesh(orbRingGeo, mats.orbRingMat);
+    ringA.rotation.set(1.15, 0.25, 0);
+    const ringB = new THREE.Mesh(orbRingGeo, mats.lanceBoltMat);
+    ringB.scale.setScalar(1.18);
+    ringB.rotation.set(-0.95, 0.65, 0);
+    orbGroup.add(ringA, ringB);
+    const enemyMesh = new THREE.Mesh(enemyShardGeo, mats.enemyPlasmaMat);
+
+    grp.add(lanceMesh, prismMesh, orbGroup, enemyMesh);
+    grp.userData = { lanceMesh, prismMesh, orbGroup, ringA, ringB, enemyMesh };
+    grp.visible = false;
+    scene.add(grp);
+    boltMeshes.push(grp);
   }
   const debrisPool = [];
   const debrisGeo = new THREE.OctahedronGeometry(0.45, 0);

@@ -38,6 +38,13 @@ import {
   buildCascadeChamberScene,
   buildWalkScene
 } from './area51ProceduralWorld.js';
+import { createArea51AudioDsp } from './area51AudioDsp.js';
+import {
+  AREA51_WEAPON_ORDER,
+  AREA51_WEAPONS,
+  createChinWeaponRig,
+  createElectricitySystem
+} from './area51WeaponRig.js';
 
 const POST_VS = `
 varying vec2 vUv;
@@ -58,13 +65,14 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uNear;
 uniform float uFar;
-uniform int uMedium;       // 0 = Auto (Stratum Morph), 1 = Warm Vellum, 2 = Obsidian Chalk, 3 = Hellfire Crimson, 4 = Bio-Alien UV
-uniform float uHellBlend;  // 0.0 at Floor 1 Cold Storage -> 1.0 at Floor 5 Living Core
-uniform float uMorph;      // 0.0 sharp geometry -> 1.0 living alien organism
-uniform float uTopo;       // 0.0 straight graphite hatch -> 1.65 undulating topographic contour ripples
-uniform float uChroma;     // 0.0 clean optics -> 1.55 heartbeat-synced chromatic prism split
-uniform float uTrip;       // 0.0 rigid frame -> 1.45 dream-wave hallucination UV warp
-uniform float uBloom;      // 0.22 subtle -> 1.95 bioluminescent bloom
+uniform int uRenderMode;     // 0 = Cinematic PBR Realism (Default!), 1 = Sketchbook Ink
+uniform int uMedium;         // 0 = Auto (Stratum Morph), 1 = Warm Vellum, 2 = Obsidian Chalk, 3 = Hellfire Crimson, 4 = Bio-Alien UV
+uniform float uHellBlend;    // 0.0 at Floor 1 Cold Storage -> 1.0 at Floor 5 Living Core
+uniform float uMorph;        // 0.0 sharp geometry -> 1.0 living alien organism
+uniform float uTopo;         // 0.0 straight graphite hatch -> 1.65 undulating topographic contour ripples
+uniform float uChroma;       // 0.0 clean optics -> 1.55 heartbeat-synced chromatic prism split
+uniform float uTrip;         // 0.0 rigid frame -> 1.45 dream-wave hallucination UV warp
+uniform float uBloom;        // 0.22 subtle -> 1.95 bioluminescent bloom
 uniform float uBoilHz;
 uniform float uHatchDensity;
 uniform float uInkWeight;
@@ -128,7 +136,9 @@ void main() {
             + radDir * (sin(radDist * 10.0 - uTime * 3.1) * 0.0022 * uTrip * (0.5 + 0.5 * hb));
   }
 
-  vec2 boilOff = (vec2(noise2(px * 0.022 + boilSeed), noise2(px * 0.022 + boilSeed + 41.7)) - 0.5) * 2.15 * uWobble * texel;
+  vec2 boilOff = (uRenderMode == 0)
+    ? vec2(0.0)
+    : (vec2(noise2(px * 0.022 + boilSeed), noise2(px * 0.022 + boilSeed + 41.7)) - 0.5) * 2.15 * uWobble * texel;
   vec2 uv = clamp(vUv + boilOff + tripOff, vec2(0.002), vec2(0.998));
 
   // Heartbeat-synced radial chromatic prism split on deeper strata
@@ -144,14 +154,7 @@ void main() {
   }
   float depth = sampleDepthEnc(uv);
 
-  float accentE115 = smoothstep(0.16, 0.48, rawCol.g - max(rawCol.r, rawCol.b * 0.85));
-  float accentHell = smoothstep(0.26, 0.62, rawCol.r - max(rawCol.g * 1.15, rawCol.b * 1.2));
-  float accentBio  = smoothstep(0.18, 0.58, (rawCol.r + rawCol.b) * 0.55 - rawCol.g * 0.72);
-
-  vec3 srgbCol = pow(max(rawCol, vec3(0.0)), vec3(1.0 / 2.2));
-  float lum = clamp(dot(srgbCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
-
-  float eRad = (1.05 + 0.55 * uInkWeight);
+  float eRad = (uRenderMode == 0) ? 1.35 : (1.05 + 0.55 * uInkWeight);
   vec2 ox = vec2(texel.x * eRad, 0.0);
   vec2 oy = vec2(0.0, texel.y * eRad);
 
@@ -164,6 +167,81 @@ void main() {
 
   float depthEdge = abs((dL + dR) - 2.0 * depth) + abs((dD + dU) - 2.0 * depth);
   float normEdge = length(nR - nL) + length(nU - nD);
+
+  // ==================== MODE 0: CINEMATIC PBR REALISM (DEFAULT) ====================
+  if (uRenderMode == 0) {
+    float creviceAO = 1.0 - clamp(depthEdge * 4.4 + normEdge * 0.24, 0.0, 0.46);
+    vec3 col = max(rawCol, vec3(0.0));
+    // Deep cinematic contrast curve: darkens bright sketchbook-calibrated tunnel walls into moody gunmetal / crimson viscera
+    // while super-bright Fresnel plasma bolts & arcs (>1.0) stay blazing hot!
+    col = pow(col, vec3(1.68)) * (depth > 0.002 ? creviceAO : 1.0);
+    // Subtle stratum cinema color grade (cool tactical steel on Floor 1 -> volcanic soot -> deep alien crimson-violet)
+    vec3 gradeCold = vec3(0.76, 0.86, 0.98);
+    vec3 gradeHell = vec3(1.06, 0.84, 0.76);
+    vec3 gradeBio  = vec3(0.96, 0.62, 0.86);
+    vec3 grade = mix(mix(gradeCold, gradeHell, smoothstep(0.08, 0.62, uHellBlend)), gradeBio, smoothstep(0.45, 0.95, uMorph));
+    col *= grade;
+
+    // Smooth 12-tap Gaussian horizontal anamorphic + radial HDR bloom (zero ghosting!)
+    vec3 bloomH = vec3(0.0);
+    float wSum = 0.0;
+    for (int k = -6; k <= 6; k++) {
+      if (k == 0) continue;
+      float fk = float(k);
+      float w = exp(-(fk * fk) / 14.0);
+      vec2 suv = clamp(uv + vec2(texel.x * fk * 4.5, 0.0), vec2(0.002), vec2(0.998));
+      vec3 s = texture2D(uColorTex, suv).rgb;
+      float lumS = dot(s, vec3(0.299, 0.587, 0.114));
+      bloomH += max(s - vec3(0.78), vec3(0.0)) * smoothstep(0.72, 1.25, lumS) * w;
+      wSum += w;
+    }
+    bloomH /= max(0.001, wSum);
+
+    vec3 bloomV = vec3(0.0);
+    for (int k = -2; k <= 2; k++) {
+      if (k == 0) continue;
+      float fk = float(k);
+      vec2 suv = clamp(uv + vec2(0.0, texel.y * fk * 4.2), vec2(0.002), vec2(0.998));
+      vec3 s = texture2D(uColorTex, suv).rgb;
+      bloomV += max(s - vec3(0.80), vec3(0.0)) * 0.25;
+    }
+    float bloomGain = 0.75 + clamp(uBloom, 0.0, 2.0) * (0.45 + 0.18 * hb);
+    col += (bloomH * 1.35 + bloomV * 0.72) * bloomGain;
+
+    // Atmospheric stratum depth fog
+    float fogAmt = (depth > 0.002) ? (1.0 - smoothstep(0.025, 0.26 * uFogAmt + 0.04, depth)) : 0.0;
+    vec3 fogCold = vec3(0.032, 0.048, 0.072);
+    vec3 fogHell = vec3(0.110, 0.032, 0.024);
+    vec3 fogBio  = vec3(0.085, 0.014, 0.095);
+    vec3 fogCol = mix(mix(fogCold, fogHell, smoothstep(0.08, 0.62, uHellBlend)), fogBio, smoothstep(0.45, 0.95, uMorph));
+    col = mix(col, fogCol, fogAmt * 0.62);
+
+    // ACES Filmic Tone Mapping
+    col *= 1.05;
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+
+    float vigPbr = 1.0 - dot(centered * vec2(0.48, 0.64), centered * vec2(0.48, 0.64)) * (0.36 + uHellBlend * 0.14 + hb * 0.10 * uMorph);
+    col *= clamp(vigPbr, 0.50, 1.02);
+    float bioStr = smoothstep(0.45, 0.95, uMorph);
+    if (bioStr > 0.05) {
+      float rimPulse = smoothstep(0.55, 1.25, radDist) * hb * 0.22 * bioStr;
+      col += vec3(0.48, 0.05, 0.24) * rimPulse;
+    }
+    col = mix(col, vec3(0.95, 0.22, 0.18), uHitFlash * 0.38);
+    col = mix(col, vec3(0.03, 0.05, 0.08), uTransition);
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    return;
+  }
+
+  // ==================== MODE 1: SKETCHBOOK INK (PRESERVED!) ====================
+  float accentE115 = smoothstep(0.16, 0.48, rawCol.g - max(rawCol.r, rawCol.b * 0.85));
+  float accentHell = smoothstep(0.26, 0.62, rawCol.r - max(rawCol.g * 1.15, rawCol.b * 1.2));
+  float accentBio  = smoothstep(0.18, 0.58, (rawCol.r + rawCol.b) * 0.55 - rawCol.g * 0.72);
+
+  vec3 srgbCol = pow(max(rawCol, vec3(0.0)), vec3(1.0 / 2.2));
+  float lum = clamp(dot(srgbCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+
   vec2 ghostOff = (vec2(hash12(vec2(boilSeed, 1.3)), hash12(vec2(boilSeed, 5.7))) - 0.5) * 3.2 * uWobble * texel;
   float dGhost = abs((sampleDepthEnc(uv + ghostOff) + sampleDepthEnc(uv - ghostOff)) - 2.0 * depth);
 
@@ -444,6 +522,7 @@ export function mountArea51Descent({
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
         <button id="a51SkipBtn" style="background:#e8e1d1;color:#141312;border:1px solid #f4eee0;border-radius:4px;padding:5px 10px;font:700 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Skip Boarding [Space]</button>
+        <button id="a51RenderBtn" style="background:rgba(16,44,62,0.92);color:#7dd3fc;border:1px solid rgba(56,189,248,0.55);border-radius:4px;padding:5px 9px;font:700 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Style: PBR Realism [V]</button>
         <button id="a51LookBtn" style="background:rgba(34,32,30,0.92);color:#a7f3d0;border:1px solid rgba(110,231,183,0.45);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Look: Tethered</button>
         <button id="a51InvertBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Invert Y: OFF</button>
         <button id="a51FlightBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Flight: 6-DOF Zero-G</button>
@@ -460,6 +539,17 @@ export function mountArea51Descent({
       </div>
 
       <div style="display:flex;flex-direction:column;gap:9px;font-size:11px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">Visual Rendering Style</div>
+            <div style="font-size:9.5px;color:#9a9282;">Cinematic PBR Realism vs Sketchbook Ink [V]</div>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button id="a51OptPbrBtn" style="padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;">PBR Realism</button>
+            <button id="a51OptSketchBtn" style="padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Sketchbook</button>
+          </div>
+        </div>
+
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div>
             <div style="font-weight:700;">Mouse Look Mode</div>
@@ -497,8 +587,8 @@ export function mountArea51Descent({
 
         <div style="margin-top:4px;padding-top:8px;border-top:1px solid rgba(232,225,209,0.16);font-size:10px;line-height:1.5;color:#bdb5a4;">
           <div id="a51OptPadStatus" style="color:#6ee7b7;font-weight:700;margin-bottom:3px;">GAMEPAD: Plug in or press any button to activate</div>
-          <div><strong style="color:#f0e9d8;">Gamepad 6-DOF:</strong> L-Stick Thrust/Strafe | R-Stick Pitch/Yaw</div>
-          <div><strong style="color:#f0e9d8;">Bumpers/Trig:</strong> LB/RB 360° Roll | RT Pulse | LT Singularity Orb</div>
+          <div><strong style="color:#f0e9d8;">Weapons:</strong> 1-4 or Scroll (Nano-Chunk Switch) | Hold LMB Auto-Fire</div>
+          <div><strong style="color:#f0e9d8;">Gamepad 6-DOF:</strong> L-Stick Move | R-Stick Aim | LB/RB Roll | RT/LT Fire</div>
           <div><strong style="color:#f0e9d8;">Face/D-Pad:</strong> A/B Up/Down | Y Flare | X Ink | D-Down Invert Y</div>
         </div>
       </div>
@@ -510,7 +600,7 @@ export function mountArea51Descent({
         <div id="a51Narrative" style="font-size:11px;line-height:1.4;color:#f0e9d8;">Touchdown complete. Stepping out of ${aircraftName} to board the S-4 Lenticular gravity craft.</div>
       </div>
       <div id="a51ControlsHint" style="background:rgba(16,15,14,0.80);border:1px solid rgba(232,225,209,0.18);border-radius:5px;padding:6px 10px;font-size:10px;line-height:1.48;color:#bdb5a4;text-align:right;backdrop-filter:blur(6px);">
-        <div>W/S Thrust | A/D Strafe | Q/E 360° Roll | Space/Shift Up/Down</div>
+        <div>1-4 Weapons | Hold LMB Fire | W/S/A/D/Q/E 6-DOF | V Style</div>
         <div>Look: Tethered Virtual Stick | I Invert Y | O Options</div>
       </div>
     </div>
@@ -529,6 +619,8 @@ export function mountArea51Descent({
   const camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 240);
   const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   const mats = createProceduralMaterials();
+  const chinRig = createChinWeaponRig();
+  const elecSys = createElectricitySystem(960);
 
   const boardingRig = buildBoardingScene(mats);
   const cascadeRig = buildCascadeChamberScene(mats);
@@ -548,6 +640,7 @@ export function mountArea51Descent({
     uTime: { value: 0 },
     uNear: { value: camera.near },
     uFar: { value: camera.far },
+    uRenderMode: { value: 0 }, // 0 = Cinematic PBR Realism (Default!), 1 = Sketchbook Ink
     uMedium: { value: 0 },
     uHellBlend: { value: 0.0 },
     uMorph: { value: 0.0 },
@@ -608,46 +701,9 @@ export function mountArea51Descent({
   }
   resize();
 
-  // ==================== PROCEDURAL WEBAUDIO SYNTH ====================
-  let audioCtx = null, masterGain = null, droneOsc1 = null, droneOsc2 = null, droneGain = null, revOsc = null, revGain = null;
-  function initAudio() {
-    if (audioCtx) {
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      return;
-    }
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AC();
-      masterGain = audioCtx.createGain();
-      masterGain.gain.value = 0.48;
-      masterGain.connect(audioCtx.destination);
-      droneGain = audioCtx.createGain(); droneGain.gain.value = 0.14;
-      const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 210;
-      droneOsc1 = audioCtx.createOscillator(); droneOsc1.type = 'sine'; droneOsc1.frequency.value = 38;
-      droneOsc2 = audioCtx.createOscillator(); droneOsc2.type = 'triangle'; droneOsc2.frequency.value = 57;
-      droneOsc1.connect(lp); droneOsc2.connect(lp);
-      lp.connect(droneGain).connect(masterGain);
-      droneOsc1.start(); droneOsc2.start();
-      revGain = audioCtx.createGain(); revGain.gain.value = 0.001;
-      revOsc = audioCtx.createOscillator(); revOsc.type = 'sine'; revOsc.frequency.value = 110;
-      revOsc.connect(revGain).connect(masterGain);
-      revOsc.start();
-    } catch { /* ignore headless block */ }
-  }
-  function playTone(type, f0, f1, dur, vol = 0.22) {
-    if (!audioCtx || !masterGain) return;
-    try {
-      const now = audioCtx.currentTime;
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(f0, now);
-      o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
-      g.gain.setValueAtTime(vol, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
-      o.connect(g).connect(masterGain);
-      o.start(now); o.stop(now + dur + 0.03);
-    } catch { /* noop */ }
-  }
+  // ==================== STUDIO PROCEDURAL WEBAUDIO DSP ====================
+  const audio = createArea51AudioDsp();
+  function initAudio() { audio.ensureAudio(); }
 
   // ==================== STATE & PERSISTENT FLIGHT PREFERENCES ====================
   const savedPrefs = loadArea51Controls();
@@ -671,6 +727,7 @@ export function mountArea51Descent({
     lastBeatDub: -1,
     paused: false,
 
+    renderMode: 0, // 0 = Cinematic PBR Realism (Default), 1 = Sketchbook Ink
     medium: savedPrefs.medium,
     autoLevel: savedPrefs.autoLevel,
     lookMode: savedPrefs.lookMode,
@@ -689,12 +746,18 @@ export function mountArea51Descent({
     score: 0,
     dronesDestroyed: 0,
     bossDefeated: false,
+    weapon: 'lance', // 'lance' | 'arc' | 'prism' | 'orb'
     recoil: 0,
+    recoilL: 0,
+    recoilR: 0,
+    arcActiveT: 0,
+    arcTargetPos: null,
     hitFlash: 0,
     screenShake: 0,
     gunSide: 1,
     fireCooldown: 0,
     orbCooldown: 0,
+    wallArcs: [],
 
     sealHp: 0,
     sealMaxHp: 0,
@@ -752,6 +815,9 @@ export function mountArea51Descent({
 
   const topTitleEl = root.querySelector('#a51TopTitle');
   const skipBtn = root.querySelector('#a51SkipBtn');
+  const renderBtn = root.querySelector('#a51RenderBtn');
+  const optPbrBtn = root.querySelector('#a51OptPbrBtn');
+  const optSketchBtn = root.querySelector('#a51OptSketchBtn');
   const medBtn = root.querySelector('#a51MediumBtn');
   const flightBtn = root.querySelector('#a51FlightBtn');
   const lookBtn = root.querySelector('#a51LookBtn');
@@ -832,21 +898,71 @@ export function mountArea51Descent({
     }
   }
 
+  /** Estimate local maze wall inward normal using central differences on evalTreeMazeSDF */
+  function estimateMazeNormal(pos) {
+    if (!state.maze) return [0, 1, 0];
+    const eps = 0.28;
+    const gx = evalTreeMazeSDF(state.maze, [pos[0] + eps, pos[1], pos[2]]) - evalTreeMazeSDF(state.maze, [pos[0] - eps, pos[1], pos[2]]);
+    const gy = evalTreeMazeSDF(state.maze, [pos[0], pos[1] + eps, pos[2]]) - evalTreeMazeSDF(state.maze, [pos[0], pos[1] - eps, pos[2]]);
+    const gz = evalTreeMazeSDF(state.maze, [pos[0], pos[1], pos[2] + eps]) - evalTreeMazeSDF(state.maze, [pos[0], pos[1], pos[2] - eps]);
+    const len = Math.hypot(gx, gy, gz);
+    if (len < 1e-4) return [0, 1, 0];
+    return [gx / len, gy / len, gz / len];
+  }
+
+  function spawnWallFizzle(pos) {
+    const norm = estimateMazeNormal(pos);
+    state.wallArcs.push({
+      pos: [pos[0] + norm[0] * 0.18, pos[1] + norm[1] * 0.18, pos[2] + norm[2] * 0.18],
+      norm,
+      age: 0,
+      life: 0.48 + Math.random() * 0.14,
+      seed: Math.random() * 100
+    });
+    if (state.wallArcs.length > 14) state.wallArcs.shift();
+    audio.playWallFizzle();
+  }
+
+  function setRenderMode(mode) {
+    state.renderMode = mode === 1 ? 1 : 0;
+    showStatus(state.renderMode === 0 ? 'RENDER STYLE: CINEMATIC PBR REALISM' : 'RENDER STYLE: SKETCHBOOK INK', 1.8);
+    syncHudText();
+  }
+
+  function selectWeapon(id, instant = false) {
+    if (!AREA51_WEAPONS[id]) return;
+    const prev = state.weapon;
+    state.weapon = id;
+    if (!instant && prev && prev !== id) {
+      initAudio();
+      chinRig.startMorph(prev, id, 0.28);
+      audio.playMorphStart(0.28);
+      showStatus(`WEAPON MORPH // [${AREA51_WEAPONS[id].key}] ${AREA51_WEAPONS[id].label}`, 1.5);
+    } else if (instant) {
+      chinRig.startMorph(id, id, 0.01);
+    }
+    syncHudText();
+  }
+
   /** Generate & mount a brand-new procedural 3D tree-maze for Floor 1..5 */
   function loadProceduralFloor(floorNum) {
     const maze = generateArea51Floor(floorNum, state.runSeed);
     state.currentFloor = maze.floor;
     state.maze = maze;
     floorRig = buildFloorSceneFromMaze(maze, mats);
+    floorRig.scene.add(chinRig.root);
+    floorRig.scene.add(elecSys.group);
 
     state.pos = [...maze.startPos];
     state.vel = [0, 0, 0];
     state.angVel = [0, 0, 0];
     state.basis = createBasis(maze.startFwd, [0, 1, 0]);
-    state.drones = maze.enemies.map((e) => ({ ...e, pos: [...e.pos], home: [...e.home] }));
+    state.drones = maze.enemies.map((e) => ({ ...e, pos: [...e.pos], home: [...e.home], shockCrawl: 0 }));
     state.pickups = maze.pickups.map((p) => ({ ...p, pos: [...p.pos] }));
-    state.boss = maze.boss ? { ...maze.boss, pos: [...maze.boss.pos], home: [...maze.boss.home] } : null;
+    state.boss = maze.boss ? { ...maze.boss, pos: [...maze.boss.pos], home: [...maze.boss.home], shockCrawl: 0 } : null;
     state.bolts = [];
+    state.wallArcs = [];
+    state.arcActiveT = 0;
 
     state.sealMaxHp = maze.sealMaxHp;
     state.sealHp = maze.sealMaxHp;
@@ -883,7 +999,7 @@ export function mountArea51Descent({
         : `FLOOR ${maze.floor}/5 // SHATTER THE SEAL TO OPEN THE WARP PORTAL`,
       3.8
     );
-    playTone('sine', 160, 480, 0.45, 0.22);
+    audio.playWarpPortal();
     syncHudText();
   }
 
@@ -896,6 +1012,7 @@ export function mountArea51Descent({
     state.phase = phase;
     state.transitionFlash = 0.88;
     state.bolts = [];
+    state.wallArcs = [];
     if (bottomBarEl) bottomBarEl.style.display = (phase === 'credits') ? 'none' : 'flex';
 
     if (phase === 'boarding') {
@@ -955,7 +1072,15 @@ export function mountArea51Descent({
   function syncHudText() {
     const medNames = ['Ink: Auto (Stratum)', 'Ink: Warm Vellum', 'Ink: Obsidian', 'Ink: Hellfire', 'Ink: Bio-Alien'];
     medBtn.textContent = medNames[state.medium % 5];
+    medBtn.style.opacity = state.renderMode === 1 ? '1.0' : '0.58';
     flightBtn.textContent = state.autoLevel ? 'Flight: Auto-Level' : 'Flight: 6-DOF Zero-G';
+
+    if (renderBtn) {
+      renderBtn.textContent = state.renderMode === 0 ? 'Style: PBR Realism [V]' : 'Style: Sketchbook [V]';
+      renderBtn.style.background = state.renderMode === 0 ? 'rgba(16,44,62,0.92)' : 'rgba(58,48,34,0.92)';
+      renderBtn.style.color = state.renderMode === 0 ? '#7dd3fc' : '#fde68a';
+      renderBtn.style.borderColor = state.renderMode === 0 ? 'rgba(56,189,248,0.55)' : 'rgba(253,230,138,0.55)';
+    }
 
     if (topTitleEl) {
       if (state.phase === 'mine') topTitleEl.textContent = `LEVEL 3 // S-4 ABYSS • FLOOR ${state.currentFloor}/5`;
@@ -990,6 +1115,10 @@ export function mountArea51Descent({
 
     const activePill = 'background:#6ee7b7;color:#141312;border:1px solid #a7f3d0;';
     const idlePill = 'background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);';
+    if (optPbrBtn && optSketchBtn) {
+      optPbrBtn.style.cssText = `padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.renderMode === 0 ? activePill : idlePill}`;
+      optSketchBtn.style.cssText = `padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.renderMode === 1 ? activePill : idlePill}`;
+    }
     if (optTetherBtn && optLockBtn) {
       optTetherBtn.style.cssText = `padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.lookMode === 'tethered' ? activePill : idlePill}`;
       optLockBtn.style.cssText = `padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.lookMode === 'locked' ? activePill : idlePill}`;
@@ -1014,7 +1143,7 @@ export function mountArea51Descent({
       if (state.phase === 'cascade') {
         controlsHintEl.innerHTML = `
           <div>W/S/A/D or L-Stick: Walk &amp; Push Test Cart into Beam</div>
-          <div>Mouse / R-Stick: Look Around | I Invert Y | O Options</div>
+          <div>Mouse / R-Stick: Look Around | V Style | I Invert Y | O Options</div>
         `;
       } else {
         const lookHint = state.gamepadConnected
@@ -1023,7 +1152,7 @@ export function mountArea51Descent({
             ? 'Look: Locked Pointer (Click Canvas to Lock, ESC Unlocks) | I Invert Y | O Options'
             : 'Look: Tethered Virtual Stick (Move from Center to Turn) | I Invert Y | O Options');
         controlsHintEl.innerHTML = `
-          <div>W/S Thrust | A/D Strafe | Q/E 360° Roll | Space/Shift Up/Down</div>
+          <div>1-4 / Scroll Weapons | Hold LMB Fire | W/S/A/D/Q/E 6-DOF | V Style</div>
           <div>${lookHint}</div>
         `;
       }
@@ -1033,7 +1162,7 @@ export function mountArea51Descent({
       sectorLbl.style.color = '#6ee7b7';
       if (state.boardingTime < 3.4) {
         sectorLbl.textContent = 'GROOM DRY LAKE // TOUCHDOWN COMPLETE';
-        narrativeEl.textContent = `Parked ${aircraftName} outside Hangar 18. Blast shutters grinding open as the desert turns to pencil and ink.`;
+        narrativeEl.textContent = `Parked ${aircraftName} outside Hangar 18. Blast shutters grinding open into Sector S-4.`;
       } else if (state.boardingTime < 7.4) {
         sectorLbl.textContent = 'HANGAR 18 // S-4 "LENTICULAR" TEST ARTICLE';
         narrativeEl.textContent = 'Walking past your parked jet toward the hovering Element-115 lenticular disc. Three gravity cones hum beneath its hull.';
@@ -1077,30 +1206,189 @@ export function mountArea51Descent({
     }
   }
 
-  function fireTachyon() {
-    if (state.phase !== 'mine' || state.fireCooldown > 0 || state.flux < 2) return;
+  function applyDirectDamageToTarget(targetObj, targetType, dmg, electricCrawl = false) {
+    if (targetType === 'seal' && state.sealAlive) {
+      state.sealHp = Math.max(0, state.sealHp - dmg);
+      state.screenShake = 0.42;
+      if (electricCrawl) audio.playElectricCrawlHit();
+      else audio.playHit(false);
+      if (state.sealHp <= 0) {
+        state.sealAlive = false;
+        state.portalUnlocked = true;
+        state.transitionFlash = 0.65;
+        state.score += 2500;
+        spawnDebrisBurst(state.maze.sealPos, 20);
+        audio.playKill(false);
+        showStatus(`FLOOR ${state.currentFloor} SEAL SHATTERED! ENTER THE EMERALD WARP PORTAL!`, 4.8);
+      } else {
+        showStatus(`FLOOR ${state.currentFloor} SEAL INTEGRITY: ${Math.round((state.sealHp / state.sealMaxHp) * 100)}%`, 1.4);
+      }
+    } else if (targetType === 'boss' && state.boss && state.boss.alive) {
+      const prevPhase = state.boss.phase;
+      state.boss.hp = Math.max(0, state.boss.hp - dmg);
+      state.boss.hitT = 1.0;
+      if (electricCrawl) state.boss.shockCrawl = 1.0;
+      state.screenShake = 0.48;
+      const nextPhase = (state.boss.hp / state.boss.maxHp) <= 0.32 ? 3 : ((state.boss.hp / state.boss.maxHp) <= 0.66 ? 2 : 1);
+      if (nextPhase > prevPhase) {
+        state.boss.phase = nextPhase;
+        audio.playBossPhase(nextPhase);
+      } else if (electricCrawl) {
+        audio.playElectricCrawlHit();
+      } else {
+        audio.playHit(false);
+      }
+      if (state.boss.hp <= 0) {
+        state.boss.alive = false;
+        state.bossDefeated = true;
+        state.portalUnlocked = true;
+        state.transitionFlash = 0.92;
+        state.score += 10000;
+        spawnDebrisBurst(state.boss.pos, 32);
+        audio.playKill(true);
+        showStatus('ARCHON MALAKOR BANISHED! FLY INTO THE EMERALD PORTAL TO LAND!', 6.0);
+      }
+    } else if (targetType === 'drone' && targetObj && targetObj.alive) {
+      targetObj.hp -= dmg;
+      targetObj.hitT = 1.0;
+      if (electricCrawl) targetObj.shockCrawl = 1.0;
+      if (targetObj.hp <= 0) {
+        targetObj.alive = false;
+        state.dronesDestroyed++;
+        state.score += targetObj.type === 2 ? 1000 : 600;
+        state.screenShake = 0.45;
+        spawnDebrisBurst(targetObj.pos, 10);
+        audio.playKill(targetObj.type === 2 || state.morph > 0.5);
+        showStatus(targetObj.type === 2 ? 'ABYSSAL SENTINEL BANISHED' : 'S-4 SECURITY DRONE DESTROYED', 1.6);
+      } else if (electricCrawl) {
+        audio.playElectricCrawlHit();
+      } else {
+        audio.playHit(false);
+      }
+    }
+  }
+
+  function fireActiveWeapon(forceKind = null) {
+    if (state.phase !== 'mine') return;
+    const kind = forceKind || state.weapon;
+    const spec = AREA51_WEAPONS[kind] || AREA51_WEAPONS.lance;
+    if (kind === 'orb') {
+      fireSingularityOrb();
+      return;
+    }
+    if (state.fireCooldown > 0 || state.flux < 1.5) return;
     initAudio();
-    state.fireCooldown = S4_SPORT_BASELINE.laserCooldown;
-    state.flux = Math.max(0, state.flux - 1.5);
-    state.recoil = 1.0;
+    state.fireCooldown = spec.cooldown;
+    state.flux = Math.max(0, state.flux - (kind === 'prism' ? 3.0 : 1.2));
     state.gunSide *= -1;
-    const offset = v3.add(v3.scale(state.basis.right, state.gunSide * 0.95), v3.scale(state.basis.up, -0.42));
-    const start = v3.add(v3.add(state.pos, offset), v3.scale(state.basis.fwd, 1.3));
-    if (state.bolts.length >= 16) state.bolts.shift();
-    state.bolts.push({ pos: start, vel: v3.scale(state.basis.fwd, S4_SPORT_BASELINE.laserSpeed), kind: 'laser', r: 0.42, dmg: S4_SPORT_BASELINE.laserDamage, life: 2.0 });
-    playTone('sawtooth', 920 + Math.random() * 65, 175, 0.11, 0.20);
+    const side = state.gunSide;
+    if (side < 0) state.recoilL = 1.0; else state.recoilR = 1.0;
+    state.recoil = kind === 'prism' ? 1.15 : 0.65;
+
+    if (kind === 'lance') {
+      // Alternating single-barrel AA twin-gun firing strictly parallel along camera forward!
+      const start = chinRig.getMuzzleWorld(side, state.pos, state.basis, 'lance');
+      if (state.bolts.length >= 26) state.bolts.shift();
+      state.bolts.push({
+        pos: start,
+        vel: v3.scale(state.basis.fwd, spec.speed),
+        kind: 'lance',
+        side,
+        r: 0.44,
+        dmg: spec.dmg,
+        life: 2.0,
+        age: 0,
+        seed: Math.random() * 100
+      });
+      audio.playLanceFire(side);
+      return;
+    }
+
+    if (kind === 'arc') {
+      // Continuous 3D crackling Tesla beam locking onto best target in forward sight cone!
+      state.arcActiveT = 0.22;
+      let bestTarget = null;
+      let bestType = null;
+      let bestScore = 999;
+      const checkCandidate = (pos, obj, type, maxRange = 46) => {
+        const toT = v3.sub(pos, state.pos);
+        const dist = v3.len(toT);
+        if (dist < 1.5 || dist > maxRange) return;
+        const align = v3.dot(v3.scale(toT, 1 / dist), state.basis.fwd);
+        if (align > 0.80) {
+          const score = dist * (1.25 - align);
+          if (score < bestScore) { bestScore = score; bestTarget = { pos, obj }; bestType = type; }
+        }
+      };
+      for (const dr of state.drones) if (dr.alive) checkCandidate(dr.pos, dr, 'drone');
+      if (state.boss && state.boss.alive) checkCandidate(state.boss.pos, state.boss, 'boss', 65);
+      if (state.sealAlive && state.maze?.sealPos) checkCandidate(state.maze.sealPos, null, 'seal', 52);
+
+      if (bestTarget) {
+        state.arcTargetPos = [...bestTarget.pos];
+        applyDirectDamageToTarget(bestTarget.obj, bestType, spec.dmg, true);
+      } else {
+        // Raymarch forward to hit tunnel wall and fizzle!
+        let p = [...state.pos];
+        for (let step = 0; step < 34; step++) {
+          p = v3.add(p, v3.scale(state.basis.fwd, 1.1));
+          if (state.maze && evalTreeMazeSDF(state.maze, p) < 0.25) {
+            spawnWallFizzle(p);
+            break;
+          }
+        }
+        state.arcTargetPos = p;
+      }
+      audio.playPhaseArc();
+      return;
+    }
+
+    if (kind === 'prism') {
+      // 5-way glowing amber crystal choke spread that ricochets off maze walls!
+      const start = chinRig.getMuzzleWorld(0, state.pos, state.basis, 'prism');
+      const spreads = [[0, 0], [0.16, 0.05], [-0.16, 0.05], [0.10, -0.12], [-0.10, -0.12]];
+      for (const [sx, sy] of spreads) {
+        const dir = v3.norm(v3.add(v3.add(state.basis.fwd, v3.scale(state.basis.right, sx)), v3.scale(state.basis.up, sy)));
+        if (state.bolts.length >= 26) state.bolts.shift();
+        state.bolts.push({
+          pos: [...start],
+          vel: v3.scale(dir, spec.speed),
+          kind: 'prism',
+          r: 0.38,
+          dmg: spec.dmg,
+          bounces: 2,
+          life: 2.2,
+          age: 0,
+          seed: Math.random() * 100
+        });
+      }
+      audio.playPrismFire();
+    }
+  }
+
+  function fireTachyon() {
+    fireActiveWeapon();
   }
 
   function fireSingularityOrb() {
     if (state.phase !== 'mine' || state.orbCooldown > 0 || state.orbs <= 0) return;
     initAudio();
-    state.orbCooldown = S4_SPORT_BASELINE.orbCooldown;
+    state.orbCooldown = AREA51_WEAPONS.orb.cooldown;
     state.orbs--;
     state.recoil = 1.35;
-    const start = v3.add(v3.add(state.pos, v3.scale(state.basis.up, -0.35)), v3.scale(state.basis.fwd, 1.6));
-    if (state.bolts.length >= 16) state.bolts.shift();
-    state.bolts.push({ pos: start, vel: v3.scale(state.basis.fwd, S4_SPORT_BASELINE.orbSpeed), kind: 'missile', r: 0.65, dmg: S4_SPORT_BASELINE.orbDamage, life: 3.1 });
-    playTone('sawtooth', 260, 58, 0.28, 0.26);
+    const start = chinRig.getMuzzleWorld(0, state.pos, state.basis, 'orb');
+    if (state.bolts.length >= 26) state.bolts.shift();
+    state.bolts.push({
+      pos: start,
+      vel: v3.scale(state.basis.fwd, AREA51_WEAPONS.orb.speed),
+      kind: 'orb',
+      r: 0.68,
+      dmg: AREA51_WEAPONS.orb.dmg,
+      life: 3.1,
+      age: 0,
+      seed: Math.random() * 100
+    });
+    audio.playOrbFire();
   }
 
   function dropFlare() {
@@ -1109,7 +1397,7 @@ export function mountArea51Descent({
     state.flarePos = v3.add(state.pos, v3.scale(state.basis.fwd, 3.0));
     state.flareAge = 0;
     showStatus('CHALK PHASE FLARE DEPLOYED', 1.6);
-    playTone('sine', 520, 260, 0.14, 0.14);
+    audio.playFlare();
   }
 
   function advanceCutsceneOrCredits() {
@@ -1181,13 +1469,13 @@ export function mountArea51Descent({
     const hb = Math.exp(-Math.pow((hbCyc - 0.14) * 14, 2)) + 0.68 * Math.exp(-Math.pow((hbCyc - 0.31) * 16, 2));
     const hellT = (state.medium === 0) ? state.hellBlend : ((state.medium === 3 || state.medium === 4) ? 1.0 : 0.0);
     const bioT = (state.medium === 0) ? Math.max(0, Math.min(1, (state.morph - 0.45) / 0.55)) : (state.medium === 4 ? 1.0 : 0.0);
-    const isDark = state.medium === 2 || hellT > 0.52 || bioT > 0.35;
+    const isDark = state.renderMode === 0 || state.medium === 2 || hellT > 0.52 || bioT > 0.35;
     const ink = isDark ? 'rgba(235, 224, 206, 0.90)' : 'rgba(20, 19, 22, 0.92)';
     const inkDim = isDark ? 'rgba(235, 224, 206, 0.34)' : 'rgba(20, 19, 22, 0.34)';
     const hullShade = bioT > 0.25
       ? `rgba(${Math.round(14 + bioT * 14)}, ${Math.round(13 - bioT * 5)}, ${Math.round(16 + bioT * 18)}, 0.92)`
-      : (isDark ? 'rgba(14, 13, 16, 0.92)' : 'rgba(26, 25, 29, 0.90)');
-    const panelFill = isDark ? 'rgba(14, 12, 14, 0.88)' : 'rgba(234, 227, 210, 0.90)';
+      : (isDark ? 'rgba(12, 16, 22, 0.88)' : 'rgba(26, 25, 29, 0.90)');
+    const panelFill = isDark ? 'rgba(10, 14, 20, 0.84)' : 'rgba(234, 227, 210, 0.90)';
 
     const baseR = 92 + hellT * 158;
     const baseG = 235 - hellT * 90;
@@ -1377,6 +1665,28 @@ export function mountArea51Descent({
       hctx.fillText(`ORBS ${state.orbs}  HOST ${aliveCount}`, cx + orbR + 14, orbY - 9);
       hctx.fillStyle = state.portalUnlocked ? '#6ee7b7' : (bioT > 0.35 ? '#f472b6' : '#fb923c');
       hctx.fillText(`FLOOR ${state.currentFloor}/5`, cx + orbR + 14, orbY + 11);
+
+      // Compact 4-Weapon Chin Selector Strip ([1] LANCE [2] ARC [3] PRISM [4] ORB)
+      const wFont = Math.max(9, Math.floor(w * 0.0086));
+      hctx.font = `700 ${wFont}px ui-monospace, Menlo, monospace`;
+      hctx.textAlign = 'center';
+      const slotW = Math.max(66, Math.floor(w * 0.062));
+      const gap = 6;
+      const stripW = slotW * 4 + gap * 3;
+      const sx0 = cx - stripW * 0.5;
+      const sy0 = dashTop - 22;
+      AREA51_WEAPON_ORDER.forEach((wid, idx) => {
+        const ws = AREA51_WEAPONS[wid];
+        const active = state.weapon === wid;
+        const bx = sx0 + idx * (slotW + gap);
+        hctx.fillStyle = active ? 'rgba(18, 36, 48, 0.92)' : 'rgba(10, 14, 20, 0.65)';
+        hctx.fillRect(bx, sy0, slotW, 18);
+        hctx.strokeStyle = active ? ws.col : 'rgba(200, 215, 230, 0.25)';
+        hctx.lineWidth = active ? 1.6 : 1.0;
+        hctx.strokeRect(bx, sy0, slotW, 18);
+        hctx.fillStyle = active ? ws.col : 'rgba(200, 215, 230, 0.58)';
+        hctx.fillText(`[${ws.key}] ${ws.short}`, bx + slotW * 0.5, sy0 + 12.5);
+      });
 
       // Diegetic 3D Objective Waypoint Chevron (guides through the 3D tree-maze so you never get lost!)
       const objPos = (state.boss && state.boss.alive)
@@ -1633,11 +1943,19 @@ export function mountArea51Descent({
     state.hitFlash = Math.max(0, state.hitFlash - dt * 2.5);
     state.screenShake = Math.max(0, state.screenShake - dt * 3.0);
     state.recoil = Math.max(0, state.recoil - dt * 6.5);
+    state.recoilL = Math.max(0, state.recoilL - dt * 5.2);
+    state.recoilR = Math.max(0, state.recoilR - dt * 5.2);
+    state.arcActiveT = Math.max(0, state.arcActiveT - dt);
     state.archShimmer = Math.max(0, state.archShimmer - dt * 1.6);
     state.fireCooldown = Math.max(0, state.fireCooldown - dt);
     state.orbCooldown = Math.max(0, state.orbCooldown - dt);
     state.statusTimer = Math.max(0, state.statusTimer - dt);
     state.flareAge += dt;
+
+    for (let i = state.wallArcs.length - 1; i >= 0; i--) {
+      state.wallArcs[i].age += dt;
+      if (state.wallArcs[i].age >= state.wallArcs[i].life) state.wallArcs.splice(i, 1);
+    }
 
     const gp = sampleArea51Gamepad(
       typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null,
@@ -1658,7 +1976,10 @@ export function mountArea51Descent({
         showStatus(state.autoLevel ? 'FLIGHT: AUTO-LEVEL ON' : 'FLIGHT: 6-DOF ZERO-G', 1.8);
         syncHudText();
       }
-      if (padEdge('cycleMedium')) { state.medium = (state.medium + 1) % 5; persistPrefs(); syncHudText(); }
+      if (padEdge('cycleMedium')) {
+        if (state.renderMode === 0) setRenderMode(1);
+        else { state.medium = (state.medium + 1) % 5; persistPrefs(); syncHudText(); }
+      }
       if (padEdge('confirm')) {
         if (state.phase === 'boarding') { state.prevPadBtns.confirm = true; enterPhase('mine'); return; }
         if (state.phase === 'cutscene' || state.phase === 'credits') { state.prevPadBtns.confirm = true; advanceCutsceneOrCredits(); return; }
@@ -1694,7 +2015,7 @@ export function mountArea51Descent({
         state.canopySeal = Math.min(1, p * 1.6);
         state.pos = [0, 2.2 + p * 2.1, -18.0 - p * 8.5];
         state.basis = createBasis([0, -0.05 - p * 0.22, -1], [0, 1, 0]);
-        if (droneOsc1 && audioCtx) droneOsc1.frequency.setTargetAtTime(38 + p * 34, audioCtx.currentTime, 0.12);
+        audio.updateAmbient({ baseHz: 38 + p * 34, harmRatio: 1.5, level: 0.14 });
       } else {
         enterPhase('mine');
         return;
@@ -1707,6 +2028,13 @@ export function mountArea51Descent({
     if (state.phase === 'mine' && state.maze) {
       state.flux = Math.min(S4_SPORT_BASELINE.maxFlux, state.flux + dt * S4_SPORT_BASELINE.fluxRegen);
       state.archClear = Math.min(1.0, state.archClear + dt * 0.55);
+
+      chinRig.update(dt, state.time, {
+        recoilL: state.recoilL,
+        recoilR: state.recoilR,
+        recoil: state.recoil,
+        onMorphLock: () => audio.playMorphLock()
+      });
 
       const yKeySign = state.invertY ? -1 : 1;
       let pitchIn = ((k['ArrowUp'] ? 1 : 0) - (k['ArrowDown'] ? 1 : 0)) * yKeySign;
@@ -1743,10 +2071,10 @@ export function mountArea51Descent({
       if (col.hitWall && col.impactSpeed > 5.0) {
         state.screenShake = Math.min(1.0, col.impactSpeed * 0.06);
         state.archShimmer = Math.min(1.0, state.archShimmer + 0.45);
-        playTone('sine', 110, 38, 0.08, 0.22);
+        audio.playHullThud(col.impactSpeed * 0.08);
       }
 
-      if (state.mouseDownLeft || (gp.connected && gp.firePrimary)) fireTachyon();
+      if (state.mouseDownLeft || (gp.connected && gp.firePrimary)) fireActiveWeapon();
       if (gp.connected && padEdge('fireOrb')) fireSingularityOrb();
       if (gp.connected && padEdge('flare')) dropFlare();
       syncPadPrev();
@@ -1758,7 +2086,7 @@ export function mountArea51Descent({
           state.shield = Math.min(S4_SPORT_BASELINE.maxShield, state.shield + pk.shieldRestore);
           state.orbs = Math.min(14, state.orbs + pk.orbsGrant);
           state.score += 500;
-          playTone('sine', 420, 880, 0.28, 0.24);
+          audio.playPickup();
           showStatus(`E-115 CACHE ABSORBED // +${pk.shieldRestore} SHLD • +${pk.orbsGrant} ORBS`, 2.2);
         }
       }
@@ -1779,6 +2107,7 @@ export function mountArea51Descent({
       if (state.boss && state.boss.alive) {
         const b = state.boss;
         b.hitT = Math.max(0, b.hitT - dt * 4);
+        b.shockCrawl = Math.max(0, (b.shockCrawl || 0) - dt * 1.15);
         const hpFrac = b.hp / b.maxHp;
         b.phase = hpFrac <= 0.32 ? 3 : (hpFrac <= 0.66 ? 2 : 1);
         const spd = b.phase === 3 ? 1.05 : (b.phase === 2 ? 0.72 : 0.48);
@@ -1794,8 +2123,8 @@ export function mountArea51Descent({
         if (b.fireT <= 0) {
           b.fireT = b.phase === 3 ? 1.15 : (b.phase === 2 ? 1.55 : 2.0);
           const aim = v3.norm(v3.sub(state.pos, b.pos));
-          if (state.bolts.length >= 16) state.bolts.shift();
-          state.bolts.push({ pos: v3.add(b.pos, v3.scale(aim, 6.2)), vel: v3.scale(aim, 30.0), kind: 'enemy', hell: true, r: 0.75, dmg: 12, life: 3.4 });
+          if (state.bolts.length >= 26) state.bolts.shift();
+          state.bolts.push({ pos: v3.add(b.pos, v3.scale(aim, 6.2)), vel: v3.scale(aim, 30.0), kind: 'enemy', hell: true, r: 0.75, dmg: 12, life: 3.4, age: 0 });
         }
         if (b.phase >= 2) {
           b.novaT -= dt;
@@ -1805,10 +2134,10 @@ export function mountArea51Descent({
             const side = v3.norm(v3.cross(aim, [0, 1, 0]));
             for (const spread of [-0.28, 0, 0.28]) {
               const dirV = v3.norm(v3.add(aim, v3.scale(side, spread)));
-              if (state.bolts.length >= 16) state.bolts.shift();
-              state.bolts.push({ pos: v3.add(b.pos, v3.scale(dirV, 6.0)), vel: v3.scale(dirV, 26.0), kind: 'enemy', hell: true, r: 0.65, dmg: 10, life: 3.2 });
+              if (state.bolts.length >= 26) state.bolts.shift();
+              state.bolts.push({ pos: v3.add(b.pos, v3.scale(dirV, 6.0)), vel: v3.scale(dirV, 26.0), kind: 'enemy', hell: true, r: 0.65, dmg: 10, life: 3.2, age: 0 });
             }
-            playTone('sawtooth', 120, 48, 0.35, 0.24);
+            audio.playEnemyFire(true);
           }
         }
       }
@@ -1817,6 +2146,7 @@ export function mountArea51Descent({
       for (const dr of state.drones) {
         if (!dr.alive) continue;
         dr.hitT = Math.max(0, dr.hitT - dt * 4);
+        dr.shockCrawl = Math.max(0, (dr.shockCrawl || 0) - dt * 1.15);
         const tx = dr.home[0] + Math.sin(state.time * 0.9 + dr.phase) * 3.0;
         const ty = dr.home[1] + Math.cos(state.time * 1.2 + dr.phase) * 1.8;
         const tz = dr.home[2] + Math.cos(state.time * 0.7 + dr.phase) * 2.6;
@@ -1831,8 +2161,8 @@ export function mountArea51Descent({
           if (dr.fireT <= 0) {
             dr.fireT = (dr.type === 2 ? 2.0 : 2.5) + Math.random() * 1.4;
             const aim = v3.norm(toP);
-            if (state.bolts.length >= 16) state.bolts.shift();
-            state.bolts.push({ pos: v3.add(dr.pos, v3.scale(aim, dr.r + 0.6)), vel: v3.scale(aim, 25.0), kind: 'enemy', hell: dr.type === 2, r: 0.46, dmg: 8, life: 2.8 });
+            if (state.bolts.length >= 26) state.bolts.shift();
+            state.bolts.push({ pos: v3.add(dr.pos, v3.scale(aim, dr.r + 0.6)), vel: v3.scale(aim, 25.0), kind: 'enemy', hell: dr.type === 2, r: 0.46, dmg: 8, life: 2.8, age: 0 });
           }
         }
       }
@@ -1841,6 +2171,7 @@ export function mountArea51Descent({
       for (let i = state.bolts.length - 1; i >= 0; i--) {
         const b = state.bolts[i];
         b.life -= dt;
+        b.age = (b.age || 0) + dt;
         const prevPos = b.pos;
         b.pos = v3.add(b.pos, v3.scale(b.vel, dt));
 
@@ -1850,45 +2181,26 @@ export function mountArea51Descent({
             state.hitFlash = 0.85;
             state.screenShake = 0.65;
             state.archShimmer = 0.95;
-            playTone('sine', 110, 38, 0.09, 0.22);
+            audio.playHullThud(0.85);
             state.bolts.splice(i, 1);
             continue;
           }
         } else {
-          // 1. Floor Seal Lock Node (Floors 1..3)
+          const isElectric = b.kind === 'lance' || b.kind === 'laser';
+          const isHeavyOrb = b.kind === 'orb' || b.kind === 'missile';
+
+          // 1. Floor Seal Lock Node (Floors 1..4)
           if (state.sealAlive && state.maze.sealPos && distPointToSegment(state.maze.sealPos, prevPos, b.pos) < 5.2 + b.r) {
-            state.sealHp = Math.max(0, state.sealHp - b.dmg);
-            state.screenShake = 0.48;
-            playTone('sawtooth', state.sealHp <= 0 ? 86 : 155, 26, state.sealHp <= 0 ? 0.72 : 0.22, 0.30);
-            if (state.sealHp <= 0) {
-              state.sealAlive = false;
-              state.portalUnlocked = true;
-              state.transitionFlash = 0.65;
-              state.score += 2500;
-              spawnDebrisBurst(state.maze.sealPos, 20);
-              showStatus(`FLOOR ${state.currentFloor} SEAL SHATTERED! ENTER THE EMERALD WARP PORTAL!`, 4.8);
-            } else {
-              showStatus(`FLOOR ${state.currentFloor} SEAL INTEGRITY: ${Math.round((state.sealHp / state.sealMaxHp) * 100)}%`, 1.4);
-            }
+            if (isHeavyOrb) { audio.playOrbImpact(); state.screenShake = 0.72; }
+            applyDirectDamageToTarget(null, 'seal', b.dmg, isElectric);
             state.bolts.splice(i, 1);
             continue;
           }
 
-          // 2. Floor 4 Boss: ARCHON MALAKOR
+          // 2. Floor 5 Boss: ARCHON MALAKOR
           if (state.boss && state.boss.alive && distPointToSegment(state.boss.pos, prevPos, b.pos) < state.boss.r + b.r + 0.8) {
-            state.boss.hp = Math.max(0, state.boss.hp - b.dmg);
-            state.boss.hitT = 1.0;
-            state.screenShake = 0.52;
-            playTone('sawtooth', state.boss.hp <= 0 ? 64 : 138, 22, state.boss.hp <= 0 ? 1.1 : 0.2, 0.34);
-            if (state.boss.hp <= 0) {
-              state.boss.alive = false;
-              state.bossDefeated = true;
-              state.portalUnlocked = true;
-              state.transitionFlash = 0.92;
-              state.score += 10000;
-              spawnDebrisBurst(state.boss.pos, 32);
-              showStatus('ARCHON MALAKOR BANISHED! FLY INTO THE EMERALD PORTAL TO LAND!', 6.0);
-            }
+            if (isHeavyOrb) { audio.playOrbImpact(); state.screenShake = 0.75; }
+            applyDirectDamageToTarget(state.boss, 'boss', b.dmg, isElectric);
             state.bolts.splice(i, 1);
             continue;
           }
@@ -1898,28 +2210,40 @@ export function mountArea51Descent({
           for (const dr of state.drones) {
             if (!dr.alive) continue;
             if (distPointToSegment(dr.pos, prevPos, b.pos) < dr.r + b.r + 0.75) {
-              dr.hp -= b.dmg;
-              dr.hitT = 1.0;
               hitDrone = true;
-              if (dr.hp <= 0) {
-                dr.alive = false;
-                state.dronesDestroyed++;
-                state.score += dr.type === 2 ? 1000 : 600;
-                state.screenShake = 0.5;
-                spawnDebrisBurst(dr.pos, 10);
-                playTone('sawtooth', dr.type === 2 ? 96 : 140, 24, 0.34, 0.30);
-                showStatus(dr.type === 2 ? 'ABYSSAL SENTINEL BANISHED' : 'S-4 SECURITY DRONE DESTROYED', 1.6);
-              } else {
-                playTone('sine', 120, 48, 0.08, 0.18);
-              }
+              if (isHeavyOrb) { audio.playOrbImpact(); state.screenShake = 0.72; }
+              applyDirectDamageToTarget(dr, 'drone', b.dmg, isElectric);
               break;
             }
           }
           if (hitDrone) { state.bolts.splice(i, 1); continue; }
         }
 
-        if (b.life <= 0 || evalTreeMazeSDF(state.maze, b.pos) < 0.2) {
-          if (b.kind === 'missile') { playTone('sawtooth', 120, 28, 0.28, 0.26); state.screenShake = 0.45; }
+        // Tunnel wall collision: Scatter-Prism ricochets! Tachyon Lance crackles & fizzles! Singularity Orb blasts!
+        const wallDist = evalTreeMazeSDF(state.maze, b.pos);
+        if (wallDist < 0.25) {
+          if (b.kind === 'prism' && (b.bounces || 0) > 0) {
+            const n = estimateMazeNormal(b.pos);
+            const vn = v3.dot(b.vel, n);
+            if (vn < 0) {
+              b.vel = v3.sub(b.vel, v3.scale(n, 2 * vn));
+            }
+            b.pos = v3.add(prevPos, v3.scale(n, 0.35));
+            b.bounces--;
+            audio.playPrismBounce();
+            continue;
+          }
+          if (b.kind === 'lance' || b.kind === 'laser') {
+            spawnWallFizzle(b.pos);
+          } else if (b.kind === 'orb' || b.kind === 'missile') {
+            audio.playOrbImpact();
+            state.screenShake = 0.55;
+            spawnDebrisBurst(b.pos, 10);
+          }
+          state.bolts.splice(i, 1);
+          continue;
+        }
+        if (b.life <= 0) {
           state.bolts.splice(i, 1);
         }
       }
@@ -1939,12 +2263,9 @@ export function mountArea51Descent({
         }
       }
 
-      if (droneOsc1 && droneOsc2 && audioCtx) {
-        const baseHz = 42 - state.hellBlend * 11 + v3.len(state.vel) * 1.0;
-        const harmRatio = 1.5 - state.hellBlend * 0.086;
-        droneOsc1.frequency.setTargetAtTime(Math.max(24, baseHz), audioCtx.currentTime, 0.12);
-        droneOsc2.frequency.setTargetAtTime(Math.max(32, baseHz * harmRatio), audioCtx.currentTime, 0.12);
-      }
+      const baseHz = 42 - state.hellBlend * 11 + v3.len(state.vel) * 1.0;
+      const harmRatio = 1.5 - state.hellBlend * 0.086;
+      audio.updateAmbient({ baseHz, harmRatio, level: 0.13 });
       if (state.morph > 0.32) {
         const beatPos = state.time * 0.72;
         const beatIdx = Math.floor(beatPos);
@@ -1952,11 +2273,11 @@ export function mountArea51Descent({
         const beatStr = Math.min(1.0, (state.morph - 0.32) / 0.68);
         if (beatFrac >= 0.12 && state.lastBeatIdx !== beatIdx) {
           state.lastBeatIdx = beatIdx;
-          playTone('sine', 76, 28, 0.22, 0.20 * beatStr);
+          audio.playHeartbeat(false, beatStr);
         }
         if (beatFrac >= 0.29 && state.lastBeatDub !== beatIdx) {
           state.lastBeatDub = beatIdx;
-          playTone('sine', 64, 24, 0.18, 0.14 * beatStr);
+          audio.playHeartbeat(true, beatStr);
         }
       }
       syncHudText();
@@ -1999,14 +2320,14 @@ export function mountArea51Descent({
           nz = state.cartZ + 2.55;
           if (Math.abs(state.cartZ - state.lastCartClickZ) > 0.75) {
             state.lastCartClickZ = state.cartZ;
-            playTone('square', 145, 72, 0.05, 0.14);
+            audio.playCartClick();
           }
           if (state.cartZ <= -5.15) {
             state.cascadeTriggered = true;
             state.cascadeTimer = 0;
             state.transitionFlash = 0.65;
             state.screenShake = 1.0;
-            playTone('sawtooth', 92, 420, 1.4, 0.34);
+            audio.playCascade(false);
             showStatus('DIMENSIONAL CASCADE INITIATED // SEALING PORTAL TO HELL!', 5.0);
           }
         }
@@ -2017,7 +2338,7 @@ export function mountArea51Descent({
         state.portalScale = Math.max(0.001, 1.0 - Math.pow(Math.min(1, state.cascadeTimer / 3.8), 2.2));
         if (state.cascadeTimer > 3.6 && state.cascadeTimer < 4.1) {
           state.transitionFlash = Math.min(1.0, (state.cascadeTimer - 3.6) * 2.2);
-          playTone('sine', 440, 48, 0.9, 0.28);
+          audio.playCascade(true);
         }
         if (state.cascadeTimer >= 5.2) {
           enterPhase('cutscene');
@@ -2029,7 +2350,7 @@ export function mountArea51Descent({
       if (moved > 0.003) {
         state.walkBob += dt * 7.8;
         const sgn = Math.sin(state.walkBob) >= 0 ? 1 : -1;
-        if (sgn !== state.lastStepSign && sgn > 0) playTone('triangle', 105, 34, 0.08, 0.12);
+        if (sgn !== state.lastStepSign && sgn > 0) audio.playFootstep();
         state.lastStepSign = sgn;
       }
       state.walkPos = [nx, 2.25 + Math.sin(state.walkBob) * 0.08 * (moved > 0.003 ? 1 : 0.1), nz];
@@ -2179,16 +2500,109 @@ export function mountArea51Descent({
           m.scale.setScalar(d.type === 2 ? 1.18 : (d.type === 1 ? 1.1 : 0.96));
         }
       }
+      chinRig.syncToCamera(state.pos, state.basis);
+
+      // Update multi-variant procedural projectiles (Teardrop-Diamond Lance, Amber Prism, Black-Hole Orb, Enemy Shard)
+      const activeLanceBolts = [];
       for (let i = 0; i < floorRig.boltMeshes.length; i++) {
         const b = state.bolts[i];
         const m = floorRig.boltMeshes[i];
         m.visible = Boolean(b);
         if (b) {
-          m.material = b.hell ? mats.hellEmber : mats.beacon;
+          const ud = m.userData;
           m.position.set(b.pos[0], b.pos[1], b.pos[2]);
-          m.scale.setScalar(b.r / 0.42);
+          const isLance = b.kind === 'lance' || b.kind === 'laser';
+          const isPrism = b.kind === 'prism';
+          const isOrb = b.kind === 'orb' || b.kind === 'missile';
+          const isEnemy = b.kind === 'enemy';
+          if (ud) {
+            ud.lanceMesh.visible = isLance;
+            ud.prismMesh.visible = isPrism;
+            ud.orbGroup.visible = isOrb;
+            ud.enemyMesh.visible = isEnemy;
+            if (isLance) {
+              m.lookAt(b.pos[0] + b.vel[0], b.pos[1] + b.vel[1], b.pos[2] + b.vel[2]);
+              m.scale.setScalar(1.0);
+              activeLanceBolts.push(b);
+            } else if (isPrism) {
+              m.lookAt(b.pos[0] + b.vel[0], b.pos[1] + b.vel[1], b.pos[2] + b.vel[2]);
+              ud.prismMesh.rotation.z = state.time * 12.0 + (b.seed || 0);
+              m.scale.setScalar(1.0);
+            } else if (isOrb) {
+              m.rotation.set(0, 0, 0);
+              m.scale.setScalar(1.05);
+              ud.ringA.rotation.set(1.15 + state.time * 3.8, 0.25 + state.time * 4.5, 0);
+              ud.ringB.rotation.set(-0.95 - state.time * 4.2, 0.65 - state.time * 3.1, 0);
+            } else {
+              m.rotation.set(state.time * 5.0, state.time * 3.8, 0);
+              m.scale.setScalar(b.r / 0.42);
+            }
+          }
         }
       }
+
+      // Live Dual-Layer 3D Electricity (Soft Purple Plasma-Globe Tendrils + Sharp Forked White-Blue Lightning!)
+      elecSys.beginFrame();
+      const MAX_ARC_DIST = 11.5;
+      // 1. Proximity arcs jumping between active staggered Tachyon bolts
+      for (let i = 0; i < activeLanceBolts.length; i++) {
+        const ba = activeLanceBolts[i];
+        // Muzzle arc trailing from the firing AA barrel to freshly fired bolt
+        const muz = chinRig.getMuzzleWorld(ba.side || 1, state.pos, state.basis, 'lance');
+        const dMuz = v3.len(v3.sub(ba.pos, muz));
+        if (dMuz < 8.5 && dMuz > 0.4) {
+          const s = 1.0 - dMuz / 8.5;
+          elecSys.addPlasmaTendril(muz, ba.pos, 0.24 * s + 0.08, (ba.seed || 1) + 3.1, state.time, 6);
+          elecSys.addCrispLightning(muz, ba.pos, 0.22 * s + 0.06, (ba.seed || 1) + 7.4, state.time, 6, true);
+        }
+        for (let j = i + 1; j < activeLanceBolts.length; j++) {
+          const bb = activeLanceBolts[j];
+          const d = v3.len(v3.sub(ba.pos, bb.pos));
+          if (d < MAX_ARC_DIST) {
+            const amp = 0.28 + 0.34 * (1.0 - d / MAX_ARC_DIST);
+            elecSys.addPlasmaTendril(ba.pos, bb.pos, amp * 1.15, (ba.seed || i) + j * 4.3, state.time, 8);
+            elecSys.addCrispLightning(ba.pos, bb.pos, amp, (ba.seed || i) * 1.7 + j * 9.1, state.time, 7, true);
+          }
+        }
+        // Proximity breakdown arcs reaching out onto nearby enemies / boss before impact!
+        for (const dr of state.drones) {
+          if (!dr.alive) continue;
+          const d = v3.len(v3.sub(ba.pos, dr.pos));
+          if (d < 9.5) {
+            elecSys.addPlasmaTendril(ba.pos, dr.pos, 0.42, (ba.seed || 1) + dr.phase, state.time, 7);
+            elecSys.addCrispLightning(ba.pos, dr.pos, 0.36, (ba.seed || 1) * 2.1 + dr.phase, state.time, 6, true);
+          }
+        }
+        if (state.boss && state.boss.alive) {
+          const d = v3.len(v3.sub(ba.pos, state.boss.pos));
+          if (d < 13.5) {
+            elecSys.addPlasmaTendril(ba.pos, state.boss.pos, 0.58, (ba.seed || 1) + 19.2, state.time, 8);
+            elecSys.addCrispLightning(ba.pos, state.boss.pos, 0.48, (ba.seed || 1) + 31.7, state.time, 7, true);
+          }
+        }
+      }
+      // 2. Enemy & Boss Electric Skin-Crawl Discharge
+      for (const dr of state.drones) {
+        if (dr.alive && (dr.shockCrawl || 0) > 0.04) {
+          elecSys.addEnemySkinCrawl(dr.pos, dr.r * 1.15, dr.shockCrawl, dr.phase * 13.7, state.time);
+        }
+      }
+      if (state.boss && state.boss.alive && (state.boss.shockCrawl || 0) > 0.04) {
+        elecSys.addEnemySkinCrawl(state.boss.pos, state.boss.r * 0.92, state.boss.shockCrawl * 1.35, 77.3, state.time);
+      }
+      // 3. Scaled-down Localized Tunnel Wall Crackle-Fizzle
+      for (const wa of state.wallArcs) {
+        elecSys.addWallFizzle(wa, state.time);
+      }
+      // 4. Phase Arc Continuous 3D Tesla Beam
+      if (state.arcActiveT > 0 && state.arcTargetPos) {
+        const em = chinRig.getMuzzleWorld(0, state.pos, state.basis, 'arc');
+        elecSys.addPlasmaTendril(em, state.arcTargetPos, 0.62, 11.4, state.time, 10);
+        elecSys.addPlasmaTendril(em, state.arcTargetPos, 0.50, 27.9, state.time, 10);
+        elecSys.addCrispLightning(em, state.arcTargetPos, 0.55, 41.2, state.time, 9, true);
+        elecSys.addCrispLightning(em, state.arcTargetPos, 0.35, 63.8, state.time, 8, true);
+      }
+      elecSys.commitFrame();
     } else if (state.phase === 'cascade') {
       activeScene = cascadeRig.scene;
       mats.hellPortal.uniforms.uStabilized.value = state.cascadeTriggered ? Math.min(1, state.cascadeTimer / 2.2) : 0.0;
@@ -2221,16 +2635,20 @@ export function mountArea51Descent({
       walkRig.haloRing.rotation.z = state.time * 0.14;
     }
 
+    elecSys.group.visible = true;
     activeScene.overrideMaterial = null;
     renderer.setRenderTarget(colorRT);
     renderer.render(activeScene, camera);
 
+    elecSys.group.visible = false;
     activeScene.overrideMaterial = normalMat;
     renderer.setRenderTarget(normalRT);
     renderer.render(activeScene, camera);
     activeScene.overrideMaterial = null;
+    elecSys.group.visible = true;
 
     postUniforms.uTime.value = state.time;
+    postUniforms.uRenderMode.value = state.renderMode;
     postUniforms.uMedium.value = state.medium;
     postUniforms.uHellBlend.value = state.hellBlend;
     postUniforms.uMorph.value = state.morph;
@@ -2266,7 +2684,14 @@ export function mountArea51Descent({
     state.keys[e.code] = true;
     if (e.code === 'KeyI' && !e.repeat) { toggleInvertY(); return; }
     if (e.code === 'KeyO' && !e.repeat) { setOptionsOpen(!state.optionsOpen); return; }
+    if (e.code === 'KeyV' && !e.repeat) { setRenderMode(state.renderMode === 0 ? 1 : 0); return; }
     if (e.code === 'Escape' && state.optionsOpen) { setOptionsOpen(false); return; }
+    if (!e.repeat && state.phase === 'mine') {
+      if (e.code === 'Digit1') { selectWeapon('lance'); return; }
+      if (e.code === 'Digit2') { selectWeapon('arc'); return; }
+      if (e.code === 'Digit3') { selectWeapon('prism'); return; }
+      if (e.code === 'Digit4') { selectWeapon('orb'); return; }
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       if (state.phase === 'boarding') { enterPhase('mine'); return; }
@@ -2280,6 +2705,13 @@ export function mountArea51Descent({
     if (e.code === 'KeyF') dropFlare();
   };
   const onKeyUp = (e) => { state.keys[e.code] = false; };
+  const onWheel = (e) => {
+    if (state.destroyed || state.phase !== 'mine' || state.optionsOpen) return;
+    const idx = AREA51_WEAPON_ORDER.indexOf(state.weapon);
+    const dir = e.deltaY > 0 ? 1 : -1;
+    const next = AREA51_WEAPON_ORDER[(idx + dir + AREA51_WEAPON_ORDER.length) % AREA51_WEAPON_ORDER.length];
+    selectWeapon(next);
+  };
   const onPointerLockChange = () => {
     state.pointerLocked = (document.pointerLockElement === glCanvas);
     if (state.pointerLocked) state.lookMode = 'locked';
@@ -2316,7 +2748,7 @@ export function mountArea51Descent({
     }
     if (e.button === 2) { fireSingularityOrb(); return; }
     state.mouseDownLeft = true;
-    fireTachyon();
+    fireActiveWeapon();
   };
   const onMouseUp = () => { state.mouseDownLeft = false; };
   const onCtxMenu = (e) => e.preventDefault();
@@ -2325,6 +2757,7 @@ export function mountArea51Descent({
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('wheel', onWheel, { passive: true });
   document.addEventListener('pointerlockchange', onPointerLockChange);
   glCanvas.addEventListener('mousemove', onMouseMove);
   glCanvas.addEventListener('mousedown', onMouseDown);
@@ -2335,7 +2768,13 @@ export function mountArea51Descent({
     if (state.phase === 'boarding') enterPhase('mine');
     else advanceCutsceneOrCredits();
   };
-  medBtn.onclick = () => { state.medium = (state.medium + 1) % 5; persistPrefs(); syncHudText(); };
+  if (renderBtn) renderBtn.onclick = () => { initAudio(); setRenderMode(state.renderMode === 0 ? 1 : 0); };
+  if (optPbrBtn) optPbrBtn.onclick = () => { initAudio(); setRenderMode(0); };
+  if (optSketchBtn) optSketchBtn.onclick = () => { initAudio(); setRenderMode(1); };
+  medBtn.onclick = () => {
+    if (state.renderMode === 0) setRenderMode(1);
+    else { state.medium = (state.medium + 1) % 5; persistPrefs(); syncHudText(); }
+  };
   flightBtn.onclick = () => { state.autoLevel = !state.autoLevel; persistPrefs(); syncHudText(); };
   lookBtn.onclick = () => {
     initAudio();
@@ -2367,11 +2806,12 @@ export function mountArea51Descent({
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('mouseup', onMouseUp);
+    window.removeEventListener('wheel', onWheel);
     document.removeEventListener('pointerlockchange', onPointerLockChange);
     glCanvas.removeEventListener('mousemove', onMouseMove);
     glCanvas.removeEventListener('mousedown', onMouseDown);
     glCanvas.removeEventListener('contextmenu', onCtxMenu);
-    try { audioCtx?.close(); } catch { /* noop */ }
+    audio.close();
     colorRT?.dispose();
     normalRT?.dispose();
     renderer.dispose();
@@ -2383,6 +2823,9 @@ export function mountArea51Descent({
 
   return {
     unmount,
+    selectWeapon,
+    setRenderMode,
+    fireActiveWeapon,
     jumpPhase(phase) { enterPhase(phase); render(); },
     jumpToFloor(floorNum = 1) {
       state.phase = 'mine';
