@@ -26,6 +26,7 @@ test('Area 51 controls normalize, clamp sensitivity, and persist round-trip', ()
 
   saveArea51Controls({ lookMode: 'locked', invertY: true, sensitivity: 1.45, autoLevel: true, medium: 2 }, mockStorage);
   assert.deepEqual(loadArea51Controls(mockStorage), {
+    ...DEFAULT_AREA51_CONTROLS,
     lookMode: 'locked',
     invertY: true,
     sensitivity: 1.45,

@@ -456,7 +456,27 @@ export function createChinWeaponRig() {
     }
   }
 
+  let mountMode = 'first_person';
+  const tmpMuz = new THREE.Vector3();
+
+  function setMountMode(mode, parentGroup = null) {
+    mountMode = mode === 'third_person' ? 'third_person' : 'first_person';
+    if (parentGroup && root.parent !== parentGroup) {
+      parentGroup.add(root);
+    }
+    if (mountMode === 'third_person') {
+      root.position.set(0, 0, 0);
+      root.quaternion.identity();
+      mount.position.set(0, 0, 0);
+      mount.scale.setScalar(0.88);
+    } else {
+      mount.position.set(0, -0.78, -1.68);
+      mount.scale.setScalar(1.0);
+    }
+  }
+
   function syncToCamera(camPos, basis) {
+    if (mountMode === 'third_person') return;
     root.position.set(camPos[0], camPos[1], camPos[2]);
     const m = new THREE.Matrix4().makeBasis(
       new THREE.Vector3(basis.right[0], basis.right[1], basis.right[2]),
@@ -466,9 +486,16 @@ export function createChinWeaponRig() {
     root.quaternion.setFromRotationMatrix(m);
   }
 
-  /** World-space barrel muzzle origin for strictly parallel AA twin-gun bolts! */
+  /** World-space barrel muzzle origin for strictly parallel AA twin-gun bolts or saucer ventral mount! */
   function getMuzzleWorld(side, camPos, basis, weaponId = activeWeapon) {
     const xOff = weaponId === 'lance' ? (side * 0.26) : (weaponId === 'prism' ? side * 0.14 : 0);
+    if (mountMode === 'third_person' && root.parent) {
+      const zLocal = weaponId === 'lance' ? -1.24 : -0.92;
+      mount.updateWorldMatrix(true, false);
+      tmpMuz.set(xOff, 0.02, zLocal);
+      mount.localToWorld(tmpMuz);
+      return [tmpMuz.x, tmpMuz.y, tmpMuz.z];
+    }
     const yOff = -0.76;
     const zFwd = weaponId === 'lance' ? 2.88 : 2.55;
     return [
@@ -480,12 +507,15 @@ export function createChinWeaponRig() {
 
   return {
     root,
+    mount,
     startMorph,
     update,
+    setMountMode,
     syncToCamera,
     getMuzzleWorld,
     isMorphing: () => Boolean(morph),
-    getActiveWeapon: () => activeWeapon
+    getActiveWeapon: () => activeWeapon,
+    getMountMode: () => mountMode
   };
 }
 

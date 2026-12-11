@@ -318,22 +318,52 @@ export function buildCarvedSdfField(graph, stratum, isCheyenne) {
 
   for (const e of graph.edges) {
     const pts = e.curvePts;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
-      const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-      const lenSq = dx * dx + dy * dy + dz * dz;
-      if (lenSq < 0.01) continue;
-      if (e.isArched) {
-        const len = Math.sqrt(lenSq), hLen = Math.hypot(dx, dz) || 1, rPad = e.tunnelHalfW + pad;
+    if (e.isArched && pts.length >= 2) {
+      // Collapse straight/collinear arched tunnels into a single continuous primitive (zero midpoint joint pinch!)
+      let segPairs = [];
+      let isCollinear = true;
+      if (pts.length > 2) {
+        const a0 = pts[0], b0 = pts[pts.length - 1];
+        const totalVec = vSub(b0, a0);
+        const totalLen = vLen(totalVec) || 1;
+        const dir = vScale(totalVec, 1 / totalLen);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const rel = vSub(pts[i], a0);
+          const proj = vDot(rel, dir);
+          const perp = vLen(vSub(rel, vScale(dir, proj)));
+          if (perp > 0.25) { isCollinear = false; break; }
+        }
+      }
+      if (isCollinear) {
+        segPairs.push([pts[0], pts[pts.length - 1]]);
+      } else {
+        for (let i = 0; i < pts.length - 1; i++) segPairs.push([pts[i], pts[i + 1]]);
+      }
+      for (let si = 0; si < segPairs.length; si++) {
+        const [a, b] = segPairs[si];
+        const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+        const lenSq = dx * dx + dy * dy + dz * dz;
+        if (lenSq < 0.01) continue;
+        const len = Math.sqrt(lenSq), hLen = Math.hypot(dx, dz) || 1;
+        const extStart = si > 0 ? e.tunnelHalfW : 0;
+        const extEnd = si < segPairs.length - 1 ? e.tunnelHalfW : 0;
+        const rPad = e.tunnelHalfW + pad + Math.max(extStart, extEnd);
         prims.push({
           kind: 'arched_tunnel', ax: a[0], ay: a[1], az: a[2], dx, dy, dz, len, lenSq,
           dirX: dx / len, dirY: dy / len, dirZ: dz / len, latX: -dz / hLen, latZ: dx / hLen,
           halfW: e.tunnelHalfW, floorH: e.tunnelFloorH, archH: e.tunnelArchH,
+          extStart, extEnd,
           minX: Math.min(a[0], b[0]) - rPad, maxX: Math.max(a[0], b[0]) + rPad,
           minY: Math.min(a[1], b[1]) - e.tunnelFloorH - pad, maxY: Math.max(a[1], b[1]) + e.tunnelArchH + pad,
           minZ: Math.min(a[2], b[2]) - rPad, maxZ: Math.max(a[2], b[2]) + rPad
         });
-      } else {
+      }
+    } else {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+        const lenSq = dx * dx + dy * dy + dz * dz;
+        if (lenSq < 0.01) continue;
         const rad = e.tunnelR, rPad = rad + pad;
         prims.push({
           kind: 'capsule', ax: a[0], ay: a[1], az: a[2], dx, dy, dz, lenSq, rad,
@@ -394,7 +424,7 @@ export function buildCarvedSdfField(graph, stratum, isCheyenne) {
     const cx = pr.ax + pr.dx * u, cy = pr.ay + pr.dy * u, cz = pr.az + pr.dz * u;
     const lat = Math.abs((x - cx) * pr.latX + (z - cz) * pr.latZ);
     const py = y - cy;
-    const dAlong = Math.abs(along - pr.len * 0.5) - pr.len * 0.5;
+    const dAlong = Math.max(-(along + (pr.extStart || 0)), along - (pr.len + (pr.extEnd || 0)));
     const nLat = lat / pr.halfW;
     const roofY = 0.9 + (pr.archH - 0.9) * Math.max(0, 1 - nLat * nLat * 0.78);
     const dLat = lat - pr.halfW, dY = Math.max(-pr.floorH - py, py - roofY);
@@ -945,6 +975,77 @@ function buildShoringProps(graph, stratum) {
         putBox(px - 0.1, -r.floorH + 0.95, pz - 1.8, 2.1, 1.9, 2.7, tubbingOlive, 0.0);
         putBox(px + 0.1, -r.floorH + 0.70, pz + 1.8, 1.75, 1.40, 2.3, craneOchre, 0.0);
         putBox(px + 1.05, -r.floorH + 1.15, pz + 1.8, 0.16, 0.26, 0.45, fluorWarm, 1.0);
+
+        // Colossal biparting Cheyenne Mountain armored blast hangar doors behind the Floor 1 player spawn (+Z wall)
+        if (r.role === 'entry' || r.role === 'start') {
+          const hasPzExit = graph.edges.some((ed) => {
+            if (ed.a !== r.id && ed.b !== r.id) return false;
+            const other = graph.rooms[ed.a === r.id ? ed.b : ed.a];
+            return other && (other.pos[2] - r.pos[2]) > 8.0;
+          });
+          if (!hasPzExit) {
+            const dzWall = r.halfL - 1.35;
+            const doorH = 12.6;
+            const doorCenterY = -r.floorH + doorH * 0.5;
+            const leafW = 10.2;
+            const jambX = leafW + 1.45;
+
+            // Poured-concrete heavy blast surround jambs & overhead lintel beam
+            putBox(-jambX, doorCenterY + 0.35, dzWall - 0.55, 2.7, doorH + 1.2, 2.1, rawConcrete, 0.2);
+            putBox(+jambX, doorCenterY + 0.35, dzWall - 0.55, 2.7, doorH + 1.2, 2.1, rawConcrete, 0.2);
+            putBox(0, -r.floorH + doorH + 1.05, dzWall - 0.65, jambX * 2 + 2.7, 2.2, 2.3, rawConcrete, 0.2);
+            // Yellow/black safety skirt along jamb bases & protective concrete wheel bollards
+            putBox(-jambX, -r.floorH + 0.95, dzWall - 1.55, 2.4, 1.9, 0.32, yellow, 0.5);
+            putBox(+jambX, -r.floorH + 0.95, dzWall - 1.55, 2.4, 1.9, 0.32, yellow, 0.5);
+            putBox(-jambX + 0.4, -r.floorH + 0.65, dzWall - 2.35, 0.72, 1.3, 0.72, yellow, 0.5);
+            putBox(+jambX - 0.4, -r.floorH + 0.65, dzWall - 2.35, 0.72, 1.3, 0.72, yellow, 0.5);
+
+            // Overhead steel slide-rail track & dual giant hydraulic drive rams
+            putBox(0, -r.floorH + doorH + 2.35, dzWall - 1.15, r.halfW * 1.65, 0.65, 1.15, gunmetal, 0.0);
+            for (const sx of [-1, 1]) {
+              mb.addTube([toWorld(sx * 13.8, -r.floorH + doorH + 2.35, dzWall - 1.55), toWorld(sx * 2.2, -r.floorH + doorH + 2.35, dzWall - 1.55)], 0.36, 0.30, 8, ironRust, 0.0);
+              putBox(sx * 7.8, -r.floorH + doorH + 2.35, dzWall - 1.45, 1.85, 1.25, 1.25, tubbingOlive, 0.0);
+            }
+
+            // Twin massive biparting armored steel blast-door leaves
+            for (const side of [-1, 1]) {
+              const lx = side * (leafW * 0.5 + 0.22);
+              // Main armored steel slab
+              putBox(lx, doorCenterY, dzWall - 0.15, leafW, doorH, 0.95, gunmetal, 0.0);
+              // Recessed olive-drab armor coffer panels
+              putBox(lx, doorCenterY + 0.4, dzWall - 0.52, leafW - 1.1, doorH - 2.2, 0.36, tubbingOlive, 0.0);
+              // Heavy horizontal box-girder stiffening ribs across each leaf
+              for (const ry of [1.85, 5.1, 8.35, 11.45]) {
+                putBox(lx, -r.floorH + ry, dzWall - 0.78, leafW + 0.1, 0.58, 0.56, ironRust, 0.0);
+              }
+              // Vertical structural steel I-beam ribs
+              for (const rxOff of [-3.4, 0.0, 3.4]) {
+                putBox(lx + rxOff, doorCenterY + 0.4, dzWall - 0.76, 0.48, doorH - 1.4, 0.52, gunmetal, 0.0);
+              }
+              // Bottom yellow/black industrial hazard bumper skirt
+              putBox(lx, -r.floorH + 0.75, dzWall - 0.80, leafW - 0.15, 1.45, 0.42, yellow, 0.5);
+              // Hydraulic warning lamps & steel cages flanking upper jambs
+              putBox(side * (jambX - 0.85), -r.floorH + doorH - 1.2, dzWall - 1.75, 0.58, 0.58, 0.45, gunmetal, 0.0);
+              putBox(side * (jambX - 0.85), -r.floorH + doorH - 1.2, dzWall - 2.02, 0.34, 0.44, 0.26, [1.0, 0.58, 0.14], 1.0);
+            }
+
+            // Central armored interlocking seam channel + 4 heavy horizontal steel locking bolts
+            putBox(0, doorCenterY, dzWall - 0.72, 0.52, doorH, 0.78, [0.14, 0.16, 0.18], 0.0);
+            for (const by of [2.6, 5.8, 9.0, 11.1]) {
+              putBox(0, -r.floorH + by, dzWall - 1.05, 2.35, 0.52, 0.48, craneOchre, 0.0);
+              putBox(0, -r.floorH + by, dzWall - 1.28, 0.65, 0.68, 0.28, gunmetal, 0.0);
+            }
+            // Floor recessed steel slide-track channel
+            putBox(0, -r.floorH + 0.06, dzWall - 1.10, jambX * 2 + 1.0, 0.14, 0.55, gunmetal, 0.0);
+
+            // Overhead downward-aimed bay floodlights illuminating the rear blast doors
+            for (const fx of [-6.0, 6.0]) {
+              putBox(fx, -r.floorH + doorH + 0.35, dzWall - 1.85, 1.8, 0.24, 0.55, gunmetal, 0.0);
+              putBox(fx, -r.floorH + doorH + 0.18, dzWall - 1.85, 1.5, 0.16, 0.36, fluorWarm, 1.0);
+              addFixture(toWorld(fx, -r.floorH + doorH - 0.5, dzWall - 2.6), fluorWarm, 0.92);
+            }
+          }
+        }
       } else if (r.shape === 'cheyenne_cmd') {
         for (const side of [-1, 1]) {
           const mx = side * 10.3, mz = -9.8;

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { createFresnelPlasmaMaterial, makeTeardropDiamondGeometry } from './area51WeaponRig.js';
 import { buildCarvedRockFloorRig } from './area51CarvedRock.js';
+import { createS4SaucerModel } from './area51SaucerModel.js';
 
 // ==================== 100% PROCEDURAL WORLD-SPACE GLSL SURFACE SHADERS ====================
 const PROC_SURF_VS = `
@@ -836,9 +837,11 @@ export function buildBoardingScene(mats) {
   chuteRing.position.set(0, 0.18, -28);
   scene.add(chuteRing);
 
-  const s4 = buildS4SportModel3D(mats);
-  s4.group.position.set(0, 3.6, -28);
-  scene.add(s4.group);
+  const saucer = createS4SaucerModel({ environment: 'cheyenne' });
+  saucer.root.scale.setScalar(2.15);
+  saucer.root.position.set(0, 3.6, -28);
+  scene.add(saucer.root);
+  const s4 = { group: saucer.root, ampGroup: saucer.hullGroup, saucer };
 
   const hangarLight = new THREE.PointLight(0xe8fff0, 2.6, 56, 0);
   hangarLight.position.set(0, 12, -28);

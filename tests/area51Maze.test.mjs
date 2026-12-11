@@ -106,3 +106,24 @@ test('resolveTreeMazeCollision slides smoothly along procedural tunnel walls', (
   assert.ok(evalTreeMazeSDF(maze, res.pos) >= 1.44);
   assert.ok(res.vel[2] < -8.0);
 });
+
+test('Floor 1 carved-from-rock arched tunnels have zero midpoint SDF pinch', async () => {
+  const { buildCarvedGraphFromMaze, buildCarvedSdfField, CARVED_STRATA } = await import('../src/area51/area51CarvedRock.js');
+  for (const seed of [1986, 1337, 4242]) {
+    const maze = generateArea51Floor(1, seed);
+    const graph = buildCarvedGraphFromMaze(maze);
+    const sdf = buildCarvedSdfField(graph, CARVED_STRATA[1], true);
+    for (const t of maze.tunnels) {
+      const ra = maze.rooms[t.fromId];
+      const rb = maze.rooms[t.toId];
+      for (let k = 0; k <= 16; k++) {
+        const u = k / 16;
+        const x = ra.pos[0] + (rb.pos[0] - ra.pos[0]) * u;
+        const y = ra.pos[1] + (rb.pos[1] - ra.pos[1]) * u;
+        const z = ra.pos[2] + (rb.pos[2] - ra.pos[2]) * u;
+        const openAir = -sdf.evalFullSDF(x, y, z);
+        assert.ok(openAir >= 3.5, `Seed ${seed} tunnel ${t.id} pinched at u=${u}: openAir=${openAir}`);
+      }
+    }
+  }
+});

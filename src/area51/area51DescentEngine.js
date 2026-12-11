@@ -25,12 +25,27 @@ import {
 } from './area51MazeGenerator.js';
 import {
   clampSensitivity,
+  clampChaseDist,
+  clampChaseHeight,
+  clampCamStiffness,
+  clampCamFov,
+  CAMERA_MODE_LABELS,
+  nextCameraMode,
   loadArea51Controls,
   saveArea51Controls,
   computeTetheredLook,
   computeLockedMouseDelta,
   sampleArea51Gamepad
 } from './area51Controls.js';
+import {
+  CAMERA_MODES,
+  createCameraState,
+  stepThirdPersonCamera,
+  applyCameraPortalOffset,
+  applyCameraKleinWrap,
+  computeAimConvergencePoint
+} from './area51Camera.js';
+import { createS4SaucerModel } from './area51SaucerModel.js';
 import {
   createProceduralMaterials,
   buildBoardingScene,
@@ -684,6 +699,7 @@ export function mountArea51Descent({
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
         <button id="a51SkipBtn" style="background:#e8e1d1;color:#141312;border:1px solid #f4eee0;border-radius:4px;padding:5px 10px;font:700 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Skip Boarding [Space]</button>
+        <button id="a51CamBtn" style="background:rgba(16,48,42,0.92);color:#6ee7b7;border:1px solid rgba(52,211,153,0.55);border-radius:4px;padding:5px 9px;font:700 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Cam: 1st Person [C]</button>
         <button id="a51RenderBtn" style="background:rgba(16,44,62,0.92);color:#7dd3fc;border:1px solid rgba(56,189,248,0.55);border-radius:4px;padding:5px 9px;font:700 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Style: PBR Realism [V]</button>
         <button id="a51LookBtn" style="background:rgba(34,32,30,0.92);color:#a7f3d0;border:1px solid rgba(110,231,183,0.45);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Look: Tethered</button>
         <button id="a51InvertBtn" style="background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);border-radius:4px;padding:5px 9px;font:600 11px/1 ui-monospace,Menlo,monospace;cursor:pointer;">Invert Y: OFF</button>
@@ -694,14 +710,75 @@ export function mountArea51Descent({
       </div>
     </div>
 
-    <div id="a51OptsDrawer" style="display:none;position:fixed;top:54px;right:10px;width:min(380px,calc(100vw - 20px));background:rgba(16,15,14,0.94);border:1px solid rgba(232,225,209,0.34);border-radius:8px;padding:12px 14px;backdrop-filter:blur(10px);z-index:30;box-shadow:0 16px 40px rgba(0,0,0,0.65);color:#f0e9d8;">
+    <div id="a51OptsDrawer" style="display:none;position:fixed;top:54px;right:10px;width:min(400px,calc(100vw - 20px));max-height:calc(100vh - 76px);overflow-y:auto;background:rgba(16,15,14,0.94);border:1px solid rgba(232,225,209,0.34);border-radius:8px;padding:12px 14px;backdrop-filter:blur(10px);z-index:30;box-shadow:0 16px 40px rgba(0,0,0,0.65);color:#f0e9d8;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(232,225,209,0.18);">
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;color:#fde68a;">S-4 FLIGHT &amp; LOOK OPTIONS</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;color:#fde68a;">S-4 FLIGHT &amp; CAMERA OPTIONS</div>
         <button id="a51OptsCloseBtn" style="background:transparent;color:#bdb5a4;border:1px solid rgba(232,225,209,0.22);border-radius:4px;padding:2px 7px;font:700 10px/1.2 ui-monospace,Menlo,monospace;cursor:pointer;">CLOSE [O]</button>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:9px;font-size:11px;">
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+            <div style="font-weight:700;">Camera View Mode [C]</div>
+            <div style="font-size:9.5px;color:#9a9282;">S-4 Arches vs 3rd-Person Saucer</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">
+            <button id="a51OptCamFpBtn" style="padding:4px 5px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;">1st Person</button>
+            <button id="a51OptCamChaseBtn" style="padding:4px 5px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;">3P Chase</button>
+            <button id="a51OptCamWideBtn" style="padding:4px 5px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;">3P Wide</button>
+            <button id="a51OptCamOrbitBtn" style="padding:4px 5px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;">3P Orbit</button>
+          </div>
+        </div>
+
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">Chase Distance</div>
+            <div id="a51OptChaseDistVal" style="font-size:9.5px;color:#6ee7b7;">7.2m</div>
+          </div>
+          <input id="a51OptChaseDistRange" type="range" min="4.0" max="14.0" step="0.2" value="7.2" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">Chase Vertical Offset</div>
+            <div id="a51OptChaseHeightVal" style="font-size:9.5px;color:#6ee7b7;">1.85m</div>
+          </div>
+          <input id="a51OptChaseHeightRange" type="range" min="0.6" max="4.5" step="0.1" value="1.85" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">Camera Spring Stiffness</div>
+            <div id="a51OptCamStiffVal" style="font-size:9.5px;color:#6ee7b7;">11.5</div>
+          </div>
+          <input id="a51OptCamStiffRange" type="range" min="4.0" max="22.0" step="0.5" value="11.5" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">Field of View (FOV)</div>
+            <div id="a51OptCamFovVal" style="font-size:9.5px;color:#6ee7b7;">74 deg</div>
+          </div>
+          <input id="a51OptCamFovRange" type="range" min="60" max="100" step="1" value="74" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">3rd-Person Horizon Mode</div>
+            <div style="font-size:9.5px;color:#9a9282;">Full 6-DOF roll follow vs level horizon</div>
+          </div>
+          <button id="a51OptRollLockBtn" style="padding:4px 10px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;">6-DOF Follow</button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-weight:700;">Dynamic Speed FOV Kick</div>
+            <div style="font-size:9.5px;color:#9a9282;">Subtle FOV widen at high thrust speed</div>
+          </div>
+          <button id="a51OptSpeedFovBtn" style="padding:4px 10px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;">ON</button>
+        </div>
+
+        <div style="border-top:1px solid rgba(232,225,209,0.14);padding-top:7px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div>
             <div style="font-weight:700;">Visual Rendering Style</div>
             <div style="font-size:9.5px;color:#9a9282;">Cinematic PBR Realism vs Sketchbook Ink [V]</div>
@@ -749,9 +826,9 @@ export function mountArea51Descent({
 
         <div style="margin-top:4px;padding-top:8px;border-top:1px solid rgba(232,225,209,0.16);font-size:10px;line-height:1.5;color:#bdb5a4;">
           <div id="a51OptPadStatus" style="color:#6ee7b7;font-weight:700;margin-bottom:3px;">GAMEPAD: Plug in or press any button to activate</div>
+          <div><strong style="color:#f0e9d8;">Camera:</strong> [C] Cycle 1st/3rd Person | Orbit Drag in 3P Orbit</div>
           <div><strong style="color:#f0e9d8;">Weapons:</strong> 1-4 or Scroll (Nano-Chunk Switch) | Hold LMB Auto-Fire</div>
           <div><strong style="color:#f0e9d8;">Gamepad 6-DOF:</strong> L-Stick Move | R-Stick Aim | LB/RB Roll | RT/LT Fire</div>
-          <div><strong style="color:#f0e9d8;">Face/D-Pad:</strong> A/B Up/Down | Y Flare | X Ink | D-Down Invert Y</div>
         </div>
       </div>
     </div>
@@ -762,7 +839,7 @@ export function mountArea51Descent({
         <div id="a51Narrative" style="font-size:11px;line-height:1.4;color:#f0e9d8;">Touchdown complete. Stepping out of ${aircraftName} to board the S-4 Lenticular gravity craft.</div>
       </div>
       <div id="a51ControlsHint" style="background:rgba(16,15,14,0.80);border:1px solid rgba(232,225,209,0.18);border-radius:5px;padding:6px 10px;font-size:10px;line-height:1.48;color:#bdb5a4;text-align:right;backdrop-filter:blur(6px);">
-        <div>1-4 Weapons | Hold LMB Fire | W/S/A/D/Q/E 6-DOF | V Style</div>
+        <div>1-4 Weapons | Hold LMB Fire | W/S/A/D/Q/E 6-DOF | [C] Cam | [V] Style</div>
         <div>Look: Tethered Virtual Stick | I Invert Y | O Options</div>
       </div>
     </div>
@@ -778,10 +855,12 @@ export function mountArea51Descent({
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.autoClear = true;
 
-  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 360);
+  const camera = new THREE.PerspectiveCamera(74, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 360);
   const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   const mats = createProceduralMaterials();
   const chinRig = createChinWeaponRig();
+  const saucerRig = createS4SaucerModel({ environment: 'cheyenne' });
+  saucerRig.root.visible = false;
   const elecSys = createElectricitySystem(960);
 
   const boardingRig = buildBoardingScene(mats);
@@ -994,12 +1073,25 @@ export function mountArea51Descent({
     lookMode: savedPrefs.lookMode,
     invertY: savedPrefs.invertY,
     sensitivity: savedPrefs.sensitivity,
+    cameraMode: savedPrefs.cameraMode || CAMERA_MODES.FIRST_PERSON,
+    chaseDist: savedPrefs.chaseDist ?? 7.2,
+    chaseHeight: savedPrefs.chaseHeight ?? 1.85,
+    camStiffness: savedPrefs.camStiffness ?? 11.5,
+    camFov: savedPrefs.camFov ?? 74,
+    camRollLock: Boolean(savedPrefs.camRollLock),
+    speedFovKick: savedPrefs.speedFovKick !== false,
     optionsOpen: false,
 
     pos: [0, 2.3, 14.0],
     vel: [0, 0, 0],
     basis: createBasis([0, 0, -1], [0, 1, 0]),
     angVel: [0, 0, 0],
+    camState: createCameraState([0, 2.3, 14.0], createBasis([0, 0, -1], [0, 1, 0])),
+    camFrame: null,
+    aimPoint: [0, 2.3, -46.0],
+    aimHitKind: 'horizon',
+    lastFlight: { thrust: 0, strafe: 0, vert: 0, yawRate: 0, pitchRate: 0, speed: 0, boost: 0, damageHeat: 0 },
+    orbitDrag: { active: false, lastX: 0, lastY: 0, dYaw: 0, dPitch: 0, dZoom: 0 },
 
     shield: S4_SPORT_BASELINE.maxShield,
     flux: S4_SPORT_BASELINE.maxFlux,
@@ -1076,7 +1168,22 @@ export function mountArea51Descent({
 
   const topTitleEl = root.querySelector('#a51TopTitle');
   const skipBtn = root.querySelector('#a51SkipBtn');
+  const camBtn = root.querySelector('#a51CamBtn');
   const renderBtn = root.querySelector('#a51RenderBtn');
+  const optCamFpBtn = root.querySelector('#a51OptCamFpBtn');
+  const optCamChaseBtn = root.querySelector('#a51OptCamChaseBtn');
+  const optCamWideBtn = root.querySelector('#a51OptCamWideBtn');
+  const optCamOrbitBtn = root.querySelector('#a51OptCamOrbitBtn');
+  const optChaseDistRange = root.querySelector('#a51OptChaseDistRange');
+  const optChaseDistVal = root.querySelector('#a51OptChaseDistVal');
+  const optChaseHeightRange = root.querySelector('#a51OptChaseHeightRange');
+  const optChaseHeightVal = root.querySelector('#a51OptChaseHeightVal');
+  const optCamStiffRange = root.querySelector('#a51OptCamStiffRange');
+  const optCamStiffVal = root.querySelector('#a51OptCamStiffVal');
+  const optCamFovRange = root.querySelector('#a51OptCamFovRange');
+  const optCamFovVal = root.querySelector('#a51OptCamFovVal');
+  const optRollLockBtn = root.querySelector('#a51OptRollLockBtn');
+  const optSpeedFovBtn = root.querySelector('#a51OptSpeedFovBtn');
   const optPbrBtn = root.querySelector('#a51OptPbrBtn');
   const optSketchBtn = root.querySelector('#a51OptSketchBtn');
   const medBtn = root.querySelector('#a51MediumBtn');
@@ -1101,19 +1208,86 @@ export function mountArea51Descent({
   const sectorLbl = root.querySelector('#a51SectorLbl');
   const narrativeEl = root.querySelector('#a51Narrative');
 
+  function getCamPrefs() {
+    return {
+      cameraMode: state.cameraMode,
+      chaseDist: state.chaseDist,
+      chaseHeight: state.chaseHeight,
+      camStiffness: state.camStiffness,
+      camFov: state.camFov,
+      camRollLock: state.camRollLock,
+      speedFovKick: state.speedFovKick
+    };
+  }
+
+  function isThirdPersonActive() {
+    return state.phase === 'mine' && state.cameraMode !== CAMERA_MODES.FIRST_PERSON;
+  }
+
   function persistPrefs() {
     saveArea51Controls({
       lookMode: state.lookMode,
       invertY: state.invertY,
       sensitivity: state.sensitivity,
       autoLevel: state.autoLevel,
-      medium: Math.min(4, state.medium)
+      medium: Math.min(4, state.medium),
+      ...getCamPrefs()
     });
   }
 
   function showStatus(msg, dur = 2.6) {
     state.statusMsg = msg;
     state.statusTimer = dur;
+  }
+
+  function syncWeaponMount() {
+    if (!floorRig) return;
+    if (isThirdPersonActive()) {
+      saucerRig.root.visible = true;
+      if (saucerRig.root.parent !== floorRig.scene) floorRig.scene.add(saucerRig.root);
+      chinRig.setMountMode('third_person', saucerRig.chinMount);
+    } else {
+      saucerRig.root.visible = false;
+      chinRig.setMountMode('first_person', floorRig.scene);
+    }
+  }
+
+  function getActiveMineSdfFn() {
+    if (!state.maze) return null;
+    const baseSdfFn = (state.currentFloor === 1 && floorRig && floorRig.carvedRig && floorRig.carvedRig.sdfField)
+      ? (_, p) => -floorRig.carvedRig.sdfField.evalFullSDF(p[0], p[1], p[2])
+      : evalTreeMazeSDF;
+    return (p) => evalNonEuclideanSDF(state.maze, p, state.anomalyState, baseSdfFn);
+  }
+
+  function setCameraMode(mode, announce = true) {
+    const valid = Object.values(CAMERA_MODES).includes(mode) ? mode : CAMERA_MODES.FIRST_PERSON;
+    const wasTp = state.cameraMode !== CAMERA_MODES.FIRST_PERSON;
+    state.cameraMode = valid;
+    if (!wasTp && valid !== CAMERA_MODES.FIRST_PERSON) {
+      state.camState.initialized = false;
+      state.camState.orbitYaw = 0.45;
+      state.camState.orbitPitch = 0.22;
+    }
+    syncWeaponMount();
+    if (state.phase === 'mine' && floorRig) {
+      saucerRig.syncToShip(state.pos, state.basis);
+      state.camFrame = stepThirdPersonCamera({
+        camState: state.camState,
+        shipPos: state.pos,
+        shipVel: state.vel,
+        shipBasis: state.basis,
+        prefs: getCamPrefs(),
+        dt: 0.016,
+        sdfFn: getActiveMineSdfFn()
+      });
+    }
+    persistPrefs();
+    if (announce) {
+      const label = CAMERA_MODE_LABELS[valid] || '1st Person';
+      showStatus(`CAMERA VIEW: ${label.toUpperCase()}`, 1.8);
+    }
+    syncHudText();
   }
 
   function setLookMode(mode, tryLock = true) {
@@ -1222,13 +1396,30 @@ export function mountArea51Descent({
       if (sm.uniforms && sm.uniforms.uHorizonBend) sm.uniforms.uHorizonBend.value = 0.0;
     }
     floorRig = buildFloorSceneFromMaze(maze, mats);
-    floorRig.scene.add(chinRig.root);
+    floorRig.scene.add(saucerRig.root);
     floorRig.scene.add(elecSys.group);
+
+    const envByFloor = { 1: 'cheyenne', 2: 'volcanic', 3: 'ossuary', 4: 'livingCore', 5: 'livingCore' };
+    saucerRig.setEnvironment(envByFloor[maze.floor] || 'cheyenne');
 
     state.pos = [...maze.startPos];
     state.vel = [0, 0, 0];
     state.angVel = [0, 0, 0];
     state.basis = createBasis(maze.startFwd, [0, 1, 0]);
+    state.camState = createCameraState(state.pos, state.basis);
+    syncWeaponMount();
+    saucerRig.syncToShip(state.pos, state.basis);
+    state.camFrame = stepThirdPersonCamera({
+      camState: state.camState,
+      shipPos: state.pos,
+      shipVel: state.vel,
+      shipBasis: state.basis,
+      prefs: getCamPrefs(),
+      dt: 0.016,
+      sdfFn: getActiveMineSdfFn()
+    });
+    state.aimPoint = v3.add(state.pos, v3.scale(state.basis.fwd, 60));
+    state.aimHitKind = 'horizon';
     state.drones = maze.enemies.map((e) => ({ ...e, pos: [...e.pos], home: [...e.home], shockCrawl: 0 }));
     state.pickups = maze.pickups.map((p) => ({ ...p, pos: [...p.pos] }));
     state.boss = maze.boss ? { ...maze.boss, pos: [...maze.boss.pos], home: [...maze.boss.home], shockCrawl: 0 } : null;
@@ -1263,7 +1454,7 @@ export function mountArea51Descent({
     state.shield = Math.min(S4_SPORT_BASELINE.maxShield, Math.max(state.shield, 75) + 20);
     state.orbs = Math.min(12, Math.max(state.orbs, 6) + 2);
 
-    camera.fov = 76;
+    camera.fov = state.camFov || 74;
     camera.updateProjectionMatrix();
     showStatus(
       maze.isBossFloor
@@ -1347,6 +1538,15 @@ export function mountArea51Descent({
     medBtn.style.opacity = state.renderMode === 1 ? '1.0' : '0.58';
     flightBtn.textContent = state.autoLevel ? 'Flight: Auto-Level' : 'Flight: 6-DOF Zero-G';
 
+    if (camBtn) {
+      const camLabel = CAMERA_MODE_LABELS[state.cameraMode] || '1st Person';
+      const tp = state.cameraMode !== CAMERA_MODES.FIRST_PERSON;
+      camBtn.textContent = `Cam: ${camLabel} [C]`;
+      camBtn.style.background = tp ? 'rgba(16,62,48,0.94)' : 'rgba(26,42,40,0.92)';
+      camBtn.style.color = tp ? '#6ee7b7' : '#a7f3d0';
+      camBtn.style.borderColor = tp ? 'rgba(52,211,153,0.82)' : 'rgba(110,231,183,0.45)';
+    }
+
     if (renderBtn) {
       renderBtn.textContent = state.renderMode === 0 ? 'Style: PBR Realism [V]' : 'Style: Sketchbook [V]';
       renderBtn.style.background = state.renderMode === 0 ? 'rgba(16,44,62,0.92)' : 'rgba(58,48,34,0.92)';
@@ -1387,6 +1587,33 @@ export function mountArea51Descent({
 
     const activePill = 'background:#6ee7b7;color:#141312;border:1px solid #a7f3d0;';
     const idlePill = 'background:rgba(34,32,30,0.92);color:#d7cfbe;border:1px solid rgba(232,225,209,0.24);';
+    const camBtnPairs = [
+      [optCamFpBtn, CAMERA_MODES.FIRST_PERSON],
+      [optCamChaseBtn, CAMERA_MODES.CHASE],
+      [optCamWideBtn, CAMERA_MODES.WIDE],
+      [optCamOrbitBtn, CAMERA_MODES.ORBIT]
+    ];
+    for (const [btn, mode] of camBtnPairs) {
+      if (btn) {
+        btn.style.cssText = `padding:4px 5px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;${state.cameraMode === mode ? activePill : idlePill}`;
+      }
+    }
+    if (optChaseDistRange) optChaseDistRange.value = String(state.chaseDist);
+    if (optChaseDistVal) optChaseDistVal.textContent = `${state.chaseDist.toFixed(1)}m`;
+    if (optChaseHeightRange) optChaseHeightRange.value = String(state.chaseHeight);
+    if (optChaseHeightVal) optChaseHeightVal.textContent = `${state.chaseHeight.toFixed(2)}m`;
+    if (optCamStiffRange) optCamStiffRange.value = String(state.camStiffness);
+    if (optCamStiffVal) optCamStiffVal.textContent = `${state.camStiffness.toFixed(1)}`;
+    if (optCamFovRange) optCamFovRange.value = String(state.camFov);
+    if (optCamFovVal) optCamFovVal.textContent = `${Math.round(state.camFov)} deg`;
+    if (optRollLockBtn) {
+      optRollLockBtn.textContent = state.camRollLock ? 'Horizon Lock' : '6-DOF Follow';
+      optRollLockBtn.style.cssText = `padding:4px 10px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.camRollLock ? activePill : idlePill}`;
+    }
+    if (optSpeedFovBtn) {
+      optSpeedFovBtn.textContent = state.speedFovKick ? 'ON' : 'OFF';
+      optSpeedFovBtn.style.cssText = `padding:4px 10px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.speedFovKick ? activePill : idlePill}`;
+    }
     if (optPbrBtn && optSketchBtn) {
       optPbrBtn.style.cssText = `padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.renderMode === 0 ? activePill : idlePill}`;
       optSketchBtn.style.cssText = `padding:4px 8px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.renderMode === 1 ? activePill : idlePill}`;
@@ -1424,7 +1651,7 @@ export function mountArea51Descent({
             ? 'Look: Locked Pointer (Click Canvas to Lock, ESC Unlocks) | I Invert Y | O Options'
             : 'Look: Tethered Virtual Stick (Move from Center to Turn) | I Invert Y | O Options');
         controlsHintEl.innerHTML = `
-          <div>1-4 / Scroll Weapons | Hold LMB Fire | W/S/A/D/Q/E 6-DOF | V Style</div>
+          <div>1-4 / Scroll Weapons | Hold LMB Fire | W/S/A/D/Q/E 6-DOF | [C] Cam | [V] Style</div>
           <div>${lookHint}</div>
         `;
       }
@@ -1557,13 +1784,22 @@ export function mountArea51Descent({
     if (side < 0) state.recoilL = 1.0; else state.recoilR = 1.0;
     state.recoil = kind === 'prism' ? 1.15 : 0.65;
 
+    const computeShotDir = (origin) => {
+      if (isThirdPersonActive() && state.aimPoint) {
+        const toAim = v3.sub(state.aimPoint, origin);
+        if (v3.len(toAim) > 2.0) return v3.norm(toAim);
+      }
+      return state.basis.fwd;
+    };
+
     if (kind === 'lance') {
-      // Alternating single-barrel AA twin-gun firing strictly parallel along camera forward!
+      // Alternating single-barrel AA twin-gun firing strictly parallel in 1st-person or converged to reticle in 3rd-person!
       const start = chinRig.getMuzzleWorld(side, state.pos, state.basis, 'lance');
+      const shotDir = computeShotDir(start);
       if (state.bolts.length >= 26) state.bolts.shift();
       state.bolts.push({
         pos: start,
-        vel: v3.scale(state.basis.fwd, spec.speed),
+        vel: v3.scale(shotDir, spec.speed),
         kind: 'lance',
         side,
         r: 0.44,
@@ -1601,10 +1837,11 @@ export function mountArea51Descent({
         applyDirectDamageToTarget(bestTarget.obj, bestType, spec.dmg, true);
       } else {
         // Raymarch forward to hit tunnel wall and fizzle!
+        const sdfCheck = getActiveMineSdfFn();
         let p = [...state.pos];
         for (let step = 0; step < 34; step++) {
           p = v3.add(p, v3.scale(state.basis.fwd, 1.1));
-          if (state.maze && evalNonEuclideanSDF(state.maze, p, state.anomalyState, evalTreeMazeSDF) < 0.25) {
+          if (sdfCheck && sdfCheck(p) < 0.25) {
             spawnWallFizzle(p);
             break;
           }
@@ -1618,9 +1855,10 @@ export function mountArea51Descent({
     if (kind === 'prism') {
       // 5-way glowing amber crystal choke spread that ricochets off maze walls!
       const start = chinRig.getMuzzleWorld(0, state.pos, state.basis, 'prism');
+      const baseDir = computeShotDir(start);
       const spreads = [[0, 0], [0.16, 0.05], [-0.16, 0.05], [0.10, -0.12], [-0.10, -0.12]];
       for (const [sx, sy] of spreads) {
-        const dir = v3.norm(v3.add(v3.add(state.basis.fwd, v3.scale(state.basis.right, sx)), v3.scale(state.basis.up, sy)));
+        const dir = v3.norm(v3.add(v3.add(baseDir, v3.scale(state.basis.right, sx)), v3.scale(state.basis.up, sy)));
         if (state.bolts.length >= 26) state.bolts.shift();
         state.bolts.push({
           pos: [...start],
@@ -1649,10 +1887,15 @@ export function mountArea51Descent({
     state.orbs--;
     state.recoil = 1.35;
     const start = chinRig.getMuzzleWorld(0, state.pos, state.basis, 'orb');
+    let shotDir = state.basis.fwd;
+    if (isThirdPersonActive() && state.aimPoint) {
+      const toAim = v3.sub(state.aimPoint, start);
+      if (v3.len(toAim) > 2.0) shotDir = v3.norm(toAim);
+    }
     if (state.bolts.length >= 26) state.bolts.shift();
     state.bolts.push({
       pos: start,
-      vel: v3.scale(state.basis.fwd, AREA51_WEAPONS.orb.speed),
+      vel: v3.scale(shotDir, AREA51_WEAPONS.orb.speed),
       kind: 'orb',
       r: 0.68,
       dmg: AREA51_WEAPONS.orb.dmg,
@@ -1786,121 +2029,136 @@ export function mountArea51Descent({
     }
 
     if (state.phase === 'mine' && state.maze) {
-      const swayX = -v3.dot(state.vel, state.basis.right) * 0.85 + (Math.random() - 0.5) * state.screenShake * 10;
-      const swayY =  v3.dot(state.vel, state.basis.up) * 0.85 + state.recoil * 4.5 + (Math.random() - 0.5) * state.screenShake * 10;
+      const tpActive = isThirdPersonActive();
+      const swayX = tpActive ? ((Math.random() - 0.5) * state.screenShake * 8) : (-v3.dot(state.vel, state.basis.right) * 0.85 + (Math.random() - 0.5) * state.screenShake * 10);
+      const swayY = tpActive ? ((Math.random() - 0.5) * state.screenShake * 8) : (v3.dot(state.vel, state.basis.up) * 0.85 + state.recoil * 4.5 + (Math.random() - 0.5) * state.screenShake * 10);
 
       hctx.save();
       hctx.translate(swayX, swayY);
 
-      const archBaseY = h * 0.84;
-      const arches = [
-        { ax: cx,             by: archBaseY,            hw: w * 0.295, hh: h * 0.77, sh: h * 0.22, glyphs: 13, seedBase: 100 },
-        { ax: cx - w * 0.445, by: archBaseY + h * 0.04, hw: w * 0.115, hh: h * 0.64, sh: h * 0.18, glyphs: 7,  seedBase: 200 },
-        { ax: cx + w * 0.445, by: archBaseY + h * 0.04, hw: w * 0.115, hh: h * 0.64, sh: h * 0.18, glyphs: 7,  seedBase: 300 }
-      ];
+      if (!tpActive) {
+        const archBaseY = h * 0.84;
+        const arches = [
+          { ax: cx,             by: archBaseY,            hw: w * 0.295, hh: h * 0.77, sh: h * 0.22, glyphs: 13, seedBase: 100 },
+          { ax: cx - w * 0.445, by: archBaseY + h * 0.04, hw: w * 0.115, hh: h * 0.64, sh: h * 0.18, glyphs: 7,  seedBase: 200 },
+          { ax: cx + w * 0.445, by: archBaseY + h * 0.04, hw: w * 0.115, hh: h * 0.64, sh: h * 0.18, glyphs: 7,  seedBase: 300 }
+        ];
 
-      hctx.save();
-      hctx.fillStyle = hullShade;
-      hctx.beginPath();
-      hctx.rect(-60, -60, w + 120, h + 120);
-      for (const ar of arches) traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
-      hctx.fill('evenodd');
-
-      // Oil-slick iridescent symbiosis sheen along the lower S-4 dome sill on deep strata
-      if (bioT > 0.05) {
-        const slick = hctx.createLinearGradient(cx - w * 0.36, h * 0.80, cx + w * 0.36, h);
-        slick.addColorStop(0.0, `rgba(244, 63, 142, ${(0.12 * bioT).toFixed(3)})`);
-        slick.addColorStop(0.35, `rgba(139, 92, 246, ${(0.14 * bioT * (0.7 + 0.3 * hb)).toFixed(3)})`);
-        slick.addColorStop(0.68, `rgba(34, 245, 208, ${(0.14 * bioT * (0.7 + 0.3 * hb)).toFixed(3)})`);
-        slick.addColorStop(1.0, `rgba(244, 63, 142, ${(0.12 * bioT).toFixed(3)})`);
-        hctx.fillStyle = slick;
-        hctx.fillRect(0, h * 0.81, w, h * 0.22);
-      }
-
-      hctx.strokeStyle = isDark ? 'rgba(235, 224, 206, 0.14)' : 'rgba(235, 228, 212, 0.18)';
-      hctx.lineWidth = 1.0;
-      for (const sx of [-1, 1]) {
-        const px = cx + sx * w * 0.312;
-        for (let hy = h * 0.18; hy < h * 0.82; hy += 18) {
-          sketchLine(hctx, px - 8, hy, px + 8, hy + 8, bf, 40 + Math.floor(hy), amp * 0.4, 1);
-        }
-      }
-      hctx.restore();
-
-      // Transparent-arch dissolve wave
-      const opaqueAmt = Math.max(0, 1 - state.archClear) + state.archShimmer * 0.26;
-      if (opaqueAmt > 0.015) {
         hctx.save();
-        for (const ar of arches) {
-          hctx.save();
-          hctx.beginPath();
-          traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
-          hctx.clip();
-          const sweepY = (ar.by - ar.hh) + state.archClear * ar.hh;
-          if (state.archClear < 0.99) {
-            hctx.fillStyle = hullShade;
-            hctx.globalAlpha = Math.min(0.92, (1 - state.archClear) * 1.15);
-            hctx.fillRect(ar.ax - ar.hw - 10, sweepY, ar.hw * 2 + 20, ar.by - sweepY + 20);
+        hctx.fillStyle = hullShade;
+        hctx.beginPath();
+        hctx.rect(-60, -60, w + 120, h + 120);
+        for (const ar of arches) traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
+        hctx.fill('evenodd');
+
+        // Oil-slick iridescent symbiosis sheen along the lower S-4 dome sill on deep strata
+        if (bioT > 0.05) {
+          const slick = hctx.createLinearGradient(cx - w * 0.36, h * 0.80, cx + w * 0.36, h);
+          slick.addColorStop(0.0, `rgba(244, 63, 142, ${(0.12 * bioT).toFixed(3)})`);
+          slick.addColorStop(0.35, `rgba(139, 92, 246, ${(0.14 * bioT * (0.7 + 0.3 * hb)).toFixed(3)})`);
+          slick.addColorStop(0.68, `rgba(34, 245, 208, ${(0.14 * bioT * (0.7 + 0.3 * hb)).toFixed(3)})`);
+          slick.addColorStop(1.0, `rgba(244, 63, 142, ${(0.12 * bioT).toFixed(3)})`);
+          hctx.fillStyle = slick;
+          hctx.fillRect(0, h * 0.81, w, h * 0.22);
+        }
+
+        hctx.strokeStyle = isDark ? 'rgba(235, 224, 206, 0.14)' : 'rgba(235, 228, 212, 0.18)';
+        hctx.lineWidth = 1.0;
+        for (const sx of [-1, 1]) {
+          const px = cx + sx * w * 0.312;
+          for (let hy = h * 0.18; hy < h * 0.82; hy += 18) {
+            sketchLine(hctx, px - 8, hy, px + 8, hy + 8, bf, 40 + Math.floor(hy), amp * 0.4, 1);
           }
-          hctx.globalAlpha = Math.min(0.85, opaqueAmt * 1.2);
-          hctx.strokeStyle = glyphCol;
-          hctx.lineWidth = 2.2;
-          sketchLine(hctx, ar.ax - ar.hw, sweepY, ar.ax + ar.hw, sweepY, bf, ar.seedBase + 9, amp * 1.4, 2);
-          hctx.restore();
         }
         hctx.restore();
-      }
 
-      // Luminous beveled arch borders + procedural alien edge-glyphs (iridescent & heartbeat-brightened on deep strata)
-      const glyphSz = Math.max(6.5, Math.min(11.5, w * 0.0074));
-      for (const ar of arches) {
-        hctx.strokeStyle = glyphGlow;
-        hctx.lineWidth = Math.max(4.5, w * (0.0042 + 0.0022 * hb * bioT));
-        hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw + 2, ar.hh + 2, ar.sh); hctx.stroke();
-
-        hctx.strokeStyle = ink;
-        hctx.lineWidth = Math.max(1.8, w * 0.0020);
-        hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh); hctx.stroke();
-
-        hctx.lineWidth = Math.max(1.25, w * 0.0012);
-        for (let i = 0; i < ar.glyphs; i++) {
-          const frac = 0.08 + (i / Math.max(1, ar.glyphs - 1)) * 0.84;
-          const pt = sampleArchRimPoint(ar.ax, ar.by, ar.hw + glyphSz * 1.45, ar.hh + glyphSz * 1.45, ar.sh, frac);
-          if (bioT > 0.05) {
-            const gWave = 0.5 + 0.5 * Math.sin(state.time * 3.1 + i * 0.72 + ar.seedBase * 0.03);
-            const gr = Math.round(glyphR * (1 - gWave * 0.55) + 42 * (gWave * 0.55));
-            const gg = Math.round(glyphG * (1 - gWave * 0.55) + 250 * (gWave * 0.55));
-            const gb = Math.round(glyphB * (1 - gWave * 0.55) + 224 * (gWave * 0.55));
-            const gCol = `rgb(${gr},${gg},${gb})`;
-            hctx.strokeStyle = gCol; hctx.fillStyle = gCol;
-          } else {
-            hctx.strokeStyle = glyphCol; hctx.fillStyle = glyphCol;
+        // Transparent-arch dissolve wave
+        const opaqueAmt = Math.max(0, 1 - state.archClear) + state.archShimmer * 0.26;
+        if (opaqueAmt > 0.015) {
+          hctx.save();
+          for (const ar of arches) {
+            hctx.save();
+            hctx.beginPath();
+            traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh);
+            hctx.clip();
+            const sweepY = (ar.by - ar.hh) + state.archClear * ar.hh;
+            if (state.archClear < 0.99) {
+              hctx.fillStyle = hullShade;
+              hctx.globalAlpha = Math.min(0.92, (1 - state.archClear) * 1.15);
+              hctx.fillRect(ar.ax - ar.hw - 10, sweepY, ar.hw * 2 + 20, ar.by - sweepY + 20);
+            }
+            hctx.globalAlpha = Math.min(0.85, opaqueAmt * 1.2);
+            hctx.strokeStyle = glyphCol;
+            hctx.lineWidth = 2.2;
+            sketchLine(hctx, ar.ax - ar.hw, sweepY, ar.ax + ar.hw, sweepY, bf, ar.seedBase + 9, amp * 1.4, 2);
+            hctx.restore();
           }
-          hctx.globalAlpha = Math.min(1.0, (0.72 + 0.28 * Math.sin(state.time * 2.8 + i * 0.9 + ar.seedBase)) + hb * 0.22 * bioT);
-          drawAlienEdgeGlyph(hctx, pt.x, pt.y, pt.ang, glyphSz * (1 + hb * 0.09 * bioT), i + ar.seedBase, bf, ar.seedBase + i * 19);
+          hctx.restore();
         }
-        hctx.globalAlpha = 1.0;
+
+        // Luminous beveled arch borders + procedural alien edge-glyphs (iridescent & heartbeat-brightened on deep strata)
+        const glyphSz = Math.max(6.5, Math.min(11.5, w * 0.0074));
+        for (const ar of arches) {
+          hctx.strokeStyle = glyphGlow;
+          hctx.lineWidth = Math.max(4.5, w * (0.0042 + 0.0022 * hb * bioT));
+          hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw + 2, ar.hh + 2, ar.sh); hctx.stroke();
+
+          hctx.strokeStyle = ink;
+          hctx.lineWidth = Math.max(1.8, w * 0.0020);
+          hctx.beginPath(); traceArchPath(hctx, ar.ax, ar.by, ar.hw, ar.hh, ar.sh); hctx.stroke();
+
+          hctx.lineWidth = Math.max(1.25, w * 0.0012);
+          for (let i = 0; i < ar.glyphs; i++) {
+            const frac = 0.08 + (i / Math.max(1, ar.glyphs - 1)) * 0.84;
+            const pt = sampleArchRimPoint(ar.ax, ar.by, ar.hw + glyphSz * 1.45, ar.hh + glyphSz * 1.45, ar.sh, frac);
+            if (bioT > 0.05) {
+              const gWave = 0.5 + 0.5 * Math.sin(state.time * 3.1 + i * 0.72 + ar.seedBase * 0.03);
+              const gr = Math.round(glyphR * (1 - gWave * 0.55) + 42 * (gWave * 0.55));
+              const gg = Math.round(glyphG * (1 - gWave * 0.55) + 250 * (gWave * 0.55));
+              const gb = Math.round(glyphB * (1 - gWave * 0.55) + 224 * (gWave * 0.55));
+              const gCol = `rgb(${gr},${gg},${gb})`;
+              hctx.strokeStyle = gCol; hctx.fillStyle = gCol;
+            } else {
+              hctx.strokeStyle = glyphCol; hctx.fillStyle = glyphCol;
+            }
+            hctx.globalAlpha = Math.min(1.0, (0.72 + 0.28 * Math.sin(state.time * 2.8 + i * 0.9 + ar.seedBase)) + hb * 0.22 * bioT);
+            drawAlienEdgeGlyph(hctx, pt.x, pt.y, pt.ang, glyphSz * (1 + hb * 0.09 * bioT), i + ar.seedBase, bf, ar.seedBase + i * 19);
+          }
+          hctx.globalAlpha = 1.0;
+        }
       }
 
-      // Lower curved sill + 3 Element-115 gravity nodes + 3D Holographic Radar Orb
+      // Lower curved sill + 3 Element-115 gravity nodes (1st person) + 3D Holographic Radar Orb
       const dashTop = h * 0.815;
-      hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5 + hb * 0.8 * bioT;
-      sketchArc(hctx, cx, h * 1.18, w * 0.33, h * 0.38, Math.PI * 1.24, Math.PI * 1.76, bf, 53, amp * 0.7, 1);
-
-      const spdFrac = Math.min(1, v3.len(state.vel) / 18);
-      for (let gi = -1; gi <= 1; gi++) {
-        const ax = cx + gi * w * 0.185;
-        const ay = dashTop + Math.abs(gi) * 24 + 22;
-        hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.4;
-        hctx.beginPath(); hctx.arc(ax, ay, 6.5 + spdFrac * 2.2, 0, Math.PI * 2); hctx.stroke();
-        if (spdFrac > 0.12 || Math.sin(state.time * 4 + gi) > 0) {
-          hctx.fillStyle = glyphCol;
-          hctx.beginPath(); hctx.arc(ax, ay, 3.0 + spdFrac * 1.5, 0, Math.PI * 2); hctx.fill();
-        }
-      }
-
       const orbR = Math.min(w, h) * 0.062;
       const orbY = dashTop + orbR * 1.15;
+      if (!tpActive) {
+        hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5 + hb * 0.8 * bioT;
+        sketchArc(hctx, cx, h * 1.18, w * 0.33, h * 0.38, Math.PI * 1.24, Math.PI * 1.76, bf, 53, amp * 0.7, 1);
+
+        const spdFrac = Math.min(1, v3.len(state.vel) / 18);
+        for (let gi = -1; gi <= 1; gi++) {
+          const ax = cx + gi * w * 0.185;
+          const ay = dashTop + Math.abs(gi) * 24 + 22;
+          hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.4;
+          hctx.beginPath(); hctx.arc(ax, ay, 6.5 + spdFrac * 2.2, 0, Math.PI * 2); hctx.stroke();
+          if (spdFrac > 0.12 || Math.sin(state.time * 4 + gi) > 0) {
+            hctx.fillStyle = glyphCol;
+            hctx.beginPath(); hctx.arc(ax, ay, 3.0 + spdFrac * 1.5, 0, Math.PI * 2); hctx.fill();
+          }
+        }
+      } else {
+        // Subtle floating glass pill behind 3rd-person radar & telemetry so text pops cleanly over glossy floor
+        hctx.fillStyle = 'rgba(12, 16, 20, 0.56)';
+        hctx.strokeStyle = 'rgba(110, 231, 183, 0.24)';
+        hctx.lineWidth = 1.0;
+        const hudW = orbR * 6.4;
+        const hudH = orbR * 2.15;
+        hctx.beginPath();
+        hctx.roundRect?.(cx - hudW * 0.5, orbY - hudH * 0.5, hudW, hudH, 10) || hctx.rect(cx - hudW * 0.5, orbY - hudH * 0.5, hudW, hudH);
+        hctx.fill();
+        hctx.stroke();
+      }
       hctx.strokeStyle = glyphCol; hctx.lineWidth = 1.5;
       hctx.beginPath(); hctx.arc(cx, orbY, orbR, 0, Math.PI * 2); hctx.stroke();
       hctx.strokeStyle = glyphGlow; hctx.lineWidth = 1.0;
@@ -2070,20 +2328,42 @@ export function mountArea51Descent({
         hctx.fillText(`ARCHON MALAKOR (PHASE ${state.boss.phase}) • ${Math.ceil(state.boss.hp)}/${state.boss.maxHp}`, cx, by + bh + 16);
       }
 
-      // Center S-4 6-DOF Reticle + Tethered Virtual-Stick Guide
-      hctx.strokeStyle = accent; hctx.lineWidth = 1.65;
+      // Center S-4 6-DOF Reticle (or projected world-space Aim Convergence Reticle in 3rd-Person!)
+      let retX = cx;
+      let retY = cy;
+      let retVisible = true;
+      if (tpActive && state.aimPoint) {
+        tmpAimProj.set(state.aimPoint[0], state.aimPoint[1], state.aimPoint[2]);
+        tmpAimProj.project(camera);
+        if (tmpAimProj.z < 1.0) {
+          retX = (tmpAimProj.x * 0.5 + 0.5) * w;
+          retY = (-tmpAimProj.y * 0.5 + 0.5) * h;
+          retX = Math.max(w * 0.08, Math.min(w * 0.92, retX));
+          retY = Math.max(h * 0.12, Math.min(h * 0.86, retY));
+        } else {
+          retVisible = false;
+        }
+      }
       const rr = Math.min(w, h) * 0.026;
-      sketchArc(hctx, cx, cy, rr * 1.15, rr * 1.15, -0.5, 0.5, bf, 201, amp * 0.4, 1);
-      sketchArc(hctx, cx, cy, rr * 1.15, rr * 1.15, Math.PI - 0.5, Math.PI + 0.5, bf, 207, amp * 0.4, 1);
-      hctx.beginPath(); hctx.arc(cx, cy, rr * 0.28, 0, Math.PI * 2); hctx.stroke();
+      if (retVisible) {
+        const lockedTarget = tpActive && state.aimHitKind === 'target';
+        hctx.strokeStyle = lockedTarget ? '#fb923c' : accent;
+        hctx.lineWidth = lockedTarget ? 2.1 : 1.65;
+        sketchArc(hctx, retX, retY, rr * 1.15, rr * 1.15, -0.5, 0.5, bf, 201, amp * 0.4, 1);
+        sketchArc(hctx, retX, retY, rr * 1.15, rr * 1.15, Math.PI - 0.5, Math.PI + 0.5, bf, 207, amp * 0.4, 1);
+        hctx.beginPath(); hctx.arc(retX, retY, rr * 0.28, 0, Math.PI * 2); hctx.stroke();
+        if (tpActive) {
+          hctx.fillStyle = lockedTarget ? '#fb923c' : '#6ee7b7';
+          hctx.beginPath(); hctx.arc(retX, retY, 2.2, 0, Math.PI * 2); hctx.fill();
+        }
+        const upX = v3.dot([0, 1, 0], state.basis.right);
+        const upY = v3.dot([0, 1, 0], state.basis.up);
+        const upAng = Math.atan2(-upY, upX);
+        sketchLine(hctx, retX + Math.cos(upAng) * (rr * 1.5), retY + Math.sin(upAng) * (rr * 1.5),
+                         retX + Math.cos(upAng) * (rr * 2.1), retY + Math.sin(upAng) * (rr * 2.1), bf, 221, amp * 0.4, 1);
+      }
 
-      const upX = v3.dot([0, 1, 0], state.basis.right);
-      const upY = v3.dot([0, 1, 0], state.basis.up);
-      const upAng = Math.atan2(-upY, upX);
-      sketchLine(hctx, cx + Math.cos(upAng) * (rr * 1.5), cy + Math.sin(upAng) * (rr * 1.5),
-                       cx + Math.cos(upAng) * (rr * 2.1), cy + Math.sin(upAng) * (rr * 2.1), bf, 221, amp * 0.4, 1);
-
-      if (state.lookMode === 'tethered' && !state.pointerLocked && !state.optionsOpen) {
+      if (state.lookMode === 'tethered' && !state.pointerLocked && !state.optionsOpen && state.cameraMode !== CAMERA_MODES.ORBIT) {
         const dzR = Math.min(w, h) * 0.085;
         hctx.save();
         hctx.strokeStyle = inkDim; hctx.lineWidth = 1.1; hctx.setLineDash([4, 5]);
@@ -2362,7 +2642,7 @@ export function mountArea51Descent({
       let yawIn = (k['ArrowLeft'] ? 1 : 0) - (k['ArrowRight'] ? 1 : 0);
       let rollIn = (k['KeyQ'] ? 1 : 0) - (k['KeyE'] ? 1 : 0);
 
-      if (state.lookMode === 'tethered' && !state.pointerLocked && state.mouseActive && !state.optionsOpen) {
+      if (state.lookMode === 'tethered' && !state.pointerLocked && state.mouseActive && !state.optionsOpen && state.cameraMode !== CAMERA_MODES.ORBIT) {
         const tLook = computeTetheredLook(state.mouseX, state.mouseY, { invertY: state.invertY, sensitivity: state.sensitivity });
         yawIn += tLook.yawRate;
         pitchIn += tLook.pitchRate;
@@ -2381,7 +2661,7 @@ export function mountArea51Descent({
 
       const thrustIn = Math.max(-1, Math.min(1, ((k['KeyW'] ? 1 : 0) - (k['KeyS'] ? 1 : 0)) + (gp.connected ? gp.thrust : 0)));
       const strafeIn = Math.max(-1, Math.min(1, ((k['KeyD'] ? 1 : 0) - (k['KeyA'] ? 1 : 0)) + (gp.connected ? gp.strafe : 0)));
-      const vertIn = Math.max(-1, Math.min(1, (((k['Space'] || k['KeyR']) ? 1 : 0) - ((k['ShiftLeft'] || k['ShiftRight'] || k['KeyC']) ? 1 : 0)) + (gp.connected ? gp.vert : 0)));
+      const vertIn = Math.max(-1, Math.min(1, (((k['Space'] || k['KeyR']) ? 1 : 0) - ((k['ShiftLeft'] || k['ShiftRight'] || k['ControlLeft']) ? 1 : 0)) + (gp.connected ? gp.vert : 0)));
 
       const wish = v3.add(v3.add(v3.scale(state.basis.fwd, thrustIn), v3.scale(state.basis.right, strafeIn)), v3.scale(state.basis.up, vertIn));
       state.vel = v3.scale(v3.add(state.vel, v3.scale(wish, S4_SPORT_BASELINE.accel * dt)), Math.exp(-dt * S4_SPORT_BASELINE.damping));
@@ -2396,6 +2676,7 @@ export function mountArea51Descent({
       if (col.hitWall && col.impactSpeed > 5.0) {
         state.screenShake = Math.min(1.0, col.impactSpeed * 0.06);
         state.archShimmer = Math.min(1.0, state.archShimmer + 0.45);
+        saucerRig.triggerShieldHit([0, 0.15, -1], Math.min(1.1, col.impactSpeed * 0.08));
         audio.playHullThud(col.impactSpeed * 0.08);
       }
 
@@ -2411,14 +2692,71 @@ export function mountArea51Descent({
         bossAlive: Boolean(state.boss && state.boss.alive),
         dt
       });
+      const preSeamPos = [...state.pos];
       state.pos = anRes.pos;
       if (anRes.seamCrossed) {
+        const jumpDx = state.pos[0] - preSeamPos[0];
+        const jumpDy = state.pos[1] - preSeamPos[1];
+        const jumpDz = state.pos[2] - preSeamPos[2];
+        if (state.maze.anomaly && state.maze.anomaly.type === 'monolith_portal' && Math.hypot(jumpDx, jumpDy, jumpDz) > 25) {
+          applyCameraPortalOffset(state.camState, jumpDx, jumpDy, jumpDz);
+        } else if (state.maze.anomaly && state.maze.anomaly.type === 'klein_corridor' && Math.abs(jumpDz) > 12) {
+          applyCameraKleinWrap(state.camState, preSeamPos, state.pos, jumpDz, true);
+        }
         audio.pulseRealityShift(anRes.intensity);
         state.archShimmer = Math.max(state.archShimmer, 0.55 * anRes.intensity);
         if (state.anomalyState && state.anomalyState.hintText) {
           showStatus(state.anomalyState.hintText, 3.2);
         }
       }
+
+      // Drive procedural S-4 Saucer banking springs, Element-115 gravity amplifier gimbals, & heat telemetry
+      const spdNow = v3.len(state.vel);
+      state.lastFlight = {
+        thrust: thrustIn,
+        strafe: strafeIn,
+        vert: vertIn,
+        yawRate: state.angVel[1],
+        pitchRate: state.angVel[0],
+        speed: spdNow,
+        boost: Math.max(0, Math.min(1.0, (spdNow - 14) / 14)),
+        damageHeat: Math.max(0, Math.min(1.0, (S4_SPORT_BASELINE.maxShield - state.shield) / S4_SPORT_BASELINE.maxShield))
+      };
+      saucerRig.update(dt, state.time, state.lastFlight);
+      saucerRig.syncToShip(state.pos, state.basis);
+
+      // Step 3rd-person SDF-clamped chase / wide / orbit camera & world-space aim convergence
+      const camSdfFn = (p) => evalNonEuclideanSDF(state.maze, p, state.anomalyState, baseSdfFn);
+      const orbDelta = (state.orbitDrag.dYaw || state.orbitDrag.dPitch || state.orbitDrag.dZoom)
+        ? { dYaw: state.orbitDrag.dYaw, dPitch: state.orbitDrag.dPitch, dZoom: state.orbitDrag.dZoom }
+        : null;
+      state.orbitDrag.dYaw = 0;
+      state.orbitDrag.dPitch = 0;
+      state.orbitDrag.dZoom = 0;
+      state.camFrame = stepThirdPersonCamera({
+        camState: state.camState,
+        shipPos: state.pos,
+        shipVel: state.vel,
+        shipBasis: state.basis,
+        prefs: getCamPrefs(),
+        dt,
+        sdfFn: camSdfFn,
+        orbitDelta: orbDelta
+      });
+
+      const aimTargets = [];
+      for (const dr of state.drones) if (dr.alive) aimTargets.push({ pos: dr.pos, radius: dr.r + 1.2 });
+      if (state.boss && state.boss.alive) aimTargets.push({ pos: state.boss.pos, radius: state.boss.r + 1.8 });
+      if (state.sealAlive && state.maze.sealPos) aimTargets.push({ pos: state.maze.sealPos, radius: 5.2 });
+      const aimRes = computeAimConvergencePoint({
+        shipPos: state.pos,
+        shipBasis: state.basis,
+        maxDist: 95,
+        sdfFn: camSdfFn,
+        targets: aimTargets
+      });
+      state.aimPoint = aimRes.point;
+      state.aimHitKind = aimRes.hitKind;
 
       // Record persistent world-space radar breadcrumb trail (never cleared on 5-corner ring turns!)
       if (state.radarTrail) {
@@ -2536,6 +2874,13 @@ export function mountArea51Descent({
             state.hitFlash = 0.85;
             state.screenShake = 0.65;
             state.archShimmer = 0.95;
+            const hitVec = v3.sub(b.pos, state.pos);
+            const locHit = [
+              v3.dot(hitVec, state.basis.right),
+              v3.dot(hitVec, state.basis.up),
+              -v3.dot(hitVec, state.basis.fwd)
+            ];
+            saucerRig.triggerShieldHit(locHit, 1.25);
             audio.playHullThud(0.85);
             state.bolts.splice(i, 1);
             continue;
@@ -2749,14 +3094,22 @@ export function mountArea51Descent({
   const tmpRight = new THREE.Vector3();
   const tmpUp = new THREE.Vector3();
   const tmpBack = new THREE.Vector3();
+  const tmpAimProj = new THREE.Vector3();
 
   function render() {
-    tmpRight.set(state.basis.right[0], state.basis.right[1], state.basis.right[2]);
-    tmpUp.set(state.basis.up[0], state.basis.up[1], state.basis.up[2]);
-    tmpBack.set(-state.basis.fwd[0], -state.basis.fwd[1], -state.basis.fwd[2]);
+    const tpActive = isThirdPersonActive() && Boolean(state.camFrame && state.camFrame.isThirdPerson);
+    const activeCamPos = tpActive ? state.camFrame.pos : state.pos;
+    const activeCamRight = tpActive ? state.camFrame.right : state.basis.right;
+    const activeCamUp = tpActive ? state.camFrame.up : state.basis.up;
+    const activeCamFwd = tpActive ? state.camFrame.fwd : state.basis.fwd;
+
+    tmpRight.set(activeCamRight[0], activeCamRight[1], activeCamRight[2]);
+    tmpUp.set(activeCamUp[0], activeCamUp[1], activeCamUp[2]);
+    tmpBack.set(-activeCamFwd[0], -activeCamFwd[1], -activeCamFwd[2]);
     tmpMat4.makeBasis(tmpRight, tmpUp, tmpBack);
     camera.quaternion.setFromRotationMatrix(tmpMat4);
-    camera.position.set(state.pos[0], state.pos[1], state.pos[2]);
+    camera.position.set(activeCamPos[0], activeCamPos[1], activeCamPos[2]);
+    camera.updateMatrixWorld();
 
     const flareInt = state.flareAge < 12 ? Math.max(0, 1 - state.flareAge / 12) : 0;
     const hBend = (state.phase === 'mine' && state.anomalyState) ? state.anomalyState.horizonBend : 0.0;
@@ -2773,21 +3126,25 @@ export function mountArea51Descent({
       activeScene = boardingRig.scene;
       boardingRig.shutter.position.y = 7.5 + state.shutterOpen * 12.0;
       boardingRig.s4.group.position.y = 3.55 + state.s4Hover;
-      boardingRig.s4.ampGroup.rotation.y = state.time * 0.85;
+      if (boardingRig.s4.saucer) {
+        boardingRig.s4.saucer.update(0.016, state.time, { thrust: 0, strafe: 0, vert: 0.28, speed: 0, boost: 0.18 });
+        boardingRig.s4.group.rotation.y = state.time * 0.22;
+      } else {
+        boardingRig.s4.ampGroup.rotation.y = state.time * 0.85;
+      }
     } else if (state.phase === 'mine' && floorRig) {
       activeScene = floorRig.scene;
       mats.hellPortal.uniforms.uStabilized.value = state.portalUnlocked ? 1.0 : 0.0;
-      floorRig.shipLight.position.copy(camera.position);
+      floorRig.shipLight.position.set(state.pos[0], state.pos[1], state.pos[2]);
 
       const hbCyc = (state.time * 0.72) % 1;
       const hb = Math.exp(-Math.pow((hbCyc - 0.14) * 14, 2)) + 0.68 * Math.exp(-Math.pow((hbCyc - 0.31) * 16, 2));
 
-      if (state.shaderFx.trip > 0.05) {
-        const nextFov = 76 + hb * 2.6 * state.shaderFx.trip;
-        if (Math.abs(camera.fov - nextFov) > 0.02) {
-          camera.fov = nextFov;
-          camera.updateProjectionMatrix();
-        }
+      const baseFov = (state.camFrame && Number.isFinite(state.camFrame.fov)) ? state.camFrame.fov : (state.camFov || 74);
+      const nextFov = baseFov + (state.shaderFx.trip > 0.05 ? hb * 2.6 * state.shaderFx.trip : 0);
+      if (Math.abs(camera.fov - nextFov) > 0.04) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
       }
 
       for (const tg of floorRig.turbines) tg.rotation.y = state.time * 1.15;
@@ -3025,10 +3382,10 @@ export function mountArea51Descent({
       walkRig.haloRing.rotation.z = state.time * 0.14;
     }
 
-    // Update Carved-From-Rock nearest-16 physical fixture lights, 3D SDF shadows & camera uniforms
+    // Update Carved-From-Rock nearest-16 physical fixture lights, 3D SDF shadows & true camera eye uniforms
     const useCarvedHdr = Boolean(state.phase === 'mine' && floorRig && floorRig.carvedRig);
     if (useCarvedHdr) {
-      floorRig.carvedRig.updateFrame(state.pos, state.basis.fwd, state.time, state.flarePos, flareInt, hBend);
+      floorRig.carvedRig.updateFrame(activeCamPos, activeCamFwd, state.time, state.flarePos, flareInt, hBend);
     }
 
     // STRATUM III: Half-res Monolith Portal Render Pass (strictly gated to Floor 3 + frustum check!)
@@ -3047,7 +3404,7 @@ export function mountArea51Descent({
       const ar = floorRig.anomalyRig;
       const activeDoorPos = ast.inVault ? an.returnDoorPos : an.doorPos;
       const frontSign = ast.inVault ? -1 : 1;
-      const onFrontSide = ((state.pos[2] - activeDoorPos[2]) * frontSign) > -1.0;
+      const onFrontSide = ((activeCamPos[2] - activeDoorPos[2]) * frontSign) > -1.0;
 
       camera.updateMatrixWorld();
       portalProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -3073,24 +3430,26 @@ export function mountArea51Descent({
         let minCornerDepth = 999;
         for (const sx of [-1, 1]) {
           for (const sy of [-1, 1]) {
-            const cd = (activeDoorPos[0] + sx * hw - state.pos[0]) * state.basis.fwd[0]
-              + (activeDoorPos[1] + sy * hh - state.pos[1]) * state.basis.fwd[1]
-              + (activeDoorPos[2] - state.pos[2]) * state.basis.fwd[2];
+            const cd = (activeDoorPos[0] + sx * hw - activeCamPos[0]) * activeCamFwd[0]
+              + (activeDoorPos[1] + sy * hh - activeCamPos[1]) * activeCamFwd[1]
+              + (activeDoorPos[2] - activeCamPos[2]) * activeCamFwd[2];
             if (cd < minCornerDepth) minCornerDepth = cd;
           }
         }
-        portalCamera.near = Math.max(0.25, Math.min(20.0, minCornerDepth - 0.35));
+        portalCamera.near = Math.max(0.25, Math.min(28.0, minCornerDepth - 0.35));
         portalCamera.updateProjectionMatrix();
 
-        // Hide monolith frames, weapon rig, and vault +Z wall during portal pass for a clean impossible window
+        // Hide monolith frames, weapon rig, saucer, and vault +Z wall during portal pass for a clean impossible window
         const prevOuterVis = ar.outerDoorGrp ? ar.outerDoorGrp.visible : true;
         const prevInnerVis = ar.innerDoorGrp ? ar.innerDoorGrp.visible : true;
         const prevChinVis = chinRig.root.visible;
+        const prevSaucerVis = saucerRig.root.visible;
         const prevVaultWallVis = ar.vaultPlusZWall ? ar.vaultPlusZWall.visible : true;
         if (ar.outerDoorGrp) ar.outerDoorGrp.visible = false;
         if (ar.innerDoorGrp) ar.innerDoorGrp.visible = false;
         if (!ast.inVault && ar.vaultPlusZWall) ar.vaultPlusZWall.visible = false;
         chinRig.root.visible = false;
+        saucerRig.root.visible = false;
         elecSys.group.visible = false;
 
         for (const sm of mats.surfaceMaterials) sm.uniforms.uShipLightPos.value.copy(portalCamera.position);
@@ -3105,8 +3464,9 @@ export function mountArea51Descent({
         if (ar.innerDoorGrp) ar.innerDoorGrp.visible = prevInnerVis;
         if (ar.vaultPlusZWall) ar.vaultPlusZWall.visible = prevVaultWallVis;
         chinRig.root.visible = prevChinVis;
+        saucerRig.root.visible = prevSaucerVis;
         for (const sm of mats.surfaceMaterials) sm.uniforms.uShipLightPos.value.copy(camera.position);
-        floorRig.shipLight.position.copy(camera.position);
+        floorRig.shipLight.position.set(state.pos[0], state.pos[1], state.pos[2]);
 
         ar.portalMat.uniforms.uPortalTex.value = portalRT.texture;
         ar.portalMat.uniforms.uRes.value.set(viewW, viewH);
@@ -3204,6 +3564,10 @@ export function mountArea51Descent({
     if (e.code === 'KeyI' && !e.repeat) { toggleInvertY(); return; }
     if (e.code === 'KeyO' && !e.repeat) { setOptionsOpen(!state.optionsOpen); return; }
     if (e.code === 'KeyV' && !e.repeat) { setRenderMode(state.renderMode === 0 ? 1 : 0); return; }
+    if (e.code === 'KeyC' && !e.repeat && state.phase === 'mine') {
+      setCameraMode(nextCameraMode(state.cameraMode));
+      return;
+    }
     if (e.code === 'Escape' && state.optionsOpen) { setOptionsOpen(false); return; }
     if (!e.repeat && state.phase === 'mine') {
       if (e.code === 'Digit1') { selectWeapon('lance'); return; }
@@ -3226,6 +3590,10 @@ export function mountArea51Descent({
   const onKeyUp = (e) => { state.keys[e.code] = false; };
   const onWheel = (e) => {
     if (state.destroyed || state.phase !== 'mine' || state.optionsOpen) return;
+    if (state.cameraMode === CAMERA_MODES.ORBIT) {
+      state.orbitDrag.dZoom += Math.sign(e.deltaY) * 0.65;
+      return;
+    }
     const idx = AREA51_WEAPON_ORDER.indexOf(state.weapon);
     const dir = e.deltaY > 0 ? 1 : -1;
     const next = AREA51_WEAPON_ORDER[(idx + dir + AREA51_WEAPON_ORDER.length) % AREA51_WEAPON_ORDER.length];
@@ -3238,6 +3606,15 @@ export function mountArea51Descent({
   };
   const onMouseMove = (e) => {
     if (state.destroyed) return;
+    if (state.phase === 'mine' && state.cameraMode === CAMERA_MODES.ORBIT && state.orbitDrag.active) {
+      const dx = e.clientX - state.orbitDrag.lastX;
+      const dy = e.clientY - state.orbitDrag.lastY;
+      state.orbitDrag.lastX = e.clientX;
+      state.orbitDrag.lastY = e.clientY;
+      state.orbitDrag.dYaw -= dx * 0.008;
+      state.orbitDrag.dPitch += dy * 0.006;
+      return;
+    }
     if (state.pointerLocked) {
       const delta = computeLockedMouseDelta(e.movementX, e.movementY, {
         invertY: state.invertY,
@@ -3261,6 +3638,12 @@ export function mountArea51Descent({
     initAudio();
     if (state.optionsOpen) { setOptionsOpen(false); return; }
     if (state.phase === 'cutscene' || state.phase === 'credits') { advanceCutsceneOrCredits(); return; }
+    if (state.phase === 'mine' && state.cameraMode === CAMERA_MODES.ORBIT && e.button === 0) {
+      state.orbitDrag.active = true;
+      state.orbitDrag.lastX = e.clientX;
+      state.orbitDrag.lastY = e.clientY;
+      return;
+    }
     if (state.lookMode === 'locked' && !state.pointerLocked) {
       glCanvas.requestPointerLock?.();
       return;
@@ -3269,7 +3652,10 @@ export function mountArea51Descent({
     state.mouseDownLeft = true;
     fireActiveWeapon();
   };
-  const onMouseUp = () => { state.mouseDownLeft = false; };
+  const onMouseUp = () => {
+    state.mouseDownLeft = false;
+    state.orbitDrag.active = false;
+  };
   const onCtxMenu = (e) => e.preventDefault();
 
   window.addEventListener('resize', resize);
@@ -3287,6 +3673,55 @@ export function mountArea51Descent({
     if (state.phase === 'boarding') enterPhase('mine');
     else advanceCutsceneOrCredits();
   };
+  if (camBtn) camBtn.onclick = () => { initAudio(); setCameraMode(nextCameraMode(state.cameraMode)); };
+  if (optCamFpBtn) optCamFpBtn.onclick = () => { initAudio(); setCameraMode(CAMERA_MODES.FIRST_PERSON); };
+  if (optCamChaseBtn) optCamChaseBtn.onclick = () => { initAudio(); setCameraMode(CAMERA_MODES.CHASE); };
+  if (optCamWideBtn) optCamWideBtn.onclick = () => { initAudio(); setCameraMode(CAMERA_MODES.WIDE); };
+  if (optCamOrbitBtn) optCamOrbitBtn.onclick = () => { initAudio(); setCameraMode(CAMERA_MODES.ORBIT); };
+  if (optChaseDistRange) {
+    optChaseDistRange.addEventListener('input', (ev) => {
+      state.chaseDist = clampChaseDist(ev.target.value);
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optChaseHeightRange) {
+    optChaseHeightRange.addEventListener('input', (ev) => {
+      state.chaseHeight = clampChaseHeight(ev.target.value);
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optCamStiffRange) {
+    optCamStiffRange.addEventListener('input', (ev) => {
+      state.camStiffness = clampCamStiffness(ev.target.value);
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optCamFovRange) {
+    optCamFovRange.addEventListener('input', (ev) => {
+      state.camFov = clampCamFov(ev.target.value);
+      camera.fov = state.camFov;
+      camera.updateProjectionMatrix();
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optRollLockBtn) {
+    optRollLockBtn.onclick = () => {
+      state.camRollLock = !state.camRollLock;
+      persistPrefs();
+      syncHudText();
+    };
+  }
+  if (optSpeedFovBtn) {
+    optSpeedFovBtn.onclick = () => {
+      state.speedFovKick = !state.speedFovKick;
+      persistPrefs();
+      syncHudText();
+    };
+  }
   if (renderBtn) renderBtn.onclick = () => { initAudio(); setRenderMode(state.renderMode === 0 ? 1 : 0); };
   if (optPbrBtn) optPbrBtn.onclick = () => { initAudio(); setRenderMode(0); };
   if (optSketchBtn) optSketchBtn.onclick = () => { initAudio(); setRenderMode(1); };
@@ -3331,6 +3766,8 @@ export function mountArea51Descent({
     glCanvas.removeEventListener('mousedown', onMouseDown);
     glCanvas.removeEventListener('contextmenu', onCtxMenu);
     audio.close();
+    saucerRig.dispose();
+    boardingRig?.s4?.saucer?.dispose();
     floorRig?.carvedRig?.dispose();
     colorRT?.dispose();
     normalRT?.dispose();
@@ -3351,7 +3788,12 @@ export function mountArea51Descent({
     unmount,
     selectWeapon,
     setRenderMode,
+    setCameraMode,
+    setOptionsOpen,
     fireActiveWeapon,
+    setSaucerStyle: (partial) => saucerRig.setStyle(partial),
+    triggerShieldHit: (dir, str) => saucerRig.triggerShieldHit(dir, str),
+    getCameraState: () => ({ mode: state.cameraMode, camState: state.camState, camFrame: state.camFrame, aimPoint: state.aimPoint, aimHitKind: state.aimHitKind }),
     jumpPhase(phase) { enterPhase(phase); render(); },
     jumpToFloor(floorNum = 1) {
       state.phase = 'mine';
@@ -3370,6 +3812,19 @@ export function mountArea51Descent({
       }
       if (Array.isArray(fwd) && fwd.length === 3) {
         state.basis = createBasis(fwd, up);
+      }
+      state.camState.initialized = false;
+      saucerRig.syncToShip(state.pos, state.basis);
+      if (state.phase === 'mine' && floorRig) {
+        state.camFrame = stepThirdPersonCamera({
+          camState: state.camState,
+          shipPos: state.pos,
+          shipVel: state.vel,
+          shipBasis: state.basis,
+          prefs: getCamPrefs(),
+          dt: 0.016,
+          sdfFn: getActiveMineSdfFn()
+        });
       }
       render();
     },

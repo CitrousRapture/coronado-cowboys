@@ -3,18 +3,74 @@
 
 export const AREA51_CONTROLS_STORAGE_KEY = 'cc_a51_controls_v1';
 
+export const CAMERA_MODE_ORDER = Object.freeze([
+  'first_person',
+  'third_person_chase',
+  'third_person_wide',
+  'third_person_orbit'
+]);
+
+export const CAMERA_MODE_LABELS = Object.freeze({
+  first_person: '1ST PERSON COCKPIT',
+  third_person_chase: '3RD PERSON CHASE',
+  third_person_wide: '3RD PERSON WIDE',
+  third_person_orbit: '3RD PERSON ORBIT'
+});
+
 export const DEFAULT_AREA51_CONTROLS = Object.freeze({
   lookMode: 'tethered', // 'tethered' | 'locked'
   invertY: false,       // false = standard FPS (up = nose up), true = flight stick (pull back/down = nose up)
   sensitivity: 1.0,     // 0.4 .. 2.0
   autoLevel: false,
-  medium: 0
+  medium: 0,
+  cameraMode: 'first_person', // 'first_person' | 'third_person_chase' | 'third_person_wide' | 'third_person_orbit'
+  chaseDist: 7.2,             // 4.0 .. 14.0
+  chaseHeight: 1.85,          // 0.6 .. 4.5
+  camStiffness: 11.5,         // 4.0 .. 22.0
+  camFov: 74,                 // 60 .. 100
+  camRollLock: false,         // false = full 6-DOF ship horizon follow, true = level horizon to world-up
+  speedFovKick: true          // subtle +0..+9 deg dynamic FOV kick at high thrust speed
 });
 
 export function clampSensitivity(val) {
+  if (val === null || val === undefined || val === '') return 1.0;
   const n = Number(val);
   if (!Number.isFinite(n)) return 1.0;
   return Math.max(0.4, Math.min(2.0, Math.round(n * 20) / 20));
+}
+
+export function clampChaseDist(val) {
+  if (val === null || val === undefined || val === '') return DEFAULT_AREA51_CONTROLS.chaseDist;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return DEFAULT_AREA51_CONTROLS.chaseDist;
+  return Math.max(4.0, Math.min(14.0, Math.round(n * 100) / 100));
+}
+
+export function clampChaseHeight(val) {
+  if (val === null || val === undefined || val === '') return DEFAULT_AREA51_CONTROLS.chaseHeight;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return DEFAULT_AREA51_CONTROLS.chaseHeight;
+  return Math.max(0.6, Math.min(4.5, Math.round(n * 100) / 100));
+}
+
+export function clampCamStiffness(val) {
+  if (val === null || val === undefined || val === '') return DEFAULT_AREA51_CONTROLS.camStiffness;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return DEFAULT_AREA51_CONTROLS.camStiffness;
+  return Math.max(4.0, Math.min(22.0, Math.round(n * 100) / 100));
+}
+
+export function clampCamFov(val) {
+  if (val === null || val === undefined || val === '') return DEFAULT_AREA51_CONTROLS.camFov;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return DEFAULT_AREA51_CONTROLS.camFov;
+  return Math.max(60, Math.min(100, Math.round(n)));
+}
+
+export function nextCameraMode(currentMode) {
+  const idx = CAMERA_MODE_ORDER.indexOf(currentMode);
+  if (idx < 0) return CAMERA_MODE_ORDER[0];
+  return CAMERA_MODE_ORDER[(idx + 1) % CAMERA_MODE_ORDER.length];
 }
 
 export function normalizeArea51Controls(raw) {
@@ -24,7 +80,20 @@ export function normalizeArea51Controls(raw) {
     invertY: Boolean(src.invertY),
     sensitivity: clampSensitivity(src.sensitivity ?? DEFAULT_AREA51_CONTROLS.sensitivity),
     autoLevel: Boolean(src.autoLevel),
-    medium: Number.isInteger(src.medium) && src.medium >= 0 && src.medium <= 4 ? src.medium : 0
+    medium: Number.isInteger(src.medium) && src.medium >= 0 && src.medium <= 4 ? src.medium : 0,
+    cameraMode: CAMERA_MODE_ORDER.includes(src.cameraMode)
+      ? src.cameraMode
+      : DEFAULT_AREA51_CONTROLS.cameraMode,
+    chaseDist: clampChaseDist(src.chaseDist ?? DEFAULT_AREA51_CONTROLS.chaseDist),
+    chaseHeight: clampChaseHeight(src.chaseHeight ?? DEFAULT_AREA51_CONTROLS.chaseHeight),
+    camStiffness: clampCamStiffness(src.camStiffness ?? DEFAULT_AREA51_CONTROLS.camStiffness),
+    camFov: clampCamFov(src.camFov ?? DEFAULT_AREA51_CONTROLS.camFov),
+    camRollLock: src.camRollLock === undefined
+      ? DEFAULT_AREA51_CONTROLS.camRollLock
+      : Boolean(src.camRollLock),
+    speedFovKick: src.speedFovKick === undefined
+      ? DEFAULT_AREA51_CONTROLS.speedFovKick
+      : Boolean(src.speedFovKick)
   };
 }
 
