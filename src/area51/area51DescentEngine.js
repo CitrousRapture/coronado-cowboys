@@ -45,6 +45,12 @@ import {
   createChinWeaponRig,
   createElectricitySystem
 } from './area51WeaponRig.js';
+import {
+  createAnomalyRuntimeState,
+  evalNonEuclideanSDF,
+  resolveNonEuclideanCollision,
+  stepNonEuclideanAnomaly
+} from './area51NonEuclidean.js';
 
 const POST_VS = `
 varying vec2 vUv;
@@ -80,6 +86,7 @@ uniform float uWobble;
 uniform float uFogAmt;
 uniform float uTransition;
 uniform float uHitFlash;
+uniform float uSeamFlash;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -126,7 +133,7 @@ void main() {
   float radDist = length(centered);
   vec2 radDir = (radDist > 0.001) ? (centered / radDist) : vec2(0.0);
 
-  // Hallucination dream-wave UV warp (zero on Floor 1, intense organic breathing on Floors 4-5)
+  // Hallucination dream-wave UV warp + transient non-Euclidean seam-crossing ripple
   vec2 tripOff = vec2(0.0);
   if (uTrip > 0.01) {
     float waveA = sin(vUv.y * 8.5 + uTime * 2.05) * cos(vUv.x * 5.5 - uTime * 1.35);
@@ -135,16 +142,20 @@ void main() {
     tripOff = vec2(waveA, waveB) * (0.0068 * uTrip * (0.45 + 0.55 * edgeMask))
             + radDir * (sin(radDist * 10.0 - uTime * 3.1) * 0.0022 * uTrip * (0.5 + 0.5 * hb));
   }
+  if (uSeamFlash > 0.005) {
+    tripOff += radDir * (sin(radDist * 16.0 - uTime * 20.0) * 0.0055 * uSeamFlash);
+  }
 
   vec2 boilOff = (uRenderMode == 0)
     ? vec2(0.0)
     : (vec2(noise2(px * 0.022 + boilSeed), noise2(px * 0.022 + boilSeed + 41.7)) - 0.5) * 2.15 * uWobble * texel;
   vec2 uv = clamp(vUv + boilOff + tripOff, vec2(0.002), vec2(0.998));
 
-  // Heartbeat-synced radial chromatic prism split on deeper strata
+  // Heartbeat-synced radial chromatic prism split on deeper strata + seam-crossing flash
+  float effChroma = uChroma + uSeamFlash * 1.35;
   vec3 rawCol;
-  if (uChroma > 0.01) {
-    vec2 caShift = radDir * (0.0018 + 0.0036 * hb) * uChroma * (0.28 + radDist * 1.15);
+  if (effChroma > 0.01) {
+    vec2 caShift = radDir * (0.0018 + 0.0036 * hb) * effChroma * (0.28 + radDist * 1.15);
     float rCh = texture2D(uColorTex, clamp(uv + caShift, vec2(0.002), vec2(0.998))).r;
     float gCh = texture2D(uColorTex, uv).g;
     float bCh = texture2D(uColorTex, clamp(uv - caShift, vec2(0.002), vec2(0.998))).b;
@@ -228,6 +239,7 @@ void main() {
       float rimPulse = smoothstep(0.55, 1.25, radDist) * hb * 0.22 * bioStr;
       col += vec3(0.48, 0.05, 0.24) * rimPulse;
     }
+    col += vec3(0.18, 0.78, 0.58) * smoothstep(0.32, 1.18, radDist) * uSeamFlash * 0.34;
     col = mix(col, vec3(0.95, 0.22, 0.18), uHitFlash * 0.38);
     col = mix(col, vec3(0.03, 0.05, 0.08), uTransition);
     gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -374,6 +386,7 @@ void main() {
     float rimPulse = smoothstep(0.55, 1.25, radDist) * hb * 0.24 * bioStrength;
     col += vec3(0.48, 0.05, 0.24) * rimPulse;
   }
+  col += vec3(0.24, 0.85, 0.62) * smoothstep(0.32, 1.18, radDist) * uSeamFlash * 0.36;
   col = mix(col, vec3(0.95, 0.22, 0.18), uHitFlash * 0.42);
   col = mix(col, (hellStrength > 0.5 || bioStrength > 0.5 || uMedium == 2 ? vec3(0.03) : vec3(0.96, 0.94, 0.89)), uTransition);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -629,6 +642,11 @@ export function mountArea51Descent({
 
   let colorRT = null;
   let normalRT = null;
+  let portalRT = null;
+  const portalCamera = camera.clone();
+  const portalFrustum = new THREE.Frustum();
+  const portalProjMat = new THREE.Matrix4();
+  const portalSphere = new THREE.Sphere();
   let viewW = 1;
   let viewH = 1;
 
@@ -654,7 +672,8 @@ export function mountArea51Descent({
     uWobble: { value: 1.05 },
     uFogAmt: { value: 0.78 },
     uTransition: { value: 0.85 },
-    uHitFlash: { value: 0.0 }
+    uHitFlash: { value: 0.0 },
+    uSeamFlash: { value: 0.0 }
   };
 
   const postScene = new THREE.Scene();
@@ -679,9 +698,12 @@ export function mountArea51Descent({
     hudCanvas.height = viewH;
     camera.aspect = cssW / cssH;
     camera.updateProjectionMatrix();
+    portalCamera.aspect = camera.aspect;
+    portalCamera.updateProjectionMatrix();
 
     if (colorRT) colorRT.dispose();
     if (normalRT) normalRT.dispose();
+    if (portalRT) portalRT.dispose();
     const depthTexture = new THREE.DepthTexture(viewW, viewH, THREE.UnsignedIntType);
     colorRT = new THREE.WebGLRenderTarget(viewW, viewH, {
       minFilter: THREE.LinearFilter,
@@ -690,6 +712,11 @@ export function mountArea51Descent({
       depthTexture
     });
     normalRT = new THREE.WebGLRenderTarget(viewW, viewH, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true
+    });
+    portalRT = new THREE.WebGLRenderTarget(Math.max(1, viewW >> 1), Math.max(1, viewH >> 1), {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: true
@@ -713,6 +740,8 @@ export function mountArea51Descent({
     currentFloor: 1,
     floorsCleared: 0,
     maze: null,
+    anomalyState: createAnomalyRuntimeState(null),
+    radarTrail: [],
     time: 0,
     boardingTime: 0,
     shutterOpen: 0,
@@ -898,13 +927,16 @@ export function mountArea51Descent({
     }
   }
 
-  /** Estimate local maze wall inward normal using central differences on evalTreeMazeSDF */
+  /** Estimate local maze wall inward normal using central differences on evalNonEuclideanSDF */
   function estimateMazeNormal(pos) {
     if (!state.maze) return [0, 1, 0];
     const eps = 0.28;
-    const gx = evalTreeMazeSDF(state.maze, [pos[0] + eps, pos[1], pos[2]]) - evalTreeMazeSDF(state.maze, [pos[0] - eps, pos[1], pos[2]]);
-    const gy = evalTreeMazeSDF(state.maze, [pos[0], pos[1] + eps, pos[2]]) - evalTreeMazeSDF(state.maze, [pos[0], pos[1] - eps, pos[2]]);
-    const gz = evalTreeMazeSDF(state.maze, [pos[0], pos[1], pos[2] + eps]) - evalTreeMazeSDF(state.maze, [pos[0], pos[1], pos[2] - eps]);
+    const gx = evalNonEuclideanSDF(state.maze, [pos[0] + eps, pos[1], pos[2]], state.anomalyState, evalTreeMazeSDF)
+      - evalNonEuclideanSDF(state.maze, [pos[0] - eps, pos[1], pos[2]], state.anomalyState, evalTreeMazeSDF);
+    const gy = evalNonEuclideanSDF(state.maze, [pos[0], pos[1] + eps, pos[2]], state.anomalyState, evalTreeMazeSDF)
+      - evalNonEuclideanSDF(state.maze, [pos[0], pos[1] - eps, pos[2]], state.anomalyState, evalTreeMazeSDF);
+    const gz = evalNonEuclideanSDF(state.maze, [pos[0], pos[1], pos[2] + eps], state.anomalyState, evalTreeMazeSDF)
+      - evalNonEuclideanSDF(state.maze, [pos[0], pos[1], pos[2] - eps], state.anomalyState, evalTreeMazeSDF);
     const len = Math.hypot(gx, gy, gz);
     if (len < 1e-4) return [0, 1, 0];
     return [gx / len, gy / len, gz / len];
@@ -949,6 +981,11 @@ export function mountArea51Descent({
     const maze = generateArea51Floor(floorNum, state.runSeed);
     state.currentFloor = maze.floor;
     state.maze = maze;
+    state.anomalyState = createAnomalyRuntimeState(maze.anomaly);
+    state.radarTrail = [[...maze.startPos]];
+    for (const sm of mats.surfaceMaterials) {
+      if (sm.uniforms && sm.uniforms.uHorizonBend) sm.uniforms.uHorizonBend.value = 0.0;
+    }
     floorRig = buildFloorSceneFromMaze(maze, mats);
     floorRig.scene.add(chinRig.root);
     floorRig.scene.add(elecSys.group);
@@ -995,7 +1032,7 @@ export function mountArea51Descent({
     camera.updateProjectionMatrix();
     showStatus(
       maze.isBossFloor
-        ? 'FLOOR 5/5 // LIVING CORE: ARCHON MALAKOR AWAKENS!'
+        ? 'FLOOR 5/5 // LIVING CORE: ESCHER CUBE & ARCHON MALAKOR!'
         : `FLOOR ${maze.floor}/5 // SHATTER THE SEAL TO OPEN THE WARP PORTAL`,
       3.8
     );
@@ -1332,7 +1369,7 @@ export function mountArea51Descent({
         let p = [...state.pos];
         for (let step = 0; step < 34; step++) {
           p = v3.add(p, v3.scale(state.basis.fwd, 1.1));
-          if (state.maze && evalTreeMazeSDF(state.maze, p) < 0.25) {
+          if (state.maze && evalNonEuclideanSDF(state.maze, p, state.anomalyState, evalTreeMazeSDF) < 0.25) {
             spawnWallFizzle(p);
             break;
           }
@@ -1635,6 +1672,35 @@ export function mountArea51Descent({
       sketchLine(hctx, cx - orbR, orbY, cx + orbR, orbY, bf, 141, amp * 0.4, 1);
       sketchLine(hctx, cx, orbY - orbR, cx, orbY + orbR, bf, 147, amp * 0.4, 1);
 
+      // Persistent world-space radar breadcrumb trail (never resets on 5-corner turns -> visibly overlaps at 90 deg!)
+      if (state.radarTrail && state.radarTrail.length > 1) {
+        hctx.save();
+        hctx.beginPath();
+        hctx.arc(cx, orbY, orbR * 0.92, 0, Math.PI * 2);
+        hctx.clip();
+        const scTrail = 0.014;
+        hctx.strokeStyle = 'rgba(110, 231, 183, 0.52)';
+        hctx.lineWidth = 1.25;
+        hctx.beginPath();
+        let penDown = false;
+        for (let ti = 0; ti < state.radarTrail.length; ti++) {
+          const tp = state.radarTrail[ti];
+          const prevTp = ti > 0 ? state.radarTrail[ti - 1] : null;
+          if (prevTp && v3.len(v3.sub(tp, prevTp)) > 40) {
+            penDown = false;
+          }
+          const d = v3.sub(tp, state.pos);
+          const lx = v3.dot(d, state.basis.right);
+          const lz = v3.dot(d, state.basis.fwd);
+          const tx = cx + lx * orbR * scTrail;
+          const ty = orbY - lz * orbR * scTrail;
+          if (!penDown) { hctx.moveTo(tx, ty); penDown = true; }
+          else hctx.lineTo(tx, ty);
+        }
+        hctx.stroke();
+        hctx.restore();
+      }
+
       const plotBlip = (worldPos, colHex, radius) => {
         const d = v3.sub(worldPos, state.pos);
         const lx = v3.dot(d, state.basis.right);
@@ -1688,13 +1754,33 @@ export function mountArea51Descent({
         hctx.fillText(`[${ws.key}] ${ws.short}`, bx + slotW * 0.5, sy0 + 12.5);
       });
 
-      // Diegetic 3D Objective Waypoint Chevron (guides through the 3D tree-maze so you never get lost!)
-      const objPos = (state.boss && state.boss.alive)
+      // Diegetic 3D Objective Waypoint Chevron (anomaly-aware routing + anti-frustration hints!)
+      const an = state.maze.anomaly;
+      const ast = state.anomalyState;
+      let objPos = (state.boss && state.boss.alive)
         ? state.boss.pos
         : (state.sealAlive && state.maze.sealPos ? state.maze.sealPos : state.maze.portalPos);
-      const objLabel = (state.boss && state.boss.alive)
+      let objLabel = (state.boss && state.boss.alive)
         ? 'ARCHON MALAKOR'
         : (state.sealAlive ? 'SHOOT SEAL LOCK' : (state.maze.isBossFloor ? 'LAND AT CHAMBER' : `FLOOR ${state.currentFloor} WARP PORTAL`));
+
+      if (an && ast && !(state.boss && state.boss.alive)) {
+        if (an.type === 'five_corner' && state.sealAlive && !ast.unlockedBay5) {
+          objPos = an.outerHintPos || (an.corners && an.corners[0] ? an.corners[0].pos : objPos);
+          objLabel = ast.hintActive && ast.hintText ? ast.hintText : `5-CORNER RING // ROUND CORNERS (${ast.sectorPhase + 1}/5)`;
+        } else if (an.type === 'monolith_portal') {
+          if (state.sealAlive && !ast.inVault) {
+            objPos = an.doorPos;
+            objLabel = ast.hintActive && ast.hintText ? ast.hintText : 'ENTER MONOLITH FRONT FACE';
+          } else if (!state.sealAlive && ast.inVault) {
+            objPos = an.returnDoorPos;
+            objLabel = 'EXIT MONOLITH VAULT';
+          }
+        } else if (an.type === 'klein_corridor' && !state.sealAlive && !ast.portalRevealed) {
+          objPos = state.maze.portalPos;
+          objLabel = ast.hintText || (ast.parity === 1 ? 'KLEIN INVERTED // ROLL 180° [Q/E]' : 'FLY THROUGH KLEIN CORRIDOR');
+        }
+      }
       if (objPos) {
         const dObj = v3.sub(objPos, state.pos);
         const distM = Math.round(v3.len(dObj));
@@ -2065,13 +2151,44 @@ export function mountArea51Descent({
       const wish = v3.add(v3.add(v3.scale(state.basis.fwd, thrustIn), v3.scale(state.basis.right, strafeIn)), v3.scale(state.basis.up, vertIn));
       state.vel = v3.scale(v3.add(state.vel, v3.scale(wish, S4_SPORT_BASELINE.accel * dt)), Math.exp(-dt * S4_SPORT_BASELINE.damping));
 
-      const col = resolveTreeMazeCollision(state.maze, state.pos, state.vel, dt, S4_SPORT_BASELINE.shipRadius);
+      const prevPos = [...state.pos];
+      const col = resolveNonEuclideanCollision(state.maze, state.pos, state.vel, dt, S4_SPORT_BASELINE.shipRadius, state.anomalyState, evalTreeMazeSDF);
       state.pos = col.pos;
       state.vel = col.vel;
       if (col.hitWall && col.impactSpeed > 5.0) {
         state.screenShake = Math.min(1.0, col.impactSpeed * 0.06);
         state.archShimmer = Math.min(1.0, state.archShimmer + 0.45);
         audio.playHullThud(col.impactSpeed * 0.08);
+      }
+
+      const anRes = stepNonEuclideanAnomaly({
+        maze: state.maze,
+        anomalyState: state.anomalyState,
+        prevPos,
+        pos: state.pos,
+        basis: state.basis,
+        bolts: state.bolts,
+        sealAlive: state.sealAlive,
+        bossPhase: state.boss ? state.boss.phase : 1,
+        bossAlive: Boolean(state.boss && state.boss.alive),
+        dt
+      });
+      state.pos = anRes.pos;
+      if (anRes.seamCrossed) {
+        audio.pulseRealityShift(anRes.intensity);
+        state.archShimmer = Math.max(state.archShimmer, 0.55 * anRes.intensity);
+        if (state.anomalyState && state.anomalyState.hintText) {
+          showStatus(state.anomalyState.hintText, 3.2);
+        }
+      }
+
+      // Record persistent world-space radar breadcrumb trail (never cleared on 5-corner ring turns!)
+      if (state.radarTrail) {
+        const lastPt = state.radarTrail[state.radarTrail.length - 1];
+        if (!lastPt || v3.len(v3.sub(state.pos, lastPt)) >= 2.6) {
+          state.radarTrail.push([...state.pos]);
+          if (state.radarTrail.length > 180) state.radarTrail.shift();
+        }
       }
 
       if (state.mouseDownLeft || (gp.connected && gp.firePrimary)) fireActiveWeapon();
@@ -2093,7 +2210,7 @@ export function mountArea51Descent({
 
       // Check Unlocked Floor Warp Portal / Floor 5 Containment Landing Portal!
       const warpDist = state.maze.isBossFloor ? 16.5 : 8.5;
-      if (state.portalUnlocked && v3.len(v3.sub(state.pos, state.maze.portalPos)) < warpDist) {
+      if (state.portalUnlocked && anRes.portalReady && v3.len(v3.sub(state.pos, state.maze.portalPos)) < warpDist) {
         state.floorsCleared = Math.max(state.floorsCleared, state.currentFloor);
         if (state.currentFloor < 5) {
           loadProceduralFloor(state.currentFloor + 1);
@@ -2103,7 +2220,7 @@ export function mountArea51Descent({
         return;
       }
 
-      // Floor 5 Boss AI: ARCHON MALAKOR (3-Phase Articulated Breach Warden!)
+      // Floor 5 Boss AI: ARCHON MALAKOR (3-Phase Articulated Breach Warden inside 110x110x110 Escher Cube!)
       if (state.boss && state.boss.alive) {
         const b = state.boss;
         b.hitT = Math.max(0, b.hitT - dt * 4);
@@ -2112,9 +2229,9 @@ export function mountArea51Descent({
         b.phase = hpFrac <= 0.32 ? 3 : (hpFrac <= 0.66 ? 2 : 1);
         const spd = b.phase === 3 ? 1.05 : (b.phase === 2 ? 0.72 : 0.48);
         b.orbitAng += dt * spd;
-        const tx = Math.sin(b.orbitAng) * 14.5;
-        const ty = 1.5 + Math.cos(b.orbitAng * 1.4) * 6.5;
-        const tz = -52 + Math.cos(b.orbitAng * 0.8) * 10.0;
+        const tx = Math.sin(b.orbitAng) * 18.5;
+        const ty = 1.5 + Math.cos(b.orbitAng * 1.4) * 8.5;
+        const tz = -68 + Math.cos(b.orbitAng * 0.8) * 14.0;
         b.pos[0] += (tx - b.pos[0]) * Math.min(1, dt * 1.9);
         b.pos[1] += (ty - b.pos[1]) * Math.min(1, dt * 1.9);
         b.pos[2] += (tz - b.pos[2]) * Math.min(1, dt * 1.9);
@@ -2220,7 +2337,7 @@ export function mountArea51Descent({
         }
 
         // Tunnel wall collision: Scatter-Prism ricochets! Tachyon Lance crackles & fizzles! Singularity Orb blasts!
-        const wallDist = evalTreeMazeSDF(state.maze, b.pos);
+        const wallDist = evalNonEuclideanSDF(state.maze, b.pos, state.anomalyState, evalTreeMazeSDF);
         if (wallDist < 0.25) {
           if (b.kind === 'prism' && (b.bounces || 0) > 0) {
             const n = estimateMazeNormal(b.pos);
@@ -2404,11 +2521,13 @@ export function mountArea51Descent({
     camera.position.set(state.pos[0], state.pos[1], state.pos[2]);
 
     const flareInt = state.flareAge < 12 ? Math.max(0, 1 - state.flareAge / 12) : 0;
+    const hBend = (state.phase === 'mine' && state.anomalyState) ? state.anomalyState.horizonBend : 0.0;
     for (const am of mats.animatedMaterials) am.uniforms.uTime.value = state.time;
     for (const sm of mats.surfaceMaterials) {
       sm.uniforms.uShipLightPos.value.copy(camera.position);
       sm.uniforms.uFlarePos.value.set(state.flarePos[0], state.flarePos[1], state.flarePos[2]);
       sm.uniforms.uFlareInt.value = flareInt;
+      if (sm.uniforms.uHorizonBend) sm.uniforms.uHorizonBend.value = hBend;
     }
 
     let activeScene;
@@ -2462,6 +2581,39 @@ export function mountArea51Descent({
       }
       floorRig.portalGroup.rotation.z = state.time * 0.22;
       floorRig.portalInnerRing.material = state.portalUnlocked ? mats.beacon : mats.hellEmber;
+
+      // Animate Non-Euclidean Set-Piece Rigs (Floors 2..4)
+      const an = state.maze ? state.maze.anomaly : null;
+      const ast = state.anomalyState;
+      const ar = floorRig.anomalyRig;
+      if (an && ast && ar) {
+        if (an.type === 'five_corner') {
+          if (ar.drillBit) ar.drillBit.rotation.y = state.time * 4.5;
+          if (ar.bulkheadGroup) {
+            const targetY = (ar.bulkheadBaseY || 0) + (ast.unlockedBay5 ? 12.5 : 0.0);
+            ar.bulkheadGroup.position.y += (targetY - ar.bulkheadGroup.position.y) * 0.14;
+            ar.bulkheadGroup.visible = !ast.unlockedBay5 || Math.abs(targetY - ar.bulkheadGroup.position.y) > 0.25;
+          }
+          if (ar.guideCableMat) {
+            ar.guideCableMat.opacity = ast.hintActive ? (0.58 + 0.36 * Math.sin(state.time * 6.0)) : 0.16;
+          }
+        } else if (an.type === 'monolith_portal') {
+          if (ar.guideCableMat) {
+            ar.guideCableMat.opacity = ast.hintActive ? (0.58 + 0.36 * Math.sin(state.time * 6.0)) : 0.16;
+          }
+        } else if (an.type === 'klein_corridor') {
+          if (ar.corridorGroup) {
+            ar.corridorGroup.rotation.z = ast.parity * Math.PI;
+          }
+          floorRig.portalGroup.visible = Boolean(ast.portalRevealed);
+          if (ar.guideCableMat) {
+            const pulseCable = ast.hintActive || (ast.parity === 1 && !ast.portalRevealed);
+            ar.guideCableMat.opacity = pulseCable ? (0.55 + 0.38 * Math.sin(state.time * 6.5)) : 0.18;
+          }
+        }
+      } else {
+        floorRig.portalGroup.visible = true;
+      }
 
       for (let i = 0; i < floorRig.pickupMeshes.length; i++) {
         const pk = state.pickups[i];
@@ -2635,6 +2787,88 @@ export function mountArea51Descent({
       walkRig.haloRing.rotation.z = state.time * 0.14;
     }
 
+    // STRATUM III: Half-res Monolith Portal Render Pass (strictly gated to Floor 3 + frustum check!)
+    if (
+      state.phase === 'mine' &&
+      floorRig &&
+      state.maze &&
+      state.maze.anomaly &&
+      state.maze.anomaly.type === 'monolith_portal' &&
+      portalRT &&
+      floorRig.anomalyRig &&
+      floorRig.anomalyRig.portalMat
+    ) {
+      const an = state.maze.anomaly;
+      const ast = state.anomalyState;
+      const ar = floorRig.anomalyRig;
+      const activeDoorPos = ast.inVault ? an.returnDoorPos : an.doorPos;
+      const frontSign = ast.inVault ? -1 : 1;
+      const onFrontSide = ((state.pos[2] - activeDoorPos[2]) * frontSign) > -1.0;
+
+      camera.updateMatrixWorld();
+      portalProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      portalFrustum.setFromProjectionMatrix(portalProjMat);
+      portalSphere.center.set(activeDoorPos[0], activeDoorPos[1], activeDoorPos[2]);
+      portalSphere.radius = Math.hypot(an.doorHalf[0], an.doorHalf[1]) + 2.5;
+
+      if (onFrontSide && portalFrustum.intersectsSphere(portalSphere)) {
+        const off = an.portalOffset || [5000, 0, 0];
+        const dzPair = an.returnDoorPos[2] - an.doorPos[2];
+        const dx = ast.inVault ? -off[0] : off[0];
+        const dy = ast.inVault ? -off[1] : off[1];
+        const dz = ast.inVault ? -(off[2] + dzPair) : (off[2] + dzPair);
+
+        portalCamera.quaternion.copy(camera.quaternion);
+        portalCamera.fov = camera.fov;
+        portalCamera.aspect = camera.aspect;
+        portalCamera.far = camera.far;
+        portalCamera.position.set(camera.position.x + dx, camera.position.y + dy, camera.position.z + dz);
+
+        // Compute safe near plane at doorway corners so walls behind the destination door never occlude the portal
+        const hw = an.doorHalf[0], hh = an.doorHalf[1];
+        let minCornerDepth = 999;
+        for (const sx of [-1, 1]) {
+          for (const sy of [-1, 1]) {
+            const cd = (activeDoorPos[0] + sx * hw - state.pos[0]) * state.basis.fwd[0]
+              + (activeDoorPos[1] + sy * hh - state.pos[1]) * state.basis.fwd[1]
+              + (activeDoorPos[2] - state.pos[2]) * state.basis.fwd[2];
+            if (cd < minCornerDepth) minCornerDepth = cd;
+          }
+        }
+        portalCamera.near = Math.max(0.25, Math.min(20.0, minCornerDepth - 0.35));
+        portalCamera.updateProjectionMatrix();
+
+        // Hide monolith frames, weapon rig, and vault +Z wall during portal pass for a clean impossible window
+        const prevOuterVis = ar.outerDoorGrp ? ar.outerDoorGrp.visible : true;
+        const prevInnerVis = ar.innerDoorGrp ? ar.innerDoorGrp.visible : true;
+        const prevChinVis = chinRig.root.visible;
+        const prevVaultWallVis = ar.vaultPlusZWall ? ar.vaultPlusZWall.visible : true;
+        if (ar.outerDoorGrp) ar.outerDoorGrp.visible = false;
+        if (ar.innerDoorGrp) ar.innerDoorGrp.visible = false;
+        if (!ast.inVault && ar.vaultPlusZWall) ar.vaultPlusZWall.visible = false;
+        chinRig.root.visible = false;
+        elecSys.group.visible = false;
+
+        for (const sm of mats.surfaceMaterials) sm.uniforms.uShipLightPos.value.copy(portalCamera.position);
+        floorRig.shipLight.position.copy(portalCamera.position);
+
+        activeScene.overrideMaterial = null;
+        renderer.setRenderTarget(portalRT);
+        renderer.render(activeScene, portalCamera);
+
+        // Restore main scene state & bind rendered cathedral view to monolith doorway quad!
+        if (ar.outerDoorGrp) ar.outerDoorGrp.visible = prevOuterVis;
+        if (ar.innerDoorGrp) ar.innerDoorGrp.visible = prevInnerVis;
+        if (ar.vaultPlusZWall) ar.vaultPlusZWall.visible = prevVaultWallVis;
+        chinRig.root.visible = prevChinVis;
+        for (const sm of mats.surfaceMaterials) sm.uniforms.uShipLightPos.value.copy(camera.position);
+        floorRig.shipLight.position.copy(camera.position);
+
+        ar.portalMat.uniforms.uPortalTex.value = portalRT.texture;
+        ar.portalMat.uniforms.uRes.value.set(viewW, viewH);
+      }
+    }
+
     elecSys.group.visible = true;
     activeScene.overrideMaterial = null;
     renderer.setRenderTarget(colorRT);
@@ -2647,6 +2881,7 @@ export function mountArea51Descent({
     activeScene.overrideMaterial = null;
     elecSys.group.visible = true;
 
+    const seamFlash = (state.phase === 'mine' && state.anomalyState) ? state.anomalyState.seamFlash : 0.0;
     postUniforms.uTime.value = state.time;
     postUniforms.uRenderMode.value = state.renderMode;
     postUniforms.uMedium.value = state.medium;
@@ -2656,8 +2891,10 @@ export function mountArea51Descent({
     postUniforms.uChroma.value = state.shaderFx.chroma;
     postUniforms.uTrip.value = state.shaderFx.trip;
     postUniforms.uBloom.value = state.shaderFx.bloom;
+    postUniforms.uBoilHz.value = 12.0 + seamFlash * 22.0;
     postUniforms.uTransition.value = state.transitionFlash;
     postUniforms.uHitFlash.value = state.hitFlash;
+    postUniforms.uSeamFlash.value = seamFlash;
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam);
 
@@ -2814,6 +3051,7 @@ export function mountArea51Descent({
     audio.close();
     colorRT?.dispose();
     normalRT?.dispose();
+    portalRT?.dispose();
     renderer.dispose();
     root.remove();
   }
@@ -2837,6 +3075,17 @@ export function mountArea51Descent({
       state.transitionFlash = 0.0;
       render();
     },
+    teleport(pos, fwd = null, up = [0, 1, 0]) {
+      if (Array.isArray(pos) && pos.length === 3) {
+        state.pos = [pos[0], pos[1], pos[2]];
+        state.vel = [0, 0, 0];
+      }
+      if (Array.isArray(fwd) && fwd.length === 3) {
+        state.basis = createBasis(fwd, up);
+      }
+      render();
+    },
+    getAnomalyState: () => state.anomalyState,
     jumpToCascade(triggered = false) {
       enterPhase('cascade');
       state.transitionFlash = 0.0;

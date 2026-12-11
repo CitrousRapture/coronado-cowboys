@@ -12,6 +12,7 @@ const PROC_SURF_VS = `
 uniform float uTime;
 uniform float uPeristalsis;
 uniform float uWarp;
+uniform float uHorizonBend;
 varying vec3 vWorldPos;
 varying vec3 vWorldNorm;
 
@@ -42,7 +43,13 @@ void main() {
 
   vWorldPos = wp.xyz;
   vWorldNorm = wn;
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  vec4 viewPos = viewMatrix * wp;
+  // Phased non-Euclidean horizon bend (Floor 5 Boss Phases 2-3): 0.0 displacement inside d < 18 so near-field combat stays 100% honest!
+  if (uHorizonBend > 0.00001) {
+    float farD = max(0.0, length(viewPos.xyz) - 18.0);
+    viewPos.y += uHorizonBend * farD * farD;
+  }
+  gl_Position = projectionMatrix * viewPos;
 }`;
 
 function createProceduralSurfaceMaterial({
@@ -65,6 +72,7 @@ function createProceduralSurfaceMaterial({
       uEmberStrength: { value: emberStrength },
       uPeristalsis: { value: peristalsis },
       uWarp: { value: warp },
+      uHorizonBend: { value: 0.0 },
       uNerveStrength: { value: nerveStrength },
       uShipLightPos: { value: new THREE.Vector3(0, 0, -2) },
       uFlarePos: { value: new THREE.Vector3(0, -999, 0) },
@@ -1084,6 +1092,7 @@ export function buildFloorSceneFromMaze(maze, mats) {
       m.position.set(px, py, pz);
       m.rotation.set(rx, ry, 0);
       scene.add(m);
+      return m;
     };
     const framedZ = (zPos, holeW, holeH) => {
       const topH = Math.max(0.1, hy - holeH * 0.5);
@@ -1124,8 +1133,9 @@ export function buildFloorSceneFromMaze(maze, mats) {
     if (rm.portals.ny) framedY(cy - hy, vHole, vHole);
     else if (!rm.hasLavaFloor) wall(hx * 2, hz * 2, cx, cy - hy, cz, -Math.PI / 2, 0);
 
+    let plusZWall = null;
     if (rm.portals.pz) framedZ(cz + hz, hHole, hHole);
-    else wall(hx * 2, hy * 2, cx, cy, cz + hz, 0, Math.PI);
+    else plusZWall = wall(hx * 2, hy * 2, cx, cy, cz + hz, 0, Math.PI);
     if (rm.portals.nz) framedZ(cz - hz, hHole, hHole);
     else wall(hx * 2, hy * 2, cx, cy, cz - hz, 0, 0);
 
@@ -1175,30 +1185,38 @@ export function buildFloorSceneFromMaze(maze, mats) {
         braziers.push({ mesh: b, phase: cx * 0.13 + cz * 0.17 + bx });
       }
     }
+    return { plusZWall };
   };
 
-  for (const rm of maze.rooms) buildRoomMesh(rm);
+  const kleinSegIds = new Set(
+    maze.anomaly && maze.anomaly.type === 'klein_corridor' && Array.isArray(maze.anomaly.segmentRoomIds)
+      ? maze.anomaly.segmentRoomIds
+      : []
+  );
+  for (const rm of maze.rooms) {
+    if (kleinSegIds.has(rm.id)) continue;
+    buildRoomMesh(rm);
+  }
 
   // Build all connecting 6-axis shafts: crisp 8-sided octagons on Floor 1 -> 18x12 breathing organic arteries on Floors 4-5!
   const tunRadSegs = maze.floor >= 4 ? 18 : (maze.floor >= 3 ? 12 : 8);
   const tunLenSegs = maze.floor >= 4 ? 12 : (maze.floor >= 3 ? 6 : 1);
   const ribSegs = maze.floor >= 4 ? 20 : (maze.floor >= 3 ? 12 : 8);
-  for (const t of maze.tunnels) {
+  const buildTunnelGeometry = (t, targetParent = scene) => {
     const len = t.halfLen * 2;
     const cyl = new THREE.Mesh(new THREE.CylinderGeometry(t.radius * 1.08, t.radius * 1.08, len, tunRadSegs, tunLenSegs, true), shaftMat);
     cyl.position.set(t.pos[0], t.pos[1], t.pos[2]);
     if (t.axis === 'z') { cyl.rotation.x = Math.PI / 2; cyl.rotation.y = Math.PI / 8; }
     else if (t.axis === 'x') { cyl.rotation.z = Math.PI / 2; cyl.rotation.y = Math.PI / 8; }
     else { cyl.rotation.y = Math.PI / 8; }
-    scene.add(cyl);
+    targetParent.add(cyl);
 
-    // Repeating structural bulkhead rings (Floor 1 steel) -> organic pulsing sphincter rings (Floors 4-5)!
     for (let o = -t.halfLen * 0.55; o <= t.halfLen * 0.55; o += 5.8) {
       const rib = new THREE.Mesh(new THREE.TorusGeometry(t.radius * 1.01, isOrganic ? 0.44 : 0.30, 8, ribSegs), ribMat);
       if (t.axis === 'z') { rib.position.set(t.pos[0], t.pos[1], t.pos[2] + o); rib.rotation.z = Math.PI / 8; }
       else if (t.axis === 'x') { rib.position.set(t.pos[0] + o, t.pos[1], t.pos[2]); rib.rotation.y = Math.PI / 2; }
       else { rib.position.set(t.pos[0], t.pos[1] + o, t.pos[2]); rib.rotation.x = Math.PI / 2; }
-      scene.add(rib);
+      targetParent.add(rib);
     }
 
     if (t.hasTurbine) {
@@ -1214,9 +1232,14 @@ export function buildFloorSceneFromMaze(maze, mats) {
         bl.rotation.y = -a;
         tg.add(bl);
       }
-      scene.add(tg);
+      targetParent.add(tg);
       turbines.push(tg);
     }
+  };
+
+  for (const t of maze.tunnels) {
+    if (kleinSegIds.has(t.fromId) || kleinSegIds.has(t.toId)) continue;
+    buildTunnelGeometry(t, scene);
   }
 
   // Tracking 3D Wall Eyes (Floors 3-5): organic eyeball embedded in fleshy socket, tracks player camera every frame!
@@ -1246,33 +1269,403 @@ export function buildFloorSceneFromMaze(maze, mats) {
     }
   }
 
-  // Floor 5 Living Core Boss Sanctum: Giant Ribcage Arches, Shattered Pylons, Arterial Boss Tethers & Assimilated F-14 Echo!
+  // ==================== PROCEDURAL NON-EUCLIDEAN SET-PIECE BUILDERS (FLOORS 2..5) ====================
+  const createStencilPlateMat = (label, accentHex = '#f59e0b', sub = 'AREA 51 // SUBLEVEL') => {
+    if (typeof document === 'undefined') {
+      return new THREE.MeshBasicMaterial({ color: accentHex, side: THREE.DoubleSide });
+    }
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#181a1d';
+    ctx.fillRect(0, 0, 256, 128);
+    // Hazard border stripes top & bottom
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, 256, 14);
+    ctx.fillRect(0, 114, 256, 14);
+    ctx.fillStyle = '#111315';
+    for (let x = -20; x < 280; x += 26) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 12, 0); ctx.lineTo(x + 4, 14); ctx.lineTo(x - 8, 14); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, 114); ctx.lineTo(x + 12, 114); ctx.lineTo(x + 4, 128); ctx.lineTo(x - 8, 128); ctx.fill();
+    }
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(8, 20, 240, 88);
+    ctx.fillStyle = '#f3eee2';
+    ctx.font = 'bold 46px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 128, 56);
+    ctx.fillStyle = accentHex;
+    ctx.font = 'bold 14px ui-monospace, Menlo, monospace';
+    ctx.fillText(sub, 128, 92);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.needsUpdate = true;
+    return new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+  };
+
+  const createMonolithPortalMat = () => new THREE.ShaderMaterial({
+    side: THREE.FrontSide,
+    uniforms: {
+      uPortalTex: { value: null },
+      uRes: { value: new THREE.Vector2(1280, 720) },
+      uTime: { value: 0 },
+      uActive: { value: 1.0 }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform sampler2D uPortalTex;
+      uniform vec2 uRes;
+      uniform float uTime;
+      uniform float uActive;
+      varying vec2 vUv;
+      void main() {
+        vec2 suv = clamp(gl_FragCoord.xy / max(vec2(1.0), uRes), vec2(0.002), vec2(0.998));
+        vec3 col = texture2D(uPortalTex, suv).rgb;
+        vec2 ed = min(vUv, 1.0 - vUv);
+        float border = 1.0 - smoothstep(0.0, 0.06, min(ed.x, ed.y));
+        float shim = 0.5 + 0.5 * sin(uTime * 3.2 + (vUv.x + vUv.y) * 14.0);
+        vec3 rimCol = mix(vec3(0.08, 0.72, 0.52), vec3(0.95, 0.35, 0.18), shim);
+        col = mix(col, rimCol, border * 0.55 * uActive);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+
+  const anomalyRig = { type: maze.anomaly ? maze.anomaly.type : 'none' };
+  const an = maze.anomaly;
+
+  if (an && an.type === 'five_corner') {
+    // STRATUM II: 5-Corner Square (BAY 01-05)
+    if (an.closingTunnel) buildTunnelGeometry(an.closingTunnel, scene);
+    if (an.bay5Tunnel) buildTunnelGeometry(an.bay5Tunnel, scene);
+    if (an.bay5Room) {
+      const b5 = an.bay5Room;
+      const b5Rm = {
+        id: 99,
+        pos: b5.pos,
+        half: b5.half,
+        role: 'seal',
+        portals: { px: false, nx: false, py: false, ny: false, pz: false, nz: false, [b5.oppKey]: true },
+        hasPillars: false,
+        hasLavaFloor: true,
+        hasBraziers: true
+      };
+      buildRoomMesh(b5Rm);
+    }
+
+    // Distinct warning stripe colors + crisp BAY 01-04 stencil plates on every corner of the ring
+    const bayCols = ['#f59e0b', '#38bdf8', '#a855f7', '#ef4444'];
+    const bayStripeMats = bayCols.map((hex) => new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide }));
+    for (let i = 0; i < an.corners.length; i++) {
+      const c = an.corners[i];
+      const plateMat = createStencilPlateMat(`BAY 0${i + 1}`, bayCols[i], 'EXCAVATION RING');
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.4), plateMat);
+      plate.position.set(c.pos[0], c.pos[1] + 4.8, c.pos[2]);
+      // Face toward ring center
+      plate.lookAt(an.ringCenter[0], c.pos[1] + 4.8, an.ringCenter[2]);
+      scene.add(plate);
+
+      // Floor warning collar ring in bay's distinct color
+      const ring = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 16), bayStripeMats[i]);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(c.pos[0], c.pos[1] - 8.2, c.pos[2]);
+      scene.add(ring);
+    }
+
+    // Asymmetric heavy industrial mining drill rig at Corner 1 (unmistakable landmark!)
+    const drillGroup = new THREE.Group();
+    drillGroup.position.set(an.drillCornerPos[0] + 3.8, an.drillCornerPos[1] - 4.2, an.drillCornerPos[2] - 3.2);
+    const drillBody = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 5.2), mats.darkSteel);
+    const drillBit = new THREE.Mesh(new THREE.ConeGeometry(1.55, 5.4, 8), mats.wroughtIron);
+    drillBit.rotation.x = Math.PI / 2;
+    drillBit.position.set(0, 0.2, 4.8);
+    const drillBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), mats.beacon);
+    drillBeacon.position.set(0, 2.1, -1.2);
+    drillGroup.add(drillBody, drillBit, drillBeacon);
+    scene.add(drillGroup);
+
+    // Dynamic sliding blast bulkhead sealing BAY 05 until sectorPhase === 4!
+    const hostRm = maze.rooms.find((r) => r.id === an.bay5HostRoomId);
+    const bulkheadGroup = new THREE.Group();
+    if (hostRm && an.bay5DirKey) {
+      const dk = an.bay5DirKey;
+      const offX = dk === 'px' ? hostRm.half[0] - 0.3 : (dk === 'nx' ? -hostRm.half[0] + 0.3 : 0);
+      const offZ = dk === 'pz' ? hostRm.half[2] - 0.3 : (dk === 'nz' ? -hostRm.half[2] + 0.3 : 0);
+      bulkheadGroup.position.set(hostRm.pos[0] + offX, hostRm.pos[1], hostRm.pos[2] + offZ);
+      if (dk === 'px' || dk === 'nx') bulkheadGroup.rotation.y = Math.PI / 2;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(11.2, 11.2, 1.2), mats.darkSteel);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.4), createStencilPlateMat('BAY 05', '#34d399', 'SEALED // 5TH ANGLE'));
+      sign.position.set(0, 0.8, dk === 'nz' || dk === 'nx' ? 0.68 : -0.68);
+      if (dk === 'pz' || dk === 'px') sign.rotation.y = Math.PI;
+      bulkheadGroup.add(slab, sign);
+      scene.add(bulkheadGroup);
+    }
+
+    // Anti-frustration Element-115 guide cable looping the ring floor (flares bright after 2 loops)
+    const cablePts = [...an.corners.map((c) => new THREE.Vector3(c.pos[0], c.pos[1] - 7.4, c.pos[2])), new THREE.Vector3(an.corners[0].pos[0], an.corners[0].pos[1] - 7.4, an.corners[0].pos[2])];
+    const guideCableMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.16 });
+    const guideCable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cablePts, true), 48, 0.24, 6, true), guideCableMat);
+    scene.add(guideCable);
+
+    anomalyRig.drillBit = drillBit;
+    anomalyRig.bulkheadGroup = bulkheadGroup;
+    anomalyRig.bulkheadBaseY = bulkheadGroup.position.y;
+    anomalyRig.guideCableMat = guideCableMat;
+  } else if (an && an.type === 'monolith_portal') {
+    // STRATUM III: Bigger-on-the-Inside Monolith + Hidden +5000X Cathedral Vault
+    const portalMat = createMonolithPortalMat();
+    mats.animatedMaterials.push(portalMat);
+
+    const buildMonolithFrame = (centerPos, faceZSign = 1) => {
+      const grp = new THREE.Group();
+      grp.position.set(centerPos[0], centerPos[1], centerPos[2]);
+      const hw = an.doorHalf[0], hh = an.doorHalf[1], thick = an.doorHalfThick * 2;
+      const postW = 2.1;
+      const leftPost = new THREE.Mesh(new THREE.BoxGeometry(postW, hh * 2 + postW, thick), mats.obsidian);
+      leftPost.position.set(-(hw + postW * 0.5), 0, 0);
+      const rightPost = new THREE.Mesh(new THREE.BoxGeometry(postW, hh * 2 + postW, thick), mats.obsidian);
+      rightPost.position.set(hw + postW * 0.5, 0, 0);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry((hw + postW) * 2 + 1.4, postW * 1.15, thick * 1.12), mats.obsidian);
+      lintel.position.set(0, hh + postW * 0.55, 0);
+      const boneTrim = new THREE.Mesh(new THREE.TorusGeometry(hw + 0.85, 0.34, 6, 18, Math.PI), mats.gothicStoneSolid);
+      boneTrim.position.set(0, hh - 1.2, faceZSign * (thick * 0.52));
+      // Solid opaque back slab behind the portal so flying 360 around the back reveals solid dark stone!
+      const backSlab = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2.02, hh * 2.02), mats.obsidian);
+      backSlab.position.set(0, 0, -faceZSign * 0.32);
+      if (faceZSign > 0) backSlab.rotation.y = Math.PI;
+      // Front screen-space projected portal window!
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2.0, hh * 2.0), portalMat);
+      quad.position.set(0, 0, faceZSign * 0.12);
+      if (faceZSign < 0) quad.rotation.y = Math.PI;
+      grp.add(leftPost, rightPost, lintel, boneTrim, backSlab, quad);
+      scene.add(grp);
+      return { grp, quad };
+    };
+
+    const outerDoor = buildMonolithFrame(an.doorPos, 1);
+    const innerDoor = buildMonolithFrame(an.returnDoorPos, -1);
+
+    // Build colossal hidden Ossuary Cathedral Vault at +5000 X (shares mats.animatedMaterials & uTime!)
+    const vp = an.vaultPos;
+    const vh = an.vaultHalf;
+    const vaultRm = {
+      id: 199,
+      pos: vp,
+      half: vh,
+      role: 'seal',
+      portals: { px: false, nx: false, py: false, ny: false, pz: false, nz: false },
+      hasPillars: true,
+      hasLavaFloor: true,
+      hasBraziers: true
+    };
+    const vaultWalls = buildRoomMesh(vaultRm);
+    for (const dz of [-16, -4, 8]) {
+      const rib = buildGothicArchRib(vh[0] * 0.94, vh[1] * 0.92, vh[1] * 1.94, 1.8, 1.5, mats.gothicStoneSolid, mats.wroughtIron);
+      rib.position.set(vp[0], vp[1] - vh[1], vp[2] + dz);
+      scene.add(rib);
+    }
+    const vaultLight = new THREE.PointLight(0xff8844, 3.4, 90, 0);
+    vaultLight.position.set(vp[0], vp[1] + 8, vp[2] - 4);
+    scene.add(vaultLight);
+
+    const guideCableMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.16 });
+    const guideCable = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(an.doorPos[0], an.doorPos[1] - 7.5, an.doorPos[2] + 14),
+        new THREE.Vector3(an.doorPos[0], an.doorPos[1] - 5.2, an.doorPos[2] + 6),
+        new THREE.Vector3(an.doorPos[0], an.doorPos[1] - 3.0, an.doorPos[2] + 0.5)
+      ]), 18, 0.24, 6, false),
+      guideCableMat
+    );
+    scene.add(guideCable);
+
+    anomalyRig.portalMat = portalMat;
+    anomalyRig.outerDoorGrp = outerDoor.grp;
+    anomalyRig.innerDoorGrp = innerDoor.grp;
+    anomalyRig.outerDoorQuad = outerDoor.quad;
+    anomalyRig.innerDoorQuad = innerDoor.quad;
+    anomalyRig.vaultPlusZWall = vaultWalls.plusZWall;
+    anomalyRig.guideCableMat = guideCableMat;
+  } else if (an && an.type === 'klein_corridor') {
+    // STRATUM IV: Parity-Flip Klein Corridor (96u straight tunnel + 1-cell already-inverted ghost extensions!)
+    const [cx, cy] = an.centerXY;
+    const midZ = (an.zStart + an.zEnd) * 0.5;
+    const L = an.length;
+    const rad = an.corridorRadius || 6.2;
+
+    const corridorGroup = new THREE.Group();
+    corridorGroup.position.set(cx, cy, midZ);
+    scene.add(corridorGroup);
+
+    const hazardMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+    const sec18Mat = createStencilPlateMat('SECTOR 18', '#facc15', 'KLEIN TRANSIT // INVERT');
+
+    const populateKleinSpan = (parent, spanLen, zCenterLocal, isInvertedGhost = false) => {
+      const spanGrp = new THREE.Group();
+      spanGrp.position.set(0, 0, zCenterLocal);
+      if (isInvertedGhost) spanGrp.rotation.z = Math.PI;
+
+      // Outer organic vascular tube shell
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.12, rad * 1.12, spanLen, 18, 12, true), shaftMat);
+      shell.rotation.x = Math.PI / 2;
+      spanGrp.add(shell);
+
+      // FLOOR (local -Y): Grated Navy steel catwalk + bright yellow hazard stripes + SECTOR 18 bulkheads!
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(rad * 1.48, 0.35, spanLen), mats.darkSteel);
+      deck.position.set(0, -rad * 0.84, 0);
+      spanGrp.add(deck);
+      for (const sx of [-1, 1]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.38, spanLen), hazardMat);
+        stripe.position.set(sx * rad * 0.68, -rad * 0.80, 0);
+        spanGrp.add(stripe);
+      }
+
+      // CEILING (local +Y): Unmistakable crimson pulsing vascular arches & fleshy vein ribs!
+      const step = 12;
+      for (let z = -spanLen * 0.5 + 6; z <= spanLen * 0.5 - 6; z += step) {
+        const ceilArch = new THREE.Mesh(new THREE.TorusGeometry(rad * 0.96, 0.52, 8, 16, Math.PI), mats.tendril);
+        ceilArch.position.set(0, 0.4, z);
+        spanGrp.add(ceilArch);
+
+        // Stenciled SECTOR 18 bulkhead plates mounted along floor-level side walls
+        if (Math.abs(z) % 24 < 12) {
+          for (const sx of [-1, 1]) {
+            const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2), sec18Mat);
+            sign.position.set(sx * (rad * 0.88), -rad * 0.36, z);
+            sign.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+            spanGrp.add(sign);
+          }
+        }
+      }
+
+      // Half-buried procedural U.S. Navy F-14A tail fin jutting up out of the floor grating!
+      const tailGrp = new THREE.Group();
+      tailGrp.position.set(1.6, -rad * 0.78, 0);
+      for (const sx of [-1.05, 1.05]) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.6, 3.2), mats.jetHull);
+        fin.position.set(sx, 1.15, 0);
+        fin.rotation.z = sx > 0 ? -0.14 : 0.14;
+        tailGrp.add(fin);
+      }
+      const tailDeck = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.55, 4.2), mats.darkSteel);
+      tailDeck.position.set(0, 0.18, 0.2);
+      tailGrp.add(tailDeck);
+      spanGrp.add(tailGrp);
+
+      parent.add(spanGrp);
+    };
+
+    // Main 96-unit span + 1-cell (32u) ALREADY-INVERTED ghost preview extensions beyond both seams!
+    populateKleinSpan(corridorGroup, L, 0, false);
+    populateKleinSpan(corridorGroup, 32, -(L * 0.5 + 16), true);
+    populateKleinSpan(corridorGroup, 32, +(L * 0.5 + 16), true);
+
+    const guideCableMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.18 });
+    const guideCable = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, L, 6), guideCableMat);
+    guideCable.rotation.x = Math.PI / 2;
+    guideCable.position.set(0, -rad * 0.72, 0);
+    corridorGroup.add(guideCable);
+
+    anomalyRig.corridorGroup = corridorGroup;
+    anomalyRig.guideCableMat = guideCableMat;
+  }
+
+  // Floor 5 Living Core Boss Arena: Giant 110x110x110 Escher 6-Face Cube (Navy/Hangar 18 architecture on all 6 faces!)
   if (maze.isBossFloor) {
-    for (const az of [-28, -46, -64]) {
-      const bigArch = buildGothicArchRib(27.2, 23.0, 46.8, 2.2, 1.9, mats.livingCore, mats.tendril);
-      bigArch.position.set(0, -23.8, az);
-      scene.add(bigArch);
+    const cCenter = an && an.center ? an.center : [0, 0, -70];
+    const ch = an && an.half ? an.half[0] : 55.0;
+    const [cx, cy, cz] = cCenter;
+    const catStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+    const catSignMat = createStencilPlateMat('CATAPULT 01', '#facc15', 'CVN-65 INVERTED DECK');
+    const h18SignMat = createStencilPlateMat('HANGAR 18', '#38bdf8', 'GROOM LAKE // SEALED');
+
+    // +Y FACE (CEILING): Inverted CVN-65 Carrier Catapult Tracks + Jet Blast Deflectors (foreshadows Vault 18!)
+    const ceilGrp = new THREE.Group();
+    ceilGrp.position.set(cx, cy + ch - 0.8, cz);
+    ceilGrp.rotation.x = Math.PI; // Local "down" points upward into ceiling!
+    for (const tx of [-14, 14]) {
+      const track = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.65, 86), mats.darkSteel);
+      track.position.set(tx, 0.35, 0);
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.72, 84), catStripeMat);
+      slot.position.set(tx, 0.38, 0);
+      const jbd = new THREE.Mesh(new THREE.BoxGeometry(10.5, 4.2, 0.75), mats.wroughtIron);
+      jbd.position.set(tx, 2.2, 34);
+      jbd.rotation.x = 0.42;
+      ceilGrp.add(track, slot, jbd);
     }
-    for (const [px, pz, ry] of [[-17, -64, 0.55], [17, -64, -0.55], [-21, -40, 0.95], [21, -40, -0.95]]) {
-      const py = buildShatteredPylon(mats.darkSteel, mats.hellEmber);
-      py.position.set(px, -23.8, pz);
-      py.rotation.y = ry;
-      scene.add(py);
+    const ceilSign = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), catSignMat);
+    ceilSign.rotation.x = -Math.PI / 2;
+    ceilSign.position.set(0, 0.6, -24);
+    ceilGrp.add(ceilSign);
+    scene.add(ceilGrp);
+
+    // -X FACE (PORT WALL): Colossal Hangar 18 Corrugated Steel Blast Doors oriented sideways!
+    const portGrp = new THREE.Group();
+    portGrp.position.set(cx - ch + 1.0, cy, cz);
+    portGrp.rotation.z = -Math.PI / 2;
+    for (let si = -3; si <= 3; si++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(44, 1.4, 5.2), si % 2 === 0 ? mats.darkSteel : mats.obsidian);
+      slat.position.set(0, 0.7, si * 7.2);
+      portGrp.add(slat);
     }
-    // 3 Colossal Arterial Tethers feeding the Living Core center!
-    for (const [ax, ay, az] of [[-26, 16, -54], [26, 16, -54], [0, 23, -62]]) {
+    const h18Sign = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), h18SignMat);
+    h18Sign.rotation.x = -Math.PI / 2;
+    h18Sign.position.set(0, 1.5, 0);
+    portGrp.add(h18Sign);
+    scene.add(portGrp);
+
+    // +X FACE (STARBOARD WALL): Monumental Inverted CVN-65 Nuclear Island Silhouette & Radar Mast!
+    const stbdGrp = new THREE.Group();
+    stbdGrp.position.set(cx + ch - 1.0, cy, cz);
+    stbdGrp.rotation.z = Math.PI / 2;
+    const islandBase = new THREE.Mesh(new THREE.BoxGeometry(18, 12, 34), mats.darkSteel);
+    islandBase.position.set(0, 6.0, 0);
+    const bridgeCube = new THREE.Mesh(new THREE.BoxGeometry(14, 10, 16), mats.obsidian);
+    bridgeCube.position.set(0, 16.0, -2);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.4, 16, 6), mats.wroughtIron);
+    mast.position.set(0, 26.0, -2);
+    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.4, 0), mats.hellEmber);
+    beacon.position.set(0, 34.5, -2);
+    stbdGrp.add(islandBase, bridgeCube, mast, beacon);
+    scene.add(stbdGrp);
+
+    // -Y FACE (FLOOR): Grated Industrial Flight Deck Catwalks spanning above the glowing Living Core magma!
+    for (const dz of [-24, 0, 24]) {
+      const grate = new THREE.Mesh(new THREE.BoxGeometry(92, 0.85, 6.2), mats.darkSteel);
+      grate.position.set(cx, cy - ch + 1.4, cz + dz);
+      scene.add(grate);
+    }
+
+    // ±Z FACES (FORE/AFT WALLS): Heavy Battleship Bulkhead Ribbing & Assimilated F-14A Echo!
+    for (const fz of [cz + ch - 1.5, cz - ch + 1.5]) {
+      for (const rx of [-36, -18, 18, 36]) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(2.6, 98, 2.8), mats.wroughtIron);
+        rib.position.set(cx + rx, cy, fz);
+        scene.add(rib);
+      }
+    }
+
+    // 3 Colossal Arterial Tethers feeding the Living Core center + Assimilated F-14A Echo
+    for (const [ax, ay, az] of [[-50, 32, -66], [50, 32, -66], [0, 50, -76]]) {
       const tetherCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(ax, ay, az),
-        new THREE.Vector3(ax * 0.48, ay * 0.42 + 2, -56),
-        new THREE.Vector3(0, 2, -56)
+        new THREE.Vector3(ax * 0.45, ay * 0.40 + 4, -68),
+        new THREE.Vector3(0, 2, -68)
       ]);
-      const tether = new THREE.Mesh(new THREE.TubeGeometry(tetherCurve, 16, 0.72, 8, false), mats.tendril);
+      const tether = new THREE.Mesh(new THREE.TubeGeometry(tetherCurve, 16, 0.85, 8, false), mats.tendril);
       scene.add(tether);
       tendrilMeshes.push({ mesh: tether, phase: ax * 0.17 + ay * 0.11, baseX: 0 });
     }
-    // Assimilated Naval Echo: a half-absorbed U.S. Navy F-14A jutting diagonally out of the living sanctum wall!
-    const echoJet = buildTomcat3D(mats, 1.25);
-    echoJet.position.set(-22.5, -2.5, -42.0);
+    const echoJet = buildTomcat3D(mats, 1.45);
+    echoJet.position.set(-46.0, -6.0, -56.0);
     echoJet.rotation.set(0.45, 0.92, -0.68);
     scene.add(echoJet);
   }
@@ -1391,7 +1784,7 @@ export function buildFloorSceneFromMaze(maze, mats) {
     scene, turbines, braziers, wallEyeMeshes, tendrilMeshes,
     sealGroup, sealCore, sealRing1, sealRing2,
     portalGroup, portalInnerRing, portalLight,
-    pickupMeshes, bossRig,
+    pickupMeshes, bossRig, anomalyRig,
     shipLight, flareLight, flareMesh, droneMeshes, boltMeshes, debrisPool
   };
 }

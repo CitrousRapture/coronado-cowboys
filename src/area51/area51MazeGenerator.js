@@ -298,7 +298,7 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
   // Ensure the final spine room is marked as the Floor Warp Portal room
   cur.role = 'portal';
   cur.half = [12.0, 10.5, 12.0];
-  const portalRoom = cur;
+  let portalRoom = cur;
 
   // 3. Grow 2-3 branching tree arms off interior spine rooms!
   // One side branch ALWAYS becomes the 'seal' chamber (randomized placement along the tree!);
@@ -327,9 +327,180 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
   }
   const cacheRooms = rooms.filter((r) => r.role === 'cache');
 
+  // 3B. Attach Floor-Specific Non-Euclidean Set-Piece Geometry (Floor 1 remains 100% honest Euclidean!)
+  let anomaly = { type: 'none' };
+  let sealPos = [sealRoom.pos[0], sealRoom.pos[1], sealRoom.pos[2]];
+
+  if (theme.floor === 2) {
+    // STRATUM II: 5-Corner Square (2x2 ring on MAZE_CELL_SIZE lattice near Seal sector)
+    const dirByDelta = (dx, dz) => DIRS.find((d) => d.dx === dx && d.dy === 0 && d.dz === dz);
+    const ringCandidates = [sealRoom, ...rooms.filter((r) => r.id !== startRoom.id && r.role !== 'portal' && r.id !== sealRoom.id)];
+    let ringBuilt = null;
+    const quads = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+    for (const host of ringCandidates) {
+      for (const [sx, sz] of quads) {
+        const g1 = [host.gx + sx, host.gy, host.gz];
+        const g2 = [host.gx + sx, host.gy, host.gz + sz];
+        const g3 = [host.gx, host.gy, host.gz + sz];
+        if (!occupied.has(cellKey(...g1)) && !occupied.has(cellKey(...g2)) && !occupied.has(cellKey(...g3))) {
+          // Ensure a free outer cell off g2 for the hidden BAY 05 breach alcove
+          const bay5Dir = !occupied.has(cellKey(g2[0] + sx, g2[1], g2[2]))
+            ? dirByDelta(sx, 0)
+            : (!occupied.has(cellKey(g2[0], g2[1], g2[2] + sz)) ? dirByDelta(0, sz) : null);
+          if (!bay5Dir) continue;
+
+          const c0 = host;
+          const c1 = addRoom(g1[0], g1[1], g1[2], 'normal', c0.depth + 1, c0.id);
+          const c2 = addRoom(g2[0], g2[1], g2[2], 'normal', c1.depth + 1, c1.id);
+          const c3 = addRoom(g3[0], g3[1], g3[2], 'normal', c2.depth + 1, c2.id);
+          // Uniform square corner sizing for crisp 90-degree sightline occlusion
+          for (const cr of [c1, c2, c3]) {
+            cr.half = [9.8, 8.6, 9.8];
+            cr.hasPillars = false;
+          }
+          linkRooms(c0, c1, dirByDelta(sx, 0));
+          linkRooms(c1, c2, dirByDelta(0, sz));
+          linkRooms(c2, c3, dirByDelta(-sx, 0));
+
+          // 4th closing edge stored in anomaly.closingTunnel so maze.tunnels keeps tree invariant (N-1)!
+          const closeDir = dirByDelta(0, -sz);
+          c3.portals[closeDir.key] = true;
+          c0.portals[closeDir.opp] = true;
+          const closingTunnel = {
+            id: -1,
+            fromId: c3.id,
+            toId: c0.id,
+            axis: closeDir.axis,
+            dirKey: closeDir.key,
+            pos: [(c3.pos[0] + c0.pos[0]) * 0.5, c0.pos[1], (c3.pos[2] + c0.pos[2]) * 0.5],
+            radius: 5.1,
+            halfLen: MAZE_CELL_SIZE * 0.5
+          };
+
+          // BAY 05 hidden breach alcove off corner c2 housing the Floor 2 Seal!
+          const b5Pos = [
+            c2.pos[0] + bay5Dir.dx * MAZE_CELL_SIZE,
+            c2.pos[1],
+            c2.pos[2] + bay5Dir.dz * MAZE_CELL_SIZE
+          ];
+          const bay5Room = {
+            gx: c2.gx + bay5Dir.dx,
+            gy: c2.gy,
+            gz: c2.gz + bay5Dir.dz,
+            pos: b5Pos,
+            half: [10.6, 9.2, 10.6],
+            dirKey: bay5Dir.key,
+            oppKey: bay5Dir.opp
+          };
+          const bay5Tunnel = {
+            axis: bay5Dir.axis,
+            dirKey: bay5Dir.key,
+            pos: [(c2.pos[0] + b5Pos[0]) * 0.5, c2.pos[1], (c2.pos[2] + b5Pos[2]) * 0.5],
+            radius: 5.1,
+            halfLen: MAZE_CELL_SIZE * 0.5
+          };
+          c2.portals[bay5Dir.key] = true;
+
+          // Order corners clockwise in XZ around ringCenter for unambiguous turn tracking
+          const ringCenter = [(c0.pos[0] + c2.pos[0]) * 0.5, c0.pos[1], (c0.pos[2] + c2.pos[2]) * 0.5];
+          const corners = [c0, c1, c2, c3]
+            .map((rm) => ({
+              roomId: rm.id,
+              pos: [...rm.pos],
+              ang: Math.atan2(rm.pos[2] - ringCenter[2], rm.pos[0] - ringCenter[0])
+            }))
+            .sort((a, b) => a.ang - b.ang)
+            .map((c, idx) => ({ idx, roomId: c.roomId, pos: c.pos, bayLabel: `BAY 0${idx + 1}` }));
+
+          sealPos = [...b5Pos];
+          ringBuilt = {
+            type: 'five_corner',
+            ringCenter,
+            corners,
+            closingTunnel,
+            bay5HostRoomId: c2.id,
+            bay5DirKey: bay5Dir.key,
+            bay5Room,
+            bay5Tunnel,
+            drillCornerPos: [...corners[0].pos],
+            outerHintPos: [...c2.pos],
+            turnCount: 0,
+            sectorPhase: 0,
+            unlockedBay5: false
+          };
+          break;
+        }
+      }
+      if (ringBuilt) break;
+    }
+    if (ringBuilt) anomaly = ringBuilt;
+  } else if (theme.floor === 3) {
+    // STRATUM III: Bigger-on-the-Inside Monolith (freestanding 2m obsidian/bone doorframe -> +5000X cathedral vault)
+    sealRoom.half = [16.0, 12.5, 16.0];
+    sealRoom.hasPillars = false;
+    const doorPos = [sealRoom.pos[0], sealRoom.pos[1], sealRoom.pos[2]];
+    const portalOffset = [5000, 0, 0];
+    const vaultPos = [doorPos[0] + portalOffset[0], doorPos[1], doorPos[2]];
+    const vaultHalf = [24.0, 18.0, 28.0];
+    const returnDoorPos = [vaultPos[0], vaultPos[1], vaultPos[2] + 18.0];
+    sealPos = [vaultPos[0], vaultPos[1], vaultPos[2] - 10.0];
+    anomaly = {
+      type: 'monolith_portal',
+      roomId: sealRoom.id,
+      doorPos,
+      doorNormal: [0, 0, 1],
+      doorHalf: [4.2, 5.4],
+      doorHalfThick: 1.05,
+      portalOffset,
+      vaultPos,
+      vaultHalf,
+      returnDoorPos,
+      outerHintPos: [doorPos[0], doorPos[1], doorPos[2] + 5.5]
+    };
+  } else if (theme.floor === 4) {
+    // STRATUM IV: Parity-Flip Klein Corridor (guaranteed 96-unit straight 3-cell -Z approach to Warp Portal)
+    // Pick the room with minimum gz so (gx, gy, gz-1..-3) are mathematically guaranteed unoccupied on EVERY seed!
+    portalRoom.role = 'normal';
+    let host = rooms[1];
+    for (const rm of rooms) {
+      if (rm.id > 0 && rm.gz < host.gz) host = rm;
+    }
+    const dirNZ = DIRS.find((d) => d.key === 'nz');
+    const k1 = addRoom(host.gx, host.gy, host.gz - 1, 'normal', host.depth + 1, host.id);
+    const k2 = addRoom(host.gx, host.gy, host.gz - 2, 'normal', k1.depth + 1, k1.id);
+    const k3 = addRoom(host.gx, host.gy, host.gz - 3, 'portal', k2.depth + 1, k2.id);
+    for (const kr of [k1, k2]) {
+      kr.half = [7.2, 7.2, 16.0];
+      kr.hasPillars = false;
+      kr.hasLavaFloor = false;
+      kr.isKleinSegment = true;
+    }
+    k3.half = [12.0, 10.5, 12.0];
+    linkRooms(host, k1, dirNZ);
+    linkRooms(k1, k2, dirNZ);
+    linkRooms(k2, k3, dirNZ);
+    portalRoom = k3;
+
+    const zStart = host.pos[2];
+    const zEnd = k3.pos[2];
+    anomaly = {
+      type: 'klein_corridor',
+      entryRoomId: host.id,
+      portalRoomId: k3.id,
+      segmentRoomIds: [k1.id, k2.id],
+      centerXY: [host.pos[0], host.pos[1]],
+      zStart,
+      zEnd,
+      length: Math.abs(zStart - zEnd), // 96 units (3 * MAZE_CELL_SIZE)
+      corridorPos: [host.pos[0], host.pos[1], (zStart + zEnd) * 0.5],
+      corridorHalfLen: Math.abs(zStart - zEnd) * 0.5,
+      corridorRadius: 6.2
+    };
+  }
+
   // 4. Populate Procedural Enemies across non-start rooms
   const enemies = [];
-  const spawnCandidates = rooms.filter((r) => r.id !== startRoom.id);
+  const spawnCandidates = rooms.filter((r) => r.id !== startRoom.id && !r.isKleinSegment);
   for (let i = 0; i < theme.enemyCount; i++) {
     const rm = spawnCandidates[i % spawnCandidates.length];
     const ang = rng() * Math.PI * 2;
@@ -340,7 +511,7 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
     let type = 0;
     if (theme.floor === 1) type = i % 3 === 0 ? 1 : 0;
     else if (theme.floor === 2) type = i >= theme.enemyCount - 2 ? 2 : (i % 2);
-    else type = i === 0 ? 1 : 2; // Floor 3: mostly Diablo Horned Abyssal Sentinels!
+    else type = i === 0 ? 1 : 2;
     const baseHp = type === 2 ? 78 : (type === 1 ? 56 : 42);
     enemies.push({
       id: i,
@@ -372,6 +543,7 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
   if (theme.floor >= 3) {
     const eyesPerRoom = theme.floor >= 4 ? 2 : 1;
     for (const rm of rooms) {
+      if (rm.isKleinSegment) continue;
       const [cx, cy, cz] = rm.pos;
       const [hx, hy, hz] = rm.half;
       const wallCandidates = [];
@@ -396,7 +568,6 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
     }
   }
 
-  const sealPos = [sealRoom.pos[0], sealRoom.pos[1], sealRoom.pos[2]];
   const portalPos = [portalRoom.pos[0], portalRoom.pos[1], portalRoom.pos[2]];
 
   return {
@@ -404,6 +575,7 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
     seed: floorSeed,
     theme,
     isBossFloor: false,
+    anomaly,
     rooms,
     tunnels,
     startPos: [startRoom.pos[0], startRoom.pos[1], startRoom.pos[2] + 3.0],
@@ -422,7 +594,7 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
 }
 
 function generateBossFloor(theme, floorSeed, rng) {
-  // Floor 4: Gothic Entry Vestibule (0,0,0) -> Short Portal Tunnel -> Colossal Abyssal Sanctum (0,0,-42)
+  // Floor 5: Gothic Entry Vestibule (0,0,0) -> Short Portal Tunnel -> Giant 110x110x110 Escher 6-Face Cube Boss Arena!
   const vest = {
     id: 0,
     gx: 0, gy: 0, gz: 0,
@@ -439,8 +611,8 @@ function generateBossFloor(theme, floorSeed, rng) {
   const sanctum = {
     id: 1,
     gx: 0, gy: 0, gz: -2,
-    pos: [0, 0, -48],
-    half: [28.0, 24.0, 32.0],
+    pos: [0, 0, -70],
+    half: [55.0, 55.0, 55.0],
     role: 'boss',
     depth: 1,
     parentId: 0,
@@ -455,44 +627,44 @@ function generateBossFloor(theme, floorSeed, rng) {
     toId: 1,
     axis: 'z',
     dirKey: 'nz',
-    pos: [0, 0, -13],
-    radius: 6.2,
-    halfLen: 9.0,
+    pos: [0, 0, -12.5],
+    radius: 6.4,
+    halfLen: 6.5,
     hasTurbine: false
   };
 
   const enemies = [
-    { id: 0, pos: [-14, 5, -44], home: [-14, 5, -44], hp: 80, maxHp: 80, type: 2, r: 2.0, alive: true, fireT: 2.2, hitT: 0, phase: 0.7 },
-    { id: 1, pos: [ 14, -4, -46], home: [ 14, -4, -46], hp: 80, maxHp: 80, type: 2, r: 2.0, alive: true, fireT: 2.8, hitT: 0, phase: 2.3 },
-    { id: 2, pos: [  0, 10, -34], home: [  0, 10, -34], hp: 80, maxHp: 80, type: 2, r: 2.0, alive: true, fireT: 3.1, hitT: 0, phase: 4.1 }
+    { id: 0, pos: [-20, 6, -54], home: [-20, 6, -54], hp: 80, maxHp: 80, type: 2, r: 2.0, alive: true, fireT: 2.2, hitT: 0, phase: 0.7 },
+    { id: 1, pos: [ 20, -6, -56], home: [ 20, -6, -56], hp: 80, maxHp: 80, type: 2, r: 2.0, alive: true, fireT: 2.8, hitT: 0, phase: 2.3 },
+    { id: 2, pos: [  0, 14, -44], home: [  0, 14, -44], hp: 80, maxHp: 80, type: 2, r: 2.0, alive: true, fireT: 3.1, hitT: 0, phase: 4.1 }
   ];
 
-  // Two side Element-115 Recharge Caches inside the Boss Sanctum so the player can recover mid-fight!
+  // Two side Element-115 Recharge Caches inside the Boss Escher Cube so the player can recover mid-fight!
   const pickups = [
-    { id: 0, pos: [-18, -6, -32], collected: false, shieldRestore: 50, orbsGrant: 5 },
-    { id: 1, pos: [ 18, -6, -32], collected: false, shieldRestore: 50, orbsGrant: 5 }
+    { id: 0, pos: [-26, -8, -42], collected: false, shieldRestore: 50, orbsGrant: 5 },
+    { id: 1, pos: [ 26, -8, -42], collected: false, shieldRestore: 50, orbsGrant: 5 }
   ];
 
   const wallEyes = [
-    { pos: [-26.5,  8, -34], radius: 2.6, phase: 0.4 },
-    { pos: [ 26.5,  8, -34], radius: 2.6, phase: 1.9 },
-    { pos: [-26.5, -5, -54], radius: 3.1, phase: 3.2 },
-    { pos: [ 26.5, -5, -54], radius: 3.1, phase: 4.7 },
-    { pos: [ -12,  22.5, -46], radius: 2.8, phase: 2.6 },
-    { pos: [  12,  22.5, -46], radius: 2.8, phase: 5.1 }
+    { pos: [-53.0,  12, -52], radius: 3.2, phase: 0.4 },
+    { pos: [ 53.0,  12, -52], radius: 3.2, phase: 1.9 },
+    { pos: [-53.0, -10, -84], radius: 3.6, phase: 3.2 },
+    { pos: [ 53.0, -10, -84], radius: 3.6, phase: 4.7 },
+    { pos: [ -16,  52.5, -70], radius: 3.4, phase: 2.6 },
+    { pos: [  16,  52.5, -70], radius: 3.4, phase: 5.1 }
   ];
 
   const tendrils = [
-    { start: [-26, 22, -32], mid: [-18, 8, -38], end: [-26, -16, -42], radius: 0.55, phase: 0.2 },
-    { start: [ 26, 22, -32], mid: [ 18, 8, -38], end: [ 26, -16, -42], radius: 0.55, phase: 1.7 },
-    { start: [-26, 20, -60], mid: [-19, 4, -56], end: [-26, -18, -52], radius: 0.62, phase: 3.1 },
-    { start: [ 26, 20, -60], mid: [ 19, 4, -56], end: [ 26, -18, -52], radius: 0.62, phase: 4.6 }
+    { start: [-52, 42, -46], mid: [-34, 16, -56], end: [-52, -32, -62], radius: 0.72, phase: 0.2 },
+    { start: [ 52, 42, -46], mid: [ 34, 16, -56], end: [ 52, -32, -62], radius: 0.72, phase: 1.7 },
+    { start: [-52, 38, -94], mid: [-34, 8, -86],  end: [-52, -36, -82], radius: 0.78, phase: 3.1 },
+    { start: [ 52, 38, -94], mid: [ 34, 8, -86],  end: [ 52, -36, -82], radius: 0.78, phase: 4.6 }
   ];
 
   const boss = {
     name: 'ARCHON MALAKOR // LIVING CORE WARDEN',
-    pos: [0, 2.0, -56.0],
-    home: [0, 2.0, -56.0],
+    pos: [0, 2.0, -68.0],
+    home: [0, 2.0, -68.0],
     hp: 420,
     maxHp: 420,
     r: 5.8,
@@ -509,6 +681,12 @@ function generateBossFloor(theme, floorSeed, rng) {
     seed: floorSeed,
     theme,
     isBossFloor: true,
+    anomaly: {
+      type: 'escher_cube',
+      center: [0, 0, -70],
+      half: [55.0, 55.0, 55.0],
+      cubeSize: 110.0
+    },
     rooms: [vest, sanctum],
     tunnels: [tunnel],
     startPos: [0, 0, 3.0],
@@ -517,7 +695,7 @@ function generateBossFloor(theme, floorSeed, rng) {
     sealPos: null,
     sealMaxHp: 0,
     portalRoomId: 1,
-    portalPos: [0, 0, -72.0], // Colossal Living Core Portal -> after boss dies, transforms into Containment Landing Portal!
+    portalPos: [0, 0, -116.0], // Far -Z Escher face -> after boss dies, transforms into Containment Landing Portal!
     enemies,
     pickups,
     wallEyes,
@@ -545,7 +723,7 @@ function sdOctTube(px, py, pz, axis, r, halfL) {
 
 /**
  * Exact analytical signed distance to solid walls inside ANY generated Area 51 3D tree-maze.
- * Positive inside flyable rooms/tunnels, negative inside solid walls/rock.
+ * Positive inside flyable rooms/tunnels (including static anomaly cavities), negative inside solid walls/rock.
  */
 export function evalTreeMazeSDF(maze, p) {
   const x = p[0], y = p[1], z = p[2];
@@ -559,6 +737,32 @@ export function evalTreeMazeSDF(maze, p) {
     const t = maze.tunnels[i];
     const d = sdOctTube(x - t.pos[0], y - t.pos[1], z - t.pos[2], t.axis, t.radius, t.halfLen);
     if (d < cav) cav = d;
+  }
+  const an = maze.anomaly;
+  if (an && an.type !== 'none') {
+    if (an.type === 'five_corner') {
+      if (an.closingTunnel) {
+        const ct = an.closingTunnel;
+        const d = sdOctTube(x - ct.pos[0], y - ct.pos[1], z - ct.pos[2], ct.axis, ct.radius, ct.halfLen);
+        if (d < cav) cav = d;
+      }
+      if (an.bay5Room) {
+        const br = an.bay5Room;
+        const d = sdBox(x - br.pos[0], y - br.pos[1], z - br.pos[2], br.half[0], br.half[1], br.half[2]);
+        if (d < cav) cav = d;
+      }
+      if (an.bay5Tunnel) {
+        const bt = an.bay5Tunnel;
+        const d = sdOctTube(x - bt.pos[0], y - bt.pos[1], z - bt.pos[2], bt.axis, bt.radius, bt.halfLen);
+        if (d < cav) cav = d;
+      }
+    } else if (an.type === 'monolith_portal' && an.vaultPos && an.vaultHalf) {
+      const d = sdBox(x - an.vaultPos[0], y - an.vaultPos[1], z - an.vaultPos[2], an.vaultHalf[0], an.vaultHalf[1], an.vaultHalf[2]);
+      if (d < cav) cav = d;
+    } else if (an.type === 'klein_corridor' && an.corridorPos) {
+      const d = sdOctTube(x - an.corridorPos[0], y - an.corridorPos[1], z - an.corridorPos[2], 'z', an.corridorRadius || 6.2, (an.corridorHalfLen || 48) + 14.0);
+      if (d < cav) cav = d;
+    }
   }
   return -cav;
 }

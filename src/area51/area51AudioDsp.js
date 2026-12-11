@@ -186,9 +186,31 @@ export function createArea51AudioDsp() {
     droneGain.gain.setTargetAtTime(Math.max(0.01, level), now, 0.15);
   }
 
+  function pulseRealityShift(intensity = 1.0) {
+    if (!audioCtx || !droneOsc1 || !droneOsc2) return;
+    try {
+      const now = audioCtx.currentTime;
+      const amt = Math.max(0.25, Math.min(1.5, Number(intensity) || 1.0));
+      const cents = (16 + Math.random() * 9) * amt;
+      const sign = Math.random() < 0.5 ? -1 : 1;
+      if (droneOsc1.detune && typeof droneOsc1.detune.setValueAtTime === 'function') {
+        droneOsc1.detune.cancelScheduledValues(now);
+        droneOsc1.detune.setValueAtTime(sign * cents, now);
+        droneOsc1.detune.setTargetAtTime(0, now + 0.04, 0.14);
+      }
+      if (droneOsc2.detune && typeof droneOsc2.detune.setValueAtTime === 'function') {
+        droneOsc2.detune.cancelScheduledValues(now);
+        droneOsc2.detune.setValueAtTime(-sign * cents * 1.15, now);
+        droneOsc2.detune.setTargetAtTime(0, now + 0.04, 0.16);
+      }
+      playOsc('sine', { f0: 210 * (1 + sign * 0.04), f1: 112, dur: 0.28, vol: 0.09 * amt, pan: sign * 0.28 });
+    } catch { /* noop */ }
+  }
+
   return {
     ensureAudio,
     updateAmbient,
+    pulseRealityShift,
     playTone(type, f0, f1, dur, vol = 0.22) {
       playOsc(type, { f0, f1, dur, vol });
     },
