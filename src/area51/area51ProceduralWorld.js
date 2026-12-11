@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { createFresnelPlasmaMaterial, makeTeardropDiamondGeometry } from './area51WeaponRig.js';
+import { buildCarvedRockFloorRig } from './area51CarvedRock.js';
 
 // ==================== 100% PROCEDURAL WORLD-SPACE GLSL SURFACE SHADERS ====================
 const PROC_SURF_VS = `
@@ -1193,12 +1194,23 @@ export function buildFloorSceneFromMaze(maze, mats) {
       ? maze.anomaly.segmentRoomIds
       : []
   );
-  for (const rm of maze.rooms) {
-    if (kleinSegIds.has(rm.id)) continue;
-    buildRoomMesh(rm);
+
+  // Floors 1..4 use the 100% procedural Carved-From-Rock subterranean engine (Cheyenne Mountain on Floor 1,
+  // progressing through carved basalt -> obsidian + Hell tendrils -> half-organic bio-rock on Floors 2..4!).
+  // Floor 5 keeps the giant 110x110x110 Escher 6-Face Cube Boss Arena.
+  let carvedRig = null;
+  if (!maze.isBossFloor) {
+    carvedRig = buildCarvedRockFloorRig(maze);
+    scene.add(carvedRig.group);
+    scene.background = new THREE.Color(...carvedRig.bgColor);
+  } else {
+    for (const rm of maze.rooms) {
+      if (kleinSegIds.has(rm.id)) continue;
+      buildRoomMesh(rm);
+    }
   }
 
-  // Build all connecting 6-axis shafts: crisp 8-sided octagons on Floor 1 -> 18x12 breathing organic arteries on Floors 4-5!
+  // Build connecting 6-axis shafts for Floor 5 boss vestibule (Floors 1..4 are carved seamlessly out of solid rock!)
   const tunRadSegs = maze.floor >= 4 ? 18 : (maze.floor >= 3 ? 12 : 8);
   const tunLenSegs = maze.floor >= 4 ? 12 : (maze.floor >= 3 ? 6 : 1);
   const ribSegs = maze.floor >= 4 ? 20 : (maze.floor >= 3 ? 12 : 8);
@@ -1237,9 +1249,11 @@ export function buildFloorSceneFromMaze(maze, mats) {
     }
   };
 
-  for (const t of maze.tunnels) {
-    if (kleinSegIds.has(t.fromId) || kleinSegIds.has(t.toId)) continue;
-    buildTunnelGeometry(t, scene);
+  if (maze.isBossFloor) {
+    for (const t of maze.tunnels) {
+      if (kleinSegIds.has(t.fromId) || kleinSegIds.has(t.toId)) continue;
+      buildTunnelGeometry(t, scene);
+    }
   }
 
   // Tracking 3D Wall Eyes (Floors 3-5): organic eyeball embedded in fleshy socket, tracks player camera every frame!
@@ -1329,12 +1343,13 @@ export function buildFloorSceneFromMaze(maze, mats) {
       void main() {
         vec2 suv = clamp(gl_FragCoord.xy / max(vec2(1.0), uRes), vec2(0.002), vec2(0.998));
         vec3 col = texture2D(uPortalTex, suv).rgb;
+        col = pow(max(col, vec3(0.0)), vec3(1.52)) * vec3(1.06, 0.85, 0.78);
         vec2 ed = min(vUv, 1.0 - vUv);
         float border = 1.0 - smoothstep(0.0, 0.06, min(ed.x, ed.y));
         float shim = 0.5 + 0.5 * sin(uTime * 3.2 + (vUv.x + vUv.y) * 14.0);
-        vec3 rimCol = mix(vec3(0.08, 0.72, 0.52), vec3(0.95, 0.35, 0.18), shim);
-        col = mix(col, rimCol, border * 0.55 * uActive);
-        gl_FragColor = vec4(col, 1.0);
+        vec3 rimCol = mix(vec3(0.14, 0.86, 0.62), vec3(1.15, 0.42, 0.18), shim);
+        col = mix(col, rimCol, border * 0.62 * uActive);
+        gl_FragColor = vec4(col, 0.0);
       }
     `
   });
@@ -1344,21 +1359,23 @@ export function buildFloorSceneFromMaze(maze, mats) {
 
   if (an && an.type === 'five_corner') {
     // STRATUM II: 5-Corner Square (BAY 01-05)
-    if (an.closingTunnel) buildTunnelGeometry(an.closingTunnel, scene);
-    if (an.bay5Tunnel) buildTunnelGeometry(an.bay5Tunnel, scene);
-    if (an.bay5Room) {
-      const b5 = an.bay5Room;
-      const b5Rm = {
-        id: 99,
-        pos: b5.pos,
-        half: b5.half,
-        role: 'seal',
-        portals: { px: false, nx: false, py: false, ny: false, pz: false, nz: false, [b5.oppKey]: true },
-        hasPillars: false,
-        hasLavaFloor: true,
-        hasBraziers: true
-      };
-      buildRoomMesh(b5Rm);
+    if (!carvedRig) {
+      if (an.closingTunnel) buildTunnelGeometry(an.closingTunnel, scene);
+      if (an.bay5Tunnel) buildTunnelGeometry(an.bay5Tunnel, scene);
+      if (an.bay5Room) {
+        const b5 = an.bay5Room;
+        const b5Rm = {
+          id: 99,
+          pos: b5.pos,
+          half: b5.half,
+          role: 'seal',
+          portals: { px: false, nx: false, py: false, ny: false, pz: false, nz: false, [b5.oppKey]: true },
+          hasPillars: false,
+          hasLavaFloor: true,
+          hasBraziers: true
+        };
+        buildRoomMesh(b5Rm);
+      }
     }
 
     // Distinct warning stripe colors + crisp BAY 01-04 stencil plates on every corner of the ring
@@ -1445,7 +1462,9 @@ export function buildFloorSceneFromMaze(maze, mats) {
       const quad = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2.0, hh * 2.0), portalMat);
       quad.position.set(0, 0, faceZSign * 0.12);
       if (faceZSign < 0) quad.rotation.y = Math.PI;
-      grp.add(leftPost, rightPost, lintel, boneTrim, backSlab, quad);
+      const frameLight = new THREE.PointLight(0xff7a42, 4.2, 24, 1.4);
+      frameLight.position.set(0, hh * 0.45, faceZSign * 3.8);
+      grp.add(leftPost, rightPost, lintel, boneTrim, backSlab, quad, frameLight);
       scene.add(grp);
       return { grp, quad };
     };
@@ -1784,7 +1803,7 @@ export function buildFloorSceneFromMaze(maze, mats) {
     scene, turbines, braziers, wallEyeMeshes, tendrilMeshes,
     sealGroup, sealCore, sealRing1, sealRing2,
     portalGroup, portalInnerRing, portalLight,
-    pickupMeshes, bossRig, anomalyRig,
+    pickupMeshes, bossRig, anomalyRig, carvedRig,
     shipLight, flareLight, flareMesh, droneMeshes, boltMeshes, debrisPool
   };
 }

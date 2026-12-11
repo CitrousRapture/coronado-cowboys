@@ -83,8 +83,8 @@ export const FLOOR_THEMES = Object.freeze([
   {
     floor: 1,
     id: 'cold_storage',
-    name: 'STRATUM I // SECTOR S-4 COLD STORAGE',
-    subtitle: 'Razor-sharp black-site titanium shafts. Shatter the Security Seal to ignite the Floor 1 Warp Portal.',
+    name: 'STRATUM I // CHEYENNE COMPLEX (GROOM LAKE)',
+    subtitle: 'Granite-carved subterranean aircraft hangars, steel shoring, and blast tunnels. Shatter the Security Seal to ignite the Floor 1 Warp Portal.',
     hellBlend: 0.0,
     morph: 0.0,
     shaderFx: Object.freeze({ peristalsis: 0.0, warp: 0.0, eyes: 0.0, nerves: 0.04, topo: 0.0, chroma: 0.0, trip: 0.0, bloom: 0.22 }),
@@ -205,27 +205,59 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
   const occupied = new Map();
   const rooms = [];
   const tunnels = [];
+  const isCheyenne = theme.floor === 1;
+  const cellXZ = isCheyenne ? 64 : MAZE_CELL_SIZE;
+  const cellY = isCheyenne ? 34 : MAZE_CELL_SIZE;
 
   const addRoom = (gx, gy, gz, role = 'normal', depth = 0, parentId = -1) => {
     const id = rooms.length;
     const isPortal = role === 'portal';
     const isSeal = role === 'seal';
     const isStart = role === 'start';
-    const hx = isPortal ? 12.0 : (isSeal ? 11.2 : (isStart ? 9.5 : (9.2 + rng() * 2.2)));
-    const hy = isPortal ? 10.5 : (isSeal ? 9.6 : (isStart ? 7.8 : (8.0 + rng() * 2.0)));
-    const hz = isPortal ? 12.0 : (isSeal ? 11.2 : (isStart ? 9.5 : (9.2 + rng() * 2.2)));
+    let hx, hy, hz, cheyenneShape = null, rotY = 0, floorH = 6.5, archTop = 10.5;
+    if (isCheyenne) {
+      if (isStart) {
+        cheyenneShape = 'cheyenne_hangar';
+        hx = 17.5; hy = 6.5; hz = 21.0; floorH = 6.5; archTop = 12.2; rotY = 0;
+      } else if (id === 1) {
+        cheyenneShape = 'cheyenne_jct';
+        hx = 10.5; hy = 6.5; hz = 10.5; floorH = 6.5; archTop = 8.6; rotY = 0;
+      } else if (isPortal || isSeal) {
+        cheyenneShape = 'cheyenne_cmd';
+        hx = 14.5; hy = 6.5; hz = 14.5; floorH = 6.5; archTop = 11.2; rotY = 0;
+      } else {
+        const isJct = ((Math.abs(gx) + Math.abs(gz)) % 2 === 1);
+        cheyenneShape = isJct ? 'cheyenne_jct' : (rng() < 0.56 ? 'cheyenne_hangar' : 'cheyenne_cmd');
+        if (cheyenneShape === 'cheyenne_hangar') {
+          hx = 15.5; hy = 6.5; hz = 18.5; floorH = 6.5; archTop = 12.2;
+          rotY = ((Math.abs(gx + gz) % 2) === 0) ? 0 : Math.PI * 0.5;
+        } else if (cheyenneShape === 'cheyenne_cmd') {
+          hx = 14.5; hy = 6.5; hz = 14.5; floorH = 6.5; archTop = 11.2; rotY = 0;
+        } else {
+          hx = 10.5; hy = 6.5; hz = 10.5; floorH = 6.5; archTop = 8.6; rotY = 0;
+        }
+      }
+    } else {
+      hx = isPortal ? 12.0 : (isSeal ? 11.2 : (isStart ? 9.5 : (9.2 + rng() * 2.2)));
+      hy = isPortal ? 10.5 : (isSeal ? 9.6 : (isStart ? 7.8 : (8.0 + rng() * 2.0)));
+      hz = isPortal ? 12.0 : (isSeal ? 11.2 : (isStart ? 9.5 : (9.2 + rng() * 2.2)));
+    }
     const room = {
       id,
       gx,
       gy,
       gz,
-      pos: [gx * MAZE_CELL_SIZE, gy * MAZE_CELL_SIZE, gz * MAZE_CELL_SIZE],
+      pos: [gx * cellXZ, gy * cellY, gz * cellXZ],
       half: [hx, hy, hz],
       role,
       depth,
       parentId,
+      cheyenneShape,
+      rotY,
+      floorH,
+      archTop,
       portals: { px: false, nx: false, py: false, ny: false, pz: false, nz: false },
-      hasPillars: !isStart && (theme.floor >= 2 || rng() < 0.55),
+      hasPillars: !isCheyenne && !isStart && (theme.floor >= 2 || rng() < 0.55),
       hasLavaFloor: theme.hasLava && !isStart && (isPortal || isSeal || rng() < 0.65),
       hasBraziers: theme.hasBraziers || (theme.floor === 2 && (isPortal || isSeal))
     };
@@ -237,14 +269,14 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
   const linkRooms = (a, b, dir) => {
     a.portals[dir.key] = true;
     b.portals[dir.opp] = true;
-    const r = dir.axis === 'y' ? 5.6 : 5.1;
+    const r = isCheyenne ? (dir.axis === 'y' ? 6.0 : 5.7) : (dir.axis === 'y' ? 5.6 : 5.1);
     const mid = [
       (a.pos[0] + b.pos[0]) * 0.5,
       (a.pos[1] + b.pos[1]) * 0.5,
       (a.pos[2] + b.pos[2]) * 0.5
     ];
     // Length spans cleanly from wall to wall with slight overlap for watertight SDF union
-    const span = MAZE_CELL_SIZE;
+    const span = dir.axis === 'y' ? cellY : cellXZ;
     tunnels.push({
       id: tunnels.length,
       fromId: a.id,
@@ -297,7 +329,15 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
 
   // Ensure the final spine room is marked as the Floor Warp Portal room
   cur.role = 'portal';
-  cur.half = [12.0, 10.5, 12.0];
+  if (isCheyenne) {
+    cur.cheyenneShape = 'cheyenne_cmd';
+    cur.half = [14.5, 6.5, 14.5];
+    cur.floorH = 6.5;
+    cur.archTop = 11.2;
+    cur.rotY = 0;
+  } else {
+    cur.half = [12.0, 10.5, 12.0];
+  }
   let portalRoom = cur;
 
   // 3. Grow 2-3 branching tree arms off interior spine rooms!
@@ -323,7 +363,15 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
   if (!sealRoom) {
     sealRoom = rooms[Math.max(1, Math.floor(rooms.length / 2))];
     sealRoom.role = 'seal';
-    sealRoom.half = [11.2, 9.6, 11.2];
+    if (isCheyenne) {
+      sealRoom.cheyenneShape = 'cheyenne_cmd';
+      sealRoom.half = [14.5, 6.5, 14.5];
+      sealRoom.floorH = 6.5;
+      sealRoom.archTop = 11.2;
+      sealRoom.rotY = 0;
+    } else {
+      sealRoom.half = [11.2, 9.6, 11.2];
+    }
   }
   const cacheRooms = rooms.filter((r) => r.role === 'cache');
 
@@ -578,7 +626,9 @@ export function generateArea51Floor(floorNum = 1, runSeed = 1986) {
     anomaly,
     rooms,
     tunnels,
-    startPos: [startRoom.pos[0], startRoom.pos[1], startRoom.pos[2] + 3.0],
+    startPos: isCheyenne
+      ? [startRoom.pos[0], startRoom.pos[1] - 1.2, startRoom.pos[2] + 11.5]
+      : [startRoom.pos[0], startRoom.pos[1], startRoom.pos[2] + 3.0],
     startFwd: [0, 0, -1],
     sealRoomId: sealRoom.id,
     sealPos,

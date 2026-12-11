@@ -59,6 +59,117 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
+const CARVED_SSR_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uSceneTex;
+uniform sampler2D uNormTex;
+uniform sampler2D uDepthTex;
+uniform mat4 uProj;
+uniform mat4 uInvProj;
+uniform vec2 uInvRes;
+
+vec3 viewPosFromDepth(vec2 uv, float depth) {
+  vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 vp = uInvProj * clip;
+  return vp.xyz / vp.w;
+}
+float viewZFromDepth(float depth) {
+  float zNdc = depth * 2.0 - 1.0;
+  return (uInvProj[2][2] * zNdc + uInvProj[3][2]) / (uInvProj[2][3] * zNdc + uInvProj[3][3]);
+}
+void main() {
+  float reflMask = texture2D(uSceneTex, vUv).a;
+  if (reflMask < 0.025) { gl_FragColor = vec4(0.0); return; }
+  float depth0 = texture2D(uDepthTex, vUv).r;
+  if (depth0 >= 0.9999) { gl_FragColor = vec4(0.0); return; }
+
+  vec3 vp0 = viewPosFromDepth(vUv, depth0);
+  vec3 N = normalize(texture2D(uNormTex, vUv).rgb * 2.0 - 1.0);
+  vec3 Vdir = normalize(vp0);
+  vec3 R = reflect(Vdir, N);
+  if (R.z > 0.20) { gl_FragColor = vec4(0.0); return; }
+
+  vec3 p = vp0 + N * 0.16;
+  vec3 prevP = p;
+  bool hit = false;
+  vec2 hitUv = vec2(0.0);
+  float hitStepFrac = 0.0;
+
+  for (int i = 0; i < 24; i++) {
+    float stepLen = 0.45 + float(i) * 0.24;
+    prevP = p;
+    p += R * stepLen;
+    if (p.z > -0.25) break;
+    vec4 clip = uProj * vec4(p, 1.0);
+    vec3 ndc = clip.xyz / clip.w;
+    vec2 uv = ndc.xy * 0.5 + 0.5;
+    if (uv.x < 0.01 || uv.x > 0.99 || uv.y < 0.01 || uv.y > 0.99) break;
+    float sd = texture2D(uDepthTex, uv).r;
+    if (sd >= 0.9999) continue;
+    float sceneZ = viewZFromDepth(sd);
+    float diff = sceneZ - p.z;
+    float thick = 0.65 + stepLen * 1.15;
+    if (diff > 0.0 && diff < thick) {
+      vec3 lo = prevP, hi = p;
+      for (int b = 0; b < 3; b++) {
+        vec3 mid = 0.5 * (lo + hi);
+        vec4 mc = uProj * vec4(mid, 1.0);
+        vec2 muv = (mc.xy / mc.w) * 0.5 + 0.5;
+        float mz = viewZFromDepth(texture2D(uDepthTex, muv).r);
+        if (mz - mid.z > 0.0) { hi = mid; hitUv = muv; } else { lo = mid; }
+      }
+      hit = true;
+      hitStepFrac = float(i) / 24.0;
+      break;
+    }
+  }
+  if (!hit) { gl_FragColor = vec4(0.0); return; }
+
+  vec2 spread = uInvRes * (1.2 + hitStepFrac * 3.8);
+  vec3 refl = (
+    texture2D(uSceneTex, hitUv).rgb * 0.40 +
+    texture2D(uSceneTex, clamp(hitUv + vec2(spread.x, 0.0), 0.005, 0.995)).rgb * 0.15 +
+    texture2D(uSceneTex, clamp(hitUv - vec2(spread.x, 0.0), 0.005, 0.995)).rgb * 0.15 +
+    texture2D(uSceneTex, clamp(hitUv + vec2(0.0, spread.y), 0.005, 0.995)).rgb * 0.15 +
+    texture2D(uSceneTex, clamp(hitUv - vec2(0.0, spread.y), 0.005, 0.995)).rgb * 0.15
+  );
+  refl = min(refl, vec3(4.5));
+  vec2 edgeD = min(hitUv, 1.0 - hitUv);
+  float edgeFade = smoothstep(0.0, 0.12, min(edgeD.x, edgeD.y));
+  float distFade = 1.0 - smoothstep(0.58, 1.0, hitStepFrac);
+  float fres = 0.22 + 0.78 * pow(1.0 - max(0.0, dot(-Vdir, N)), 2.8);
+  float w = reflMask * edgeFade * distFade * fres * 0.54;
+  gl_FragColor = vec4(refl * w, w);
+}`;
+
+const CARVED_BRIGHT_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+void main() {
+  vec3 c = texture2D(uTex, vUv).rgb;
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float thresh = 1.02;
+  float knee = 0.55;
+  float soft = clamp(lum - thresh + knee, 0.0, 2.0 * knee);
+  soft = (soft * soft) / (4.0 * knee + 0.0001);
+  float contrib = max(soft, lum - thresh) / max(lum, 0.0001);
+  gl_FragColor = vec4(min(c * contrib, vec3(5.0)), 1.0);
+}`;
+
+const CARVED_BLUR_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+void main() {
+  vec3 sum = texture2D(uTex, vUv).rgb * 0.227027;
+  sum += (texture2D(uTex, vUv + uDir * 1.384615).rgb + texture2D(uTex, vUv - uDir * 1.384615).rgb) * 0.316216;
+  sum += (texture2D(uTex, vUv + uDir * 3.230769).rgb + texture2D(uTex, vUv - uDir * 3.230769).rgb) * 0.070270;
+  gl_FragColor = vec4(sum, 1.0);
+}`;
+
 const POST_FS = `
 precision highp float;
 
@@ -67,6 +178,9 @@ varying vec2 vUv;
 uniform sampler2D uColorTex;
 uniform sampler2D uNormTex;
 uniform sampler2D uDepthTex;
+uniform sampler2D uSsrTex;
+uniform sampler2D uBloomHalf;
+uniform sampler2D uBloomQuarter;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uNear;
@@ -87,6 +201,8 @@ uniform float uFogAmt;
 uniform float uTransition;
 uniform float uHitFlash;
 uniform float uSeamFlash;
+uniform float uCarvedHdr;
+uniform float uSsrOn;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -160,10 +276,48 @@ void main() {
     float gCh = texture2D(uColorTex, uv).g;
     float bCh = texture2D(uColorTex, clamp(uv - caShift, vec2(0.002), vec2(0.998))).b;
     rawCol = vec3(rCh, gCh, bCh);
+  } else if (uRenderMode == 0 && uCarvedHdr > 0.5) {
+    vec2 caC = (vUv - 0.5) * (dot(vUv - 0.5, vUv - 0.5) * 0.0042);
+    rawCol = vec3(
+      texture2D(uColorTex, clamp(uv + caC, vec2(0.001), vec2(0.999))).r,
+      texture2D(uColorTex, uv).g,
+      texture2D(uColorTex, clamp(uv - caC, vec2(0.001), vec2(0.999))).b
+    );
   } else {
     rawCol = texture2D(uColorTex, uv).rgb;
   }
   float depth = sampleDepthEnc(uv);
+
+  // ==================== MODE 0A: PHOTOREALISTIC CARVED-ROCK HDR + SSR + BLOOM ====================
+  if (uRenderMode == 0 && uCarvedHdr > 0.5) {
+    vec3 hdr = max(rawCol, vec3(0.0));
+    if (uSsrOn > 0.5) {
+      vec3 ssr = (
+        texture2D(uSsrTex, uv).rgb * 0.44 +
+        texture2D(uSsrTex, uv + vec2(texel.x * 1.5, 0.0)).rgb * 0.14 +
+        texture2D(uSsrTex, uv - vec2(texel.x * 1.5, 0.0)).rgb * 0.14 +
+        texture2D(uSsrTex, uv + vec2(0.0, texel.y * 1.5)).rgb * 0.14 +
+        texture2D(uSsrTex, uv - vec2(0.0, texel.y * 1.5)).rgb * 0.14
+      );
+      hdr += ssr;
+    }
+    vec3 bloom = texture2D(uBloomHalf, uv).rgb * 0.42 + texture2D(uBloomQuarter, uv).rgb * 0.36;
+    hdr += bloom;
+
+    vec3 col = hdr * 1.14;
+    col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+
+    float r2 = dot(vUv - 0.5, vUv - 0.5);
+    col *= 1.0 - smoothstep(0.24, 0.88, r2 * 1.35) * 0.24;
+    float grain = (hash12(px + vec2(fract(uTime * 13.7) * 197.0, fract(uTime * 7.3) * 113.0)) - 0.5) * 0.024;
+    col = clamp(col + grain, 0.0, 1.0);
+
+    col += vec3(0.18, 0.78, 0.58) * smoothstep(0.32, 1.18, radDist) * uSeamFlash * 0.34;
+    col = mix(col, vec3(0.95, 0.22, 0.18), uHitFlash * 0.38);
+    col = mix(col, vec3(0.03, 0.05, 0.08), uTransition);
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    return;
+  }
 
   float eRad = (uRenderMode == 0) ? 1.35 : (1.05 + 0.55 * uInkWeight);
   vec2 ox = vec2(texel.x * eRad, 0.0);
@@ -179,21 +333,17 @@ void main() {
   float depthEdge = abs((dL + dR) - 2.0 * depth) + abs((dD + dU) - 2.0 * depth);
   float normEdge = length(nR - nL) + length(nU - nD);
 
-  // ==================== MODE 0: CINEMATIC PBR REALISM (DEFAULT) ====================
+  // ==================== MODE 0B: CINEMATIC PBR REALISM (BOARDING / FLOOR 5 / CASCADE) ====================
   if (uRenderMode == 0) {
     float creviceAO = 1.0 - clamp(depthEdge * 4.4 + normEdge * 0.24, 0.0, 0.46);
     vec3 col = max(rawCol, vec3(0.0));
-    // Deep cinematic contrast curve: darkens bright sketchbook-calibrated tunnel walls into moody gunmetal / crimson viscera
-    // while super-bright Fresnel plasma bolts & arcs (>1.0) stay blazing hot!
     col = pow(col, vec3(1.68)) * (depth > 0.002 ? creviceAO : 1.0);
-    // Subtle stratum cinema color grade (cool tactical steel on Floor 1 -> volcanic soot -> deep alien crimson-violet)
     vec3 gradeCold = vec3(0.76, 0.86, 0.98);
     vec3 gradeHell = vec3(1.06, 0.84, 0.76);
     vec3 gradeBio  = vec3(0.96, 0.62, 0.86);
     vec3 grade = mix(mix(gradeCold, gradeHell, smoothstep(0.08, 0.62, uHellBlend)), gradeBio, smoothstep(0.45, 0.95, uMorph));
     col *= grade;
 
-    // Smooth 12-tap Gaussian horizontal anamorphic + radial HDR bloom (zero ghosting!)
     vec3 bloomH = vec3(0.0);
     float wSum = 0.0;
     for (int k = -6; k <= 6; k++) {
@@ -219,7 +369,6 @@ void main() {
     float bloomGain = 0.75 + clamp(uBloom, 0.0, 2.0) * (0.45 + 0.18 * hb);
     col += (bloomH * 1.35 + bloomV * 0.72) * bloomGain;
 
-    // Atmospheric stratum depth fog
     float fogAmt = (depth > 0.002) ? (1.0 - smoothstep(0.025, 0.26 * uFogAmt + 0.04, depth)) : 0.0;
     vec3 fogCold = vec3(0.032, 0.048, 0.072);
     vec3 fogHell = vec3(0.110, 0.032, 0.024);
@@ -227,7 +376,6 @@ void main() {
     vec3 fogCol = mix(mix(fogCold, fogHell, smoothstep(0.08, 0.62, uHellBlend)), fogBio, smoothstep(0.45, 0.95, uMorph));
     col = mix(col, fogCol, fogAmt * 0.62);
 
-    // ACES Filmic Tone Mapping
     col *= 1.05;
     col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
     col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
@@ -247,11 +395,12 @@ void main() {
   }
 
   // ==================== MODE 1: SKETCHBOOK INK (PRESERVED!) ====================
-  float accentE115 = smoothstep(0.16, 0.48, rawCol.g - max(rawCol.r, rawCol.b * 0.85));
-  float accentHell = smoothstep(0.26, 0.62, rawCol.r - max(rawCol.g * 1.15, rawCol.b * 1.2));
-  float accentBio  = smoothstep(0.18, 0.58, (rawCol.r + rawCol.b) * 0.55 - rawCol.g * 0.72);
+  vec3 inkRaw = (uCarvedHdr > 0.5) ? (max(rawCol, vec3(0.0)) * 1.45 / (vec3(1.0) + max(rawCol, vec3(0.0)) * 1.15)) : rawCol;
+  float accentE115 = smoothstep(0.16, 0.48, inkRaw.g - max(inkRaw.r, inkRaw.b * 0.85));
+  float accentHell = smoothstep(0.26, 0.62, inkRaw.r - max(inkRaw.g * 1.15, inkRaw.b * 1.2));
+  float accentBio  = smoothstep(0.18, 0.58, (inkRaw.r + inkRaw.b) * 0.55 - inkRaw.g * 0.72);
 
-  vec3 srgbCol = pow(max(rawCol, vec3(0.0)), vec3(1.0 / 2.2));
+  vec3 srgbCol = pow(max(inkRaw, vec3(0.0)), vec3(1.0 / 2.2));
   float lum = clamp(dot(srgbCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
 
   vec2 ghostOff = (vec2(hash12(vec2(boilSeed, 1.3)), hash12(vec2(boilSeed, 5.7))) - 0.5) * 3.2 * uWobble * texel;
@@ -629,7 +778,7 @@ export function mountArea51Descent({
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.autoClear = true;
 
-  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 240);
+  const camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 360);
   const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   const mats = createProceduralMaterials();
   const chinRig = createChinWeaponRig();
@@ -640,9 +789,18 @@ export function mountArea51Descent({
   const walkRig = buildWalkScene(mats);
   let floorRig = null;
 
+  const useHdrRt = renderer.capabilities.isWebGL2
+    && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+  const hdrTexType = useHdrRt ? THREE.HalfFloatType : THREE.UnsignedByteType;
+
   let colorRT = null;
   let normalRT = null;
   let portalRT = null;
+  let ssrRT = null;
+  let bloomH1 = null;
+  let bloomH2 = null;
+  let bloomQ1 = null;
+  let bloomQ2 = null;
   const portalCamera = camera.clone();
   const portalFrustum = new THREE.Frustum();
   const portalProjMat = new THREE.Matrix4();
@@ -654,6 +812,9 @@ export function mountArea51Descent({
     uColorTex: { value: null },
     uNormTex: { value: null },
     uDepthTex: { value: null },
+    uSsrTex: { value: null },
+    uBloomHalf: { value: null },
+    uBloomQuarter: { value: null },
     uRes: { value: new THREE.Vector2(1280, 720) },
     uTime: { value: 0 },
     uNear: { value: camera.near },
@@ -673,11 +834,15 @@ export function mountArea51Descent({
     uFogAmt: { value: 0.78 },
     uTransition: { value: 0.85 },
     uHitFlash: { value: 0.0 },
-    uSeamFlash: { value: 0.0 }
+    uSeamFlash: { value: 0.0 },
+    uCarvedHdr: { value: 0.0 },
+    uSsrOn: { value: 0.0 }
   };
 
-  const postScene = new THREE.Scene();
+  const fsqGeo = new THREE.PlaneGeometry(2, 2);
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  const postScene = new THREE.Scene();
   const postMat = new THREE.ShaderMaterial({
     vertexShader: POST_VS,
     fragmentShader: POST_FS,
@@ -685,7 +850,44 @@ export function mountArea51Descent({
     depthTest: false,
     depthWrite: false
   });
-  postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+  postScene.add(new THREE.Mesh(fsqGeo, postMat));
+
+  const ssrUniforms = {
+    uSceneTex: { value: null },
+    uNormTex: { value: null },
+    uDepthTex: { value: null },
+    uProj: { value: new THREE.Matrix4() },
+    uInvProj: { value: new THREE.Matrix4() },
+    uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) }
+  };
+  const ssrScene = new THREE.Scene();
+  ssrScene.add(new THREE.Mesh(fsqGeo, new THREE.ShaderMaterial({
+    vertexShader: POST_VS,
+    fragmentShader: CARVED_SSR_FS,
+    uniforms: ssrUniforms,
+    depthTest: false,
+    depthWrite: false
+  })));
+
+  const brightUniforms = { uTex: { value: null } };
+  const brightScene = new THREE.Scene();
+  brightScene.add(new THREE.Mesh(fsqGeo, new THREE.ShaderMaterial({
+    vertexShader: POST_VS,
+    fragmentShader: CARVED_BRIGHT_FS,
+    uniforms: brightUniforms,
+    depthTest: false,
+    depthWrite: false
+  })));
+
+  const blurUniforms = { uTex: { value: null }, uDir: { value: new THREE.Vector2(1, 0) } };
+  const blurScene = new THREE.Scene();
+  blurScene.add(new THREE.Mesh(fsqGeo, new THREE.ShaderMaterial({
+    vertexShader: POST_VS,
+    fragmentShader: CARVED_BLUR_FS,
+    uniforms: blurUniforms,
+    depthTest: false,
+    depthWrite: false
+  })));
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -704,10 +906,17 @@ export function mountArea51Descent({
     if (colorRT) colorRT.dispose();
     if (normalRT) normalRT.dispose();
     if (portalRT) portalRT.dispose();
+    if (ssrRT) ssrRT.dispose();
+    if (bloomH1) bloomH1.dispose();
+    if (bloomH2) bloomH2.dispose();
+    if (bloomQ1) bloomQ1.dispose();
+    if (bloomQ2) bloomQ2.dispose();
+
     const depthTexture = new THREE.DepthTexture(viewW, viewH, THREE.UnsignedIntType);
     colorRT = new THREE.WebGLRenderTarget(viewW, viewH, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      type: hdrTexType,
       depthBuffer: true,
       depthTexture
     });
@@ -716,15 +925,38 @@ export function mountArea51Descent({
       magFilter: THREE.LinearFilter,
       depthBuffer: true
     });
-    portalRT = new THREE.WebGLRenderTarget(Math.max(1, viewW >> 1), Math.max(1, viewH >> 1), {
+    const hw = Math.max(2, viewW >> 1), hh = Math.max(2, viewH >> 1);
+    const qw = Math.max(2, viewW >> 2), qh = Math.max(2, viewH >> 2);
+    portalRT = new THREE.WebGLRenderTarget(hw, hh, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
+      type: hdrTexType,
       depthBuffer: true
     });
+    const mkHdrRt = (rw, rh) => new THREE.WebGLRenderTarget(rw, rh, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      type: hdrTexType,
+      depthBuffer: false
+    });
+    ssrRT = mkHdrRt(hw, hh);
+    bloomH1 = mkHdrRt(hw, hh);
+    bloomH2 = mkHdrRt(hw, hh);
+    bloomQ1 = mkHdrRt(qw, qh);
+    bloomQ2 = mkHdrRt(qw, qh);
+
     postUniforms.uColorTex.value = colorRT.texture;
     postUniforms.uNormTex.value = normalRT.texture;
     postUniforms.uDepthTex.value = colorRT.depthTexture;
+    postUniforms.uSsrTex.value = ssrRT.texture;
+    postUniforms.uBloomHalf.value = bloomH1.texture;
+    postUniforms.uBloomQuarter.value = bloomQ1.texture;
     postUniforms.uRes.value.set(viewW, viewH);
+
+    ssrUniforms.uSceneTex.value = colorRT.texture;
+    ssrUniforms.uNormTex.value = normalRT.texture;
+    ssrUniforms.uDepthTex.value = colorRT.depthTexture;
+    ssrUniforms.uInvRes.value.set(1 / viewW, 1 / viewH);
   }
   resize();
 
@@ -978,6 +1210,9 @@ export function mountArea51Descent({
 
   /** Generate & mount a brand-new procedural 3D tree-maze for Floor 1..5 */
   function loadProceduralFloor(floorNum) {
+    if (floorRig && floorRig.carvedRig) {
+      floorRig.carvedRig.dispose();
+    }
     const maze = generateArea51Floor(floorNum, state.runSeed);
     state.currentFloor = maze.floor;
     state.maze = maze;
@@ -2152,7 +2387,10 @@ export function mountArea51Descent({
       state.vel = v3.scale(v3.add(state.vel, v3.scale(wish, S4_SPORT_BASELINE.accel * dt)), Math.exp(-dt * S4_SPORT_BASELINE.damping));
 
       const prevPos = [...state.pos];
-      const col = resolveNonEuclideanCollision(state.maze, state.pos, state.vel, dt, S4_SPORT_BASELINE.shipRadius, state.anomalyState, evalTreeMazeSDF);
+      const baseSdfFn = (state.currentFloor === 1 && floorRig && floorRig.carvedRig && floorRig.carvedRig.sdfField)
+        ? (_, p) => -floorRig.carvedRig.sdfField.evalFullSDF(p[0], p[1], p[2])
+        : evalTreeMazeSDF;
+      const col = resolveNonEuclideanCollision(state.maze, state.pos, state.vel, dt, S4_SPORT_BASELINE.shipRadius, state.anomalyState, baseSdfFn);
       state.pos = col.pos;
       state.vel = col.vel;
       if (col.hitWall && col.impactSpeed > 5.0) {
@@ -2787,6 +3025,12 @@ export function mountArea51Descent({
       walkRig.haloRing.rotation.z = state.time * 0.14;
     }
 
+    // Update Carved-From-Rock nearest-16 physical fixture lights, 3D SDF shadows & camera uniforms
+    const useCarvedHdr = Boolean(state.phase === 'mine' && floorRig && floorRig.carvedRig);
+    if (useCarvedHdr) {
+      floorRig.carvedRig.updateFrame(state.pos, state.basis.fwd, state.time, state.flarePos, flareInt, hBend);
+    }
+
     // STRATUM III: Half-res Monolith Portal Render Pass (strictly gated to Floor 3 + frustum check!)
     if (
       state.phase === 'mine' &&
@@ -2881,6 +3125,42 @@ export function mountArea51Descent({
     activeScene.overrideMaterial = null;
     elecSys.group.visible = true;
 
+    const runSsr = Boolean(useCarvedHdr && state.renderMode === 0 && floorRig.carvedRig.hasCheyenneFloors && ssrRT);
+    if (useCarvedHdr && state.renderMode === 0 && bloomH1 && bloomH2 && bloomQ1 && bloomQ2) {
+      if (runSsr) {
+        ssrUniforms.uProj.value.copy(camera.projectionMatrix);
+        ssrUniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
+        renderer.setRenderTarget(ssrRT);
+        renderer.render(ssrScene, postCam);
+      }
+      // Dual-scale physical HDR Bloom (half-res + quarter-res separable Gaussian)
+      brightUniforms.uTex.value = colorRT.texture;
+      renderer.setRenderTarget(bloomH1);
+      renderer.render(brightScene, postCam);
+
+      const hw = Math.max(2, viewW >> 1), hh = Math.max(2, viewH >> 1);
+      const qw = Math.max(2, viewW >> 2), qh = Math.max(2, viewH >> 2);
+      blurUniforms.uTex.value = bloomH1.texture;
+      blurUniforms.uDir.value.set(1 / hw, 0);
+      renderer.setRenderTarget(bloomH2);
+      renderer.render(blurScene, postCam);
+
+      blurUniforms.uTex.value = bloomH2.texture;
+      blurUniforms.uDir.value.set(0, 1 / hh);
+      renderer.setRenderTarget(bloomH1);
+      renderer.render(blurScene, postCam);
+
+      blurUniforms.uTex.value = bloomH1.texture;
+      blurUniforms.uDir.value.set(1 / qw, 0);
+      renderer.setRenderTarget(bloomQ2);
+      renderer.render(blurScene, postCam);
+
+      blurUniforms.uTex.value = bloomQ2.texture;
+      blurUniforms.uDir.value.set(0, 1 / qh);
+      renderer.setRenderTarget(bloomQ1);
+      renderer.render(blurScene, postCam);
+    }
+
     const seamFlash = (state.phase === 'mine' && state.anomalyState) ? state.anomalyState.seamFlash : 0.0;
     postUniforms.uTime.value = state.time;
     postUniforms.uRenderMode.value = state.renderMode;
@@ -2895,6 +3175,8 @@ export function mountArea51Descent({
     postUniforms.uTransition.value = state.transitionFlash;
     postUniforms.uHitFlash.value = state.hitFlash;
     postUniforms.uSeamFlash.value = seamFlash;
+    postUniforms.uCarvedHdr.value = useCarvedHdr ? 1.0 : 0.0;
+    postUniforms.uSsrOn.value = runSsr ? 1.0 : 0.0;
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam);
 
@@ -3049,9 +3331,15 @@ export function mountArea51Descent({
     glCanvas.removeEventListener('mousedown', onMouseDown);
     glCanvas.removeEventListener('contextmenu', onCtxMenu);
     audio.close();
+    floorRig?.carvedRig?.dispose();
     colorRT?.dispose();
     normalRT?.dispose();
     portalRT?.dispose();
+    ssrRT?.dispose();
+    bloomH1?.dispose();
+    bloomH2?.dispose();
+    bloomQ1?.dispose();
+    bloomQ2?.dispose();
     renderer.dispose();
     root.remove();
   }
