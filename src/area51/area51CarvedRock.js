@@ -135,6 +135,7 @@ function smin(a, b, k) {
  */
 export function buildCarvedGraphFromMaze(maze) {
   const isCheyenne = maze.floor === 1;
+  const isFloor2 = maze.floor === 2;
   const an = maze.anomaly;
   const kleinSegIds = new Set(
     an && an.type === 'klein_corridor' && Array.isArray(an.segmentRoomIds) ? an.segmentRoomIds : []
@@ -149,6 +150,7 @@ export function buildCarvedGraphFromMaze(maze) {
     const idx = rooms.length;
     roomIdxById.set(rm.id, idx);
     const [hx, hy, hz] = rm.half;
+    const isCompromisedEntry = isFloor2 && (rm.role === 'start' || rm.id === 0);
     let shape;
     let halfW = hx, halfL = hz, floorH = rm.floorH || hy, archTop = rm.archTop || hy, rotY = rm.rotY || 0;
     if (isCheyenne) {
@@ -163,13 +165,21 @@ export function buildCarvedGraphFromMaze(maze) {
       } else {
         halfW = 10.5; halfL = 10.5; floorH = 6.5; archTop = 8.6; rotY = 0;
       }
+    } else if (isCompromisedEntry) {
+      // Stratum II entry continuity: buckled, compromised Cheyenne Mountain military vault
+      shape = 'cheyenne_cmd';
+      halfW = Math.max(hx + 1.5, 11.2);
+      halfL = Math.max(hz + 1.5, 11.2);
+      floorH = Math.max(hy - 0.4, 7.2);
+      archTop = Math.max(hy + 2.4, 10.2);
+      rotY = 0;
     } else {
       const shapes = ['icosa_dome', 'hex_silo', 'crystal_vault', 'penta_nexus'];
       shape = rm.role === 'portal' || rm.role === 'seal' ? 'hex_silo' : shapes[rm.id % shapes.length];
       floorH = hy + 0.8;
       archTop = hy + 1.2;
     }
-    const radius = Math.max(hx, hz) + (isCheyenne ? 0.5 : 1.8);
+    const radius = Math.max(hx, hz) + (isCheyenne || isCompromisedEntry ? 0.5 : 1.8);
     const height = (floorH + archTop);
     rooms.push({
       id: idx,
@@ -177,6 +187,7 @@ export function buildCarvedGraphFromMaze(maze) {
       pos: [...rm.pos],
       shape,
       role: rm.role === 'start' ? 'entry' : rm.role,
+      isCompromisedEntry,
       halfW,
       halfL,
       floorH,
@@ -184,7 +195,7 @@ export function buildCarvedGraphFromMaze(maze) {
       rotY,
       radius,
       height,
-      isBoxCavern: !isCheyenne && ((an && an.type === 'five_corner' && an.corners && an.corners.some((c) => c.roomId === rm.id)) || (an && an.type === 'monolith_portal' && an.roomId === rm.id))
+      isBoxCavern: !isCheyenne && !isCompromisedEntry && ((an && an.type === 'five_corner' && an.corners && an.corners.some((c) => c.roomId === rm.id)) || (an && an.type === 'monolith_portal' && an.roomId === rm.id))
     });
     if (rm.pos[1] > yTop) yTop = rm.pos[1];
     if (rm.pos[1] < yBot) yBot = rm.pos[1];
@@ -201,6 +212,7 @@ export function buildCarvedGraphFromMaze(maze) {
       pos: [...b5.pos],
       shape: 'hex_silo',
       role: 'seal',
+      isCompromisedEntry: false,
       halfW: b5.half[0],
       halfL: b5.half[2],
       floorH: b5.half[1] + 0.5,
@@ -270,12 +282,15 @@ export function buildCarvedGraphFromMaze(maze) {
     }
   }
 
+  const entryRoom = rooms.find((r) => r.role === 'entry' || r.mazeRoomId === 0) || rooms[0];
   return {
+    floor: maze.floor,
     rooms,
     edges,
+    entryPos: entryRoom ? [...entryRoom.pos] : [0, 0, 0],
     yTop: isFinite(yTop) ? yTop + 12 : 12,
     yBot: isFinite(yBot) ? yBot - 12 : -40,
-    hasCheyenneGeom: isCheyenne
+    hasCheyenneGeom: isCheyenne || isFloor2
   };
 }
 
@@ -560,7 +575,7 @@ function extractCarvedRockMesh(sdfField, cellSize, isCheyenne) {
     cellToVert.set(c.ck, i);
     pos.push(wx, wy, wz);
     nrm.push(nx, ny, nz);
-    const isFlr = isCheyenne && ny > 0.68 && sdfField.evalFloorClearance(wx, wy, wz) < 1.35 ? 1.0 : 0.0;
+    const isFlr = (isCheyenne || sdfField.hasCheyenne) && ny > 0.68 && sdfField.evalFloorClearance(wx, wy, wz) < 1.35 ? 1.0 : 0.0;
     flr.push(isFlr);
   }
 
@@ -699,21 +714,110 @@ function createMeshBuilder() {
   };
 }
 
+function buildVolumetricLightCones(cones) {
+  if (!cones || !cones.length) return null;
+  const pos = [], nrm = [], uvs = [], cols = [], ints = [], idx = [];
+  let vCount = 0;
+  const segs = 12;
+
+  for (const c of cones) {
+    const dir = vNorm(c.dir || [0, -1, 0]);
+    const h = c.height || 8.0;
+    const yaw = c.yaw || 0;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    // Construct lateral axes orthogonal to dir, aligned with yaw when dir is downward
+    let right = [cy, 0, -sy];
+    const rDot = vDot(right, dir);
+    right = vNorm([right[0] - dir[0] * rDot, right[1] - dir[1] * rDot, right[2] - dir[2] * rDot]);
+    const fwd = vNorm(vCross(dir, right));
+
+    const topRX = c.topRX ?? c.topR ?? 0.45;
+    const topRZ = c.topRZ ?? c.topR ?? 0.45;
+    const botRX = c.botRX ?? c.botR ?? 2.8;
+    const botRZ = c.botRZ ?? c.botR ?? 2.8;
+    const col = c.col || [0.94, 0.98, 1.0];
+    const inten = c.intensity ?? 0.11;
+    const base = vCount;
+
+    for (let ring = 0; ring < 2; ring++) {
+      const v = ring;
+      const rx = ring === 0 ? topRX : botRX;
+      const rz = ring === 0 ? topRZ : botRZ;
+      const ctr = [
+        c.top[0] + dir[0] * (h * v),
+        c.top[1] + dir[1] * (h * v),
+        c.top[2] + dir[2] * (h * v)
+      ];
+      for (let j = 0; j <= segs; j++) {
+        const u = j / segs;
+        const ang = u * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const px = ctr[0] + right[0] * (ca * rx) + fwd[0] * (sa * rz);
+        const py = ctr[1] + right[1] * (ca * rx) + fwd[1] * (sa * rz);
+        const pz = ctr[2] + right[2] * (ca * rx) + fwd[2] * (sa * rz);
+        // Outward elliptical normal
+        const nx0 = right[0] * (ca / Math.max(0.15, rx)) + fwd[0] * (sa / Math.max(0.15, rz));
+        const ny0 = right[1] * (ca / Math.max(0.15, rx)) + fwd[1] * (sa / Math.max(0.15, rz));
+        const nz0 = right[2] * (ca / Math.max(0.15, rx)) + fwd[2] * (sa / Math.max(0.15, rz));
+        const nn = vNorm([nx0, ny0, nz0]);
+        pos.push(px, py, pz);
+        nrm.push(nn[0], nn[1], nn[2]);
+        uvs.push(u, v);
+        cols.push(col[0], col[1], col[2]);
+        ints.push(inten);
+        vCount++;
+      }
+    }
+
+    const stride = segs + 1;
+    for (let j = 0; j < segs; j++) {
+      const a = base + j;
+      const b = base + stride + j;
+      const d = base + stride + j + 1;
+      const e = base + j + 1;
+      idx.push(a, b, e, b, d, e);
+    }
+  }
+
+  if (!idx.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nrm), 3));
+  geo.setAttribute('aUv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(cols), 3));
+  geo.setAttribute('aIntensity', new THREE.BufferAttribute(new Float32Array(ints), 1));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function buildShoringProps(graph, stratum) {
   const mb = createMeshBuilder();
   const fixtures = [];
+  const volCones = [];
   const yellow = [0.76, 0.56, 0.15];
+  const tugYellow = [0.84, 0.62, 0.12];
   const tubbingOlive = [0.22, 0.29, 0.21];
   const ironRust = [0.24, 0.20, 0.17];
   const gunmetal = [0.20, 0.23, 0.26];
+  const darkHousing = [0.10, 0.12, 0.13];
   const rawConcrete = [0.42, 0.41, 0.38];
   const insulWhite = [0.78, 0.79, 0.76];
+  const cryoSteel = [0.74, 0.79, 0.84];
+  const fireRed = [0.66, 0.11, 0.09];
   const cableBlack = [0.06, 0.065, 0.07];
   const fluorCool = [0.94, 0.98, 1.0];
   const fluorWarm = [1.0, 0.88, 0.68];
+  const amberBack = [1.0, 0.56, 0.14];
+  const crtGreen = [0.16, 0.98, 0.42];
+  const elemCyan = [0.18, 0.92, 1.0];
 
   const addFixture = (pos, col, intensity = 1.0) => {
-    fixtures.push({ pos: pos.slice(), col: [col[0] * intensity, col[1] * intensity, col[2] * intensity] });
+    fixtures.push({
+      id: fixtures.length,
+      pos: pos.slice(),
+      col: [col[0] * intensity, col[1] * intensity, col[2] * intensity]
+    });
   };
 
   const addCatenaryCable = (p0, p1, sag, rad, rgb) => {
@@ -815,9 +919,45 @@ function buildShoringProps(graph, stratum) {
               mb.addBox(lx, ly - 0.04, lz, 0.15, 0.12, 2.55, yaw, fluorCool, 1.0);
             }
             const isAlt = (k % 2 === 0);
-            addFixture([p[0], p[1] + 3.20, p[2]], isAlt ? fluorCool : [0.98, 0.92, 0.80], 1.25);
+            const fixCol = isAlt ? fluorCool : [0.98, 0.92, 0.80];
+            addFixture([p[0], p[1] + 3.20, p[2]], fixCol, 1.25);
+            // Soft volumetric overhead light shaft on alternating tunnel bays
+            if (k % 2 === 1) {
+              volCones.push({
+                top: [p[0], p[1] + 3.30, p[2]],
+                dir: [0, -1, 0],
+                height: 7.4,
+                topRX: 2.1,
+                topRZ: 1.25,
+                botRX: 4.1,
+                botRZ: 2.6,
+                yaw,
+                col: fixCol,
+                intensity: 0.075
+              });
+            }
             for (const side of [-1, 1]) {
               mb.addBox(p[0] + rx * (side * 5.02), p[1] - 6.38, p[2] + rz * (side * 5.02), 0.24, 0.12, 0.55, yaw, fluorWarm, 1.0);
+            }
+          }
+          // Recessed backlit tunnel exhaust fan bays tucked flush in wall bays between ribs!
+          if (k % 2 === 1) {
+            const bayMid = vLerp(prevRibP, p, 0.5);
+            for (const side of [-1, 1]) {
+              const fLat = side * 5.34;
+              const fx = bayMid[0] + rx * fLat;
+              const fy = bayMid[1] - 0.45;
+              const fz = bayMid[2] + rz * fLat;
+              // Outer steel duct surround frame flush with tunnel wall
+              mb.addBox(fx + rx * (side * 0.14), fy, fz + rz * (side * 0.14), 0.34, 2.15, 2.35, yaw, gunmetal, 0.0);
+              // Warm amber industrial backlight panel recessed behind louvers
+              mb.addBox(fx + rx * (side * 0.06), fy, fz + rz * (side * 0.06), 0.10, 1.72, 1.92, yaw, amberBack, 1.0);
+              // Central dark exhaust fan hub silhouette + cross struts
+              mb.addBox(fx - rx * (side * 0.02), fy, fz - rz * (side * 0.02), 0.08, 0.55, 0.55, yaw, darkHousing, 0.0);
+              // 5 horizontal dark steel louver slats masking the warm backlight
+              for (let sl = -2; sl <= 2; sl++) {
+                mb.addBox(fx - rx * (side * 0.08), fy + sl * 0.34, fz - rz * (side * 0.08), 0.10, 0.13, 2.02, yaw, gunmetal, 0.0);
+              }
             }
           }
           for (const side of [-1, 1]) {
@@ -885,17 +1025,33 @@ function buildShoringProps(graph, stratum) {
         const p = toWorld(lx, ly, lz);
         mb.addBox(p[0], p[1], p[2], sx, sy, sz, r.rotY, rgb, tag);
       };
+      const putBoxYaw = (lx, ly, lz, sx, sy, sz, yawOff, rgb, tag = 0) => {
+        const p = toWorld(lx, ly, lz);
+        mb.addBox(p[0], p[1], p[2], sx, sy, sz, r.rotY + yawOff, rgb, tag);
+      };
+      const hasSideExit = (sideSign) => graph.edges.some((ed) => {
+        if (ed.a !== r.id && ed.b !== r.id) return false;
+        const other = graph.rooms[ed.a === r.id ? ed.b : ed.a];
+        if (!other) return false;
+        const dx = other.pos[0] - r.pos[0], dz = other.pos[2] - r.pos[2];
+        const lx = dx * c - dz * s;
+        return sideSign < 0 ? lx < -8.0 : lx > 8.0;
+      });
 
+      const isCompromised = !!r.isCompromisedEntry;
       const ribFracs = r.shape === 'cheyenne_hangar' ? [-0.82, -0.46, 0.46, 0.82] : [-0.70, 0.70];
       for (let i = 0; i < ribFracs.length; i++) {
         const zOff = ribFracs[i] * r.halfL;
         const px = r.pos[0] + s * zOff, pz = r.pos[2] + c * zOff;
-        mb.addParabolicArch([px, r.pos[1], pz], r.rotY, r.halfW - 0.45, r.floorH, r.archTop - 0.45, 0.50, 16, i % 2 === 0 ? tubbingOlive : ironRust, 0.0);
+        // On Stratum II compromised entry vault, skew the forward rib slightly to telegraph structural buckling!
+        const ribYaw = r.rotY + (isCompromised && i === 0 ? 0.085 : 0);
+        const ribCol = isCompromised ? ironRust : (i % 2 === 0 ? tubbingOlive : ironRust);
+        mb.addParabolicArch([px, r.pos[1], pz], ribYaw, r.halfW - 0.45, r.floorH, r.archTop - 0.45, 0.50, 16, ribCol, 0.0);
       }
       for (const nx of [-0.74, -0.40, 0.0, 0.40, 0.74]) {
         const lx = nx * (r.halfW - 0.5);
         const ly = 1.1 + (r.archTop - 1.55) * Math.max(0, 1 - nx * nx * 0.78);
-        mb.addTube([toWorld(lx, ly, -r.halfL * 0.90), toWorld(lx, ly, r.halfL * 0.90)], 0.24, 0.24, 4, tubbingOlive, 0.0);
+        mb.addTube([toWorld(lx, ly, -r.halfL * 0.90), toWorld(lx, ly, r.halfL * 0.90)], 0.24, 0.24, 4, isCompromised ? ironRust : tubbingOlive, 0.0);
       }
       mb.addTube([toWorld(0, r.archTop - 1.55, -r.halfL * 0.92), toWorld(0, r.archTop - 1.55, r.halfL * 0.92)], 0.88, 0.88, 10, insulWhite, 0.7);
       for (const zf of [-0.65, -0.22, 0.22, 0.65]) {
@@ -907,16 +1063,35 @@ function buildShoringProps(graph, stratum) {
       const lightY = r.archTop - 2.65;
       for (let li = 0; li < lightZs.length; li++) {
         const lz = lightZs[li] * r.halfL;
+        const bankCol = isCompromised
+          ? (li === 1 ? [0.85, 0.94, 1.0] : amberBack)
+          : (li % 2 === 0 ? fluorCool : [0.98, 0.92, 0.80]);
         for (const side of [-1, 1]) {
           const lx = side * lightLat;
-          mb.addTube([toWorld(lx, r.archTop - 1.2, lz), toWorld(lx, lightY + 0.14, lz)], 0.045, 0.045, 4, gunmetal, 0.0);
-          putBox(lx, lightY + 0.12, lz, 0.34, 0.18, 4.4, gunmetal, 0.0);
-          putBox(lx, lightY - 0.04, lz, 0.22, 0.14, 4.1, fluorCool, 1.0);
+          // In compromised Stratum II vault, drop one fixture slightly askew with a dangling wire
+          const sagY = isCompromised && li === 0 && side === -1 ? -0.75 : 0.0;
+          const bankYaw = isCompromised && li === 0 && side === -1 ? 0.16 : 0.0;
+          mb.addTube([toWorld(lx, r.archTop - 1.2, lz), toWorld(lx, lightY + 0.14 + sagY, lz)], 0.045, 0.045, 4, gunmetal, 0.0);
+          putBoxYaw(lx, lightY + 0.12 + sagY, lz, 0.34, 0.18, 4.4, bankYaw, gunmetal, 0.0);
+          putBoxYaw(lx, lightY - 0.04 + sagY, lz, 0.22, 0.14, 4.1, bankYaw, isCompromised ? bankCol : fluorCool, 1.0);
           if (li > 0) {
-            addCatenaryCable(toWorld(lx, lightY + 0.14, lightZs[li - 1] * r.halfL), toWorld(lx, lightY + 0.14, lz), 0.55, 0.045, cableBlack);
+            addCatenaryCable(toWorld(lx, lightY + 0.14, lightZs[li - 1] * r.halfL), toWorld(lx, lightY + 0.14 + sagY, lz), 0.55, 0.045, cableBlack);
           }
+          // Soft additive volumetric light cones beneath major overhead fluorescent banks
+          volCones.push({
+            top: toWorld(lx, lightY - 0.10 + sagY, lz),
+            dir: [0, -1, 0],
+            height: Math.max(5.5, (lightY + r.floorH) * 0.72),
+            topRX: 0.42,
+            topRZ: 1.95,
+            botRX: 2.35,
+            botRZ: 3.45,
+            yaw: r.rotY + bankYaw,
+            col: bankCol,
+            intensity: isCompromised ? 0.105 : 0.088
+          });
         }
-        addFixture(toWorld(0, lightY - 0.25, lz), li % 2 === 0 ? fluorCool : [0.98, 0.92, 0.80], 1.28);
+        addFixture(toWorld(0, lightY - 0.25, lz), bankCol, isCompromised ? 1.18 : 1.28);
       }
 
       if (r.shape === 'cheyenne_hangar') {
@@ -937,6 +1112,7 @@ function buildShoringProps(graph, stratum) {
           addCatenaryCable(toWorld(x0, craneY - 0.45, -4.55), toWorld(x1, craneY - 0.45, -4.55), 0.78, 0.055, cableBlack);
         }
 
+        // 2-story Flight-Ops Bunker (starboard alcove)
         const tx = r.halfW - 3.3, tz = -r.halfL + 6.8;
         putBox(tx, -r.floorH + 0.34, tz, 4.9, 0.68, 8.6, yellow, 0.5);
         putBox(tx, -r.floorH + 2.25, tz, 4.4, 3.15, 8.0, rawConcrete, 0.2);
@@ -947,7 +1123,7 @@ function buildShoringProps(graph, stratum) {
           mb.addTube([toWorld(tx - 2.28, -r.floorH + 0.6, pzOff), toWorld(tx - 2.28, -r.floorH + 6.3, pzOff)], 0.085, 0.085, 5, tubbingOlive, 0.0);
         }
         putBox(tx - 2.34, -r.floorH + 2.1, tz - 0.55, 0.34, 1.15, 0.85, gunmetal, 0.0);
-        putBox(tx - 2.52, -r.floorH + 2.45, tz - 0.72, 0.06, 0.08, 0.08, [0.22, 0.95, 0.45], 1.0);
+        putBox(tx - 2.52, -r.floorH + 2.45, tz - 0.72, 0.06, 0.08, 0.08, crtGreen, 1.0);
         putBox(tx - 2.52, -r.floorH + 2.45, tz - 0.54, 0.06, 0.08, 0.08, fluorWarm, 1.0);
         for (let gi = 0; gi < 4; gi++) {
           const gz = tz + 3.35 + gi * 0.36;
@@ -956,12 +1132,57 @@ function buildShoringProps(graph, stratum) {
         putBox(tx - 2.58, -r.floorH + 1.65, tz + 3.9, 0.38, 0.10, 1.65, gunmetal, 0.0);
         putBox(tx - 0.25, -r.floorH + 4.95, tz, 5.1, 2.45, 8.4, ironRust, 0.0);
         putBox(tx - 0.35, -r.floorH + 6.32, tz, 5.4, 0.35, 8.8, gunmetal, 0.0);
-        putBox(tx - 2.82, -r.floorH + 5.0, tz, 0.18, 1.18, 6.6, [0.68, 0.86, 0.92], 1.0);
-        for (const mz of [-2.2, 0.0, 2.2]) putBox(tx - 2.86, -r.floorH + 5.0, tz + mz, 0.24, 1.24, 0.18, gunmetal, 0.0);
+        // Darkened flight-ops booth interior backing + glowing phosphor-green CRT consoles behind mullioned windows!
+        putBox(tx - 2.74, -r.floorH + 5.0, tz, 0.16, 1.22, 6.6, [0.10, 0.16, 0.19], 0.0);
+        for (const cz of [-2.45, -1.10, 0.25, 1.60, 2.55]) {
+          // CRT bezel housing
+          putBox(tx - 2.81, -r.floorH + 4.92, tz + cz, 0.14, 0.64, 0.78, darkHousing, 0.0);
+          // Glowing phosphor-green CRT status screen
+          putBox(tx - 2.86, -r.floorH + 4.94, tz + cz, 0.07, 0.44, 0.58, crtGreen, 1.0);
+          // Amber telemetry indicator bar under each CRT
+          putBox(tx - 2.86, -r.floorH + 4.66, tz + cz, 0.07, 0.07, 0.42, amberBack, 1.0);
+        }
+        // Subtle warm interior ceiling strip inside flight-ops window
+        putBox(tx - 2.80, -r.floorH + 5.52, tz, 0.12, 0.12, 6.4, [0.76, 0.88, 0.86], 1.0);
+        for (const mz of [-2.2, 0.0, 2.2]) putBox(tx - 2.90, -r.floorH + 5.0, tz + mz, 0.24, 1.28, 0.18, gunmetal, 0.0);
         putBox(tx - 2.82, -r.floorH + 4.22, tz, 0.22, 0.20, 6.6, fluorWarm, 1.0);
         addFixture(toWorld(tx - 3.6, -r.floorH + 4.8, tz), fluorWarm, 0.70);
         mb.addTube([toWorld(tx, -r.floorH + 6.5, tz - 1.5), toWorld(tx, -r.floorH + 9.2, tz - 1.5)], 0.09, 0.045, 5, gunmetal, 0.0);
         putBox(tx, -r.floorH + 9.25, tz - 1.5, 0.26, 0.26, 0.26, [1.0, 0.22, 0.10], 1.0);
+
+        // Wheeled Liquid Nitrogen / Cryo Dewar Tanks + Red Fire-Suppression Cabinet tucked next to the 2-story flight-ops bunker!
+        const cryoX = tx - 1.25;
+        const cryoZ = tz + 5.35;
+        for (let di = 0; di < 2; di++) {
+          const dz = cryoZ + di * 1.28;
+          // Wheeled dolly base & caster feet
+          putBox(cryoX, -r.floorH + 0.16, dz, 0.96, 0.14, 0.96, gunmetal, 0.0);
+          for (const wx of [-0.36, 0.36]) {
+            for (const wz of [-0.36, 0.36]) {
+              putBox(cryoX + wx, -r.floorH + 0.06, dz + wz, 0.12, 0.12, 0.12, cableBlack, 0.0);
+            }
+          }
+          // Brushed cryo stainless pressure vessel + frost-white insulated collar + pressure manifold
+          mb.addTube([toWorld(cryoX, -r.floorH + 0.22, dz), toWorld(cryoX, -r.floorH + 2.05, dz)], 0.38, 0.38, 10, cryoSteel, 0.0);
+          mb.addTube([toWorld(cryoX, -r.floorH + 2.05, dz), toWorld(cryoX, -r.floorH + 2.32, dz)], 0.38, 0.16, 10, insulWhite, 0.7);
+          mb.addRing(toWorld(cryoX, -r.floorH + 1.55, dz), [0, 1, 0], 0.41, 0.045, 10, yellow, 0.5);
+          mb.addRing(toWorld(cryoX, -r.floorH + 2.38, dz), [0, 1, 0], 0.22, 0.035, 8, gunmetal, 0.0);
+          // Push handle loop
+          mb.addTube([toWorld(cryoX + 0.46, -r.floorH + 0.24, dz - 0.26), toWorld(cryoX + 0.52, -r.floorH + 1.85, dz - 0.26)], 0.035, 0.035, 4, gunmetal, 0.0);
+          mb.addTube([toWorld(cryoX + 0.46, -r.floorH + 0.24, dz + 0.26), toWorld(cryoX + 0.52, -r.floorH + 1.85, dz + 0.26)], 0.035, 0.035, 4, gunmetal, 0.0);
+        }
+        // Red Fire-Suppression Cabinet & Halon Cylinder Rack mounted against bunker south end
+        const fcX = tx - 2.36;
+        const fcZ = tz + 4.45;
+        putBox(fcX, -r.floorH + 1.45, fcZ, 0.48, 1.65, 1.08, fireRed, 0.0);
+        putBox(fcX - 0.25, -r.floorH + 1.62, fcZ, 0.06, 0.72, 0.68, [0.58, 0.68, 0.72], 0.0);
+        putBox(fcX - 0.26, -r.floorH + 1.38, fcZ + 0.36, 0.08, 0.34, 0.07, cryoSteel, 0.0);
+        putBox(fcX - 0.18, -r.floorH + 2.42, fcZ, 0.18, 0.22, 0.22, [1.0, 0.16, 0.08], 1.0);
+        for (let hi = 0; hi < 2; hi++) {
+          const hz = fcZ + 0.82 + hi * 0.34;
+          mb.addTube([toWorld(fcX + 0.05, -r.floorH + 0.05, hz), toWorld(fcX + 0.05, -r.floorH + 1.55, hz)], 0.13, 0.12, 6, fireRed, 0.0);
+          putBox(fcX + 0.05, -r.floorH + 1.62, hz, 0.12, 0.16, 0.12, gunmetal, 0.0);
+        }
 
         const px = -r.halfW + 2.5, pz = -r.halfL + 6.8;
         putBox(px + 1.35, -r.floorH + 1.15, pz, 0.55, 2.3, 8.0, rawConcrete, 0.2);
@@ -975,6 +1196,108 @@ function buildShoringProps(graph, stratum) {
         putBox(px - 0.1, -r.floorH + 0.95, pz - 1.8, 2.1, 1.9, 2.7, tubbingOlive, 0.0);
         putBox(px + 0.1, -r.floorH + 0.70, pz + 1.8, 1.75, 1.40, 2.3, craneOchre, 0.0);
         putBox(px + 1.05, -r.floorH + 1.15, pz + 1.8, 0.16, 0.26, 0.45, fluorWarm, 1.0);
+
+        // Port Apron Grounded 1986 Storytelling Landmarks (strictly outside central flight lane!)
+        const hasNxExit = hasSideExit(-1);
+        const hasPxExit = hasSideExit(1);
+        if (!hasNxExit) {
+          // 1. Classic 1986 low-profile yellow MD-3 aircraft tow-tug parked near port hangar apron (x ~ -11.5)
+          const tugX = -(r.halfW - 6.0); // -11.5 in entry hangar (halfW = 17.5)
+          const tugZ = -1.6;
+          const tugYaw = 0.14;
+          const ct = Math.cos(tugYaw), st = Math.sin(tugYaw);
+          const tugPt = (dx, dy, dz) => [tugX + dx * ct + dz * st, -r.floorH + dy, tugZ - dx * st + dz * ct];
+          const tugBox = (dx, dy, dz, sx, sy, sz, rgb, tag = 0) => {
+            const lp = tugPt(dx, dy, dz);
+            putBoxYaw(lp[0], lp[1], lp[2], sx, sy, sz, tugYaw, rgb, tag);
+          };
+          // Low-slung heavy ballast yellow body + sloped engine hood + rear hazard counterweight
+          tugBox(0, 0.62, 0.0, 1.78, 0.66, 3.25, tugYellow, 0.0);
+          tugBox(0, 1.04, -0.78, 1.56, 0.34, 1.42, tugYellow, 0.0);
+          tugBox(0, 0.94, -1.52, 1.18, 0.42, 0.12, darkHousing, 0.0); // Front radiator grille
+          tugBox(0, 0.56, 1.66, 1.82, 0.56, 0.28, yellow, 0.5);       // Rear hazard bumper
+          tugBox(0, 0.48, -1.64, 1.80, 0.32, 0.22, gunmetal, 0.0);    // Front steel push bumper
+          // Recessed driver station: bucket seat, angled steering column, steering wheel & console
+          tugBox(0, 1.02, 0.72, 0.78, 0.32, 0.64, tubbingOlive, 0.0);
+          tugBox(0, 1.32, 0.96, 0.74, 0.54, 0.16, tubbingOlive, 0.0);
+          const colBase = tugPt(0, 0.96, 0.04);
+          const colTop = tugPt(0, 1.56, 0.32);
+          mb.addTube([toWorld(...colBase), toWorld(...colTop)], 0.055, 0.045, 5, gunmetal, 0.0);
+          mb.addRing(toWorld(...colTop), [Math.sin(r.rotY + tugYaw) * 0.42, 0.90, Math.cos(r.rotY + tugYaw) * 0.42], 0.22, 0.032, 8, cableBlack, 0.0);
+          tugBox(0, 1.16, 0.04, 0.52, 0.14, 0.24, darkHousing, 0.0);
+          tugBox(0.10, 1.24, 0.06, 0.14, 0.04, 0.10, crtGreen, 1.0);
+          // 4 chunky rubber tires with yellow hubcaps resting flush on floor
+          for (const wx of [-0.94, 0.94]) {
+            for (const wz of [-1.05, 1.02]) {
+              const pIn = tugPt(wx - Math.sign(wx) * 0.14, 0.34, wz);
+              const pOut = tugPt(wx + Math.sign(wx) * 0.14, 0.34, wz);
+              mb.addTube([toWorld(...pIn), toWorld(...pOut)], 0.34, 0.34, 8, cableBlack, 0.0);
+              tugBox(wx + Math.sign(wx) * 0.14, 0.34, wz, 0.06, 0.24, 0.24, tugYellow, 0.0);
+            }
+          }
+          // Twin glowing halogen headlights + amber deck beacon
+          for (const hx of [-0.58, 0.58]) {
+            tugBox(hx, 0.92, -1.62, 0.24, 0.18, 0.12, fluorWarm, 1.0);
+          }
+          tugBox(-0.62, 1.38, 1.28, 0.16, 0.22, 0.16, amberBack, 1.0);
+          // Heavy steel aircraft tow bar extending neatly forward along apron (-Z)
+          const tb0 = tugPt(0, 0.42, -1.68);
+          const tb1 = tugPt(0, 0.34, -3.95);
+          mb.addTube([toWorld(...tb0), toWorld(...tb1)], 0.065, 0.055, 5, tugYellow, 0.0);
+          mb.addRing(toWorld(...tb1), [0, 1, 0], 0.14, 0.035, 8, gunmetal, 0.0);
+
+          // 2. Shielded Element-115 cylindrical rail transport cask mounted on heavy steel dolly (x ~ -11.8, z ~ +4.5)
+          const caskX = -(r.halfW - 5.7); // -11.8 in entry hangar
+          const caskZ = 4.5;
+          // Recessed twin floor transfer rails underneath dolly
+          for (const rxOff of [-0.88, 0.88]) {
+            putBox(caskX + rxOff, -r.floorH + 0.05, caskZ, 0.14, 0.10, 5.8, ironRust, 0.0);
+          }
+          // Heavy low-profile steel flatbed rail dolly + flanged steel wheels + yellow hazard chevrons
+          putBox(caskX, -r.floorH + 0.42, caskZ, 2.25, 0.34, 4.35, gunmetal, 0.0);
+          for (const dz of [-2.18, 2.18]) {
+            putBox(caskX, -r.floorH + 0.42, caskZ + dz, 2.30, 0.38, 0.22, yellow, 0.5);
+          }
+          for (const wx of [-0.88, 0.88]) {
+            for (const wz of [-1.45, 0.0, 1.45]) {
+              mb.addTube([toWorld(caskX + wx - 0.10, -r.floorH + 0.20, caskZ + wz), toWorld(caskX + wx + 0.10, -r.floorH + 0.20, caskZ + wz)], 0.20, 0.20, 8, ironRust, 0.0);
+            }
+          }
+          // Twin heavy steel cradle saddles supporting the cylindrical cask
+          for (const sz of [-1.15, 1.15]) {
+            putBox(caskX, -r.floorH + 0.84, caskZ + sz, 1.95, 0.54, 0.42, tubbingOlive, 0.0);
+          }
+          // Shielded cylindrical Element-115 lead-steel containment cask + bolted end caps + cooling fin collars
+          mb.addTube([toWorld(caskX, -r.floorH + 1.48, caskZ - 1.75), toWorld(caskX, -r.floorH + 1.48, caskZ + 1.75)], 0.78, 0.78, 12, gunmetal, 0.0);
+          mb.addTube([toWorld(caskX, -r.floorH + 1.48, caskZ - 1.95), toWorld(caskX, -r.floorH + 1.48, caskZ - 1.72)], 0.62, 0.78, 10, ironRust, 0.0);
+          mb.addTube([toWorld(caskX, -r.floorH + 1.48, caskZ + 1.72), toWorld(caskX, -r.floorH + 1.48, caskZ + 1.95)], 0.78, 0.62, 10, ironRust, 0.0);
+          for (const fz of [-1.42, -0.72, 0.0, 0.72, 1.42]) {
+            const isHazCollar = Math.abs(fz) > 1.0;
+            mb.addRing(toWorld(caskX, -r.floorH + 1.48, caskZ + fz), [s, 0, c], 0.84, 0.085, 12, isHazCollar ? yellow : ironRust, isHazCollar ? 0.5 : 0.0);
+          }
+          // Faint cyan containment telemetry windows recessed along inboard face of cask + gauge box
+          for (const wz of [-0.36, 0.36]) {
+            putBox(caskX + 0.76, -r.floorH + 1.54, caskZ + wz, 0.14, 0.34, 0.46, darkHousing, 0.0);
+            putBox(caskX + 0.82, -r.floorH + 1.54, caskZ + wz, 0.06, 0.22, 0.34, elemCyan, 1.0);
+          }
+          putBox(caskX + 0.92, -r.floorH + 0.92, caskZ + 1.72, 0.28, 0.48, 0.34, gunmetal, 0.0);
+          putBox(caskX + 1.06, -r.floorH + 1.02, caskZ + 1.72, 0.05, 0.16, 0.22, crtGreen, 1.0);
+          addFixture(toWorld(caskX + 1.4, -r.floorH + 1.65, caskZ), elemCyan, 0.34);
+        }
+
+        // Recessed backlit exhaust fan bays mounted high on hangar side walls
+        for (const side of [-1, 1]) {
+          if ((side < 0 && hasNxExit) || (side > 0 && hasPxExit)) continue;
+          const fx = side * (r.halfW - 0.52);
+          for (const fz of [6.5, 11.8]) {
+            putBox(fx + side * 0.16, 2.2, fz, 0.36, 2.4, 2.8, gunmetal, 0.0);
+            putBox(fx + side * 0.04, 2.2, fz, 0.10, 1.95, 2.35, amberBack, 1.0);
+            putBox(fx - side * 0.04, 2.2, fz, 0.08, 0.65, 0.65, darkHousing, 0.0);
+            for (let sl = -2; sl <= 2; sl++) {
+              putBox(fx - side * 0.10, 2.2 + sl * 0.38, fz, 0.10, 0.14, 2.48, gunmetal, 0.0);
+            }
+          }
+        }
 
         // Colossal biparting Cheyenne Mountain armored blast hangar doors behind the Floor 1 player spawn (+Z wall)
         if (r.role === 'entry' || r.role === 'start') {
@@ -1038,41 +1361,106 @@ function buildShoringProps(graph, stratum) {
             // Floor recessed steel slide-track channel
             putBox(0, -r.floorH + 0.06, dzWall - 1.10, jambX * 2 + 1.0, 0.14, 0.55, gunmetal, 0.0);
 
-            // Overhead downward-aimed bay floodlights illuminating the rear blast doors
+            // Overhead downward-aimed bay floodlights illuminating the rear blast doors + volumetric floodlight cones!
             for (const fx of [-6.0, 6.0]) {
               putBox(fx, -r.floorH + doorH + 0.35, dzWall - 1.85, 1.8, 0.24, 0.55, gunmetal, 0.0);
               putBox(fx, -r.floorH + doorH + 0.18, dzWall - 1.85, 1.5, 0.16, 0.36, fluorWarm, 1.0);
               addFixture(toWorld(fx, -r.floorH + doorH - 0.5, dzWall - 2.6), fluorWarm, 0.92);
+              volCones.push({
+                top: toWorld(fx, -r.floorH + doorH + 0.08, dzWall - 1.85),
+                dir: [0, -0.94, 0.34],
+                height: 11.5,
+                topRX: 0.95,
+                topRZ: 0.45,
+                botRX: 4.4,
+                botRZ: 2.8,
+                yaw: r.rotY,
+                col: fluorWarm,
+                intensity: 0.115
+              });
             }
           }
         }
       } else if (r.shape === 'cheyenne_cmd') {
-        for (const side of [-1, 1]) {
-          const mx = side * 10.3, mz = -9.8;
-          for (const ox of [-1.7, 1.7]) {
-            for (const oz of [-2.3, 2.3]) {
-              mb.addTube([toWorld(mx + ox, -r.floorH, mz + oz), toWorld(mx + ox, -r.floorH + 1.35, mz + oz)], 0.50, 0.42, 6, ironRust, 0.0);
-              mb.addRing(toWorld(mx + ox, -r.floorH + 0.65, mz + oz), [0, 1, 0], 0.54, 0.11, 8, yellow, 0.5);
+        if (isCompromised) {
+          // Stratum II Buckled & Compromised Cheyenne Mountain Military Entry Vault (safe outside central flight lane!)
+          for (const side of [-1, 1]) {
+            const mx = side * (r.halfW - 1.95);
+            const mz = r.halfL - 4.4;
+            // Crushed shock-absorber springs & buckled NORAD equipment cabinet tucked in rear corner
+            for (const oz of [-1.6, 1.6]) {
+              mb.addTube([toWorld(mx, -r.floorH, mz + oz), toWorld(mx, -r.floorH + 1.05, mz + oz)], 0.42, 0.34, 6, ironRust, 0.0);
+              mb.addRing(toWorld(mx, -r.floorH + 0.52, mz + oz), [0, 1, 0], 0.46, 0.09, 8, yellow, 0.5);
             }
+            const tiltYaw = side * 0.09;
+            putBoxYaw(mx, -r.floorH + 3.25, mz, 2.7, 4.4, 4.8, tiltYaw, gunmetal, 0.0);
+            putBoxYaw(mx, -r.floorH + 5.65, mz, 2.9, 0.42, 5.1, tiltYaw, ironRust, 0.0);
+            // Darkened glass + flickering phosphor-green & amber CRT consoles inside damaged alcove
+            putBoxYaw(mx - side * 1.38, -r.floorH + 3.4, mz, 0.14, 1.05, 3.2, tiltYaw, darkHousing, 0.0);
+            for (const cz of [-0.95, 0.0, 0.95]) {
+              putBoxYaw(mx - side * 1.44, -r.floorH + 3.42, mz + cz, 0.07, 0.44, 0.58, tiltYaw, cz === 0 ? amberBack : crtGreen, 1.0);
+            }
+            // Emergency amber strobe sconce mounted on vault side wall
+            putBox(side * (r.halfW - 0.65), 1.85, 0.0, 0.42, 0.46, 0.42, gunmetal, 0.0);
+            putBox(side * (r.halfW - 0.92), 1.85, 0.0, 0.24, 0.36, 0.24, amberBack, 1.0);
+            addFixture(toWorld(side * (r.halfW - 2.2), 1.85, 0.0), amberBack, 0.85);
+            // Dangling severed power cables from damaged arch
+            addCatenaryCable(
+              toWorld(side * (r.halfW - 1.2), r.archTop - 2.4, -r.halfL * 0.45),
+              toWorld(side * (r.halfW - 1.4), r.archTop - 3.8, r.halfL * 0.35),
+              1.45, 0.075, cableBlack
+            );
           }
-          putBox(mx, -r.floorH + 4.1, mz, 4.6, 5.5, 6.4, gunmetal, 0.0);
-          putBox(mx, -r.floorH + 7.1, mz, 4.9, 0.52, 6.8, ironRust, 0.0);
-          putBox(mx, -r.floorH + 7.8, mz, 2.6, 0.95, 3.2, stratum.steel, 0.0);
-          for (let pi = 0; pi < 4; pi++) {
-            mb.addTube([toWorld(mx - side * 2.36, -r.floorH + 1.2, mz + 1.8 + pi * 0.30), toWorld(mx - side * 2.36, -r.floorH + 7.0, mz + 1.8 + pi * 0.30)], 0.08, 0.08, 5, tubbingOlive, 0.0);
+          // Breached steel bulkhead collar framing the -Z transition mouth into raw volcanic basalt
+          const mouthZ = -r.halfL + 0.65;
+          mb.addParabolicArch(toWorld(0, 0, mouthZ), r.rotY, 5.95, r.floorH, 5.45, 0.44, 12, ironRust, 0.0);
+          for (const side of [-1, 1]) {
+            putBox(side * 6.4, -r.floorH + 1.15, mouthZ, 0.95, 2.3, 1.1, yellow, 0.5);
+            putBox(side * 5.75, 2.4, mouthZ + 0.35, 0.28, 0.38, 0.28, amberBack, 1.0);
           }
-          putBox(mx - side * 2.34, -r.floorH + 3.0, mz - 0.6, 0.16, 0.92, 3.6, [0.70, 0.86, 0.92], 1.0);
-          putBox(mx - side * 2.34, -r.floorH + 5.2, mz - 0.6, 0.16, 0.92, 3.6, fluorWarm, 1.0);
-          for (const wm of [-1.2, 0.0, 1.2]) {
-            putBox(mx - side * 2.38, -r.floorH + 3.0, mz - 0.6 + wm, 0.22, 0.98, 0.16, gunmetal, 0.0);
-            putBox(mx - side * 2.38, -r.floorH + 5.2, mz - 0.6 + wm, 0.22, 0.98, 0.16, gunmetal, 0.0);
+        } else {
+          // Stratum I Intact Spring-Mounted NORAD Command Modules
+          for (const side of [-1, 1]) {
+            const mx = side * 10.3, mz = -9.8;
+            for (const ox of [-1.7, 1.7]) {
+              for (const oz of [-2.3, 2.3]) {
+                mb.addTube([toWorld(mx + ox, -r.floorH, mz + oz), toWorld(mx + ox, -r.floorH + 1.35, mz + oz)], 0.50, 0.42, 6, ironRust, 0.0);
+                mb.addRing(toWorld(mx + ox, -r.floorH + 0.65, mz + oz), [0, 1, 0], 0.54, 0.11, 8, yellow, 0.5);
+              }
+            }
+            putBox(mx, -r.floorH + 4.1, mz, 4.6, 5.5, 6.4, gunmetal, 0.0);
+            putBox(mx, -r.floorH + 7.1, mz, 4.9, 0.52, 6.8, ironRust, 0.0);
+            putBox(mx, -r.floorH + 7.8, mz, 2.6, 0.95, 3.2, stratum.steel, 0.0);
+            for (let pi = 0; pi < 4; pi++) {
+              mb.addTube([toWorld(mx - side * 2.36, -r.floorH + 1.2, mz + 1.8 + pi * 0.30), toWorld(mx - side * 2.36, -r.floorH + 7.0, mz + 1.8 + pi * 0.30)], 0.08, 0.08, 5, tubbingOlive, 0.0);
+            }
+            // Dark recessed window backing + phosphor-green CRT status console banks behind mullions!
+            putBox(mx - side * 2.30, -r.floorH + 3.0, mz - 0.6, 0.14, 0.94, 3.6, [0.10, 0.16, 0.19], 0.0);
+            putBox(mx - side * 2.30, -r.floorH + 5.2, mz - 0.6, 0.14, 0.94, 3.6, [0.16, 0.14, 0.11], 0.0);
+            for (const cz of [-1.25, -0.40, 0.45, 1.25]) {
+              // Lower tier: phosphor-green NORAD radar/telemetry CRTs
+              putBox(mx - side * 2.36, -r.floorH + 2.98, mz - 0.6 + cz, 0.08, 0.42, 0.56, crtGreen, 1.0);
+              // Upper tier: warm backlit tactical status & phosphor console monitors
+              putBox(mx - side * 2.36, -r.floorH + 5.18, mz - 0.6 + cz, 0.08, 0.42, 0.56, Math.abs(cz) < 0.6 ? crtGreen : fluorWarm, 1.0);
+            }
+            for (const wm of [-1.2, 0.0, 1.2]) {
+              putBox(mx - side * 2.40, -r.floorH + 3.0, mz - 0.6 + wm, 0.22, 0.98, 0.16, gunmetal, 0.0);
+              putBox(mx - side * 2.40, -r.floorH + 5.2, mz - 0.6 + wm, 0.22, 0.98, 0.16, gunmetal, 0.0);
+            }
+            addFixture(toWorld(mx - side * 3.2, -r.floorH + 4.0, mz), fluorWarm, 0.72);
           }
-          addFixture(toWorld(mx - side * 3.2, -r.floorH + 4.0, mz), fluorWarm, 0.72);
+          // Overhead NORAD command skybridge with glowing phosphor-green master tactical display behind mullions
+          putBox(0, 6.4, -9.8, 16.4, 2.2, 3.2, gunmetal, 0.0);
+          putBox(0, 6.4, -8.18, 10.2, 1.35, 0.14, [0.10, 0.16, 0.20], 0.0);
+          for (const bx of [-3.6, -1.8, 0.0, 1.8, 3.6]) {
+            putBox(bx, 6.38, -8.12, 1.15, 0.74, 0.08, bx === 0 ? elemCyan : crtGreen, 1.0);
+          }
+          for (const mxOff of [-2.7, -0.9, 0.9, 2.7]) {
+            putBox(mxOff, 6.4, -8.08, 0.16, 1.40, 0.20, gunmetal, 0.0);
+          }
+          putBox(0, 7.22, -8.15, 10.4, 0.20, 0.22, fluorWarm, 1.0);
+          putBox(0, 5.22, -9.8, 16.8, 0.32, 3.4, yellow, 0.5);
         }
-        putBox(0, 6.4, -9.8, 16.4, 2.2, 3.2, gunmetal, 0.0);
-        putBox(0, 6.4, -8.15, 10.2, 1.35, 0.18, [0.56, 0.86, 0.96], 1.0);
-        putBox(0, 7.22, -8.15, 10.4, 0.20, 0.22, fluorWarm, 1.0);
-        putBox(0, 5.22, -9.8, 16.8, 0.32, 3.4, yellow, 0.5);
       }
     } else if (r.shape === 'cheyenne_jct') {
       const gy = r.pos[1] + 5.95;
@@ -1081,6 +1469,18 @@ function buildShoringProps(graph, stratum) {
       mb.addBox(r.pos[0], gy - 0.34, r.pos[2], 3.8, 0.32, 3.8, 0, gunmetal, 0.0);
       mb.addBox(r.pos[0], gy - 0.54, r.pos[2], 2.9, 0.14, 2.9, 0, fluorCool, 1.0);
       addFixture([r.pos[0], gy - 0.75, r.pos[2]], fluorCool, 1.55);
+      volCones.push({
+        top: [r.pos[0], gy - 0.62, r.pos[2]],
+        dir: [0, -1, 0],
+        height: 10.2,
+        topRX: 1.55,
+        topRZ: 1.55,
+        botRX: 4.8,
+        botRZ: 4.8,
+        yaw: 0,
+        col: fluorCool,
+        intensity: 0.095
+      });
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           const bx = r.pos[0] + sx * 7.8, bz = r.pos[2] + sz * 7.8;
@@ -1099,7 +1499,11 @@ function buildShoringProps(graph, stratum) {
     }
   }
 
-  return { geo: mb.toGeometry(), fixtures };
+  return {
+    geo: mb.toGeometry(),
+    volGeo: buildVolumetricLightCones(volCones),
+    fixtures
+  };
 }
 
 function snapToWall(pt, sdfField, offAir = -0.55) {
@@ -1231,9 +1635,10 @@ const CARVED_ROCK_FS = `
   uniform vec3 uSdfInvSize;
   uniform vec3 uRockA, uRockB, uRockStrata, uOrgA, uOrgB, uTrim, uWarmLight, uFogColor;
   uniform vec3 uCamPos, uCamFwd;
+  uniform vec3 uEntryPos;
   uniform vec3 uFlarePos;
   uniform float uFlareInt;
-  uniform float uOrganicMix, uEmberFloor, uPulse, uIsCheyenne;
+  uniform float uOrganicMix, uEmberFloor, uPulse, uIsCheyenne, uEntryBlendMode;
   uniform int uLightCount;
   uniform vec3 uLights[16];
   uniform vec3 uLightCols[16];
@@ -1274,6 +1679,36 @@ const CARVED_ROCK_FS = `
       if (t > maxT - 1.2) break;
     }
     return res;
+  }
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+  vec3 triplanarMicroNormal(vec3 wp, vec3 gN, float freq) {
+    vec3 w = pow(abs(gN), vec3(4.0));
+    w /= max(0.001, w.x + w.y + w.z);
+    float eps = 0.025;
+    vec2 uvX = wp.yz * freq;
+    float hx0 = noise2(uvX);
+    vec3 dX = vec3(0.0, noise2(uvX + vec2(eps, 0.0)) - hx0, noise2(uvX + vec2(0.0, eps)) - hx0);
+    vec2 uvY = wp.xz * freq;
+    float hy0 = noise2(uvY);
+    vec3 dY = vec3(noise2(uvY + vec2(eps, 0.0)) - hy0, 0.0, noise2(uvY + vec2(0.0, eps)) - hy0);
+    vec2 uvZ = wp.xy * freq;
+    float hz0 = noise2(uvZ);
+    vec3 dZ = vec3(noise2(uvZ + vec2(eps, 0.0)) - hz0, noise2(uvZ + vec2(0.0, eps)) - hz0, 0.0);
+    vec3 g = (dX * w.x + dY * w.y + dZ * w.z) / eps;
+    return g - gN * dot(g, gN);
   }
   float hash31(vec3 p) {
     p = fract(p * 0.1031);
@@ -1316,6 +1751,14 @@ const CARVED_ROCK_FS = `
     float microGrit = noise3(vWorldPos * 22.0);
     float fbm = nLow * 0.50 + nMid * 0.32 + nHi * 0.18;
 
+    // Stratum II Cheyenne-to-Basalt entry continuity blend (1.0 everywhere on Floor 1; smooth dissolve out of Room 0 on Floor 2)
+    float entryDist = length(vWorldPos - uEntryPos);
+    float cheyBlend = clamp(
+      max(uIsCheyenne, uEntryBlendMode * (1.0 - smoothstep(10.5, 29.0, entryDist + (nLow - 0.5) * 6.5))),
+      0.0,
+      1.0
+    );
+
     float strataWave = sin(vWorldPos.y * 0.52 + nLow * 2.1 + nMid * 0.65);
     float strataBand = smoothstep(0.25, 0.85, strataWave * 0.5 + 0.5);
     float fissure = (1.0 - smoothstep(0.0, 0.14, abs(nMid - 0.5) * 2.0)) * smoothstep(0.35, 0.85, nLow);
@@ -1334,18 +1777,21 @@ const CARVED_ROCK_FS = `
     rockCol *= (0.82 + 0.26 * smoothstep(0.10, 0.85, N_rock.y));
     rockCol *= (1.0 - fissure * 0.46) * (0.85 + 0.28 * fineGrit);
 
-    float floorMask = smoothstep(0.38, 0.86, vFloor) * uIsCheyenne;
+    float floorMask = smoothstep(0.38, 0.86, vFloor) * cheyBlend;
     vec3 albedo = rockCol;
     vec3 N = N_rock;
     float roughness = mix(0.88, 0.74, strataBand);
     float metallic = 0.02;
     float ao = 1.0 - fissure * 0.36;
     float wetOrgMask = 0.0;
+    float puddleMask = 0.0;
 
-    // CHEYENNE MOUNTAIN BOARD-FORMED CONCRETE LINING + CHIPPED OLIVE DADO + ROCK BOLTS
-    float cheyWall = uIsCheyenne * (1.0 - floorMask);
+    // CHEYENNE MOUNTAIN BOARD-FORMED CONCRETE LINING + TIE-ROD DIMPLES + CHIPPED OLIVE DADO SCUFFING + ROCK BOLTS
+    float cheyWall = cheyBlend * (1.0 - floorMask);
     if (cheyWall > 0.05) {
-      float concreteMask = smoothstep(0.28, 0.68, nLow * 0.72 + (1.0 - abs(geomN.y)) * 0.22 + max(0.0, -geomN.y) * 0.35) * cheyWall;
+      float damageCrack = uEntryBlendMode * smoothstep(0.28, 0.62, fissure * 1.45 + nMid * 0.48);
+      float concreteMask = smoothstep(0.26, 0.66, nLow * 0.72 + (1.0 - abs(geomN.y)) * 0.24 + max(0.0, -geomN.y) * 0.35)
+                         * cheyWall * (1.0 - damageCrack * 0.78);
       float plankCoord = (abs(geomN.x) > abs(geomN.z)) ? vWorldPos.z : vWorldPos.x;
       float plankY = vWorldPos.y * 2.85 + plankCoord * 0.015;
       float plankRow = floor(plankY);
@@ -1355,18 +1801,37 @@ const CARVED_ROCK_FS = `
       float plankSeamV = smoothstep(0.482, 0.498, abs(fract(plankCoord * 0.26 + fract(plankRow * 0.37) * 3.0) - 0.5));
       float plankSeam = max(plankSeamH, plankSeamV * 0.75);
       float woodGrain = noise3(vec3(plankCoord * 1.65, vWorldPos.y * 13.5, (vWorldPos.x + vWorldPos.z) * 0.35));
-      vec2 tieGrid = vec2(plankCoord * 0.26, vWorldPos.y * 0.42);
+
+      // Regular poured-concrete formwork snap-tie rod cone dimples along concrete lifts + lime/rust drip trails
+      vec2 tieGrid = vec2(plankCoord * 0.38, vWorldPos.y * 0.56);
       vec2 tieCell = floor(tieGrid);
       vec2 tieUv = fract(tieGrid) - 0.5;
-      float tieOn = step(0.55, hash31(vec3(tieCell, 7.3)));
-      float tieHole = tieOn * (1.0 - smoothstep(0.025, 0.048, length(tieUv)));
-      float tieDrip = tieOn * (1.0 - smoothstep(0.0, 0.045, abs(tieUv.x))) * smoothstep(-0.38, -0.02, tieUv.y) * step(tieUv.y, 0.0);
+      float tieOn = step(0.18, hash31(vec3(tieCell, 7.3)));
+      float tieDist = length(tieUv);
+      float tieHole = tieOn * (1.0 - smoothstep(0.022, 0.054, tieDist));
+      float tieRim = tieOn * smoothstep(0.044, 0.062, tieDist) * (1.0 - smoothstep(0.062, 0.098, tieDist));
+      float tieDrip = tieOn * (1.0 - smoothstep(0.0, 0.044, abs(tieUv.x + (nHi - 0.5) * 0.03)))
+                    * smoothstep(-0.42, -0.02, tieUv.y) * step(tieUv.y, 0.0);
 
-      vec3 pouredBase = mix(vec3(0.24, 0.23, 0.20), vec3(0.32, 0.30, 0.26), plankVar);
-      vec3 pouredWall = pouredBase * (0.86 + 0.24 * woodGrain) * (1.0 - plankSeam * 0.36) * (1.0 - tieHole * 0.52) * (1.0 - tieDrip * 0.26);
-      float dadoBand = smoothstep(0.02, 0.22, vFloor) * (1.0 - smoothstep(0.38, 0.62, vFloor));
-      float paintChip = smoothstep(0.36, 0.64, nMid * 0.65 + nHi * 0.35);
-      pouredWall = mix(pouredWall, vec3(0.13, 0.23, 0.13) * (0.82 + 0.32 * fineGrit), dadoBand * paintChip * cheyWall * 0.80);
+      vec3 pouredBase = mix(vec3(0.24, 0.23, 0.20), vec3(0.33, 0.31, 0.27), plankVar);
+      vec3 pouredWall = pouredBase * (0.86 + 0.24 * woodGrain) * (1.0 - plankSeam * 0.36);
+      pouredWall = pouredWall * (1.0 - tieHole * 0.64) + vec3(0.045, 0.043, 0.038) * tieRim;
+      pouredWall *= (1.0 - tieDrip * 0.30);
+
+      // Chipped olive-drab dado band + horizontal scuffing / exposed concrete scrapes + dark top pinstripe
+      float dadoBand = smoothstep(0.02, 0.20, vFloor) * (1.0 - smoothstep(0.38, 0.58, vFloor));
+      float dadoTopLine = smoothstep(0.34, 0.38, vFloor) * (1.0 - smoothstep(0.40, 0.44, vFloor));
+      float scuffHoriz = noise3(vec3(plankCoord * 0.92, vWorldPos.y * 7.6, (vWorldPos.x + vWorldPos.z) * 0.35));
+      float scuffZone = smoothstep(0.04, 0.16, vFloor) * (1.0 - smoothstep(0.24, 0.38, vFloor));
+      float scuffMask = smoothstep(0.55, 0.80, scuffHoriz * 0.70 + nHi * 0.30) * scuffZone;
+      float paintChip = smoothstep(0.30, 0.62, nMid * 0.62 + nHi * 0.38) * (1.0 - scuffMask * 0.78) * (1.0 - damageCrack * 0.85);
+      vec3 olivePaint = vec3(0.13, 0.22, 0.13) * (0.84 + 0.28 * fineGrit);
+      float oliveCov = dadoBand * paintChip * cheyWall * 0.84;
+      pouredWall = mix(pouredWall, olivePaint, oliveCov);
+      // Exposed pale chipped concrete & dark rubber/metal bumper scuffs along lower dado
+      pouredWall = mix(pouredWall, vec3(0.32, 0.31, 0.28), dadoBand * scuffMask * (1.0 - paintChip) * 0.58);
+      pouredWall = mix(pouredWall, vec3(0.075, 0.08, 0.075), scuffMask * smoothstep(0.64, 0.86, fineGrit) * 0.50);
+      pouredWall = mix(pouredWall, vec3(0.065, 0.085, 0.065), dadoTopLine * paintChip * cheyWall * 0.68);
 
       float seepN = noise3(vec3(vWorldPos.x * 0.48, vWorldPos.y * 0.055, vWorldPos.z * 0.48));
       float wallSeep = smoothstep(0.52, 0.84, seepN) * (1.0 - abs(geomN.y)) * cheyWall;
@@ -1375,25 +1840,34 @@ const CARVED_ROCK_FS = `
       vec3 boltCell = abs(fract(vWorldPos * 0.285) - 0.5);
       float boltPlate = (1.0 - smoothstep(0.024, 0.040, max(boltCell.y, min(boltCell.x, boltCell.z)))) * (1.0 - abs(geomN.y)) * (1.0 - concreteMask * 0.85);
 
-      albedo = mix(albedo, pouredWall, concreteMask * 0.86);
+      albedo = mix(albedo, pouredWall, concreteMask * 0.88);
       albedo = mix(albedo, vec3(0.18, 0.16, 0.14), boltPlate * cheyWall * 0.72);
-      vec3 N_conc = normalize(geomN + vec3(dNRock.x * 0.18, (plankSeam - 0.5) * 0.32 + (woodGrain - 0.5) * 0.16, dNRock.z * 0.18));
+      vec3 tieDimpleN = vec3(tieUv.x * 0.45, tieUv.y * 0.45, 0.0) * (tieRim * 2.2);
+      vec3 N_conc = normalize(geomN + vec3(dNRock.x * 0.18, (plankSeam - 0.5) * 0.32 + (woodGrain - 0.5) * 0.16, dNRock.z * 0.18) + tieDimpleN);
       N = normalize(mix(N, N_conc, concreteMask * 0.82));
-      roughness = mix(roughness, mix(0.74, 0.22, wallSeep), concreteMask * 0.88);
+      float concRough = mix(mix(0.76, 0.54, oliveCov), 0.22, wallSeep);
+      concRough = mix(concRough, 0.86, scuffMask * 0.65);
+      roughness = mix(roughness, concRough, concreteMask * 0.88);
       ao *= mix(1.0, 0.42, smoothstep(0.05, 0.38, vFloor) * (1.0 - floorMask));
     }
 
-    // WORN SEALED INDUSTRIAL CONCRETE HANGAR FLOOR + TIRE TRACKS + SPECULAR AISLE POLISH
+    // WORN SEALED INDUSTRIAL CONCRETE HANGAR FLOOR + ORGANIC OIL/MOISTURE PUDDLES + SPECULAR AISLE POLISH
     float floorSpecBoost = 0.0;
+    float cheySsr = 0.0;
     if (floorMask > 0.01) {
       vec2 fGrid = abs(fract(vWorldPos.xz * 0.125) - 0.5);
       float slabSeam = smoothstep(0.478, 0.498, max(fGrid.x, fGrid.y));
       float grime = smoothstep(0.32, 0.76, nLow * 0.58 + nMid * 0.42);
-      float dampPatch = smoothstep(0.44, 0.78, nLow * 0.65 + nHi * 0.35) * (1.0 - slabSeam);
-      float oilSpot = smoothstep(0.74, 0.88, noise3(vWorldPos * 0.24 + vec3(9.1, 0.0, 3.7)));
+      float puddleField = noise3(vWorldPos * 0.095 + vec3(3.1, 0.0, 7.4)) * 0.58
+                        + noise3(vWorldPos * 0.28 + vec3(nLow * 1.4, 0.0, nMid * 1.4)) * 0.42;
+      float oilSpot = smoothstep(0.72, 0.88, noise3(vWorldPos * 0.24 + vec3(9.1, 0.0, 3.7)));
+      puddleMask = clamp(smoothstep(0.46, 0.72, puddleField) + oilSpot * 0.65, 0.0, 1.0) * (1.0 - slabSeam * 0.85);
 
       vec3 concrete = vec3(0.24, 0.23, 0.20) * (0.84 + 0.28 * fineGrit) * (0.90 + 0.18 * microGrit);
-      concrete *= (1.0 - slabSeam * 0.58) * (1.0 - grime * 0.30) * (1.0 - dampPatch * 0.24) * (1.0 - oilSpot * 0.42);
+      concrete *= (1.0 - slabSeam * 0.58) * (1.0 - grime * 0.28) * mix(1.0, 0.64, puddleMask) * (1.0 - oilSpot * 0.24);
+      // Faint oil-slick thin-film sheen on deep oil spots
+      vec3 oilIrid = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + (nHi * 5.0 + max(0.0, dot(geomN, V)) * 4.5));
+      concrete += oilIrid * (oilSpot * puddleMask * 0.028);
 
       float paintWear = smoothstep(0.26, 0.70, nHi * 0.62 + fineGrit * 0.38);
       vec2 modG = abs(mod(vWorldPos.xz + 32.0, 64.0) - 32.0);
@@ -1411,12 +1885,46 @@ const CARVED_ROCK_FS = `
 
       albedo = mix(albedo, concrete, floorMask);
       float aislePolish = 1.0 - smoothstep(0.8, 5.8, min(modG.x, modG.y));
-      float floorRough = clamp(0.44 - dampPatch * 0.24 - aislePolish * 0.18 - oilSpot * 0.14 + slabSeam * 0.36 + grime * 0.10, 0.13, 0.86);
+      // Modulate GGX roughness cleanly between 0.06 glossy wet oil/moisture puddles and 0.34 worn matte concrete
+      float dryRough = clamp(0.34 + grime * 0.08 + slabSeam * 0.26 - aislePolish * 0.06, 0.22, 0.62);
+      float floorRough = mix(dryRough, 0.06, puddleMask);
       roughness = mix(roughness, floorRough, floorMask);
       floorSpecBoost = floorMask * (1.0 - floorRough);
-      vec3 floorN = normalize(geomN + vec3(fineGrit - 0.5, 0.0, microGrit - 0.5) * mix(0.085, 0.018, clamp(dampPatch + aislePolish * 0.45, 0.0, 1.0)));
+      // Organic SSR weight breakup matching real damp underground concrete puddles
+      cheySsr = mix(0.14 + aislePolish * 0.14, 0.88, puddleMask) * (1.0 - slabSeam * 0.78);
+      vec3 floorN = normalize(geomN + vec3(fineGrit - 0.5, 0.0, microGrit - 0.5) * mix(0.085, 0.010, clamp(puddleMask * 0.92 + aislePolish * 0.30, 0.0, 1.0)));
       N = normalize(mix(N, floorN, floorMask));
       ao *= mix(1.0, 0.52, smoothstep(0.86, 0.40, vFloor));
+    }
+
+    // STRATUM II VOLCANIC BASALT: GLOWING CYAN/AMBER MINERAL SEAMS + SUBTLE WET BASALT SPECULAR FLOOR REFLECTIONS
+    float mineralGlow = 0.0;
+    vec3 mineralCol = uTrim;
+    float basaltSsr = 0.0;
+    if (uEntryBlendMode > 0.05) {
+      float basaltArea = uEntryBlendMode * (1.0 - cheyBlend);
+      float seamVein = (1.0 - smoothstep(0.0, 0.095, abs(nMid - 0.5) * 2.0)) * smoothstep(0.44, 0.82, nLow);
+      float seamSelect = smoothstep(0.34, 0.66, noise3(vWorldPos * 0.085 + vec3(5.2, 1.3, 9.4)));
+      mineralCol = mix(uTrim, uWarmLight, seamSelect);
+      mineralGlow = seamVein * basaltArea * (0.62 + 0.38 * sin(uTime * 1.45 + vWorldPos.x * 0.14 + vWorldPos.z * 0.14));
+
+      float basaltFloorMask = uEntryBlendMode * (1.0 - floorMask) * smoothstep(0.62, 0.86, geomN.y);
+      if (basaltFloorMask > 0.01) {
+        float bWet = smoothstep(0.32, 0.74, noise3(vWorldPos * 0.11 + vec3(1.7, 0.0, 5.9)) * 0.58 + nMid * 0.42);
+        albedo *= mix(1.0, 0.66, bWet * basaltFloorMask);
+        roughness = mix(roughness, mix(0.44, 0.13, bWet), basaltFloorMask);
+        N = normalize(mix(N, normalize(geomN + dNRock * 0.14), basaltFloorMask * bWet * 0.72));
+        floorSpecBoost = max(floorSpecBoost, basaltFloorMask * mix(0.24, 0.62, bWet));
+        basaltSsr = basaltFloorMask * mix(0.16, 0.38, bWet);
+      }
+    }
+
+    // Distance-faded close-range triplanar micro-normal perturbation (distCam < 18.0) for tactile detail without distance shimmer
+    if (distCam < 18.0) {
+      float microFade = 1.0 - smoothstep(3.8, 18.0, distCam);
+      float microAmp = mix(0.16, 0.075 * (1.0 - puddleMask * 0.85), floorMask);
+      vec3 microN = triplanarMicroNormal(vWorldPos, geomN, 17.5);
+      N = normalize(N + microN * (microFade * microAmp));
     }
 
     float bioEmissive = 0.0;
@@ -1507,12 +2015,13 @@ const CARVED_ROCK_FS = `
     float fres = pow(1.0 - NoV, 3.6) * (0.015 + wetOrgMask * 0.34);
 
     vec3 col = amb * albedo + Lo * mix(1.0, ao, 0.52) + uWarmLight * mica + uTrim * fres + volScatter;
-    col += uTrim * (bioEmissive * 0.95) + vec3(1.0, 0.32, 0.06) * (emberGlow * 2.4);
+    col += uTrim * (bioEmissive * 0.95) + mineralCol * (mineralGlow * 0.88) + vec3(1.0, 0.32, 0.06) * (emberGlow * 2.4);
 
     float fogF = 1.0 - exp(-pow(vViewDepth * 0.0068, 1.52));
     col = mix(col, uFogColor * 0.42, clamp(fogF, 0.0, 0.90));
 
-    float ssrWeight = floorMask * clamp((0.68 - roughness) * 1.65, 0.0, 0.92);
+    // Strictly 0.0 on walls/ceilings; organic puddle-modulated floor SSR on Stratum I & subtle wet basalt floor SSR on Stratum II
+    float ssrWeight = clamp(floorMask * cheySsr + basaltSsr, 0.0, 0.90);
     outColor = vec4(col, ssrWeight);
   }
 `;
@@ -1594,6 +2103,36 @@ const CARVED_PROP_FS = `
     }
     return res;
   }
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+  vec3 triplanarMicroNormal(vec3 wp, vec3 gN, float freq) {
+    vec3 w = pow(abs(gN), vec3(4.0));
+    w /= max(0.001, w.x + w.y + w.z);
+    float eps = 0.025;
+    vec2 uvX = wp.yz * freq;
+    float hx0 = noise2(uvX);
+    vec3 dX = vec3(0.0, noise2(uvX + vec2(eps, 0.0)) - hx0, noise2(uvX + vec2(0.0, eps)) - hx0);
+    vec2 uvY = wp.xz * freq;
+    float hy0 = noise2(uvY);
+    vec3 dY = vec3(noise2(uvY + vec2(eps, 0.0)) - hy0, 0.0, noise2(uvY + vec2(0.0, eps)) - hy0);
+    vec2 uvZ = wp.xy * freq;
+    float hz0 = noise2(uvZ);
+    vec3 dZ = vec3(noise2(uvZ + vec2(eps, 0.0)) - hz0, noise2(uvZ + vec2(0.0, eps)) - hz0, 0.0);
+    vec3 g = (dX * w.x + dY * w.y + dZ * w.z) / eps;
+    return g - gN * dot(g, gN);
+  }
   float hash31(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
@@ -1622,7 +2161,8 @@ const CARVED_PROP_FS = `
   }
 
   void main() {
-    vec3 N = normalize(vWorldNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+    vec3 geomN = normalize(vWorldNorm) * (gl_FrontFacing ? 1.0 : -1.0);
+    vec3 N = geomN;
     vec3 toCam = uCamPos - vWorldPos;
     float distCam = length(toCam);
     vec3 V = toCam / max(0.001, distCam);
@@ -1673,14 +2213,36 @@ const CARVED_PROP_FS = `
       } else {
         vec3 pGrid = abs(fract(vWorldPos * 0.65) - 0.5);
         float seam = smoothstep(0.455, 0.495, max(pGrid.y, min(pGrid.x, pGrid.z)));
-        float bolt = 1.0 - smoothstep(0.04, 0.075, length(fract(vWorldPos.xy * 1.3 + vWorldPos.zy * 1.3) - 0.5));
+        // Cast-iron rib bolt heads & vertical rust streaks dripping downward beneath bolts and pipe brackets
+        vec2 boltCoord = (abs(geomN.x) > abs(geomN.z)) ? vWorldPos.zy : vWorldPos.xy;
+        vec2 bGrid = boltCoord * 1.35;
+        vec2 bCell = floor(bGrid);
+        vec2 bUv = fract(bGrid) - 0.5;
+        float bOn = step(0.24, hash31(vec3(bCell, 19.3)));
+        float boltHead = bOn * (1.0 - smoothstep(0.042, 0.082, length(bUv)));
+        float sideFactor = 1.0 - abs(geomN.y);
+        float dripWander = (nB - 0.5) * 0.045;
+        float boltDrip = bOn * (1.0 - smoothstep(0.014, 0.056, abs(bUv.x + dripWander)))
+                       * smoothstep(-0.48, -0.02, bUv.y) * step(bUv.y, 0.0) * sideFactor;
+        float bracketDrip = smoothstep(0.40, 0.49, pGrid.y) * sideFactor * smoothstep(0.32, 0.78, nA);
+        float streakMask = clamp(boltDrip * 0.88 + bracketDrip * 0.52, 0.0, 1.0);
+
         float rustMask = smoothstep(0.46, 0.78, nA * 0.55 + nB * 0.45 + seam * 0.45);
         vec3 rustCol = mix(vec3(0.20, 0.09, 0.045), vec3(0.34, 0.16, 0.065), nMicro);
-        base = mix(vCol * (0.84 + 0.22 * nB), rustCol, rustMask * 0.80);
-        base = base * (1.0 - seam * 0.44) + vec3(0.06) * bolt;
-        roughness = mix(0.34, 0.84, rustMask);
-        metallic = mix(0.70, 0.14, rustMask);
+        vec3 streakRustCol = mix(vec3(0.18, 0.068, 0.028), vec3(0.30, 0.125, 0.045), nB);
+        base = mix(vCol * (0.84 + 0.22 * nB), rustCol, rustMask * 0.78);
+        base = mix(base, streakRustCol, streakMask * 0.72);
+        base = base * (1.0 - seam * 0.44) + vec3(0.07) * boltHead;
+        roughness = mix(mix(0.34, 0.84, rustMask), 0.88, streakMask);
+        metallic = mix(mix(0.70, 0.14, rustMask), 0.10, streakMask);
         N = normalize(N + vec3(nB - 0.5, nMicro - 0.5, seam * 0.3) * 0.16);
+      }
+
+      // Distance-faded close-range triplanar micro-normal perturbation (distCam < 18.0)
+      if (distCam < 18.0) {
+        float microFade = 1.0 - smoothstep(3.5, 18.0, distCam);
+        vec3 microN = triplanarMicroNormal(vWorldPos, geomN, 20.0);
+        N = normalize(N + microN * (microFade * 0.14));
       }
 
       float propAo = computeSdfAO(vWorldPos, N);
@@ -1735,13 +2297,83 @@ const CARVED_PROP_FS = `
   }
 `;
 
+// Soft additive Fresnel-faded volumetric light-shaft cones (preserves destination alpha = 0.0 for SSR!)
+const VOLUMETRIC_CONE_VS = `
+  in vec2 aUv;
+  in vec3 aColor;
+  in float aIntensity;
+  uniform float uHorizonBend;
+  out vec3 vWorldPos, vWorldNorm, vColor;
+  out vec2 vUv;
+  out float vIntensity, vViewDepth;
+  void main() {
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPos.xyz;
+    vWorldNorm = normalize(mat3(modelMatrix) * normal);
+    vColor = aColor;
+    vUv = aUv;
+    vIntensity = aIntensity;
+    vec4 mv = viewMatrix * worldPos;
+    if (uHorizonBend > 0.00001) {
+      float farD = max(0.0, length(mv.xyz) - 18.0);
+      mv.y += uHorizonBend * farD * farD;
+    }
+    vViewDepth = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const VOLUMETRIC_CONE_FS = `
+  precision highp float;
+  uniform float uTime;
+  uniform vec3 uCamPos;
+  in vec3 vWorldPos, vWorldNorm, vColor;
+  in vec2 vUv;
+  in float vIntensity, vViewDepth;
+  out vec4 outColor;
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+  float noise3(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash31(i+vec3(0,0,0)), hash31(i+vec3(1,0,0)), f.x),
+          mix(hash31(i+vec3(0,1,0)), hash31(i+vec3(1,1,0)), f.x), f.y),
+      mix(mix(hash31(i+vec3(0,0,1)), hash31(i+vec3(1,0,1)), f.x),
+          mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), f.x), f.y), f.z);
+  }
+
+  void main() {
+    vec3 N = normalize(vWorldNorm);
+    vec3 toCam = uCamPos - vWorldPos;
+    float distCam = length(toCam);
+    vec3 V = toCam / max(0.001, distCam);
+
+    // Soft Fresnel edge fade so cone sides melt smoothly into darkness
+    float edgeFade = pow(clamp(abs(dot(N, V)), 0.0, 1.0), 1.75);
+    float topSoft = smoothstep(0.0, 0.14, vUv.y);
+    float botFade = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.85);
+    float camFade = smoothstep(1.8, 7.4, distCam);
+    float distAtt = exp(-max(0.0, vViewDepth) * 0.014);
+    float haze = 0.78 + 0.22 * noise3(vWorldPos * 0.38 + vec3(0.0, uTime * 0.16, uTime * 0.08));
+
+    float a = vIntensity * edgeFade * topSoft * botFade * camFade * distAtt * haze;
+    outColor = vec4(vColor * a, 0.0);
+  }
+`;
+
 /**
  * Build the complete Three.js Carved-From-Rock subterranean environment for Floors 1..4.
- * Returns { group, sdfField, hasCheyenneFloors, updateFrame(camPos, camFwd, time, flarePos, flareInt, horizonBend), dispose() }.
+ * Exposes Phase 2 integration hooks: graph, fixtures, baseFixtureCols, breachPos, setFixtureFlickerFn(fn).
  */
 export function buildCarvedRockFloorRig(maze) {
   const stratum = CARVED_STRATA[maze.floor] || CARVED_STRATA[1];
   const isCheyenne = maze.floor === 1;
+  const isFloor2 = maze.floor === 2;
   const graph = buildCarvedGraphFromMaze(maze);
   const sdfField = buildCarvedSdfField(graph, stratum, isCheyenne);
   const rockGeo = extractCarvedRockMesh(sdfField, isCheyenne ? 2.4 : 2.6, isCheyenne);
@@ -1751,7 +2383,22 @@ export function buildCarvedRockFloorRig(maze) {
 
   const fixtures = shoring.fixtures.length
     ? shoring.fixtures
-    : graph.rooms.map((r) => ({ pos: [r.pos[0], r.pos[1] + 2.5, r.pos[2]], col: stratum.warmLight }));
+    : graph.rooms.map((r, i) => ({ id: i, pos: [r.pos[0], r.pos[1] + 2.5, r.pos[2]], col: stratum.warmLight.slice() }));
+  const baseFixtureCols = fixtures.map((f) => f.col.slice());
+
+  const an = maze.anomaly;
+  const breachPos = (isFloor2 && an && an.bay5Room && an.bay5Room.pos)
+    ? [...an.bay5Room.pos]
+    : (an && an.doorPos
+      ? [...an.doorPos]
+      : (maze.sealPos
+        ? [...maze.sealPos]
+        : (maze.portalPos ? [...maze.portalPos] : [...(graph.rooms[graph.rooms.length - 1]?.pos || [0, 0, 0])])));
+
+  let fixtureFlickerFn = null;
+  const setFixtureFlickerFn = (fn) => {
+    fixtureFlickerFn = typeof fn === 'function' ? fn : null;
+  };
 
   const lightVecs = Array.from({ length: 16 }, () => new THREE.Vector3(0, 9999, 0));
   const lightCols = Array.from({ length: 16 }, () => new THREE.Vector3(0, 0, 0));
@@ -1776,12 +2423,14 @@ export function buildCarvedRockFloorRig(maze) {
       uFogColor: { value: new THREE.Vector3(...stratum.fog) },
       uCamPos: { value: new THREE.Vector3() },
       uCamFwd: { value: new THREE.Vector3(0, 0, -1) },
+      uEntryPos: { value: new THREE.Vector3(...(graph.entryPos || [0, 0, 0])) },
       uFlarePos: { value: new THREE.Vector3(0, -999, 0) },
       uFlareInt: { value: 0 },
       uOrganicMix: { value: stratum.organicPct / 100 },
       uEmberFloor: { value: stratum.emberFloor },
       uPulse: { value: stratum.pulse },
       uIsCheyenne: { value: isCheyenne ? 1.0 : 0.0 },
+      uEntryBlendMode: { value: isFloor2 ? 1.0 : 0.0 },
       uHorizonBend: { value: 0.0 },
       uLightCount: { value: 0 },
       uLights: { value: lightVecs },
@@ -1809,6 +2458,8 @@ export function buildCarvedRockFloorRig(maze) {
     }
   });
 
+  let volMat = null;
+  let volMesh = null;
   const group = new THREE.Group();
   const rockMesh = new THREE.Mesh(rockGeo, rockMat);
   rockMesh.frustumCulled = false;
@@ -1824,8 +2475,46 @@ export function buildCarvedRockFloorRig(maze) {
     tendrilMesh.frustumCulled = false;
     group.add(tendrilMesh);
   }
+  if (shoring.volGeo) {
+    volMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: VOLUMETRIC_CONE_VS,
+      fragmentShader: VOLUMETRIC_CONE_FS,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      blendEquationAlpha: THREE.AddEquation,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+      uniforms: {
+        uTime: { value: 0 },
+        uCamPos: { value: new THREE.Vector3() },
+        uHorizonBend: { value: 0.0 }
+      }
+    });
+    volMesh = new THREE.Mesh(shoring.volGeo, volMat);
+    volMesh.frustumCulled = false;
+    volMesh.renderOrder = 12;
+    group.add(volMesh);
+  }
 
   const updateFrame = (camPosArr, camFwdArr, time, flarePosArr, flareInt, horizonBend = 0.0) => {
+    if (fixtureFlickerFn) {
+      for (let i = 0; i < fixtures.length; i++) {
+        const scale = fixtureFlickerFn(i, time, fixtures[i], baseFixtureCols[i]);
+        if (typeof scale === 'number' && Number.isFinite(scale)) {
+          const bc = baseFixtureCols[i];
+          fixtures[i].col[0] = bc[0] * scale;
+          fixtures[i].col[1] = bc[1] * scale;
+          fixtures[i].col[2] = bc[2] * scale;
+        }
+      }
+    }
     const cx = camPosArr[0], cy = camPosArr[1], cz = camPosArr[2];
     const sorted = fixtures.slice().sort((a, b) => {
       const da = (a.pos[0] - cx) ** 2 + (a.pos[1] - cy) ** 2 + (a.pos[2] - cz) ** 2;
@@ -1856,22 +2545,36 @@ export function buildCarvedRockFloorRig(maze) {
     propMat.uniforms.uCamFwd.value.set(camFwdArr[0], camFwdArr[1], camFwdArr[2]);
     propMat.uniforms.uHorizonBend.value = horizonBend;
     propMat.uniforms.uLightCount.value = count;
+
+    if (volMat) {
+      volMat.uniforms.uTime.value = time;
+      volMat.uniforms.uCamPos.value.set(cx, cy, cz);
+      volMat.uniforms.uHorizonBend.value = horizonBend;
+    }
   };
 
   const dispose = () => {
     rockGeo.dispose();
     if (shoring.geo) shoring.geo.dispose();
+    if (shoring.volGeo) shoring.volGeo.dispose();
     if (tendrilGeo) tendrilGeo.dispose();
     sdfVol.tex.dispose();
     rockMat.dispose();
     propMat.dispose();
+    if (volMat) volMat.dispose();
   };
 
   return {
     group,
+    volMesh,
     sdfField,
+    graph,
+    fixtures,
+    baseFixtureCols,
+    breachPos,
+    setFixtureFlickerFn,
     bgColor: stratum.bg,
-    hasCheyenneFloors: isCheyenne,
+    hasCheyenneFloors: isCheyenne || isFloor2,
     updateFrame,
     dispose
   };

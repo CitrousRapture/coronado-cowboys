@@ -1381,39 +1381,264 @@ export function buildFloorSceneFromMaze(maze, mats) {
       }
     }
 
-    // Distinct warning stripe colors + crisp BAY 01-04 stencil plates on every corner of the ring
-    const bayCols = ['#f59e0b', '#38bdf8', '#a855f7', '#ef4444'];
-    const bayStripeMats = bayCols.map((hex) => new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide }));
+    // Helper: blinking emissive beacon prism material driven by mats.animatedMaterials uTime (alpha = 0.0 for SSR safety)
+    const createBlinkingPrismMat = (rgb, speed = 4.2, phase = 0.0) => {
+      const m = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uCol: { value: new THREE.Vector3(...rgb) },
+          uSpeed: { value: speed },
+          uPhase: { value: phase }
+        },
+        vertexShader: `
+          void main() {
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          precision highp float;
+          uniform float uTime, uSpeed, uPhase;
+          uniform vec3 uCol;
+          void main() {
+            float cyc = fract(uTime * uSpeed * 0.25 + uPhase);
+            float pulse = 0.25 + 1.85 * (smoothstep(0.0, 0.14, cyc) * (1.0 - smoothstep(0.22, 0.44, cyc)));
+            gl_FragColor = vec4(uCol * pulse, 0.0);
+          }
+        `
+      });
+      mats.animatedMaterials.push(m);
+      return m;
+    };
+
+    // Helper: overhead illuminated gantry bay plaque mounted high on bay arch (never clips or blocks flying)
+    const buildGantryBayPlaque = (label, sub, accentHex, pos, lookTarget) => {
+      const grp = new THREE.Group();
+      grp.position.set(pos[0], pos[1], pos[2]);
+      grp.lookAt(lookTarget[0], pos[1], lookTarget[2]);
+
+      const accentMat = new THREE.MeshBasicMaterial({ color: accentHex, side: THREE.DoubleSide });
+      const plateMat = createStencilPlateMat(label, accentHex, sub);
+      // Heavy steel overhead gantry truss bar + twin ceiling suspension struts
+      const truss = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.42, 0.48), mats.darkSteel);
+      truss.position.set(0, 2.05, -0.15);
+      grp.add(truss);
+      for (const sx of [-3.4, 3.4]) {
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 6), mats.wroughtIron);
+        strut.position.set(sx, 3.35, -0.15);
+        grp.add(strut);
+      }
+      // Armored steel plaque backing box + illuminated accent LED strips top/bottom
+      const backing = new THREE.Mesh(new THREE.BoxGeometry(7.3, 3.7, 0.28), mats.wroughtIron);
+      backing.position.set(0, 0, -0.18);
+      grp.add(backing);
+      for (const sy of [-1.88, 1.88]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.14, 0.16), accentMat);
+        strip.position.set(0, sy, 0.04);
+        grp.add(strip);
+      }
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(6.9, 3.45), plateMat);
+      plate.position.set(0, 0, 0.02);
+      grp.add(plate);
+      scene.add(grp);
+      return grp;
+    };
+
+    // Helper: multi-ring color-coded floor hazard collar
+    const buildFloorHazardRing = (pos, accentMat) => {
+      const rGrp = new THREE.Group();
+      rGrp.position.set(pos[0], pos[1], pos[2]);
+      const outerCurb = new THREE.Mesh(new THREE.RingGeometry(5.05, 5.65, 24), mats.darkSteel);
+      outerCurb.rotation.x = -Math.PI / 2;
+      const mainRing = new THREE.Mesh(new THREE.RingGeometry(4.10, 4.92, 24), accentMat);
+      mainRing.rotation.x = -Math.PI / 2;
+      mainRing.position.y = 0.03;
+      const innerLine = new THREE.Mesh(new THREE.RingGeometry(3.48, 3.70, 24), accentMat);
+      innerLine.rotation.x = -Math.PI / 2;
+      innerLine.position.y = 0.03;
+      rGrp.add(outerCurb, mainRing, innerLine);
+      for (let m = 0; m < 4; m++) {
+        const ang = (m / 4) * Math.PI * 2 + Math.PI * 0.25;
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.62), mats.wroughtIron);
+        pad.position.set(Math.cos(ang) * 5.35, 0.08, Math.sin(ang) * 5.35);
+        pad.rotation.y = ang;
+        const pip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.32), accentMat);
+        pip.position.set(Math.cos(ang) * 5.35, 0.18, Math.sin(ang) * 5.35);
+        pip.rotation.y = ang;
+        rGrp.add(pad, pip);
+      }
+      scene.add(rGrp);
+    };
+
+    // Distinct color-coded hazard rings + overhead illuminated gantry bay plaques for BAY 01-04
+    const baySpecs = [
+      { label: 'BAY 01', sub: 'SECTOR NORTH', hex: '#f59e0b' },
+      { label: 'BAY 02', sub: 'CORE DRILL', hex: '#38bdf8' },
+      { label: 'BAY 03', sub: 'SEISMIC BAY', hex: '#a855f7' },
+      { label: 'BAY 04', sub: 'BLAST LOCK', hex: '#ef4444' }
+    ];
+    const bayStripeMats = baySpecs.map((b) => new THREE.MeshBasicMaterial({ color: b.hex, side: THREE.DoubleSide }));
     for (let i = 0; i < an.corners.length; i++) {
       const c = an.corners[i];
-      const plateMat = createStencilPlateMat(`BAY 0${i + 1}`, bayCols[i], 'EXCAVATION RING');
-      const plate = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.4), plateMat);
-      plate.position.set(c.pos[0], c.pos[1] + 4.8, c.pos[2]);
-      // Face toward ring center
-      plate.lookAt(an.ringCenter[0], c.pos[1] + 4.8, an.ringCenter[2]);
-      scene.add(plate);
-
-      // Floor warning collar ring in bay's distinct color
-      const ring = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 16), bayStripeMats[i]);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(c.pos[0], c.pos[1] - 8.2, c.pos[2]);
-      scene.add(ring);
+      const spec = baySpecs[i % baySpecs.length];
+      buildGantryBayPlaque(
+        spec.label,
+        spec.sub,
+        spec.hex,
+        [c.pos[0], c.pos[1] + 5.75, c.pos[2]],
+        an.ringCenter
+      );
+      buildFloorHazardRing([c.pos[0], c.pos[1] - 8.2, c.pos[2]], bayStripeMats[i % bayStripeMats.length]);
     }
 
-    // Asymmetric heavy industrial mining drill rig at Corner 1 (unmistakable landmark!)
+    // BAY 05 Hidden Breach Room architectural identity: overhead illuminated gantry plaque + emerald hazard ring
+    const hostRm = maze.rooms.find((r) => r.id === an.bay5HostRoomId);
+    if (an.bay5Room) {
+      const b5Mat = new THREE.MeshBasicMaterial({ color: '#34d399', side: THREE.DoubleSide });
+      const b5Pos = an.bay5Room.pos;
+      buildGantryBayPlaque(
+        'BAY 05',
+        'ANOMALY BREACH',
+        '#34d399',
+        [b5Pos[0], b5Pos[1] + 5.85, b5Pos[2]],
+        hostRm ? hostRm.pos : an.ringCenter
+      );
+      buildFloorHazardRing([b5Pos[0], b5Pos[1] - 8.4, b5Pos[2]], b5Mat);
+    }
+
+    // Corner 1 (BAY 01): Heavy geological laser-bore excavation rig tucked cleanly in outer corner alcove!
+    const c0OutX = Math.sign(an.drillCornerPos[0] - an.ringCenter[0]) || 1;
+    const c0OutZ = Math.sign(an.drillCornerPos[2] - an.ringCenter[2]) || -1;
     const drillGroup = new THREE.Group();
-    drillGroup.position.set(an.drillCornerPos[0] + 3.8, an.drillCornerPos[1] - 4.2, an.drillCornerPos[2] - 3.2);
-    const drillBody = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 5.2), mats.darkSteel);
-    const drillBit = new THREE.Mesh(new THREE.ConeGeometry(1.55, 5.4, 8), mats.wroughtIron);
-    drillBit.rotation.x = Math.PI / 2;
-    drillBit.position.set(0, 0.2, 4.8);
-    const drillBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), mats.beacon);
-    drillBeacon.position.set(0, 2.1, -1.2);
-    drillGroup.add(drillBody, drillBit, drillBeacon);
+    drillGroup.position.set(an.drillCornerPos[0] + c0OutX * 4.4, an.drillCornerPos[1] - 6.6, an.drillCornerPos[2] + c0OutZ * 4.4);
+    // Aim bore head diagonally toward the outer corner rock wall
+    drillGroup.rotation.y = Math.atan2(c0OutX, c0OutZ);
+
+    const hazardAmberMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const drillChassis = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.35, 4.6), mats.darkSteel);
+    drillChassis.position.set(0, 0.35, 0);
+    drillGroup.add(drillChassis);
+    // Twin heavy armored crawler tracks + hazard side trim
+    for (const sx of [-1.72, 1.72]) {
+      const track = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.95, 4.9), mats.wroughtIron);
+      track.position.set(sx, -0.35, 0);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 4.2), hazardAmberMat);
+      trim.position.set(sx * 1.16, 0.45, 0);
+      drillGroup.add(track, trim);
+    }
+    // 4 splayed hydraulic outrigger stabilizers anchored to the basalt floor
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 2.3, 6), mats.wroughtIron);
+        leg.position.set(sx * 2.15, -0.68, sz * 1.95);
+        leg.rotation.z = sx * 0.52;
+        leg.rotation.x = sz * -0.28;
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 0.95), mats.darkSteel);
+        pad.position.set(sx * 2.72, -1.52, sz * 2.25);
+        drillGroup.add(leg, pad);
+      }
+    }
+    // Rear hydraulic turbine powerpack + cab housing + blinking amber roof strobe
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.55, 2.5), mats.obsidian);
+    cab.position.set(0, 1.65, -0.95);
+    const drillBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), createBlinkingPrismMat([1.0, 0.62, 0.10], 3.8, 0.1));
+    drillBeacon.position.set(0, 2.75, -1.15);
+    drillGroup.add(cab, drillBeacon);
+
+    // Articulated hydraulic boom arm + twin piston cylinders
+    const boomTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.02, 0.9, 10), mats.wroughtIron);
+    boomTurret.position.set(0, 1.35, 1.15);
+    const lowerBoom = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.85, 2.9), mats.darkSteel);
+    lowerBoom.position.set(0, 1.85, 2.35);
+    lowerBoom.rotation.x = -0.22;
+    const upperBoom = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 2.2), mats.obsidian);
+    upperBoom.position.set(0, 2.15, 3.85);
+    drillGroup.add(boomTurret, lowerBoom, upperBoom);
+    for (const sx of [-0.62, 0.62]) {
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.4, 6), mats.jetHull);
+      piston.position.set(sx, 1.25, 2.25);
+      piston.rotation.x = 1.05;
+      drillGroup.add(piston);
+    }
+
+    // Rotating multi-flute cutter head (ar.drillBit.rotation.y animated smoothly in area51DescentEngine.js!)
+    const headMount = new THREE.Group();
+    headMount.position.set(0, 2.12, 4.95);
+    headMount.rotation.x = Math.PI / 2;
+    const drillBit = new THREE.Group();
+    const drillCone = new THREE.Mesh(new THREE.ConeGeometry(1.32, 3.8, 8), mats.wroughtIron);
+    drillCone.position.set(0, 1.45, 0);
+    const drillCollar = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.16, 6, 12), mats.darkSteel);
+    drillCollar.rotation.x = Math.PI / 2;
+    drillCollar.position.set(0, -0.25, 0);
+    drillBit.add(drillCone, drillCollar);
+    for (let fl = 0; fl < 4; fl++) {
+      const ang = (fl / 4) * Math.PI * 2;
+      const flute = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.1, 0.52), mats.darkSteel);
+      flute.position.set(Math.cos(ang) * 0.78, 1.05, Math.sin(ang) * 0.78);
+      flute.rotation.y = -ang;
+      flute.rotation.z = 0.34;
+      drillBit.add(flute);
+    }
+    headMount.add(drillBit);
+    // Glowing plasma laser emitter tip + bore focus beam projecting onto rock face
+    const laserEmitter = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), mats.lanceBoltMat);
+    laserEmitter.position.set(0, 3.42, 0);
+    const laserBeamMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendEquationAlpha: THREE.AddEquation,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor
+    });
+    const laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 2.8, 8), laserBeamMat);
+    laserBeam.position.set(0, 4.85, 0);
+    headMount.add(laserEmitter, laserBeam);
+    drillGroup.add(headMount);
     scene.add(drillGroup);
 
+    // Corners 2 & 3 (BAY 02 & BAY 03): Tripod geological survey beacons with blinking cyan / red prisms!
+    const buildSurveyTripod = (cornerPos, prismRgb, phaseOffset) => {
+      const outX = Math.sign(cornerPos[0] - an.ringCenter[0]) || 1;
+      const outZ = Math.sign(cornerPos[2] - an.ringCenter[2]) || 1;
+      const tGrp = new THREE.Group();
+      tGrp.position.set(cornerPos[0] + outX * 4.8, cornerPos[1] - 8.2, cornerPos[2] + outZ * 4.8);
+      tGrp.lookAt(an.ringCenter[0], cornerPos[1] - 8.2, an.ringCenter[2]);
+
+      for (let li = 0; li < 3; li++) {
+        const ang = (li / 3) * Math.PI * 2 + 0.35;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.95, 6), mats.darkSteel);
+        leg.position.set(Math.cos(ang) * 0.56, 1.32, Math.sin(ang) * 0.56);
+        leg.rotation.z = Math.cos(ang) * 0.38;
+        leg.rotation.x = -Math.sin(ang) * 0.38;
+        tGrp.add(leg);
+      }
+      const headHub = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.28, 8), hazardAmberMat);
+      headHub.position.set(0, 2.65, 0);
+      const stationBody = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.54), mats.obsidian);
+      stationBody.position.set(0, 3.12, 0);
+      const lensBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.58, 8), mats.darkSteel);
+      lensBarrel.rotation.x = Math.PI / 2;
+      lensBarrel.position.set(0, 3.14, 0.36);
+      const prismMast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 6), mats.jetHull);
+      prismMast.position.set(0, 3.70, 0);
+      const prismMat = createBlinkingPrismMat(prismRgb, 5.2, phaseOffset);
+      const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), prismMat);
+      prism.position.set(0, 4.10, 0);
+      const prismCage = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 6, 12), mats.darkSteel);
+      prismCage.position.set(0, 4.10, 0);
+      tGrp.add(headHub, stationBody, lensBarrel, prismMast, prism, prismCage);
+      scene.add(tGrp);
+    };
+    if (an.corners[1]) buildSurveyTripod(an.corners[1].pos, [0.18, 0.94, 1.0], 0.0);  // BAY 02: blinking cyan prism
+    if (an.corners[2]) buildSurveyTripod(an.corners[2].pos, [1.0, 0.18, 0.24], 0.45); // BAY 03: blinking red prism
+
     // Dynamic sliding blast bulkhead sealing BAY 05 until sectorPhase === 4!
-    const hostRm = maze.rooms.find((r) => r.id === an.bay5HostRoomId);
     const bulkheadGroup = new THREE.Group();
     if (hostRm && an.bay5DirKey) {
       const dk = an.bay5DirKey;
@@ -1422,8 +1647,14 @@ export function buildFloorSceneFromMaze(maze, mats) {
       bulkheadGroup.position.set(hostRm.pos[0] + offX, hostRm.pos[1], hostRm.pos[2] + offZ);
       if (dk === 'px' || dk === 'nx') bulkheadGroup.rotation.y = Math.PI / 2;
       const slab = new THREE.Mesh(new THREE.BoxGeometry(11.2, 11.2, 1.2), mats.darkSteel);
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.4), createStencilPlateMat('BAY 05', '#34d399', 'SEALED // 5TH ANGLE'));
-      sign.position.set(0, 0.8, dk === 'nz' || dk === 'nx' ? 0.68 : -0.68);
+      const faceSign = (dk === 'nz' || dk === 'nx') ? 1 : -1;
+      for (const gy of [-3.4, 3.4]) {
+        const girder = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.72, 0.35), mats.wroughtIron);
+        girder.position.set(0, gy, faceSign * 0.62);
+        bulkheadGroup.add(girder);
+      }
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.4), createStencilPlateMat('BAY 05', '#34d399', 'ANOMALY BREACH'));
+      sign.position.set(0, 0.8, faceSign * 0.68);
       if (dk === 'pz' || dk === 'px') sign.rotation.y = Math.PI;
       bulkheadGroup.add(slab, sign);
       scene.add(bulkheadGroup);

@@ -66,6 +66,9 @@ import {
   resolveNonEuclideanCollision,
   stepNonEuclideanAnomaly
 } from './area51NonEuclidean.js';
+import { CARVED_STRATA } from './area51CarvedRock.js';
+import { buildFractalGreebleRig } from './area51FractalGreebles.js';
+import { createArea51AtmosphereFx } from './area51AtmosphereFx.js';
 
 const POST_VS = `
 varying vec2 vUv;
@@ -867,6 +870,8 @@ export function mountArea51Descent({
   const cascadeRig = buildCascadeChamberScene(mats);
   const walkRig = buildWalkScene(mats);
   let floorRig = null;
+  let greebleRig = null;
+  let atmoFxRig = null;
 
   const useHdrRt = renderer.capabilities.isWebGL2
     && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
@@ -1358,6 +1363,7 @@ export function mountArea51Descent({
       seed: Math.random() * 100
     });
     if (state.wallArcs.length > 14) state.wallArcs.shift();
+    if (atmoFxRig) atmoFxRig.triggerImpactDust(pos, norm, 0.95);
     audio.playWallFizzle();
   }
 
@@ -1384,6 +1390,14 @@ export function mountArea51Descent({
 
   /** Generate & mount a brand-new procedural 3D tree-maze for Floor 1..5 */
   function loadProceduralFloor(floorNum) {
+    if (greebleRig) {
+      greebleRig.dispose();
+      greebleRig = null;
+    }
+    if (atmoFxRig) {
+      atmoFxRig.dispose();
+      atmoFxRig = null;
+    }
     if (floorRig && floorRig.carvedRig) {
       floorRig.carvedRig.dispose();
     }
@@ -1398,6 +1412,29 @@ export function mountArea51Descent({
     floorRig = buildFloorSceneFromMaze(maze, mats);
     floorRig.scene.add(saucerRig.root);
     floorRig.scene.add(elecSys.group);
+
+    // Mount distance-adaptive Fractal LOD Greebles & Wildcard Atmosphere FX on Stratum I & II!
+    if (floorRig.carvedRig && (maze.floor === 1 || maze.floor === 2)) {
+      const cr = floorRig.carvedRig;
+      greebleRig = buildFractalGreebleRig(cr.graph, cr.sdfField, CARVED_STRATA[maze.floor] || CARVED_STRATA[1], {
+        seed: state.runSeed,
+        maxDepth: 2
+      });
+      floorRig.scene.add(greebleRig.group);
+
+      atmoFxRig = createArea51AtmosphereFx({
+        graph: cr.graph,
+        floorNum: maze.floor,
+        fixtures: cr.fixtures,
+        anomaly: maze.anomaly,
+        sdfField: cr.sdfField,
+        seed: state.runSeed
+      });
+      floorRig.scene.add(atmoFxRig.group);
+      if (typeof cr.setFixtureFlickerFn === 'function') {
+        cr.setFixtureFlickerFn(atmoFxRig.getFixtureFlickerScale);
+      }
+    }
 
     const envByFloor = { 1: 'cheyenne', 2: 'volcanic', 3: 'ossuary', 4: 'livingCore', 5: 'livingCore' };
     saucerRig.setEnvironment(envByFloor[maze.floor] || 'cheyenne');
@@ -2677,6 +2714,7 @@ export function mountArea51Descent({
         state.screenShake = Math.min(1.0, col.impactSpeed * 0.06);
         state.archShimmer = Math.min(1.0, state.archShimmer + 0.45);
         saucerRig.triggerShieldHit([0, 0.15, -1], Math.min(1.1, col.impactSpeed * 0.08));
+        if (atmoFxRig) atmoFxRig.triggerImpactDust(state.pos, [0, -1, 0], Math.min(1.2, col.impactSpeed * 0.1));
         audio.playHullThud(col.impactSpeed * 0.08);
       }
 
@@ -2743,6 +2781,13 @@ export function mountArea51Descent({
         sdfFn: camSdfFn,
         orbitDelta: orbDelta
       });
+
+      // Step Stratum I & II reactive downwash dust, ballast flicker, beacons, survey lasers & impact dust falls
+      if (atmoFxRig) {
+        const atmoCamPos = (isThirdPersonActive() && state.camFrame) ? state.camFrame.pos : state.pos;
+        const ampThrottle = Math.min(1.5, 0.35 + Math.abs(thrustIn) * 0.55 + Math.abs(vertIn) * 0.45 + state.lastFlight.boost * 0.65);
+        atmoFxRig.update(dt, state.time, { pos: state.pos, vel: state.vel, basis: state.basis, throttle: ampThrottle }, atmoCamPos);
+      }
 
       const aimTargets = [];
       for (const dr of state.drones) if (dr.alive) aimTargets.push({ pos: dr.pos, radius: dr.r + 1.2 });
@@ -3386,6 +3431,7 @@ export function mountArea51Descent({
     const useCarvedHdr = Boolean(state.phase === 'mine' && floorRig && floorRig.carvedRig);
     if (useCarvedHdr) {
       floorRig.carvedRig.updateFrame(activeCamPos, activeCamFwd, state.time, state.flarePos, flareInt, hBend);
+      if (greebleRig) greebleRig.update(activeCamPos, state.time, { lodRadiusScale: 1.0, maxTier: 2 });
     }
 
     // STRATUM III: Half-res Monolith Portal Render Pass (strictly gated to Floor 3 + frustum check!)
@@ -3478,12 +3524,22 @@ export function mountArea51Descent({
     renderer.setRenderTarget(colorRT);
     renderer.render(activeScene, camera);
 
+    // Hide translucent additive FX (electricity, dust/laser/beacon atmosphere, volumetric light cones)
+    // during normalRT so MeshNormalMaterial never stamps false Sketchbook outlines or corrupts SSR normals.
+    // Fractal greebles remain visible so pipes, valves, grilles, and plaques get crisp Sobel ink contours.
+    const prevAtmoVis = atmoFxRig ? atmoFxRig.group.visible : false;
+    const volMesh = (floorRig && floorRig.carvedRig) ? floorRig.carvedRig.volMesh : null;
+    const prevVolVis = volMesh ? volMesh.visible : false;
     elecSys.group.visible = false;
+    if (atmoFxRig) atmoFxRig.group.visible = false;
+    if (volMesh) volMesh.visible = false;
     activeScene.overrideMaterial = normalMat;
     renderer.setRenderTarget(normalRT);
     renderer.render(activeScene, camera);
     activeScene.overrideMaterial = null;
     elecSys.group.visible = true;
+    if (atmoFxRig) atmoFxRig.group.visible = prevAtmoVis;
+    if (volMesh) volMesh.visible = prevVolVis;
 
     const runSsr = Boolean(useCarvedHdr && state.renderMode === 0 && floorRig.carvedRig.hasCheyenneFloors && ssrRT);
     if (useCarvedHdr && state.renderMode === 0 && bloomH1 && bloomH2 && bloomQ1 && bloomQ2) {
@@ -3768,6 +3824,10 @@ export function mountArea51Descent({
     audio.close();
     saucerRig.dispose();
     boardingRig?.s4?.saucer?.dispose();
+    greebleRig?.dispose();
+    greebleRig = null;
+    atmoFxRig?.dispose();
+    atmoFxRig = null;
     floorRig?.carvedRig?.dispose();
     colorRT?.dispose();
     normalRT?.dispose();
@@ -3793,6 +3853,8 @@ export function mountArea51Descent({
     fireActiveWeapon,
     setSaucerStyle: (partial) => saucerRig.setStyle(partial),
     triggerShieldHit: (dir, str) => saucerRig.triggerShieldHit(dir, str),
+    getGreebleStats: () => greebleRig?.stats || null,
+    triggerImpactDust: (pos, norm = [0, -1, 0], intensity = 1.0) => atmoFxRig?.triggerImpactDust(pos, norm, intensity),
     getCameraState: () => ({ mode: state.cameraMode, camState: state.camState, camFrame: state.camFrame, aimPoint: state.aimPoint, aimHitKind: state.aimHitKind }),
     jumpPhase(phase) { enterPhase(phase); render(); },
     jumpToFloor(floorNum = 1) {
