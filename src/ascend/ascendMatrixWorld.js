@@ -41,7 +41,40 @@ export const FLIGHT_CONFIG = Object.freeze({
   missileDamage: 72,
   missileLife: 3.8,
   peelSpeed: 84,
-  peelMaxRadius: 290
+  peelMaxRadius: 290,
+  morphDuration: 0.44
+});
+
+export const CRAFT_FORM_ORDER = Object.freeze(['saucer', 'f14', 'arwing']);
+
+export const CRAFT_FORMS = Object.freeze({
+  saucer: Object.freeze({
+    key: 'saucer',
+    label: 'S-4 SAUCER',
+    title: 'S-4 SPORT MODEL: 3D ARCADE FLIGHT',
+    thrusterStyle: 'gravitic',
+    muzzleX: 1.05,
+    muzzleY: -0.32,
+    muzzleZ: 2.2
+  }),
+  f14: Object.freeze({
+    key: 'f14',
+    label: 'F-14A TOMCAT',
+    title: 'F-14A TOMCAT: SWING-WING INTERCEPTOR',
+    thrusterStyle: 'twin_burner',
+    muzzleX: 0.65,
+    muzzleY: -0.22,
+    muzzleZ: 3.1
+  }),
+  arwing: Object.freeze({
+    key: 'arwing',
+    label: 'ARWING',
+    title: 'ARWING: G-DIFFUSER STARFIGHTER',
+    thrusterStyle: 'tri_ion',
+    muzzleX: 1.65,
+    muzzleY: -0.18,
+    muzzleZ: 2.4
+  })
 });
 
 export function mulberry32(seed) {
@@ -417,7 +450,13 @@ export function createAscendWorldState(options = {}) {
       laserCooldown: 0,
       muzzleSide: 1,
       lockAcquireTimer: 0,
-      wasLockHolding: false
+      wasLockHolding: false,
+      craftForm: 'saucer',
+      prevCraftForm: 'saucer',
+      morphActive: false,
+      morphProgress: 1,
+      morphSeed: 1,
+      wingSweep: 0.28
     },
     score: 0,
     combo: 1,
@@ -857,11 +896,32 @@ export function fireLockedMissiles(state) {
   return launched;
 }
 
+export function setCraftForm(state, formKey) {
+  if (!CRAFT_FORMS[formKey]) return false;
+  const p = state.player;
+  if (p.craftForm === formKey && !p.morphActive) return false;
+  p.prevCraftForm = p.craftForm;
+  p.craftForm = formKey;
+  p.morphActive = true;
+  p.morphProgress = 0;
+  p.morphSeed = ((p.morphSeed * 1664525 + 1013904223) >>> 0) || 1;
+  state.events.push({ type: 'craft_morph', from: p.prevCraftForm, to: formKey });
+  return true;
+}
+
+export function cycleCraftForm(state, dir = 1) {
+  const idx = CRAFT_FORM_ORDER.indexOf(state.player.craftForm);
+  const step = dir < 0 ? -1 : 1;
+  const nextIdx = (idx + step + CRAFT_FORM_ORDER.length) % CRAFT_FORM_ORDER.length;
+  return setCraftForm(state, CRAFT_FORM_ORDER[nextIdx]);
+}
+
 function fireTwinLaser(state) {
   const p = state.player;
   const fwd = forwardFromYawPitch(p.yaw, p.pitch);
   const right = rightFromYaw(p.yaw);
   p.muzzleSide *= -1;
+  const form = CRAFT_FORMS[p.craftForm] || CRAFT_FORMS.saucer;
 
   // Soft aim assist toward closest target inside narrow 6-degree reticle cone
   let aimX = fwd.x, aimY = fwd.y, aimZ = fwd.z;
@@ -879,9 +939,9 @@ function fireTwinLaser(state) {
     }
   }
 
-  const sx = p.x + right.x * p.muzzleSide * 2.1 + fwd.x * 2.6;
-  const sy = p.y - 0.35 + fwd.y * 2.6;
-  const sz = p.z + right.z * p.muzzleSide * 2.1 + fwd.z * 2.6;
+  const sx = p.x + right.x * p.muzzleSide * form.muzzleX + fwd.x * form.muzzleZ;
+  const sy = p.y + form.muzzleY + fwd.y * form.muzzleZ;
+  const sz = p.z + right.z * p.muzzleSide * form.muzzleX + fwd.z * form.muzzleZ;
 
   const bolt = {
     id: `laser:${state.nextEntityId++}`,
@@ -1080,6 +1140,20 @@ export function stepAscendWorld(state, rawInput = {}, dt = 1 / 60) {
     }
   }
 
+  // 1B. Craft Airframe Morphing (S-4 Saucer <-> F-14A Tomcat <-> Arwing)
+  if (rawInput.craftForm) {
+    setCraftForm(state, rawInput.craftForm);
+  } else if (rawInput.cycleForm) {
+    cycleCraftForm(state, rawInput.cycleForm);
+  }
+  if (p.morphActive) {
+    p.morphProgress = Math.min(1, p.morphProgress + stepDt / FLIGHT_CONFIG.morphDuration);
+    if (p.morphProgress >= 1) {
+      p.morphActive = false;
+      p.prevCraftForm = p.craftForm;
+    }
+  }
+
   // 2. Timers & combo decay
   if (p.hitInvuln > 0) p.hitInvuln = Math.max(0, p.hitInvuln - stepDt);
   if (p.collisionFlash > 0) p.collisionFlash = Math.max(0, p.collisionFlash - stepDt);
@@ -1146,6 +1220,10 @@ export function stepAscendWorld(state, rawInput = {}, dt = 1 / 60) {
   const speedDiff = targetSpeed - p.speed;
   const maxStep = FLIGHT_CONFIG.accelRate * stepDt;
   p.speed += clamp(speedDiff, -maxStep, maxStep);
+
+  // Smooth F-14A variable-sweep wing articulation (spread wide on brake, swept tight on boost)
+  const targetSweep = wantsBoost ? 1.0 : (wantsBrake ? 0.0 : clamp((p.speed - 28) / 48, 0.14, 0.72));
+  p.wingSweep += (targetSweep - p.wingSweep) * Math.min(1, stepDt * 6.5);
 
   // 5. Arcade 3D Steering & Banking
   const steerX = clamp(Number(input.steerX) || 0, -1, 1);

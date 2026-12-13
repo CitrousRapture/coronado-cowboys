@@ -1,0 +1,306 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createArpgState,
+  generateDungeonFloor,
+  stepArpg,
+  jumpToArpgStage,
+  equipGearItem,
+  pickupNearbyLoot,
+  castRangedSkill,
+  performChainsawCleave,
+  interactArmoryRack,
+  spawnLootAt,
+  spawnRelicCache,
+  hasWalkablePath,
+  isWalkableTile,
+  worldToIso,
+  isoToWorld,
+  RARITY_TIERS,
+  RANGED_SKILLS,
+  FLOOR_THEMES,
+  ENEMY_ARCHETYPES,
+  TILE_WALL,
+  CUTSCENE_DURATION,
+} from '../src/arpg/abyssArpgEngine.js';
+
+test('worldToIso and isoToWorld are exact inverses', () => {
+  const samples = [
+    [0, 0],
+    [5.25, 11.75],
+    [14.5, 3.2],
+    [27.8, 22.1],
+  ];
+  for (const [wx, wy] of samples) {
+    const iso = worldToIso(wx, wy);
+    const back = isoToWorld(iso.x, iso.y);
+    assert.ok(Math.abs(back.x - wx) < 1e-6, `x mismatch for (${wx}, ${wy})`);
+    assert.ok(Math.abs(back.y - wy) < 1e-6, `y mismatch for (${wx}, ${wy})`);
+  }
+});
+
+test('landing cutscene progresses smoothly and supports skip and replay', () => {
+  const state = createArpgState(42);
+  assert.equal(state.stage, 'cutscene_landing');
+  assert.equal(state.player.visualLoadout.armorTier, 0);
+
+  // Advance halfway through touchdown
+  for (let i = 0; i < 60; i++) {
+    stepArpg(state, {}, 0.04);
+  }
+  assert.equal(state.stage, 'cutscene_landing');
+  assert.ok(state.cutscene.craftAltitude < 1, 'craft should touch down before 2.4s');
+  assert.ok(state.cutscene.rampProgress > 0, 'boarding ramp should deploy after touchdown');
+
+  // Complete cutscene naturally into armory_hallway
+  for (let i = 0; i < 80; i++) {
+    stepArpg(state, {}, 0.04);
+  }
+  assert.equal(state.stage, 'armory_hallway');
+  assert.ok(state.cutscene.elapsed >= CUTSCENE_DURATION - 0.01);
+
+  // Replay cutscene and skip immediately
+  jumpToArpgStage(state, 'cutscene_landing');
+  assert.equal(state.stage, 'cutscene_landing');
+  assert.equal(state.cutscene.elapsed, 0);
+
+  stepArpg(state, { skipCutscene: true }, 1 / 60);
+  assert.equal(state.stage, 'armory_hallway');
+});
+
+test('armory hallway equips Mk-I green exosuit, chainsaw, and ranged arsenal and opens Floor 1', () => {
+  const state = createArpgState(77);
+  jumpToArpgStage(state, 'armory_hallway');
+  assert.equal(state.player.visualLoadout.armorTier, 0);
+  assert.equal(state.player.visualLoadout.hasChainsaw, false);
+  assert.equal(state.player.visualLoadout.hasRanged, false);
+
+  // Collect all 3 interactive gear racks
+  assert.equal(interactArmoryRack(state, 'rack_exosuit'), true);
+  assert.equal(state.player.visualLoadout.armorTier, 1);
+  assert.equal(state.player.visualLoadout.helmetTier, 1);
+  assert.equal(state.player.visualLoadout.hasArmor, true);
+
+  assert.equal(interactArmoryRack(state, 'rack_chainsaw'), true);
+  assert.equal(state.player.visualLoadout.chainsawTier, 1);
+  assert.equal(state.player.visualLoadout.hasChainsaw, true);
+
+  assert.equal(interactArmoryRack(state, 'rack_ranged'), true);
+  assert.equal(state.player.visualLoadout.rangedTier, 1);
+  assert.equal(state.player.visualLoadout.hasRanged, true);
+
+  // Move to the Descent Gate at the east end of the armory hallway
+  state.player.x = state.armory.gatePos.x - 0.5;
+  state.player.y = state.armory.gatePos.y;
+  stepArpg(state, {}, 1 / 60);
+
+  assert.equal(state.stage, 'dungeon');
+  assert.equal(state.floorNum, 1);
+  assert.ok(state.dungeon, 'Floor 1 should be generated on entry');
+});
+
+test('deterministic 5-floor procedural dungeon generation guarantees connected paths, chests, demonic bestiary, and Floor 5 Malakor boss', () => {
+  assert.equal(FLOOR_THEMES.length, 5);
+  assert.equal(RANGED_SKILLS.length, 4);
+  assert.ok(RARITY_TIERS.relic && RARITY_TIERS.common);
+  assert.equal(Object.keys(ENEMY_ARCHETYPES).length, 13);
+
+  const validFamilies = new Set(['demon', 'aberration', 'undead', 'demon_lord']);
+
+  for (let floorNum = 1; floorNum <= 5; floorNum++) {
+    const floorA = generateDungeonFloor(floorNum, 2026);
+    const floorB = generateDungeonFloor(floorNum, 2026);
+
+    assert.equal(floorA.floorNum, floorNum);
+    assert.equal(floorA.theme.name, FLOOR_THEMES[floorNum - 1].name);
+    assert.deepEqual(floorA.tiles, floorB.tiles, `Floor ${floorNum} tile grid must be deterministic`);
+    assert.equal(floorA.enemies.length, floorB.enemies.length, `Floor ${floorNum} enemies must be deterministic`);
+
+    assert.ok(floorA.rooms.length >= 4, `Floor ${floorNum} should have multiple rooms`);
+    assert.ok(floorA.chests.length >= 2, `Floor ${floorNum} should spawn supply chests`);
+    assert.ok(floorA.enemies.length >= 4, `Floor ${floorNum} should spawn demonic packs`);
+    assert.ok(Array.isArray(floorA.decals), `Floor ${floorNum} should initialize decals array`);
+
+    for (const enemy of floorA.enemies) {
+      assert.ok(validFamilies.has(enemy.family), `Enemy ${enemy.name} must belong to demonic bestiary`);
+      assert.ok(typeof enemy.shape === 'string' && enemy.shape.length > 0, `Enemy ${enemy.name} must have a silhouette shape`);
+      assert.ok(typeof enemy.ichorColor === 'string' && enemy.ichorColor.startsWith('#'), `Enemy ${enemy.name} must have ichorColor`);
+    }
+
+    const connected = hasWalkablePath(
+      floorA.tiles,
+      floorA.startPos.x,
+      floorA.startPos.y,
+      floorA.stairsPos.x,
+      floorA.stairsPos.y
+    );
+    assert.equal(connected, true, `Floor ${floorNum} must have walkable path from start to stairs`);
+
+    const bosses = floorA.enemies.filter((e) => e.isBoss);
+    if (floorNum === 5) {
+      assert.equal(bosses.length, 1, 'Floor 5 must contain Malakor, Abyssal Overlord boss');
+      assert.equal(bosses[0].type, 'abyssal_overlord');
+      assert.equal(bosses[0].name, 'Malakor, Abyssal Overlord');
+      assert.equal(bosses[0].shape, 'overlord');
+    } else {
+      assert.equal(bosses.length, 0, `Floor ${floorNum} should not spawn the Floor 5 boss`);
+    }
+  }
+});
+
+test('point-and-click movement advances player and clamps against dungeon walls', () => {
+  const state = createArpgState(101);
+  jumpToArpgStage(state, 'dungeon', 1);
+
+  const startX = state.player.x;
+  const startY = state.player.y;
+
+  // Click nearby walkable floor tile inside start room
+  const targetX = startX + 1.4;
+  const targetY = startY + 0.6;
+  stepArpg(state, { moveTarget: { x: targetX, y: targetY } }, 0.05);
+  for (let i = 0; i < 18; i++) {
+    stepArpg(state, {}, 0.05);
+  }
+
+  assert.ok(
+    Math.hypot(state.player.x - targetX, state.player.y - targetY) < 0.35,
+    'Player should smoothly move to clicked floor tile'
+  );
+
+  // Push straight into solid wall at north edge of map
+  for (let i = 0; i < 80; i++) {
+    stepArpg(state, { moveX: 0, moveY: -1 }, 0.05);
+  }
+  const tileUnder = state.dungeon.tiles[Math.floor(state.player.y)][Math.floor(state.player.x)];
+  assert.notEqual(tileUnder, TILE_WALL);
+  assert.equal(isWalkableTile(tileUnder), true, 'Collision clamping must keep player on walkable tiles');
+});
+
+test('chainsaw melee cleave hits demons, restores energy, leaves ichor decals on kill, and all 4 ranged skills deal damage', () => {
+  const state = createArpgState(303);
+  jumpToArpgStage(state, 'dungeon', 1);
+
+  // Place a test dummy pack right beside the marine in the open start room
+  const p = state.player;
+  p.energy = 30;
+  const dummy1 = state.dungeon.enemies[0];
+  const dummy2 = state.dungeon.enemies[1];
+  dummy1.x = p.x + 1.2;
+  dummy1.y = p.y;
+  dummy1.hp = 220;
+  dummy1.maxHp = 220;
+  dummy1.alive = true;
+
+  dummy2.x = p.x + 2.6;
+  dummy2.y = p.y + 0.2;
+  dummy2.hp = 180;
+  dummy2.maxHp = 180;
+  dummy2.alive = true;
+
+  const hpBefore = dummy1.hp;
+  const energyBefore = p.energy;
+  const cleaveRes = performChainsawCleave(state, 0);
+  assert.equal(cleaveRes.swung, true);
+  assert.ok(cleaveRes.hits >= 1, 'Chainsaw cleave must hit close demon');
+  assert.ok(dummy1.hp < hpBefore, 'Chainsaw cleave must damage demon');
+  assert.ok(p.energy > energyBefore, 'Chainsaw hit must regenerate Weapon Energy');
+
+  // Test all 4 ranged weapon spells
+  for (let slot = 0; slot < 4; slot++) {
+    p.energy = p.maxEnergy;
+    p.skillCooldowns[slot] = 0;
+    const beforeTotalHp = dummy1.hp + dummy2.hp;
+    const res = castRangedSkill(state, slot, dummy2.x, dummy2.y);
+    assert.equal(res.ok, true, `Skill slot ${slot} (${RANGED_SKILLS[slot].name}) should cast`);
+    assert.ok(p.energy < p.maxEnergy, `Skill slot ${slot} should consume energy`);
+    assert.ok(p.skillCooldowns[slot] > 0, `Skill slot ${slot} should trigger cooldown`);
+
+    // Step projectiles so bolts/pellets/rockets impact
+    for (let i = 0; i < 25; i++) {
+      stepArpg(state, {}, 0.03);
+    }
+    const afterTotalHp = dummy1.hp + dummy2.hp;
+    assert.ok(
+      afterTotalHp < beforeTotalHp || !dummy1.alive || !dummy2.alive,
+      `Skill slot ${slot} (${RANGED_SKILLS[slot].name}) must deal damage`
+    );
+
+    // Keep targets alive for remaining skill checks
+    dummy1.alive = true;
+    dummy1.hp = 240;
+    dummy1.x = p.x + 2.4;
+    dummy1.y = p.y;
+    dummy2.alive = true;
+    dummy2.hp = 240;
+    dummy2.x = p.x + 3.4;
+    dummy2.y = p.y + 0.1;
+  }
+
+  // Kill dummy1 with Arc Cannon to confirm XP gain, kill count, and persistent floor decal
+  const killsBefore = state.metrics.kills;
+  const decalsBefore = state.dungeon.decals.length;
+  const xpBefore = p.xp + p.level * 1000;
+  dummy1.hp = 15;
+  p.energy = p.maxEnergy;
+  p.skillCooldowns[3] = 0;
+  castRangedSkill(state, 3, dummy1.x, dummy1.y);
+  assert.equal(dummy1.alive, false, 'Demon should die when HP hits zero');
+  assert.equal(state.metrics.kills, killsBefore + 1);
+  assert.ok(state.dungeon.decals.length > decalsBefore, 'Slaying a demon must leave a floor ichor splatter decal');
+  assert.ok(p.xp + p.level * 1000 > xpBefore, 'Slaying a demon must award XP');
+});
+
+test('loot pickup and equipping higher-tier Relic gear visibly upgrades visualLoadout and stats', () => {
+  const state = createArpgState(505);
+  jumpToArpgStage(state, 'dungeon', 2);
+
+  const baseStats = { ...state.player.stats };
+  assert.equal(state.player.visualLoadout.armorTier, 1);
+  assert.equal(state.player.visualLoadout.chainsawTier, 1);
+
+  const drops = spawnRelicCache(state);
+  assert.equal(drops.length, 4);
+
+  const picked = pickupNearbyLoot(state, 3.0);
+  assert.equal(picked.length, 4, 'All 4 nearby Relic drops should be picked up');
+  assert.equal(state.dungeon.floorLoot.length, 0);
+
+  for (const item of picked) {
+    const equipped = equipGearItem(state, item.id);
+    assert.ok(equipped);
+  }
+
+  assert.equal(state.player.visualLoadout.armorTier, 4);
+  assert.equal(state.player.visualLoadout.helmetTier, 4);
+  assert.equal(state.player.visualLoadout.chainsawTier, 4);
+  assert.equal(state.player.visualLoadout.rangedTier, 4);
+  assert.ok(state.player.stats.maxHp > baseStats.maxHp + 100);
+  assert.ok(state.player.stats.chainsawDamage > baseStats.chainsawDamage + 50);
+  assert.ok(state.player.stats.rangedPower > baseStats.rangedPower + 50);
+
+  // Confirm individual spawnLootAt also works
+  const extraDrop = spawnLootAt(state, state.player.x, state.player.y, { slot: 'armor', tier: 3, exact: true });
+  assert.ok(extraDrop);
+  assert.equal(extraDrop.item.rarity, 'rare');
+});
+
+test('descending dungeon stairs advances cleanly from Floor 1 through Floor 5', () => {
+  const state = createArpgState(808);
+  jumpToArpgStage(state, 'dungeon', 1);
+  assert.equal(state.floorNum, 1);
+
+  for (let expected = 2; expected <= 5; expected++) {
+    state.player.x = state.dungeon.stairsPos.x;
+    state.player.y = state.dungeon.stairsPos.y;
+    stepArpg(state, {}, 1 / 60);
+    assert.equal(state.floorNum, expected, `Stepping on stairs should descend to Floor ${expected}`);
+    assert.equal(state.dungeon.theme.floorNum, expected);
+  }
+
+  // On Floor 5, Malakor, Abyssal Overlord boss is present
+  const boss = state.dungeon.enemies.find((e) => e.isBoss);
+  assert.ok(boss, 'Floor 5 must have Malakor, Abyssal Overlord boss');
+  assert.equal(boss.type, 'abyssal_overlord');
+});

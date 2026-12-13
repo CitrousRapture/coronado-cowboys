@@ -13,7 +13,11 @@ import {
   acquireLockTargets,
   fireLockedMissiles,
   spawnDroneSquadron,
-  spawnCarrierWave
+  spawnCarrierWave,
+  CRAFT_FORM_ORDER,
+  CRAFT_FORMS,
+  setCraftForm,
+  cycleCraftForm
 } from '../src/ascend/ascendMatrixWorld.js';
 
 describe('ascendMatrixWorld deterministic infinite city & arcade flight', () => {
@@ -259,5 +263,49 @@ describe('ascendMatrixWorld deterministic infinite city & arcade flight', () => 
     assert.equal(state.peel.active, true);
     stepAscendWorld(state, {}, 0.05);
     assert.ok(state.peel.radius > 0, 'Reality Peel wave radius expands');
+  });
+
+  it('cycles and morphs smoothly between S-4 Saucer, F-14A Tomcat, and Arwing with variable wing sweep', () => {
+    const state = createAscendWorldState({ seed: 1999 });
+    assert.deepEqual([...CRAFT_FORM_ORDER], ['saucer', 'f14', 'arwing']);
+    assert.equal(state.player.craftForm, 'saucer');
+    assert.equal(state.player.morphActive, false);
+
+    // Cycle saucer -> f14
+    assert.equal(cycleCraftForm(state), true);
+    assert.equal(state.player.prevCraftForm, 'saucer');
+    assert.equal(state.player.craftForm, 'f14');
+    assert.equal(state.player.morphActive, true);
+    assert.equal(state.player.morphProgress, 0);
+    assert.ok(CRAFT_FORMS.f14.label.includes('F-14'));
+
+    // Advance partway through morph
+    stepAscendWorld(state, { boost: true }, 0.04);
+    assert.equal(state.player.morphActive, true);
+    assert.ok(state.player.morphProgress > 0 && state.player.morphProgress < 1);
+
+    // Advance past morphDuration to complete morph and sweep wings back on boost
+    for (let i = 0; i < 18; i++) {
+      stepAscendWorld(state, { boost: true }, 0.04);
+    }
+    assert.equal(state.player.morphActive, false);
+    assert.equal(state.player.morphProgress, 1);
+    const sweptBack = state.player.wingSweep;
+    assert.ok(sweptBack > 0.75, `F-14 wings should sweep back on boost, got ${sweptBack}`);
+
+    // Airbrake spreads F-14 wings forward
+    for (let i = 0; i < 18; i++) {
+      stepAscendWorld(state, { brake: true }, 0.04);
+    }
+    assert.ok(state.player.wingSweep < sweptBack - 0.45, `F-14 wings should spread on brake, got ${state.player.wingSweep}`);
+
+    // Cycle f14 -> arwing -> saucer via step input
+    stepAscendWorld(state, { cycleForm: 1 }, 0.02);
+    assert.equal(state.player.craftForm, 'arwing');
+    assert.equal(state.player.morphActive, true);
+
+    assert.equal(setCraftForm(state, 'saucer'), true);
+    assert.equal(state.player.craftForm, 'saucer');
+    assert.equal(setCraftForm(state, 'unknown_craft'), false);
   });
 });
