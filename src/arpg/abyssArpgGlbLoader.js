@@ -415,24 +415,42 @@ export async function preloadArpgGlbBestiary(options = {}) {
       );
     });
 
-  // 1) Preload all demon & hero weapons
-  const weaponTemplates = new Map();
   const weaponSpecs = Object.values(ARPG_GLB_WEAPONS);
-  await Promise.all(
-    weaponSpecs.map(async (wSpec) => {
+  const heroSpecs = Object.values(ARPG_GLB_HERO_MANIFEST);
+  const demonSpecs = Object.values(ARPG_GLB_MODEL_MANIFEST).filter(
+    (s) => !archetypes || archetypes.includes(s.id)
+  );
+  const totalAssets = weaponSpecs.length + heroSpecs.length + demonSpecs.length;
+  let loadedAssets = 0;
+  const reportAsset = (id) => {
+    loadedAssets += 1;
+    if (typeof onProgress === 'function') {
+      onProgress({ id, loaded: loadedAssets, total: totalAssets });
+    }
+  };
+
+  // Load all weapons, hero armors, and demon rigs concurrently in one parallel batch
+  const weaponTemplates = new Map();
+  const heroTemplates = new Map();
+  const demonTemplates = new Map();
+
+  await Promise.all([
+    ...weaponSpecs.map(async (wSpec) => {
       const scene = await loadOne(resolveArpgModelUrl(wSpec.file, baseUrl));
       if (scene) weaponTemplates.set(wSpec.id, { scene, spec: wSpec });
-    })
-  );
-
-  // 2) Preload Hero Space Marine armor variants (Mk-I Green Praetor + Mk-IV Solar Relic Halo)
-  const heroTemplates = new Map();
-  await Promise.all(
-    Object.values(ARPG_GLB_HERO_MANIFEST).map(async (hSpec) => {
+      reportAsset(wSpec.id);
+    }),
+    ...heroSpecs.map(async (hSpec) => {
       const scene = await loadOne(resolveArpgModelUrl(hSpec.file, baseUrl));
       if (scene) heroTemplates.set(hSpec.id, { scene, spec: hSpec });
-    })
-  );
+      reportAsset(hSpec.id);
+    }),
+    ...demonSpecs.map(async (spec) => {
+      const scene = await loadOne(resolveArpgModelUrl(spec.file, baseUrl));
+      if (scene) demonTemplates.set(spec.id, { scene, spec });
+      reportAsset(spec.id);
+    }),
+  ]);
 
   const loadedIds = [];
   if (heroTemplates.size > 0) {
@@ -521,45 +539,31 @@ export async function preloadArpgGlbBestiary(options = {}) {
     loadedIds.push(...Array.from(heroTemplates.keys()));
   }
 
-  // 3) Preload all 13 Dante's Inferno Demons
-  const demonSpecs = Object.values(ARPG_GLB_MODEL_MANIFEST).filter(
-    (s) => !archetypes || archetypes.includes(s.id)
-  );
-  let loadedCount = 0;
+  // 3) Register all preloaded Dante's Inferno Demons
+  for (const { scene: templateScene, spec } of demonTemplates.values()) {
+    const factory = () => {
+      const cloned = SkeletonUtils.clone(templateScene);
+      const rigRoot = normalizeLoadedGlbScene(cloned, spec.targetHeight, spec.yawOffset || 0);
+      rigRoot.userData.rigType = spec.rigType;
+      rigRoot.userData.archetypeId = spec.id;
+      rigRoot.userData.isGlbOverride = true;
 
-  await Promise.all(
-    demonSpecs.map(async (spec) => {
-      const templateScene = await loadOne(resolveArpgModelUrl(spec.file, baseUrl));
-      if (!templateScene) return;
-
-      const factory = () => {
-        const cloned = SkeletonUtils.clone(templateScene);
-        const rigRoot = normalizeLoadedGlbScene(cloned, spec.targetHeight, spec.yawOffset || 0);
-        rigRoot.userData.rigType = spec.rigType;
-        rigRoot.userData.archetypeId = spec.id;
-        rigRoot.userData.isGlbOverride = true;
-
-        if (spec.weaponId && weaponTemplates.has(spec.weaponId)) {
-          const wEntry = weaponTemplates.get(spec.weaponId);
-          const weaponClone = normalizeLoadedWeaponScene(
-            wEntry.scene.clone(true),
-            wEntry.spec
-          );
-          attachWeaponNormalizedToSocket(rigRoot, 'hand_R', weaponClone);
-        }
-
-        applyTnLWispyMaterial(rigRoot, { preset: spec.tnlPreset || 'barbed_tail_fiend' });
-        return rigRoot;
-      };
-
-      registerGlbRigOverride(spec.id, factory);
-      loadedIds.push(spec.id);
-      loadedCount += 1;
-      if (typeof onProgress === 'function') {
-        onProgress({ id: spec.id, loaded: loadedCount, total: demonSpecs.length });
+      if (spec.weaponId && weaponTemplates.has(spec.weaponId)) {
+        const wEntry = weaponTemplates.get(spec.weaponId);
+        const weaponClone = normalizeLoadedWeaponScene(
+          wEntry.scene.clone(true),
+          wEntry.spec
+        );
+        attachWeaponNormalizedToSocket(rigRoot, 'hand_R', weaponClone);
       }
-    })
-  );
+
+      applyTnLWispyMaterial(rigRoot, { preset: spec.tnlPreset || 'barbed_tail_fiend' });
+      return rigRoot;
+    };
+
+    registerGlbRigOverride(spec.id, factory);
+    loadedIds.push(spec.id);
+  }
 
   return {
     loadedIds,
