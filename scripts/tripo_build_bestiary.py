@@ -60,6 +60,14 @@ BESTIARY_JOBS = [
     # Floor 5: Abyssal Sanctum / Cocytus Boss
     {"id": "malakor_cocytus",          "floor": 5, "kind": "demon",  "concept": "13_malakor_cocytus.jpg",       "rig": "mixamo",    "weapon": "w6_malakor_glaive",        "face_limit": 32000},
     {"id": "w6_malakor_glaive",        "floor": 5, "kind": "weapon", "concept": "w6_malakor_glaive.jpg",        "rig": "none",      "weapon": None,                       "face_limit": 12000},
+
+    # Hero Space Marine Armors & Arsenal (floor=0)
+    {"id": "hero_marine_mk1",          "floor": 0, "kind": "hero",   "concept": "h1_hero_marine_mk1.jpg",       "rig": "mixamo",    "weapon": "wh1_hero_chainsaw",        "face_limit": 26000},
+    {"id": "hero_marine_mk4",          "floor": 0, "kind": "hero",   "concept": "h2_hero_marine_mk4.jpg",       "rig": "mixamo",    "weapon": "wh1_hero_chainsaw",        "face_limit": 28000},
+    {"id": "wh1_hero_chainsaw",        "floor": 0, "kind": "weapon", "concept": "wh1_hero_chainsaw.jpg",        "rig": "none",      "weapon": None,                       "face_limit": 12000},
+    {"id": "wh2_hero_scattergun",      "floor": 0, "kind": "weapon", "concept": "wh2_hero_scattergun.jpg",      "rig": "none",      "weapon": None,                       "face_limit": 12000},
+    {"id": "wh3_hero_plasma",          "floor": 0, "kind": "weapon", "concept": "wh3_hero_plasma.jpg",          "rig": "none",      "weapon": None,                       "face_limit": 12000},
+    {"id": "wh4_hero_arc_cannon",      "floor": 0, "kind": "weapon", "concept": "wh4_hero_arc_cannon.jpg",      "rig": "none",      "weapon": None,                       "face_limit": 12000},
 ]
 
 

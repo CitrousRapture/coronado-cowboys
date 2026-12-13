@@ -2142,8 +2142,14 @@ export function createSpaceMarineRig(initialLoadout = null) {
 }
 
 export function applyMarineTierVisuals(rig, visualLoadout) {
-  if (!rig || !rig.userData || !rig.userData.materials) return null;
+  if (!rig || !rig.userData) return null;
   const style = getMarineTierStyle(visualLoadout);
+  if (typeof rig.userData.onApplyTierVisuals === 'function') {
+    rig.userData.onApplyTierVisuals(style, visualLoadout);
+    rig.userData.tierStyle = style;
+    return style;
+  }
+  if (!rig.userData.materials) return null;
   const { materials, parts } = rig.userData;
 
   materials.primary.color.set(style.primary);
@@ -2263,6 +2269,7 @@ export function createMedievalDemonRig(enemy) {
   const overrideFactory =
     (typeof e.archetypeId === 'string' && glbRigOverrideRegistry.get(e.archetypeId)) ||
     (typeof e.archetype === 'string' && glbRigOverrideRegistry.get(e.archetype)) ||
+    (typeof e.type === 'string' && glbRigOverrideRegistry.get(e.type)) ||
     glbRigOverrideRegistry.get(rigType);
   if (typeof overrideFactory === 'function') {
     const customRig = overrideFactory(e);
@@ -3123,13 +3130,18 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
       vec3 b3 = texture2D(uSceneTex, uv - vec2(0.0, texel.y * 2.0)).rgb;
       vec3 avg = (b0 + b1 + b2 + b3) * 0.25;
       float lum = dot(avg, vec3(0.299, 0.587, 0.114));
-      float glowMask = smoothstep(0.55, 1.15, lum);
+      float glowMask = smoothstep(0.65, 1.35, lum);
       col += avg * glowMask * uBloomStrength;
     }
 
-    // Gustave Dore gloom curve: deepen shadow ink while keeping warm ember peaks crisp
+    // ACES Filmic tone mapping + proper linear-to-sRGB encoding from offscreen renderTarget
+    col *= 1.18;
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+
+    // Gustave Dore gloom curve: deepen outer shadows subtly while keeping sculpted GLB models crisp
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    vec3 shadowInk = mix(col, col * col * 1.45, uDoreGloom * (1.0 - smoothstep(0.05, 0.52, luma)));
+    vec3 shadowInk = mix(col, col * col * 1.35, uDoreGloom * 0.42 * (1.0 - smoothstep(0.08, 0.48, luma)));
     col = shadowInk;
 
     // Contrast & saturation grade
@@ -3141,7 +3153,7 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
     // Warm Diablo Light-Radius edge vignette
     vec2 centered = vUv * 2.0 - 1.0;
     float r2 = dot(centered, centered);
-    float vig = 1.0 - smoothstep(0.35, 1.68, r2) * uVignette;
+    float vig = 1.0 - smoothstep(0.45, 1.82, r2) * (uVignette * 0.72);
     col *= vig;
 
     // 4x4 Ordered Bayer Dithering (D2 Retro mode)
@@ -3351,20 +3363,20 @@ function rgbTupleToColor(tuple, fallbackHex) {
 export function createMoltenLavaMaterial(options = {}) {
   const hotColor = options.hotColor instanceof THREE.Color
     ? options.hotColor.clone()
-    : new THREE.Color(options.hotColor || '#fff3a8');
+    : new THREE.Color(options.hotColor || '#ffae24');
   const midColor = options.midColor instanceof THREE.Color
     ? options.midColor.clone()
-    : new THREE.Color(options.midColor || '#ff5a0a');
+    : new THREE.Color(options.midColor || '#c92e04');
   const crustColor = options.crustColor instanceof THREE.Color
     ? options.crustColor.clone()
-    : new THREE.Color(options.crustColor || '#191014');
+    : new THREE.Color(options.crustColor || '#120b0e');
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uScale: { value: safeNum(options.scale, 1.0) },
       uSpeed: { value: safeNum(options.speed, 1.0) },
-      uEmissiveBoost: { value: safeNum(options.emissiveBoost, 1.35) },
+      uEmissiveBoost: { value: safeNum(options.emissiveBoost, 0.62) },
       uOpacity: { value: safeNum(options.opacity, 1.0) },
       uColorHot: { value: hotColor },
       uColorMid: { value: midColor },
@@ -3841,14 +3853,14 @@ export function createGothicSetPieceGroup(layout) {
     lavaChannelsGroup.name = 'gothic_lava_channels';
     root.add(lavaChannelsGroup);
 
-    const hotCol = lavaGlowCol.clone().lerp(new THREE.Color('#ffffff'), 0.55);
+    const hotCol = lavaGlowCol.clone().lerp(new THREE.Color('#ffae24'), 0.55);
     const channelLavaMat = createMoltenLavaMaterial({
       hotColor: hotCol,
       midColor: lavaGlowCol,
-      crustColor: '#171118',
+      crustColor: '#120b0e',
       scale: 1.45,
       speed: 0.9,
-      emissiveBoost: 1.25 + safeNum(profile.lavaUnderlight, 0.3) * 0.45,
+      emissiveBoost: 0.62 + safeNum(profile.lavaUnderlight, 0.3) * 0.16,
       doubleSided: true,
     });
     lavaMaterials.push(channelLavaMat);
@@ -3874,12 +3886,12 @@ export function createGothicSetPieceGroup(layout) {
 
     // Churning Molten Magma Sea below the Obsidian Island
     const pitLavaMat = createMoltenLavaMaterial({
-      hotColor: '#fff5b8',
-      midColor: lavaGlowCol,
-      crustColor: '#190f15',
+      hotColor: '#ffb833',
+      midColor: '#c92e04',
+      crustColor: '#120a0d',
       scale: 2.35,
       speed: 1.15,
-      emissiveBoost: 1.55,
+      emissiveBoost: 0.68,
       doubleSided: true,
     });
     lavaMaterials.push(pitLavaMat);
@@ -4253,11 +4265,11 @@ export function createArpg3dRenderer(canvas, options = {}) {
     return renderMode;
   }
 
-  // Lighting: Low ambient gothic fill + directional shadow key + warm Marine Light Radius + dynamic brazier pool
-  const hemiLight = new THREE.HemisphereLight('#64748b', '#18141c', 0.45);
+  // Lighting: Gothic moonlight fill + warm directional key + Diablo Marine Light Radius + dynamic brazier pool
+  const hemiLight = new THREE.HemisphereLight('#94a3b8', '#2a222e', 1.15);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight('#cbd5e1', 0.62);
+  const dirLight = new THREE.DirectionalLight('#f1e8dc', 1.45);
   dirLight.position.set(16, 28, 12);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(1024, 1024);
@@ -4271,8 +4283,8 @@ export function createArpg3dRenderer(canvas, options = {}) {
   scene.add(dirLight);
   scene.add(dirLight.target);
 
-  const playerLight = new THREE.PointLight('#fb923c', 18.0, 12.5, 1.55);
-  playerLight.position.set(5, 2.5, 5);
+  const playerLight = new THREE.PointLight('#fb923c', 28.0, 15.5, 1.45);
+  playerLight.position.set(5, 2.8, 5);
   scene.add(playerLight);
 
   const BRAZIER_LIGHT_COUNT = 6;

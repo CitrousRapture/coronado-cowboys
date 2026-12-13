@@ -85,7 +85,7 @@ test('Every generated .glb file in public/assets/models/arpg/ has valid glTF 2.0
   const dir = path.resolve(process.cwd(), 'public/assets/models/arpg');
   if (!fs.existsSync(dir)) return;
   const glbs = fs.readdirSync(dir).filter((f) => f.endsWith('.glb'));
-  assert.ok(glbs.length >= 5, `expected at least Floor 1 GLBs on disk, found ${glbs.length}`);
+  assert.ok(glbs.length >= 25, `expected all 25 hero+demon+weapon GLBs on disk, found ${glbs.length}`);
   for (const file of glbs) {
     const buf = fs.readFileSync(path.join(dir, file));
     assert.ok(buf.length > 2048, `${file} should be a non-empty GLB`);

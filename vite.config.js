@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -14,6 +15,10 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 750,
     rollupOptions: {
+      input: {
+        main: resolve(process.cwd(), 'index.html'),
+        arpg: resolve(process.cwd(), 'arpg.html'),
+      },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
