@@ -9,6 +9,10 @@ import {
 
 import {
   ARPG_3D_RENDER_MODES,
+  MIXAMO_SOCKET_ALIASES,
+  registerGlbRigOverride,
+  clearGlbRigOverride,
+  attachGearToSocket,
   computeMarinePose,
   computeDemonPose,
   getMarineTierStyle,
@@ -17,7 +21,13 @@ import {
   animateSpaceMarineRig,
   createMedievalDemonRig,
   animateMedievalDemonRig,
+  createBisectedRigHalves,
   engineAngleToThreeYaw,
+  applyTnLWispyMaterial,
+  recomputeTnLWispMask,
+  updateTnLWispyUniforms,
+  createVelocityWhipState,
+  computeVelocityWhipState,
 } from '../src/arpg/abyssArpg3dRenderer.js';
 
 function assertAllNumbersFinite(obj, label) {
@@ -290,3 +300,283 @@ test('createMedievalDemonRig builds valid Three.js hierarchies in headless Node 
     assertAllNumbersFinite(pose, `animate(${id})`);
   }
 });
+
+test('Mixamo GLB overrides auto-animate via animateMedievalDemonRig and bisect with world-aligned tumbling clip planes', () => {
+  try {
+    registerGlbRigOverride('malebranche', () => {
+      const group = new THREE.Group();
+      const hips = new THREE.Bone();
+      hips.name = 'mixamorig:Hips';
+      hips.position.set(0, 0.9, 0);
+      const rLeg = new THREE.Bone();
+      rLeg.name = 'mixamorig:RightUpLeg';
+      const lLeg = new THREE.Bone();
+      lLeg.name = 'mixamorig:LeftUpLeg';
+      const rHand = new THREE.Bone();
+      rHand.name = 'mixamorig:RightHand';
+      hips.add(rLeg, lLeg, rHand);
+      group.add(hips);
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 1.6, 0.4),
+        new THREE.MeshStandardMaterial({ color: '#5c1f1a' })
+      );
+      body.position.y = 0.8;
+      group.add(body);
+      return group;
+    });
+
+    assert.ok(Array.isArray(MIXAMO_SOCKET_ALIASES.hand_R));
+    const rig = createMedievalDemonRig({ rigType: 'malebranche' });
+    assert.equal(rig.userData.isGlbOverride, true);
+    assert.ok(rig.userData.sockets.hand_R, 'colon-prefixed mixamorig:RightHand should auto-discover');
+
+    const spear = new THREE.Group();
+    const mount = attachGearToSocket(rig, 'hand_R', spear);
+    assert.equal(mount.attached, true);
+    assert.equal(mount.parentName, 'mixamorig:RightHand');
+
+    const pose = animateMedievalDemonRig(
+      rig,
+      { rigType: 'malebranche', facing: 0.5, walkPhase: 1.4, attackAnim: 0.3, alive: true },
+      1.1
+    );
+    assertAllNumbersFinite(pose, 'mixamoGlbDemonPose');
+    const lLeg = rig.getObjectByName('mixamorig:LeftUpLeg');
+    assert.ok(Math.abs(lLeg.rotation.x) > 0.2, 'Mixamo GLB override must auto-drive leg stride');
+
+    // Verify world-space clipping plane tumbles cleanly with topHalf rotation
+    const { topHalf, topPlane } = createBisectedRigHalves(
+      rig,
+      { normal: [0, 1, 0], cutY: 0.95, cauterized: false, glowColor: '#991b1b' },
+      '#991b1b'
+    );
+    topHalf.position.set(4, 1.2, 6);
+    topHalf.rotation.set(Math.PI * 0.5, 0, 0);
+    topHalf.updateMatrixWorld(true);
+    topPlane.copy(topHalf.userData.localCutPlane).applyMatrix4(topHalf.matrixWorld);
+    assert.ok(Math.abs(topPlane.normal.y) < 1e-4, 'rotated half plane normal must tilt out of +Y');
+    assert.ok(Math.abs(Math.abs(topPlane.normal.z) - 1.0) < 1e-4, '90deg X rotation tilts +Y normal to +Z');
+  } finally {
+    clearGlbRigOverride();
+  }
+});
+
+test('applyTnLWispyMaterial patches procedural demon rigs and mock Mixamo GLB SkinnedMesh hierarchies with aWispWeight and live uniform updates', () => {
+  // 1. Procedural wispy demon rigs
+  const wispySpecs = [
+    ['censer_wraith', 'spectral_wisp'],
+    ['harpy', 'demon_wings'],
+    ['malebranche', 'demon_wings'],
+    ['scourge_fiend', 'hellfire_tendrils'],
+    ['cocytus_archfiend', 'hellfire_tendrils'],
+  ];
+
+  for (const [rigType, preset] of wispySpecs) {
+    const rig = createMedievalDemonRig({ rigType });
+    const res = applyTnLWispyMaterial(rig, { preset });
+    assert.ok(res.meshCount >= 6, `${rigType} should patch all demon meshes (got ${res.meshCount})`);
+    assert.ok(rig.userData.tnlWispy?.uniforms, `${rigType} must store userData.tnlWispy.uniforms`);
+    assert.equal(rig.userData.tnlWispy.params.preset, preset);
+
+    let wispMeshCount = 0;
+    let maxWeight = 0;
+    rig.traverse((obj) => {
+      if (!obj.isMesh || obj.name === 'contact_shadow' || obj.name === 'relic_aura') return;
+      const attr = obj.geometry.getAttribute('aWispWeight');
+      assert.ok(attr, `${rigType} mesh ${obj.name} must have aWispWeight`);
+      assert.equal(attr.count, obj.geometry.attributes.position.count);
+      for (let i = 0; i < attr.count; i++) {
+        const w = attr.getX(i);
+        assert.ok(Number.isFinite(w) && w >= 0 && w <= 1, 'aWispWeight must stay in [0, 1]');
+        if (w > maxWeight) maxWeight = w;
+      }
+      wispMeshCount++;
+    });
+    assert.equal(wispMeshCount, res.meshCount);
+    assert.ok(maxWeight > 0.25, `${rigType} should have non-zero wispy tips (max=${maxWeight})`);
+
+    // Step velocity whip + uniform update across frames with zero NaNs
+    const whip = createVelocityWhipState(0, 0, 0);
+    for (let step = 1; step <= 8; step++) {
+      const whipVec = computeVelocityWhipState(
+        whip,
+        step * 0.14,
+        0,
+        step * 0.05,
+        engineAngleToThreeYaw(0.25),
+        step === 5 ? 0.5 : 0,
+        0.016
+      );
+      const uniforms = updateTnLWispyUniforms(rig, step * 0.1, whipVec);
+      assert.ok(Number.isFinite(uniforms.uTnlTime.value));
+      assert.ok(Number.isFinite(uniforms.uTnlWhip.value.x));
+      assert.ok(Number.isFinite(uniforms.uTnlWhip.value.y));
+      assert.ok(Number.isFinite(uniforms.uTnlWhip.value.z));
+      assert.ok(Number.isFinite(uniforms.uTnlWhip.value.w));
+    }
+  }
+
+  // 2. Mock Mixamo GLB SkinnedMesh with vertex colors and rear barbed tail
+  try {
+    registerGlbRigOverride('scourge_fiend', () => {
+      const group = new THREE.Group();
+      const hips = new THREE.Bone();
+      hips.name = 'mixamorig:Hips';
+      hips.position.set(0, 0.9, 0);
+      const spine = new THREE.Bone();
+      spine.name = 'mixamorig:Spine';
+      spine.position.set(0, 0.3, 0);
+      hips.add(spine);
+      group.add(hips);
+
+      const geo = new THREE.BoxGeometry(0.6, 1.4, 2.2, 2, 2, 4);
+      const vCount = geo.attributes.position.count;
+      const skinIndices = new Uint16Array(vCount * 4);
+      const skinWeights = new Float32Array(vCount * 4);
+      const colors = new Float32Array(vCount * 3);
+      for (let i = 0; i < vCount; i++) {
+        skinIndices[i * 4] = 0;
+        skinWeights[i * 4] = 1.0;
+        const z = geo.attributes.position.getZ(i);
+        colors[i * 3] = z < -0.5 ? 1.0 : 0.0;
+        colors[i * 3 + 1] = 0.0;
+        colors[i * 3 + 2] = 0.0;
+      }
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+      const mat = new THREE.MeshStandardMaterial({ color: '#7f1d1d', vertexColors: true });
+      const skinned = new THREE.SkinnedMesh(geo, mat);
+      skinned.name = 'tripo_demon_skinned';
+      skinned.position.set(0, 0.85, -0.3);
+      const skeleton = new THREE.Skeleton([hips, spine]);
+      skinned.bind(skeleton);
+      group.add(skinned);
+      return group;
+    });
+
+    const glbRig = createMedievalDemonRig({ rigType: 'scourge_fiend' });
+    assert.equal(glbRig.userData.isGlbOverride, true);
+    const applied = applyTnLWispyMaterial(glbRig, { preset: 'barbed_tail_fiend' });
+    assert.equal(applied.meshCount, 1);
+
+    const skinned = glbRig.getObjectByName('tripo_demon_skinned');
+    const origMat = skinned.material;
+    assert.ok(skinned.geometry.getAttribute('aWispWeight'), 'SkinnedMesh must get aWispWeight');
+
+    // Switch live to vertex_color mode without recreating material
+    recomputeTnLWispMask(glbRig, { autoMaskMode: 'vertex_color', stiffness: 0.1 });
+    assert.equal(skinned.material, origMat, 'recomputeTnLWispMask must preserve material instance');
+    const wAttr = skinned.geometry.getAttribute('aWispWeight');
+    let paintedHigh = 0;
+    let unpaintedLow = 0;
+    for (let i = 0; i < wAttr.count; i++) {
+      const cR = skinned.geometry.attributes.color.getX(i);
+      const w = wAttr.getX(i);
+      if (cR > 0.5 && w > 0.8) paintedHigh++;
+      if (cR < 0.5 && w < 0.05) unpaintedLow++;
+    }
+    assert.ok(paintedHigh > 0 && unpaintedLow > 0, 'vertex_color mode must honor geometry.attributes.color');
+
+    // Switch live to lower_hem and full_wisp
+    recomputeTnLWispMask(glbRig, { autoMaskMode: 'lower_hem' });
+    assert.equal(glbRig.userData.tnlWispy.params.autoMaskMode, 'lower_hem');
+    recomputeTnLWispMask(glbRig, { autoMaskMode: 'full_wisp' });
+    assert.equal(glbRig.userData.tnlWispy.params.autoMaskMode, 'full_wisp');
+  } finally {
+    clearGlbRigOverride();
+  }
+});
+
+test('createBisectedRigHalves succeeds cleanly on T&L-wispy-patched procedural and SkinnedMesh demon rigs', () => {
+  // Procedural wispy demon rig
+  const wraith = createMedievalDemonRig({ rigType: 'censer_wraith' });
+  applyTnLWispyMaterial(wraith, { preset: 'spectral_wisp' });
+  updateTnLWispyUniforms(wraith, 2.4, [-0.35, 0.1, 0.25, 0.7]);
+
+  const { topHalf, bottomHalf, topPlane, bottomPlane } = createBisectedRigHalves(
+    wraith,
+    { normal: [0.15, 0.98, 0], cutY: 0.92, cauterized: true, glowColor: '#ff8a1f' },
+    '#38bdf8'
+  );
+
+  assert.ok(topHalf instanceof THREE.Group);
+  assert.ok(bottomHalf instanceof THREE.Group);
+  assert.ok(topHalf.userData.meshCount >= 6);
+  assert.ok(bottomHalf.userData.meshCount >= 6);
+  assert.ok(topPlane.normal.dot(bottomPlane.normal) < -0.99, 'bisection clip planes must oppose');
+
+  let topWispCarried = 0;
+  let botWispCarried = 0;
+  topHalf.traverse((obj) => {
+    if (!obj.isMesh || obj.name.startsWith('cut_cap_')) return;
+    if (obj.geometry.getAttribute('aWispWeight')) topWispCarried++;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    assert.equal(mat.clippingPlanes?.[0], topPlane, 'topHalf mesh must clip against topPlane');
+  });
+  bottomHalf.traverse((obj) => {
+    if (!obj.isMesh || obj.name.startsWith('cut_cap_')) return;
+    if (obj.geometry.getAttribute('aWispWeight')) botWispCarried++;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    assert.equal(mat.clippingPlanes?.[0], bottomPlane, 'bottomHalf mesh must clip against bottomPlane');
+  });
+  assert.equal(topWispCarried, topHalf.userData.meshCount, 'all topHalf meshes must carry over aWispWeight');
+  assert.equal(botWispCarried, bottomHalf.userData.meshCount, 'all bottomHalf meshes must carry over aWispWeight');
+
+  // Verify bisected T&L material shader compilation keeps both aWispWeight and clipping_planes
+  let checkedBisectedMat = false;
+  topHalf.traverse((obj) => {
+    if (checkedBisectedMat || !obj.isMesh || obj.name.startsWith('cut_cap_')) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (mat?.userData?.tnlWispyPatched) {
+      const mockShader = {
+        uniforms: {},
+        vertexShader: THREE.ShaderLib.standard.vertexShader,
+        fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+      };
+      mat.onBeforeCompile(mockShader, null);
+      assert.ok(mockShader.vertexShader.includes('attribute float aWispWeight'));
+      assert.ok(mockShader.vertexShader.includes('#include <clipping_planes_vertex>'));
+      assert.ok(mockShader.fragmentShader.includes('#include <clipping_planes_fragment>'));
+      assert.ok(mockShader.fragmentShader.includes('uTnlRimColor'));
+      checkedBisectedMat = true;
+    }
+  });
+  assert.equal(checkedBisectedMat, true, 'bisected half should preserve T&L shader hook cleanly');
+
+  // SkinnedMesh Mixamo GLB rig patched with T&L Wispy then bisected
+  const hips = new THREE.Bone();
+  hips.name = 'mixamorig:Hips';
+  const skinGeo = new THREE.BoxGeometry(0.5, 1.5, 1.4, 2, 2, 3);
+  const vCount = skinGeo.attributes.position.count;
+  const sIdx = new Uint16Array(vCount * 4);
+  const sW = new Float32Array(vCount * 4);
+  for (let i = 0; i < vCount; i++) {
+    sIdx[i * 4] = 0;
+    sW[i * 4] = 1.0;
+  }
+  skinGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sIdx, 4));
+  skinGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sW, 4));
+  const skinnedMesh = new THREE.SkinnedMesh(skinGeo, new THREE.MeshStandardMaterial({ color: '#6d2a22' }));
+  skinnedMesh.position.y = 0.85;
+  skinnedMesh.bind(new THREE.Skeleton([hips]));
+  const glbGroup = new THREE.Group();
+  glbGroup.add(hips, skinnedMesh);
+
+  applyTnLWispyMaterial(glbGroup, { preset: 'barbed_tail_fiend' });
+  const skinHalves = createBisectedRigHalves(
+    glbGroup,
+    { normal: [0, 1, 0], cutY: 0.9, cauterized: false, glowColor: '#991b1b' },
+    '#991b1b'
+  );
+  let skinnedTopWisp = 0;
+  skinHalves.topHalf.traverse((obj) => {
+    if (obj.isMesh && !obj.name.startsWith('cut_cap_') && obj.geometry.getAttribute('aWispWeight')) {
+      skinnedTopWisp++;
+    }
+  });
+  assert.equal(skinnedTopWisp, 1, 'bisected SkinnedMesh topHalf must retain aWispWeight after snapshot');
+});
+
+

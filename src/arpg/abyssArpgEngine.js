@@ -1805,6 +1805,11 @@ function damageEnemy(state, enemy, rawDamage, knockX = 0, knockY = 0, knockPower
     enemy.alive = false;
     enemy.hp = 0;
     enemy.deathAnim = 0.001;
+    enemy.killSource = source || 'chainsaw';
+    enemy.killAngle =
+      Math.hypot(knockX, knockY) > 1e-4
+        ? Math.atan2(knockY, knockX)
+        : (state.player ? state.player.facing : 0);
     state.metrics.kills++;
     awardXp(state, enemy.xp);
 
