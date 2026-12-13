@@ -244,12 +244,12 @@ export function buildFloorArchitectureLayout(dungeon) {
       const facesEast = eWalk && !wWalk;
       const isCorner = (sWalk && eWalk) || (sWalk && wWalk) || (nWalk && eWalk);
 
-      if ((facesSouth || facesEast) && ((tx + ty) % 2 === 0)) {
+      if ((facesSouth || facesEast) && ((tx + ty) % 3 === 0)) {
         const facingAngle = facesSouth ? Math.PI * 0.5 : 0;
         const bx = tx + 0.5 + (facesEast ? 0.46 : 0);
         const by = ty + 0.5 + (facesSouth ? 0.46 : 0);
 
-        if (profile.buttresses) {
+        if (profile.buttresses && buttresses.length < 52) {
           buttresses.push({
             x: bx,
             y: by,
@@ -260,7 +260,7 @@ export function buildFloorArchitectureLayout(dungeon) {
           });
         }
 
-        if (profile.lancetArches && ((tx + ty) % 4 === 0)) {
+        if (profile.lancetArches && ((tx + ty) % 6 === 0) && arches.length < 36) {
           arches.push({
             x: bx,
             y: by,
@@ -273,9 +273,9 @@ export function buildFloorArchitectureLayout(dungeon) {
       }
 
       // Gargoyle perches along high wall cornices and corners (Floors 2..5)
-      if (profile.gargoyleDensity > 0 && (facesSouth || facesEast || isCorner)) {
+      if (profile.gargoyleDensity > 0 && gargoyles.length < 16 && (facesSouth || facesEast || isCorner)) {
         const roll = rng();
-        const spacingOk = (tx * 3 + ty * 5) % 4 === 0;
+        const spacingOk = (tx * 3 + ty * 5) % 6 === 0;
         if (spacingOk && roll < profile.gargoyleDensity) {
           const dirX = eWalk ? 1 : (wWalk ? -1 : 0);
           const dirY = sWalk ? 1 : (nWalk ? -1 : 0);
@@ -307,7 +307,7 @@ export function buildFloorArchitectureLayout(dungeon) {
       }
 
       // Volcanic stalagmites & jagged lava-tube fangs along wall rims on Floors 4..5
-      if (profile.lavaTubes && (tx + ty) % 3 === 1 && rng() < 0.45) {
+      if (profile.lavaTubes && props.length < 28 && (tx + ty) % 4 === 1 && rng() < 0.45) {
         props.push({
           type: 'lava_stalagmite',
           x: tx + 0.5,

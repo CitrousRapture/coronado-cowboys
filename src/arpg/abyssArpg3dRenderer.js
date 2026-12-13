@@ -893,11 +893,17 @@ export function attachGearToSocket(rigOrGroup, socketName, gearMesh) {
 }
 
 // ---------------------------------------------------------------------------
-// Procedural Mixamo Skeleton Animator (for .glb Humanoid/Demon Overrides)
+// Procedural Mixamo Skeleton Animator (Character-Space Quaternion Delta Solver)
 // ---------------------------------------------------------------------------
 
+const _mixRootQ = new THREE.Quaternion();
+const _mixInvRootQ = new THREE.Quaternion();
+const _mixParentQ = new THREE.Quaternion();
+const _mixDeltaQ = new THREE.Quaternion();
+const _mixEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
 function detectMixamoBones(root) {
-  if (!root || typeof root.getObjectByName !== 'function') return { bones: {}, count: 0 };
+  if (!root || typeof root.getObjectByName !== 'function') return { bones: {}, rest: {}, count: 0 };
   if (root.userData?.mixamoBones && root.userData?.mixamoRestPose) {
     return {
       bones: root.userData.mixamoBones,
@@ -906,18 +912,32 @@ function detectMixamoBones(root) {
     };
   }
 
+  // Capture exact bind-pose quaternions in character-root space (+Z forward, +Y up, +X left)
+  root.updateMatrixWorld(true);
+  root.getWorldQuaternion(_mixRootQ);
+  _mixInvRootQ.copy(_mixRootQ).invert();
+
   const bones = {};
   const rest = {};
   let count = 0;
   for (const [key, aliases] of Object.entries(MIXAMO_BONE_ALIASES)) {
     const found = findObjectByAliases(root, aliases);
     if (found) {
+      const parentCharQuat = new THREE.Quaternion();
+      if (found.parent) {
+        found.parent.getWorldQuaternion(_mixParentQ);
+        parentCharQuat.copy(_mixInvRootQ).multiply(_mixParentQ);
+      }
+      const invParentCharQuat = parentCharQuat.clone().invert();
       bones[key] = found;
       rest[key] = {
         rx: safeNum(found.rotation?.x, 0),
         ry: safeNum(found.rotation?.y, 0),
         rz: safeNum(found.rotation?.z, 0),
         py: safeNum(found.position?.y, 0),
+        restQuat: found.quaternion.clone(),
+        parentCharQuat,
+        invParentCharQuat,
       };
       count += 1;
     }
@@ -928,6 +948,26 @@ function detectMixamoBones(root) {
   root.userData.mixamoRestPose = rest;
   root.userData.mixamoBoneCount = count;
   return { bones, rest, count };
+}
+
+/**
+ * Apply a character-space delta rotation (pitchX around +X left, yawY around +Y up,
+ * rollZ around +Z forward) cleanly onto a Mixamo bone regardless of its bind-pose axes:
+ *   qLocal = invParentCharQuat * qDeltaChar * parentCharQuat * restQuat
+ */
+function applyCharSpaceBoneDelta(bone, r, pitchX = 0, yawY = 0, rollZ = 0) {
+  if (!bone || !r) return;
+  if (!r.restQuat || !r.parentCharQuat || !r.invParentCharQuat) {
+    bone.rotation.set(r.rx + pitchX, r.ry + yawY, r.rz + rollZ);
+    return;
+  }
+  _mixEuler.set(pitchX, yawY, rollZ, 'YXZ');
+  _mixDeltaQ.setFromEuler(_mixEuler);
+  bone.quaternion
+    .copy(r.invParentCharQuat)
+    .multiply(_mixDeltaQ)
+    .multiply(r.parentCharQuat)
+    .multiply(r.restQuat);
 }
 
 export function animateMixamoGlbRig(rig, entity, time = 0) {
@@ -945,144 +985,246 @@ export function animateMixamoGlbRig(rig, entity, time = 0) {
   const vx = safeNum(e.vx, 0);
   const vy = safeNum(e.vy, 0);
   const speed = Math.hypot(vx, vy);
-  const walkPhase = safeNum(e.walkPhase, 0);
+  const walkPhase = safeNum(e.walkPhase, safeNum(e.stridePhase, 0));
   const hasExplicitWalk = Math.abs(walkPhase) > 1e-4;
   const strideAmp = alive
     ? speed > 0.05
       ? clamp(speed / 3.4, 0.25, 1.0)
       : hasExplicitWalk
-        ? 0.72
+        ? 0.65
         : 0
     : 0;
 
   const attackAnim = clamp(safeNum(e.attackAnim, 0), 0, 1);
+  const attackType = typeof e.attackType === 'string' ? e.attackType : 'none';
+  const isHero = Boolean(e.visualLoadout || e.equipped || root.userData?.isHeroMarine);
+  const hasWeaponInHand = isHero
+    ? Boolean(e.visualLoadout?.hasChainsaw || e.visualLoadout?.hasRanged || e.equipped?.chainsaw)
+    : true;
   const isWhirlwind =
-    alive && (Boolean(e.whirlwindActive) || e.attackType === 'chainsaw_whirlwind');
+    alive && (Boolean(e.whirlwindActive) || attackType === 'chainsaw_whirlwind');
+  const isChainsawCleave =
+    alive && !isWhirlwind && attackAnim > 0 && attackType === 'chainsaw';
+  const isRangedFire =
+    alive &&
+    !isWhirlwind &&
+    !isChainsawCleave &&
+    ((attackAnim > 0 && attackType !== 'none') || safeNum(e.rangedPoseTimer, 0) > 0);
+
   const atkWave = attackAnim > 0 ? Math.sin((1 - attackAnim) * Math.PI) : 0;
-  const windup = attackAnim > 0.55 ? (attackAnim - 0.55) / 0.45 : 0;
-  const cleave = attackAnim > 0 && attackAnim <= 0.55 ? Math.sin((attackAnim / 0.55) * Math.PI) : 0;
+  const windup = attackAnim > 0.58 ? (attackAnim - 0.58) / 0.42 : 0;
+  const cleave = attackAnim > 0 && attackAnim <= 0.58 ? Math.sin((attackAnim / 0.58) * Math.PI) : 0;
   const stagger = clamp(
-    Math.max(safeNum(e.staggerTimer, 0) * 3.5, safeNum(e.hitFlash, 0) * 4.2),
+    Math.max(safeNum(e.staggerTimer, 0) * 3.0, safeNum(e.hitFlash, 0) * 3.2),
     0,
     1
   ) * aliveWeight;
 
-  const breath = Math.sin(t * 2.8) * 0.035 * aliveWeight;
-  let leftLegPitch = Math.sin(walkPhase) * 0.64 * strideAmp * aliveWeight;
+  // Character-space axes (+X left, +Y up, +Z forward):
+  //   negative pitchX swings hanging limbs FORWARD (+Z)
+  //   positive pitchX swings hanging limbs BACKWARD (-Z) (natural knee bend!)
+  //   negative rollZ raises right arm OUTWARD to right (-X); positive rollZ tucks right arm INWARD
+  //   positive rollZ raises left arm OUTWARD to left (+X); negative rollZ tucks left arm INWARD
+  const breath = Math.sin(t * 2.6) * 0.025 * aliveWeight;
+  let leftLegPitch = Math.sin(walkPhase) * 0.52 * strideAmp * aliveWeight;
   let rightLegPitch = -leftLegPitch;
-  let leftKneeBend = Math.max(0, -Math.cos(walkPhase)) * 0.68 * strideAmp * aliveWeight;
-  let rightKneeBend = Math.max(0, Math.cos(walkPhase)) * 0.68 * strideAmp * aliveWeight;
+  let leftKneeBend = Math.max(0, Math.cos(walkPhase)) * 0.56 * strideAmp * aliveWeight;
+  let rightKneeBend = Math.max(0, -Math.cos(walkPhase)) * 0.56 * strideAmp * aliveWeight;
 
-  let torsoLean = (0.06 + strideAmp * 0.14 + cleave * 0.34 - windup * 0.16 - stagger * 0.34 + breath) * aliveWeight;
-  let torsoTwist = (Math.sin(walkPhase) * 0.12 * strideAmp + cleave * 0.48 - windup * 0.36) * aliveWeight;
-  let bobY = (Math.abs(Math.sin(walkPhase)) * 0.055 * strideAmp + Math.sin(t * 2.8) * 0.012) * aliveWeight;
+  let torsoLean = (0.05 + strideAmp * 0.1 + cleave * 0.22 - windup * 0.12 - stagger * 0.24 + breath) * aliveWeight;
+  let torsoTwist = (Math.sin(walkPhase) * 0.1 * strideAmp + cleave * 0.42 - windup * 0.28) * aliveWeight;
+  let bobY = (Math.abs(Math.sin(walkPhase)) * 0.04 * strideAmp + Math.sin(t * 2.6) * 0.008) * aliveWeight;
 
-  let rightArmPitch =
-    (-rightLegPitch * 0.52 - windup * 1.28 + cleave * 1.05 - atkWave * 0.35 - stagger * 0.45) * aliveWeight;
-  let rightArmYaw = (cleave * 0.55 - windup * 0.42) * aliveWeight;
+  let rightArmPitch = 0;
+  let rightArmYaw = 0;
   let rightArmRoll = 0;
-  let rightForeArmBend = (-0.28 - windup * 0.58 - cleave * 0.36 - strideAmp * 0.18) * aliveWeight;
+  let rightForeArmBend = 0;
 
-  let leftArmPitch =
-    (-leftLegPitch * 0.52 + windup * 0.22 - cleave * 0.42 - stagger * 0.38) * aliveWeight;
+  let leftArmPitch = 0;
+  let leftArmYaw = 0;
   let leftArmRoll = 0;
-  let leftForeArmBend = (-0.22 - strideAmp * 0.16 - atkWave * 0.25) * aliveWeight;
+  let leftForeArmBend = 0;
 
-  const headPitch = (Math.sin(t * 2.1) * 0.04 + cleave * 0.22 - stagger * 0.38) * aliveWeight;
-  const collapsePitch = deathEase * 1.42;
+  let rightHandPitch = 0;
+  let rightHandYaw = 0;
+  let rightHandRoll = 0;
 
-  if (isWhirlwind) {
-    // Extended-arm chainsaw blender stance: right arm straight out laterally holding saw horizontally
-    const sawPulse = Math.sin(t * 28);
-    torsoLean = 0.28;
-    torsoTwist = 0.52;
-    bobY = 0.03 + Math.abs(sawPulse) * 0.025;
-    rightArmPitch = -1.36 + sawPulse * 0.06;
-    rightArmYaw = 0.55;
-    rightArmRoll = -0.58;
-    rightForeArmBend = -0.1;
-    leftArmPitch = -0.68 - sawPulse * 0.06;
-    leftArmRoll = 0.72;
-    leftForeArmBend = -0.35;
-    leftLegPitch = -0.28 + Math.sin(t * 14) * 0.18;
-    rightLegPitch = 0.28 - Math.sin(t * 14) * 0.18;
-    leftKneeBend = 0.38;
-    rightKneeBend = 0.38;
+  if (isHero) {
+    // Grounded, badass Space Marine combat stance (weapons held level & forward!)
+    const walkSwing = Math.sin(walkPhase) * 0.22 * strideAmp;
+    if (isWhirlwind) {
+      // Extended-arm 360-degree Chainsaw Whirlwind blender stance
+      const sawPulse = Math.sin(t * 26);
+      torsoLean = 0.16;
+      torsoTwist = 0.25;
+      bobY = 0.02 + Math.abs(sawPulse) * 0.015;
+      // Extend right arm straight out to right-front with level horizontal saw blade
+      rightArmPitch = -0.32 + sawPulse * 0.04;
+      rightArmYaw = -0.25;
+      rightArmRoll = -1.12;
+      rightForeArmBend = -0.1;
+      rightHandPitch = -(rightArmPitch + rightForeArmBend);
+      rightHandYaw = -0.78;
+      rightHandRoll = -rightArmRoll * 0.85;
+      // Counterbalance left arm out to character-left (+X)
+      leftArmPitch = -0.28 - sawPulse * 0.04;
+      leftArmRoll = 0.78;
+      leftForeArmBend = -0.22;
+      leftLegPitch = -0.2 + Math.sin(t * 14) * 0.14;
+      rightLegPitch = 0.2 - Math.sin(t * 14) * 0.14;
+      leftKneeBend = 0.28;
+      rightKneeBend = 0.28;
+    } else if (isChainsawCleave) {
+      // Wide controlled horizontal Ripper Chainsaw cleave across the front arc
+      const progress = 1 - attackAnim;
+      const slashArc = Math.sin(progress * Math.PI);
+      const sweepYaw = -0.72 + progress * 1.55;
+      torsoLean = (0.12 + slashArc * 0.14) * aliveWeight;
+      torsoTwist = sweepYaw * 0.38 * aliveWeight;
+      rightArmPitch = (-0.52 - slashArc * 0.2) * aliveWeight;
+      rightArmYaw = sweepYaw * 0.85 * aliveWeight;
+      rightArmRoll = (-0.18 - slashArc * 0.22) * aliveWeight;
+      rightForeArmBend = (-0.34 - slashArc * 0.1) * aliveWeight;
+      // Keep chainsaw blade dead level across the horizontal cutting plane
+      rightHandPitch = -(rightArmPitch + rightForeArmBend) * 0.96;
+      rightHandYaw = sweepYaw * 0.22 * aliveWeight;
+      rightHandRoll = -rightArmRoll * 0.75;
+      leftArmPitch = (-0.48 - slashArc * 0.15) * aliveWeight;
+      leftArmRoll = -0.18 * aliveWeight;
+      leftForeArmBend = -0.45 * aliveWeight;
+    } else if (isRangedFire) {
+      // Steady shoulder-braced rifle/scattergun/arc aim with kickback recoil
+      const recoil = attackAnim > 0 ? Math.pow(attackAnim, 1.5) * 0.2 : 0;
+      torsoLean = (0.05 - recoil * 0.22) * aliveWeight;
+      torsoTwist = 0.12 * aliveWeight;
+      rightArmPitch = (-0.78 + recoil) * aliveWeight;
+      rightArmYaw = 0.1 * aliveWeight;
+      rightArmRoll = 0.12 * aliveWeight;
+      rightForeArmBend = (-0.32 + recoil * 0.2) * aliveWeight;
+      // Counter-pitch wrist so barrel points dead level straight along +Z
+      rightHandPitch = -(rightArmPitch + rightForeArmBend) * 0.98 - recoil * 0.45;
+      rightHandYaw = -0.06 * aliveWeight;
+      rightHandRoll = -rightArmRoll * 0.8;
+      leftArmPitch = (-0.68 + recoil * 0.4) * aliveWeight;
+      leftArmYaw = -0.32 * aliveWeight;
+      leftArmRoll = -0.22 * aliveWeight;
+      leftForeArmBend = -0.44 * aliveWeight;
+    } else if (hasWeaponInHand) {
+      // Armed ready-run / idle stance: chainsaw carried level at right hip pointing straight forward (+Z)
+      rightArmPitch = (-0.34 + walkSwing * 0.25) * aliveWeight;
+      rightArmYaw = 0.04 * aliveWeight;
+      rightArmRoll = 0.16 * aliveWeight;
+      rightForeArmBend = (-0.52 - Math.abs(walkSwing) * 0.12) * aliveWeight;
+      // Counter-pitch wrist so the Ripper Chainsaw sits level at the waist pointing cleanly forward
+      rightHandPitch = -(rightArmPitch + rightForeArmBend) * 0.94 + 0.08 * aliveWeight;
+      rightHandYaw = -0.05 * aliveWeight;
+      rightHandRoll = -rightArmRoll * 0.7;
+      leftArmPitch = (-0.22 - walkSwing * 0.85) * aliveWeight;
+      leftArmRoll = -0.22 * aliveWeight;
+      leftForeArmBend = (-0.34 - strideAmp * 0.12) * aliveWeight;
+    } else {
+      // Unarmed walk (Landing Cutscene & early Armory Hallway before grabbing chainsaw)
+      rightArmPitch = (-0.1 + walkSwing) * aliveWeight;
+      rightArmRoll = 0.22 * aliveWeight;
+      rightForeArmBend = -0.22 * aliveWeight;
+      leftArmPitch = (-0.1 - walkSwing) * aliveWeight;
+      leftArmRoll = -0.22 * aliveWeight;
+      leftForeArmBend = -0.22 * aliveWeight;
+    }
+  } else {
+    // Demon biped stance & weapon chop/thrust (tucked naturally from A-pose, zero pretzel twist)
+    rightArmPitch =
+      (-0.36 - rightLegPitch * 0.45 - windup * 0.95 + cleave * 0.72 - atkWave * 0.2 - stagger * 0.35) * aliveWeight;
+    rightArmYaw = (cleave * 0.45 - windup * 0.32) * aliveWeight;
+    rightArmRoll = (0.24 - windup * 0.22) * aliveWeight;
+    rightForeArmBend = (-0.34 - windup * 0.42 - cleave * 0.24 - strideAmp * 0.12) * aliveWeight;
+
+    leftArmPitch =
+      (-0.28 - leftLegPitch * 0.45 + windup * 0.18 - cleave * 0.32 - stagger * 0.28) * aliveWeight;
+    leftArmRoll = -0.24 * aliveWeight;
+    leftForeArmBend = (-0.26 - strideAmp * 0.14 - atkWave * 0.2) * aliveWeight;
   }
+
+  const headPitch = (Math.sin(t * 2.1) * 0.03 + cleave * 0.16 - stagger * 0.28) * aliveWeight;
+  const collapsePitch = deathEase * 1.42;
 
   if (bones.hips) {
     const r = rest.hips;
     const dropDist = Math.min(0.65, Math.max(0.32, Math.abs(r.py) * 0.72));
     bones.hips.position.y = r.py + bobY - deathEase * dropDist;
-    bones.hips.rotation.x = r.rx + collapsePitch;
-    bones.hips.rotation.y = r.ry + torsoTwist * 0.35;
-    bones.hips.rotation.z = r.rz + Math.sin(walkPhase) * 0.05 * strideAmp * aliveWeight;
+    applyCharSpaceBoneDelta(
+      bones.hips,
+      r,
+      collapsePitch,
+      torsoTwist * 0.3,
+      Math.sin(walkPhase) * 0.04 * strideAmp * aliveWeight
+    );
   }
   if (bones.spine) {
-    const r = rest.spine;
-    bones.spine.rotation.x = r.rx + torsoLean * 0.55;
-    bones.spine.rotation.y = r.ry + torsoTwist * 0.45;
+    applyCharSpaceBoneDelta(bones.spine, rest.spine, torsoLean * 0.45, torsoTwist * 0.35, 0);
   }
   if (bones.spine1) {
-    const r = rest.spine1;
-    bones.spine1.rotation.x = r.rx + torsoLean * 0.35;
-    bones.spine1.rotation.y = r.ry + torsoTwist * 0.35;
+    applyCharSpaceBoneDelta(bones.spine1, rest.spine1, torsoLean * 0.3, torsoTwist * 0.3, 0);
   }
   if (bones.spine2) {
-    const r = rest.spine2;
-    bones.spine2.rotation.x = r.rx + torsoLean * 0.5 + breath;
-    bones.spine2.rotation.y = r.ry + torsoTwist * 0.55;
+    applyCharSpaceBoneDelta(bones.spine2, rest.spine2, torsoLean * 0.4 + breath, torsoTwist * 0.45, 0);
   }
   if (bones.head) {
-    const r = rest.head;
-    bones.head.rotation.x = r.rx + headPitch;
-    bones.head.rotation.y = r.ry - torsoTwist * 0.25;
+    applyCharSpaceBoneDelta(bones.head, rest.head, headPitch, -torsoTwist * 0.25, 0);
   }
   if (bones.leftUpLeg) {
-    const r = rest.leftUpLeg;
-    bones.leftUpLeg.rotation.x = r.rx + leftLegPitch + deathEase * 0.25;
-    bones.leftUpLeg.rotation.z = r.rz + deathEase * 0.18;
+    applyCharSpaceBoneDelta(bones.leftUpLeg, rest.leftUpLeg, leftLegPitch + deathEase * 0.25, 0, deathEase * 0.18);
   }
   if (bones.rightUpLeg) {
-    const r = rest.rightUpLeg;
-    bones.rightUpLeg.rotation.x = r.rx + rightLegPitch - deathEase * 0.18;
-    bones.rightUpLeg.rotation.z = r.rz - deathEase * 0.22;
+    applyCharSpaceBoneDelta(bones.rightUpLeg, rest.rightUpLeg, rightLegPitch - deathEase * 0.18, 0, -deathEase * 0.22);
   }
   if (bones.leftLeg) {
-    const r = rest.leftLeg;
-    bones.leftLeg.rotation.x = r.rx + leftKneeBend + deathEase * 0.32;
+    applyCharSpaceBoneDelta(bones.leftLeg, rest.leftLeg, leftKneeBend + deathEase * 0.32, 0, 0);
   }
   if (bones.rightLeg) {
-    const r = rest.rightLeg;
-    bones.rightLeg.rotation.x = r.rx + rightKneeBend + deathEase * 0.24;
+    applyCharSpaceBoneDelta(bones.rightLeg, rest.rightLeg, rightKneeBend + deathEase * 0.24, 0, 0);
   }
   if (bones.leftArm) {
-    const r = rest.leftArm;
-    bones.leftArm.rotation.x = r.rx + leftArmPitch - deathEase * 0.65;
-    bones.leftArm.rotation.z = r.rz + leftArmRoll + deathEase * 0.45;
+    applyCharSpaceBoneDelta(
+      bones.leftArm,
+      rest.leftArm,
+      leftArmPitch - deathEase * 0.55,
+      leftArmYaw,
+      leftArmRoll + deathEase * 0.4
+    );
   }
   if (bones.rightArm) {
-    const r = rest.rightArm;
-    bones.rightArm.rotation.x = r.rx + rightArmPitch - deathEase * 0.72;
-    bones.rightArm.rotation.y = r.ry + rightArmYaw;
-    bones.rightArm.rotation.z = r.rz + rightArmRoll - deathEase * 0.48;
+    applyCharSpaceBoneDelta(
+      bones.rightArm,
+      rest.rightArm,
+      rightArmPitch - deathEase * 0.62,
+      rightArmYaw,
+      rightArmRoll - deathEase * 0.42
+    );
   }
   if (bones.leftForeArm) {
-    const r = rest.leftForeArm;
-    bones.leftForeArm.rotation.x = r.rx + leftForeArmBend;
+    applyCharSpaceBoneDelta(bones.leftForeArm, rest.leftForeArm, leftForeArmBend, 0, 0);
   }
   if (bones.rightForeArm) {
-    const r = rest.rightForeArm;
-    bones.rightForeArm.rotation.x = r.rx + rightForeArmBend;
+    applyCharSpaceBoneDelta(bones.rightForeArm, rest.rightForeArm, rightForeArmBend, 0, 0);
   }
+  if (bones.rightHand && isHero) {
+    applyCharSpaceBoneDelta(bones.rightHand, rest.rightHand, rightHandPitch, rightHandYaw, rightHandRoll);
+  }
+
   const tailKeys = ['tail0', 'tail1', 'tail2', 'tail3'];
   for (let ti = 0; ti < tailKeys.length; ti++) {
     const tk = tailKeys[ti];
     if (bones[tk]) {
       const r = rest[tk];
       const wave = Math.sin(t * 4.2 - ti * 0.75 + walkPhase * 0.5);
-      bones[tk].rotation.y = r.ry + wave * (0.18 + strideAmp * 0.16 + atkWave * 0.25) * aliveWeight;
-      bones[tk].rotation.x = r.rx + Math.cos(t * 3.1 - ti * 0.6) * 0.1 * aliveWeight;
+      applyCharSpaceBoneDelta(
+        bones[tk],
+        r,
+        Math.cos(t * 3.1 - ti * 0.6) * 0.1 * aliveWeight,
+        wave * (0.18 + strideAmp * 0.16 + atkWave * 0.25) * aliveWeight,
+        0
+      );
     }
   }
 
@@ -3229,59 +3371,113 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
 function createProceduralStoneTexture(baseHex, altHex, kind = 'floor') {
   if (typeof document === 'undefined' || !document.createElement) return null;
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = 128;
+  c.height = 128;
   const ctx = c.getContext('2d');
   if (!ctx) return null;
 
   ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillRect(0, 0, 128, 128);
+
+  let s = kind === 'floor' ? 1337 : 4919;
+  const nextRand = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
 
   if (kind === 'floor') {
-    // Flagstone blocks with dark mortar seams and chiseled bevel edges
-    ctx.fillStyle = altHex;
-    ctx.fillRect(2, 2, 28, 28);
-    ctx.fillRect(34, 34, 28, 28);
-    ctx.strokeStyle = 'rgba(6, 7, 11, 0.65)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, 30, 30);
-    ctx.strokeRect(33, 1, 30, 30);
-    ctx.strokeRect(1, 33, 30, 30);
-    ctx.strokeRect(33, 33, 30, 30);
-    ctx.strokeStyle = 'rgba(255, 245, 225, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(3, 3, 26, 26);
-    ctx.strokeRect(35, 35, 26, 26);
+    // Rich weathered medieval flagstones with varied ashlar slabs, deep mortar & hairline cracks
+    const slabs = [
+      [2, 2, 60, 58],
+      [66, 2, 60, 38],
+      [66, 44, 60, 42],
+      [2, 64, 38, 62],
+      [44, 64, 38, 62],
+      [86, 90, 40, 36],
+      [66, 90, 16, 36],
+    ];
+    for (let i = 0; i < slabs.length; i++) {
+      const [x, y, w, h] = slabs[i];
+      ctx.fillStyle = i % 2 === 0 ? altHex : baseHex;
+      ctx.fillRect(x, y, w, h);
+
+      // Subtle inner soot shading toward slab edges
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.08 + nextRand() * 0.14})`;
+      ctx.fillRect(x, y, w, h);
+
+      // Crisp warm-pale chisel top-left highlight
+      ctx.strokeStyle = 'rgba(255, 236, 205, 0.11)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 1, y + h - 1);
+      ctx.lineTo(x + 1, y + 1);
+      ctx.lineTo(x + w - 1, y + 1);
+      ctx.stroke();
+
+      // Deep dark mortar seam shadow
+      ctx.strokeStyle = 'rgba(4, 4, 8, 0.82)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+    }
+
+    // Hairline stone cracks across random flagstones
+    ctx.strokeStyle = 'rgba(6, 5, 9, 0.65)';
+    ctx.lineWidth = 1.2;
+    for (let k = 0; k < 5; k++) {
+      let cx = 12 + nextRand() * 104;
+      let cy = 12 + nextRand() * 104;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let seg = 0; seg < 4; seg++) {
+        cx += (nextRand() - 0.5) * 24;
+        cy += (nextRand() - 0.5) * 24;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
   } else {
-    // Coursed Gothic masonry ashlar blocks
-    ctx.fillStyle = altHex;
-    ctx.fillRect(0, 0, 64, 18);
-    ctx.fillRect(0, 36, 64, 16);
-    ctx.strokeStyle = 'rgba(5, 6, 10, 0.72)';
-    ctx.lineWidth = 2;
-    for (const y of [18, 36, 52]) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(64, y);
-      ctx.stroke();
+    // Coursed Gothic masonry ashlar blocks with soot darkening at wall base
+    const rows = [
+      [0, 30, [0, 44, 92, 128]],
+      [30, 62, [0, 24, 72, 114, 128]],
+      [62, 94, [0, 52, 98, 128]],
+      [94, 128, [0, 32, 82, 128]],
+    ];
+    for (let r = 0; r < rows.length; r++) {
+      const [y0, y1, xs] = rows[r];
+      for (let i = 0; i < xs.length - 1; i++) {
+        const x0 = xs[i];
+        const x1 = xs[i + 1];
+        ctx.fillStyle = (r + i) % 2 === 0 ? altHex : baseHex;
+        ctx.fillRect(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2);
+        ctx.fillStyle = `rgba(0, 0, 0, ${0.05 + nextRand() * 0.16})`;
+        ctx.fillRect(x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2);
+        ctx.strokeStyle = 'rgba(255, 240, 215, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 2, y0 + 2);
+        ctx.lineTo(x1 - 2, y0 + 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(4, 4, 8, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
     }
-    for (const [x, y0, y1] of [[22, 0, 18], [48, 0, 18], [12, 18, 36], [42, 18, 36], [28, 36, 52], [56, 36, 52]]) {
-      ctx.beginPath();
-      ctx.moveTo(x, y0);
-      ctx.lineTo(x, y1);
-      ctx.stroke();
-    }
+    // Soot / damp grime gradient darkening bottom of masonry walls
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.05)');
+    grad.addColorStop(0.62, 'rgba(0, 0, 0, 0.12)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0.48)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
   }
 
-  // Deterministic stone grain speckles
-  let s = 1337;
-  for (let i = 0; i < 90; i++) {
-    s = (s * 16807) % 2147483647;
-    const gx = s % 64;
-    s = (s * 16807) % 2147483647;
-    const gy = s % 64;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.06)';
-    ctx.fillRect(gx, gy, 2, 2);
+  // Deterministic stone grain pitting & mineral flecks
+  for (let i = 0; i < 240; i++) {
+    const gx = Math.floor(nextRand() * 128);
+    const gy = Math.floor(nextRand() * 128);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,245,230,0.06)' : 'rgba(0,0,0,0.22)';
+    ctx.fillRect(gx, gy, i % 5 === 0 ? 3 : 2, 2);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -3408,7 +3604,7 @@ const MOLTEN_LAVA_FRAGMENT_SHADER = /* glsl */ `
 
 function rgbTupleToColor(tuple, fallbackHex) {
   if (Array.isArray(tuple) && tuple.length >= 3) {
-    return new THREE.Color(tuple[0], tuple[1], tuple[2]);
+    return new THREE.Color().setRGB(tuple[0], tuple[1], tuple[2], THREE.SRGBColorSpace);
   }
   return new THREE.Color(fallbackHex);
 }
@@ -4380,13 +4576,12 @@ export function createArpg3dRenderer(canvas, options = {}) {
     fxGroup
   );
 
-  // Persistent Space Marine Rig
+  // Persistent Space Marine Rig (solid power armor, no red demon wispy distortion)
   const marineRig = createSpaceMarineRig();
   let tnlWispyGlobalConfig =
     options?.tnlWispy && typeof options.tnlWispy === 'object' ? { ...options.tnlWispy } : {};
   let marineWhipState = null;
-  if (marineRig.isGlbOverride === true || marineRig.userData?.isGlbOverride === true) {
-    applyTnLWispyMaterial(marineRig, { preset: 'barbed_tail_fiend', ...tnlWispyGlobalConfig });
+  if (marineRig.userData?.tnlWispy) {
     marineWhipState = createVelocityWhipState(0, 0, 0);
   }
   entityGroup.add(marineRig);
@@ -4394,6 +4589,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
 
   // Dynamic Caches
   let builtStageKey = '';
+  let builtDungeonRef = null;
   let lastFloorNum = null;
   let lastRenderTime = null;
   let ventMats = [];
@@ -4704,10 +4900,12 @@ export function createArpg3dRenderer(canvas, options = {}) {
 
     ventMats.push(ventGlowMat, portalMat);
 
-    // Count instances for fast instanced floor & wall meshes
+    // Count instances for fast instanced floor, wall, vent & pillar meshes
     const floorPositionsA = [];
     const floorPositionsB = [];
     const wallPositions = [];
+    const ventPositions = [];
+    const pillarPositions = [];
 
     for (let gy = 0; gy < h; gy++) {
       for (let gx = 0; gx < w; gx++) {
@@ -4732,17 +4930,9 @@ export function createArpg3dRenderer(canvas, options = {}) {
         const wz = gy + 0.5;
 
         if (tile === TILE_VENT) {
-          // Glowing recessed lava / E-115 floor grate
-          addMesh(staticWorldGroup, new THREE.BoxGeometry(0.84, 0.06, 0.84), ventGlowMat, [wx, 0.015, wz]);
-          for (let b = -1; b <= 1; b++) {
-            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.86, 0.045, 0.07), grateMat, [wx, 0.045, wz + b * 0.26]);
-            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.07, 0.045, 0.86), grateMat, [wx + b * 0.26, 0.045, wz]);
-          }
+          ventPositions.push([wx, wz]);
         } else if (tile === TILE_PILLAR) {
-          // Beveled Gothic fluted pillar
-          addMesh(staticWorldGroup, new THREE.BoxGeometry(0.82, 0.22, 0.82), pillarMat, [wx, 0.11, wz]);
-          addMesh(staticWorldGroup, new THREE.CylinderGeometry(0.28, 0.32, wallHeight, 8), wallSideMat, [wx, 0.22 + wallHeight * 0.5, wz]);
-          addMesh(staticWorldGroup, new THREE.BoxGeometry(0.84, 0.22, 0.84), wallTopMat, [wx, 0.22 + wallHeight + 0.06, wz]);
+          pillarPositions.push([wx, wz]);
         } else if (tile === TILE_STAIRS) {
           // Recessed descending stairwell or Armory Descent Gate
           addMesh(staticWorldGroup, new THREE.BoxGeometry(0.92, 0.08, 0.92), stairsMat, [wx, 0.02, wz]);
@@ -4793,12 +4983,101 @@ export function createArpg3dRenderer(canvas, options = {}) {
       staticWorldGroup.add(instB);
     }
 
-    // Instanced Extruded Beveled Gothic Masonry Walls (main block + stone plinth + cornice capstone)
+    // Instanced Glowing Floor Vents & Iron Grates (3 draw calls total instead of 7xN)
+    if (ventPositions.length > 0) {
+      const vCoreGeo = new THREE.BoxGeometry(0.84, 0.06, 0.84);
+      const vBarXGeo = new THREE.BoxGeometry(0.86, 0.045, 0.07);
+      const vBarZGeo = new THREE.BoxGeometry(0.07, 0.045, 0.86);
+      const instVCore = new THREE.InstancedMesh(vCoreGeo, ventGlowMat, ventPositions.length);
+      const instVBarX = new THREE.InstancedMesh(vBarXGeo, grateMat, ventPositions.length * 3);
+      const instVBarZ = new THREE.InstancedMesh(vBarZGeo, grateMat, ventPositions.length * 3);
+      let bIdx = 0;
+      for (let i = 0; i < ventPositions.length; i++) {
+        const [wx, wz] = ventPositions[i];
+        dummy.position.set(wx, 0.015, wz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        instVCore.setMatrixAt(i, dummy.matrix);
+        for (let b = -1; b <= 1; b++) {
+          dummy.position.set(wx, 0.045, wz + b * 0.26);
+          dummy.updateMatrix();
+          instVBarX.setMatrixAt(bIdx, dummy.matrix);
+          dummy.position.set(wx + b * 0.26, 0.045, wz);
+          dummy.updateMatrix();
+          instVBarZ.setMatrixAt(bIdx, dummy.matrix);
+          bIdx++;
+        }
+      }
+      instVCore.instanceMatrix.needsUpdate = true;
+      instVBarX.instanceMatrix.needsUpdate = true;
+      instVBarZ.instanceMatrix.needsUpdate = true;
+      staticWorldGroup.add(instVCore, instVBarX, instVBarZ);
+    }
+
+    // Instanced Ornate Stepped Gothic Fluted Pillars (5 draw calls total instead of 7xN)
+    if (pillarPositions.length > 0) {
+      const pCount = pillarPositions.length;
+      const pBaseGeo = new THREE.BoxGeometry(0.9, 0.16, 0.9);
+      const pMidGeo = new THREE.BoxGeometry(0.74, 0.17, 0.74);
+      const pShaftGeo = new THREE.CylinderGeometry(0.25, 0.3, wallHeight, 8);
+      const pRingGeo = new THREE.TorusGeometry(0.28, 0.032, 6, 12);
+      const instPBase = new THREE.InstancedMesh(pBaseGeo, wallTopMat, pCount * 2);
+      const instPMid = new THREE.InstancedMesh(pMidGeo, pillarMat, pCount * 2);
+      const instPShaft = new THREE.InstancedMesh(pShaftGeo, wallSideMat, pCount);
+      const instPRing = new THREE.InstancedMesh(pRingGeo, grateMat, pCount * 2);
+      instPShaft.castShadow = true;
+      instPShaft.receiveShadow = true;
+      instPBase.castShadow = true;
+      instPBase.receiveShadow = true;
+
+      for (let i = 0; i < pCount; i++) {
+        const [wx, wz] = pillarPositions[i];
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+
+        dummy.position.set(wx, 0.08, wz);
+        dummy.updateMatrix();
+        instPBase.setMatrixAt(i * 2, dummy.matrix);
+        dummy.position.set(wx, 0.28 + wallHeight + 0.18, wz);
+        dummy.updateMatrix();
+        instPBase.setMatrixAt(i * 2 + 1, dummy.matrix);
+
+        dummy.position.set(wx, 0.25, wz);
+        dummy.updateMatrix();
+        instPMid.setMatrixAt(i * 2, dummy.matrix);
+        dummy.position.set(wx, 0.28 + wallHeight + 0.04, wz);
+        dummy.updateMatrix();
+        instPMid.setMatrixAt(i * 2 + 1, dummy.matrix);
+
+        dummy.position.set(wx, 0.28 + wallHeight * 0.5, wz);
+        dummy.updateMatrix();
+        instPShaft.setMatrixAt(i, dummy.matrix);
+
+        dummy.rotation.set(Math.PI * 0.5, 0, 0);
+        dummy.position.set(wx, 0.28 + wallHeight * 0.38, wz);
+        dummy.updateMatrix();
+        instPRing.setMatrixAt(i * 2, dummy.matrix);
+        dummy.position.set(wx, 0.28 + wallHeight * 0.74, wz);
+        dummy.updateMatrix();
+        instPRing.setMatrixAt(i * 2 + 1, dummy.matrix);
+      }
+      instPBase.instanceMatrix.needsUpdate = true;
+      instPMid.instanceMatrix.needsUpdate = true;
+      instPShaft.instanceMatrix.needsUpdate = true;
+      instPRing.instanceMatrix.needsUpdate = true;
+      staticWorldGroup.add(instPBase, instPMid, instPShaft, instPRing);
+    }
+
+    // Instanced Extruded Beveled Gothic Masonry Walls (base plinth + main block + crenellated cornice)
     if (wallPositions.length > 0) {
+      const wallPlinthGeo = new THREE.BoxGeometry(1.06, 0.26, 1.06);
       const wallBodyGeo = new THREE.BoxGeometry(0.98, wallHeight, 0.98);
-      const wallCapGeo = new THREE.BoxGeometry(1.04, 0.2, 1.04);
+      const wallCapGeo = new THREE.BoxGeometry(1.06, 0.22, 1.06);
+      const instPlinth = new THREE.InstancedMesh(wallPlinthGeo, wallTopMat, wallPositions.length);
       const instBody = new THREE.InstancedMesh(wallBodyGeo, wallSideMat, wallPositions.length);
       const instCap = new THREE.InstancedMesh(wallCapGeo, wallTopMat, wallPositions.length);
+      instPlinth.receiveShadow = true;
       instBody.castShadow = true;
       instBody.receiveShadow = true;
       instCap.castShadow = true;
@@ -4806,45 +5085,69 @@ export function createArpg3dRenderer(canvas, options = {}) {
 
       for (let i = 0; i < wallPositions.length; i++) {
         const [x, z] = wallPositions[i];
-        const hJitter = ((Math.floor(x * 7 + z * 13) % 3) - 1) * (0.05 + wallWarp * 0.08);
+        const merlon = ((Math.floor(x) + Math.floor(z)) % 2 === 0) ? 0.08 : -0.04;
+        const hJitter = ((Math.floor(x * 7 + z * 13) % 3) - 1) * (0.05 + wallWarp * 0.08) + merlon;
         const tilt = wallWarp > 0.01 ? Math.sin(x * 1.7 + z * 2.1) * wallWarp * 0.075 : 0;
+
+        dummy.position.set(x, 0.13, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        instPlinth.setMatrixAt(i, dummy.matrix);
+
         dummy.position.set(x, wallHeight * 0.5 + hJitter * 0.5, z);
         dummy.rotation.set(tilt * 0.45, 0, tilt);
         dummy.scale.set(1, 1 + hJitter * 0.08, 1);
         dummy.updateMatrix();
         instBody.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, wallHeight + 0.06 + hJitter, z);
+        dummy.position.set(x, wallHeight + 0.08 + hJitter, z);
         dummy.rotation.set(tilt * 0.6, 0, -tilt * 0.5);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         instCap.setMatrixAt(i, dummy.matrix);
       }
+      instPlinth.instanceMatrix.needsUpdate = true;
       instBody.instanceMatrix.needsUpdate = true;
       instCap.instanceMatrix.needsUpdate = true;
-      staticWorldGroup.add(instBody, instCap);
+      staticWorldGroup.add(instPlinth, instBody, instCap);
     }
 
-    // Forged Iron Braziers / Torches
-    const ironMat = makeStdMat('#262932', { roughness: 0.45, metalness: 0.82 });
-    for (let i = 0; i < torches.length; i++) {
-      const t = torches[i];
-      const brazier = new THREE.Group();
-      brazier.position.set(t.x, 0, t.y);
-      staticWorldGroup.add(brazier);
-
-      addMesh(brazier, new THREE.CylinderGeometry(0.14, 0.2, 0.56, 6), ironMat, [0, 0.28, 0]);
-      addMesh(brazier, new THREE.CylinderGeometry(0.24, 0.14, 0.18, 6), ironMat, [0, 0.62, 0]);
-
-      const flameMat = makeStdMat(t.color || theme.torchColor, {
+    // Instanced Forged Iron Brazier Stands + Flickering Flames
+    if (torches.length > 0) {
+      const ironMat = makeStdMat('#262932', { roughness: 0.45, metalness: 0.82 });
+      const bStandGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.56, 6);
+      const bBowlGeo = new THREE.CylinderGeometry(0.24, 0.14, 0.18, 6);
+      const instStand = new THREE.InstancedMesh(bStandGeo, ironMat, torches.length);
+      const instBowl = new THREE.InstancedMesh(bBowlGeo, ironMat, torches.length);
+      const sharedFlameGeo = new THREE.ConeGeometry(0.14, 0.38, 6);
+      const sharedFlameMat = makeStdMat(theme.torchColor || '#f59e0b', {
         roughness: 0.2,
         metalness: 0.05,
-        emissive: t.color || theme.torchColor,
+        emissive: theme.torchColor || '#f59e0b',
         emissiveIntensity: 2.0,
       });
-      const flame = addMesh(brazier, new THREE.ConeGeometry(0.14, 0.38, 6), flameMat, [0, 0.85, 0]);
-      flame.castShadow = false;
-      brazierFlames.push({ mesh: flame, phase: i * 1.73 });
+
+      for (let i = 0; i < torches.length; i++) {
+        const t = torches[i];
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.position.set(t.x, 0.28, t.y);
+        dummy.updateMatrix();
+        instStand.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(t.x, 0.62, t.y);
+        dummy.updateMatrix();
+        instBowl.setMatrixAt(i, dummy.matrix);
+
+        const flame = new THREE.Mesh(sharedFlameGeo, sharedFlameMat);
+        flame.position.set(t.x, 0.85, t.y);
+        flame.castShadow = false;
+        staticWorldGroup.add(flame);
+        brazierFlames.push({ mesh: flame, phase: i * 1.73 });
+      }
+      instStand.instanceMatrix.needsUpdate = true;
+      instBowl.instanceMatrix.needsUpdate = true;
+      staticWorldGroup.add(instStand, instBowl);
     }
   }
 
@@ -5165,11 +5468,26 @@ export function createArpg3dRenderer(canvas, options = {}) {
     const activeIds = new Set();
     const tiles = state?.dungeon?.tiles || null;
     const vl = state?.player?.visualLoadout || {};
+    const px = safeNum(state?.player?.x, camTarget.x);
+    const py = safeNum(state?.player?.y, camTarget.z);
 
     for (const enemy of enemies || []) {
       activeIds.add(enemy.id);
+      const distToPlayer = Math.hypot(safeNum(enemy.x, 0) - px, safeNum(enemy.y, 0) - py);
+      const wasAlive = enemyAliveState.get(enemy.id);
+      const isAlive = enemy.alive !== false;
+      const justDied =
+        !isAlive &&
+        !dismemberedEnemyIds.has(enemy.id) &&
+        (wasAlive === true || (wasAlive === undefined && safeNum(enemy.deathAnim, 0) < 0.18));
+
+      // Lazy-instantiate heavy GLB SkinnedMesh rigs only when within 20 tiles of the player (or just died)
       let rig = enemyRigMap.get(enemy.id);
       if (!rig) {
+        if (!justDied && distToPlayer > 20) {
+          enemyAliveState.set(enemy.id, isAlive);
+          continue;
+        }
         rig = createMedievalDemonRig(enemy);
         const defaultPreset = getDefaultTnLWispyPresetForRig(rig, enemy);
         if (defaultPreset) {
@@ -5185,13 +5503,6 @@ export function createArpg3dRenderer(canvas, options = {}) {
         entityGroup.add(rig);
         enemyRigMap.set(enemy.id, rig);
       }
-
-      const wasAlive = enemyAliveState.get(enemy.id);
-      const isAlive = enemy.alive !== false;
-      const justDied =
-        !isAlive &&
-        !dismemberedEnemyIds.has(enemy.id) &&
-        (wasAlive === true || (wasAlive === undefined && safeNum(enemy.deathAnim, 0) < 0.18));
 
       if (justDied) {
         dismemberedEnemyIds.add(enemy.id);
@@ -5248,6 +5559,11 @@ export function createArpg3dRenderer(canvas, options = {}) {
       enemyAliveState.set(enemy.id, isAlive);
 
       if (!dismemberedEnemyIds.has(enemy.id)) {
+        // Frustum-distance cull off-screen demons beyond 17 tiles so skinning & shadows stay 60 FPS
+        if (distToPlayer > 17) {
+          rig.visible = false;
+          continue;
+        }
         rig.visible = true;
         rig.position.set(enemy.x, 0, enemy.y);
         animateMedievalDemonRig(rig, enemy, time);
@@ -5438,12 +5754,12 @@ export function createArpg3dRenderer(canvas, options = {}) {
     clearGroup(goreDynamicFxGroup);
 
     for (const d of dismemberSystem.droplets) {
-      const mat = getCachedGoreMat(d.color || '#991b1b', 0.14, d.color === '#ff8a1f' ? 1.4 : 0.15);
+      const mat = getCachedGoreMat(d.color || '#991b1b', 0.14, d.color === '#ff8a1f' ? 1.4 : 0.12);
       const drop = new THREE.Mesh(goreDropletGeo, mat);
-      const sz = clamp(safeNum(d.size, 0.06), 0.025, 0.16);
-      drop.position.set(d.x, Math.max(0.03, d.z), d.y);
+      const sz = clamp(safeNum(d.size, 0.06) * 0.36, 0.014, 0.055);
+      drop.position.set(d.x, Math.max(0.025, d.z), d.y);
       const spd = Math.hypot(d.vx, d.vy, d.vz);
-      const stretch = clamp(1 + spd * 0.12, 1, 2.3);
+      const stretch = clamp(1 + spd * 0.14, 1, 2.5);
       drop.scale.set(sz, sz * stretch, sz);
       goreDynamicFxGroup.add(drop);
     }
@@ -5462,8 +5778,8 @@ export function createArpg3dRenderer(canvas, options = {}) {
       const rough = g.kind === 'viscera' ? 0.16 : g.kind === 'bone' || g.kind === 'skull' ? 0.58 : 0.42;
       const mat = getCachedGoreMat(g.color || '#991b1b', rough, 0);
       const mesh = new THREE.Mesh(geo, mat);
-      const sz = clamp(safeNum(g.size, 0.12), 0.05, 0.32);
-      mesh.position.set(g.x, Math.max(0.04, g.z + sz * 0.42), g.y);
+      const sz = clamp(safeNum(g.size, 0.12) * 0.48, 0.028, 0.12);
+      mesh.position.set(g.x, Math.max(0.03, g.z + sz * 0.42), g.y);
       mesh.rotation.set(g.rx, g.ry, g.rz);
       mesh.scale.setScalar(sz);
       goreDynamicFxGroup.add(mesh);
@@ -5726,6 +6042,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
     lastRenderTime = time;
 
     const stageKey = `${state.stage}:${state.floorNum}:${state.seed}`;
+    const dungeonChanged = state.stage === 'dungeon' && state.dungeon !== builtDungeonRef;
 
     if (lastFloorNum !== null && state.floorNum !== lastFloorNum) {
       resetDismemberFloor(dismemberSystem);
@@ -5733,7 +6050,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
     }
     lastFloorNum = state.floorNum;
 
-    if (stageKey !== builtStageKey) {
+    if (stageKey !== builtStageKey || dungeonChanged) {
       resetDismemberFloor(dismemberSystem);
       resetDynamicCaches();
       if (state.stage === 'cutscene_landing') {
@@ -5744,6 +6061,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
         buildDungeonScene(state.dungeon);
       }
       builtStageKey = stageKey;
+      builtDungeonRef = state.stage === 'dungeon' ? state.dungeon : null;
     }
 
     // Sync Marine Tier Visuals whenever visualLoadout changes
@@ -5880,10 +6198,16 @@ export function createArpg3dRenderer(canvas, options = {}) {
     const targetFocusX = focusX + (safeNum(killCamFrame.focusX, focusX) - focusX) * kcBlend;
     const targetFocusZ = focusZ + (safeNum(killCamFrame.focusY, focusZ) - focusZ) * kcBlend;
 
-    // Smooth camera tracking + screen shake + dynamic Marine Light Radius
-    const camLerp = killCamFrame.active ? 0.26 : 0.18;
-    camTarget.x += (targetFocusX - camTarget.x) * camLerp;
-    camTarget.z += (targetFocusZ - camTarget.z) * camLerp;
+    // Smooth camera tracking + instant snap on floor change/teleport + dynamic Marine Light Radius
+    const camDist = Math.hypot(targetFocusX - camTarget.x, targetFocusZ - camTarget.z);
+    if (camDist > 7.0) {
+      camTarget.x = targetFocusX;
+      camTarget.z = targetFocusZ;
+    } else {
+      const camLerp = killCamFrame.active ? 0.26 : 0.18;
+      camTarget.x += (targetFocusX - camTarget.x) * camLerp;
+      camTarget.z += (targetFocusZ - camTarget.z) * camLerp;
+    }
     const shake = safeNum(state.screenShake, 0);
     const sx = shake > 0.005 ? Math.sin(time * 57) * shake * 0.55 : 0;
     const sz = shake > 0.005 ? Math.cos(time * 63) * shake * 0.55 : 0;

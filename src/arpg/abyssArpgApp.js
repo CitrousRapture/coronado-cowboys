@@ -19,7 +19,13 @@ import {
   descendToNextFloor,
   revivePlayer,
   getPlayerComputedStats,
+  getRoomAtPosition,
   FLOOR_THEMES,
+  TILE_WALL,
+  TILE_VENT,
+  TILE_PILLAR,
+  TILE_STAIRS,
+  TILE_ENTRY,
 } from './abyssArpgEngine.js';
 import { createArpg3dRenderer } from './abyssArpg3dRenderer.js';
 import { preloadArpgGlbBestiary } from './abyssArpgGlbLoader.js';
@@ -46,12 +52,17 @@ async function bootLiveArpg() {
   const btnRenderMode = document.getElementById('btnRenderMode');
   const btnKillCam = document.getElementById('btnKillCam');
   const btnZoom = document.getElementById('btnZoom');
+  const btnMinimap = document.getElementById('btnMinimap');
   const btnRelicGear = document.getElementById('btnRelicGear');
   const slotWhirlwind = document.getElementById('slotWhirlwind');
   const bottomHud = document.getElementById('bottomHud');
   const cutsceneBar = document.getElementById('cutsceneBar');
   const cutsceneSubtitle = document.getElementById('cutsceneSubtitle');
   const btnSkipCutscene = document.getElementById('btnSkipCutscene');
+  const minimapWrap = document.getElementById('minimapWrap');
+  const minimapCanvas = document.getElementById('minimapCanvas');
+  const minimapZoneEl = document.getElementById('minimapZone');
+  const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
 
   // 1) Preload all 25 sculpted Tripo v3 .glb models BEFORE creating renderer rigs
   const preloadStats = await preloadArpgGlbBestiary({
@@ -177,6 +188,16 @@ async function bootLiveArpg() {
     updateZoomUi();
   });
 
+  let minimapVisible = true;
+  const toggleMinimap = () => {
+    minimapVisible = !minimapVisible;
+    if (btnMinimap) btnMinimap.classList.toggle('active', minimapVisible);
+    if (minimapWrap) minimapWrap.classList.toggle('hidden', !minimapVisible || state.stage !== 'dungeon');
+  };
+  if (btnMinimap) {
+    btnMinimap.addEventListener('click', toggleMinimap);
+  }
+
   btnRelicGear.addEventListener('click', () => {
     equipTier4RelicSet();
   });
@@ -214,6 +235,9 @@ async function bootLiveArpg() {
     } else if (k === 'q' || k === 'shift') {
       const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
       startChainsawWhirlwind(state, ang);
+    } else if (k === 'm' || k === 'tab') {
+      e.preventDefault();
+      toggleMinimap();
     } else if (k === 'z') {
       manualZoom = manualZoom > 1.25 ? 1.0 : 1.6;
       updateZoomUi();
@@ -278,6 +302,128 @@ async function bootLiveArpg() {
   // 4) Main Game + Render Loop (synchronized with Kill-Cam slow-mo dilation)
   let lastTs = performance.now();
   let lastHudStage = '';
+  // Fog-of-War Exploration Mask per generated dungeon instance
+  let exploredDungeonRef = null;
+  let exploredMask = null;
+
+  function renderMinimap() {
+    if (!minimapWrap || !minimapCtx) return;
+    if (state.stage !== 'dungeon' || !state.dungeon || !minimapVisible) {
+      minimapWrap.classList.add('hidden');
+      return;
+    }
+    minimapWrap.classList.remove('hidden');
+
+    const d = state.dungeon;
+    const w = d.width || d.tiles[0].length;
+    const h = d.height || d.tiles.length;
+    if (exploredDungeonRef !== d || !exploredMask || exploredMask.length !== w * h) {
+      exploredDungeonRef = d;
+      exploredMask = new Uint8Array(w * h);
+    }
+
+    // Reveal circular 9.5-tile exploration radius around player
+    const px = state.player.x;
+    const py = state.player.y;
+    const revealR = 9.5;
+    const minY = Math.max(0, Math.floor(py - revealR));
+    const maxY = Math.min(h - 1, Math.ceil(py + revealR));
+    const minX = Math.max(0, Math.floor(px - revealR));
+    const maxX = Math.min(w - 1, Math.ceil(px + revealR));
+    for (let gy = minY; gy <= maxY; gy++) {
+      for (let gx = minX; gx <= maxX; gx++) {
+        if ((gx + 0.5 - px) ** 2 + (gy + 0.5 - py) ** 2 <= revealR * revealR) {
+          exploredMask[gy * w + gx] = 1;
+        }
+      }
+    }
+
+    const cw = minimapCanvas.width;
+    const ch = minimapCanvas.height;
+    const scale = cw / Math.max(w, h);
+    minimapCtx.clearRect(0, 0, cw, ch);
+
+    // Draw explored floor slabs, glowing vents, pillars, stairs & crisp stone wall edges
+    for (let gy = 0; gy < h; gy++) {
+      for (let gx = 0; gx < w; gx++) {
+        if (!exploredMask[gy * w + gx]) continue;
+        const tile = d.tiles[gy][gx];
+        if (tile === TILE_WALL) {
+          // Outline only walls bordering walkable rooms for classic Diablo 2 wireframe clarity
+          const touchesWalk =
+            (d.tiles[gy - 1]?.[gx] !== undefined && d.tiles[gy - 1][gx] !== TILE_WALL) ||
+            (d.tiles[gy + 1]?.[gx] !== undefined && d.tiles[gy + 1][gx] !== TILE_WALL) ||
+            (d.tiles[gy]?.[gx - 1] !== undefined && d.tiles[gy][gx - 1] !== TILE_WALL) ||
+            (d.tiles[gy]?.[gx + 1] !== undefined && d.tiles[gy][gx + 1] !== TILE_WALL);
+          if (touchesWalk) {
+            minimapCtx.fillStyle = 'rgba(182, 152, 108, 0.52)';
+            minimapCtx.fillRect(gx * scale, gy * scale, Math.ceil(scale), Math.ceil(scale));
+          }
+          continue;
+        }
+        if (tile === TILE_PILLAR) {
+          minimapCtx.fillStyle = 'rgba(160, 140, 112, 0.65)';
+        } else if (tile === TILE_VENT) {
+          minimapCtx.fillStyle = d.floorNum >= 2 ? 'rgba(249, 115, 22, 0.72)' : 'rgba(56, 189, 248, 0.65)';
+        } else if (tile === TILE_STAIRS) {
+          minimapCtx.fillStyle = '#22c55e';
+        } else if (tile === TILE_ENTRY) {
+          minimapCtx.fillStyle = '#38bdf8';
+        } else {
+          minimapCtx.fillStyle = 'rgba(46, 42, 54, 0.72)';
+        }
+        minimapCtx.fillRect(gx * scale, gy * scale, Math.ceil(scale), Math.ceil(scale));
+      }
+    }
+
+    // Unopened chests (gold) & shrines (cyan) in explored fog
+    for (const c of d.chests || []) {
+      if (c.opened) continue;
+      const idx = Math.floor(c.y) * w + Math.floor(c.x);
+      if (!exploredMask[idx]) continue;
+      minimapCtx.fillStyle = c.isRelicVault ? '#fde047' : '#d97706';
+      minimapCtx.fillRect(c.x * scale - 2, c.y * scale - 2, 4, 4);
+    }
+    for (const s of d.shrines || []) {
+      if (s.used) continue;
+      const idx = Math.floor(s.y) * w + Math.floor(s.x);
+      if (!exploredMask[idx]) continue;
+      minimapCtx.fillStyle = '#38bdf8';
+      minimapCtx.fillRect(s.x * scale - 2, s.y * scale - 2, 4, 4);
+    }
+
+    // Living demons in explored areas (and boss always softly pinged)
+    for (const en of d.enemies || []) {
+      if (!en.alive) continue;
+      const idx = Math.floor(en.y) * w + Math.floor(en.x);
+      if (!exploredMask[idx] && !en.isBoss) continue;
+      minimapCtx.fillStyle = en.isBoss ? '#fbbf24' : '#ef4444';
+      const r = en.isBoss ? 3.5 : 1.9;
+      minimapCtx.beginPath();
+      minimapCtx.arc(en.x * scale, en.y * scale, r, 0, Math.PI * 2);
+      minimapCtx.fill();
+    }
+
+    // Player chevron + facing pointer
+    const fx = Math.cos(state.player.facing || 0);
+    const fy = Math.sin(state.player.facing || 0);
+    minimapCtx.fillStyle = '#4ade80';
+    minimapCtx.beginPath();
+    minimapCtx.arc(px * scale, py * scale, 3.0, 0, Math.PI * 2);
+    minimapCtx.fill();
+    minimapCtx.strokeStyle = '#ecfdf5';
+    minimapCtx.lineWidth = 1.5;
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(px * scale, py * scale);
+    minimapCtx.lineTo((px + fx * 1.9) * scale, (py + fy * 1.9) * scale);
+    minimapCtx.stroke();
+
+    if (minimapZoneEl) {
+      const room = getRoomAtPosition(d, px, py);
+      minimapZoneEl.textContent = room?.label ? room.label.toUpperCase() : 'GOTHIC CORRIDOR';
+    }
+  }
+
   function syncHud() {
     if (lastHudStage !== `${state.stage}:${state.floorNum}`) {
       lastHudStage = `${state.stage}:${state.floorNum}`;
@@ -290,6 +436,7 @@ async function bootLiveArpg() {
       if (cutsceneBar) cutsceneBar.style.display = 'flex';
       if (cutsceneSubtitle) cutsceneSubtitle.textContent = state.cutscene?.subtitle || '';
       if (bottomHud) bottomHud.style.display = 'none';
+      if (minimapWrap) minimapWrap.classList.add('hidden');
       topCenterHud.style.display = 'none';
       slowMoPill.style.display = 'none';
       bannerToast.style.display = 'none';
@@ -307,13 +454,17 @@ async function bootLiveArpg() {
         collected < racks.length
           ? `Gear Equipped: ${collected}/${racks.length} | Walk down hallway (WASD/Click) to put on Green Exosuit & Chainsaw`
           : `All Gear Equipped (${collected}/${racks.length})! Walk into the Glowing Gate to begin the Descent!`;
+      if (minimapWrap) minimapWrap.classList.add('hidden');
     } else {
       const floorNum = state.dungeon?.floorNum || 1;
       const theme = FLOOR_THEMES[floorNum - 1] || FLOOR_THEMES[0];
       const aliveDemons = (state.dungeon?.enemies || []).filter((e) => e.alive).length;
+      const room = getRoomAtPosition(state.dungeon, state.player.x, state.player.y);
+      const zoneSuffix = room?.label ? ` | ${room.label}` : '';
       floorTitleEl.textContent = theme.name;
       floorStatsEl.textContent =
-        `Demons: ${aliveDemons} | Slain: ${state.metrics.kills} | GLB Rigs: ${preloadStats.loadedIds.length} | Weapons: ${preloadStats.loadedWeapons.length}`;
+        `Demons: ${aliveDemons} | Slain: ${state.metrics.kills}${zoneSuffix}`;
+      renderMinimap();
     }
 
     const stats = getPlayerComputedStats(state.player);

@@ -152,6 +152,24 @@
     #cutsceneSubtitle {
       font-size: 13px; font-weight: 700; color: #f5e9d3; letter-spacing: 0.03em;
     }
+    #minimapWrap {
+      position: fixed; bottom: 16px; right: 16px; z-index: 22;
+      background: rgba(9, 8, 14, 0.84);
+      border: 1px solid rgba(192, 146, 82, 0.58);
+      border-radius: 7px; padding: 6px;
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.68);
+    }
+    #minimapWrap.hidden { display: none; }
+    #minimapCanvas {
+      width: 176px; height: 176px; display: block;
+      image-rendering: pixelated; border-radius: 4px;
+      background: rgba(4, 4, 8, 0.85);
+    }
+    #minimapZone {
+      font-size: 10px; font-weight: 800; color: #fbbf24;
+      letter-spacing: 0.08em; text-transform: uppercase;
+    }
   </style>
 </head>
 <body>
@@ -188,6 +206,7 @@
       <button class="hud-btn" id="btnRenderMode">PBR Smooth [T]</button>
       <button class="hud-btn gore" id="btnKillCam">Kill-Cam: ON</button>
       <button class="hud-btn" id="btnZoom">Zoom: 1.0x [Z]</button>
+      <button class="hud-btn active" id="btnMinimap">Map [M]</button>
       <button class="hud-btn relic" id="btnRelicGear">Equip Mk-IV Relic</button>
     </div>
   </div>
@@ -200,6 +219,11 @@
   <div id="cutsceneBar">
     <div id="cutsceneSubtitle">S-4 Craft descending into Volcanic Sector 09. Touchdown pad locked.</div>
     <button class="hud-btn relic" id="btnSkipCutscene">Skip Cutscene [Space]</button>
+  </div>
+
+  <div id="minimapWrap">
+    <canvas id="minimapCanvas" width="176" height="176"></canvas>
+    <div id="minimapZone">ENTRY VESTIBULE</div>
   </div>
 
   <div id="slowMoPill">EXECUTION SLOW-MO 0.22X</div>
@@ -237,7 +261,7 @@
           <div class="skill-name">Arc E-115</div>
         </div>
       </div>
-      <div class="controls-hint">WASD or Click Move | LMB Chainsaw | Q or Shift Whirlwind | RMB or 1-4 Ranged | Wheel or Z Zoom | T D2 Retro | G Loot</div>
+      <div class="controls-hint">WASD or Click Move | LMB Chainsaw | Q or Shift Whirlwind | RMB or 1-4 Ranged | M Map | Wheel or Z Zoom | T D2 Retro | G Loot</div>
     </div>
     <div class="orb">
       <div class="orb-fill" id="enFill"></div>

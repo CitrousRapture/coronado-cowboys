@@ -874,16 +874,17 @@ function carveRect(tiles, x, y, w, h, tileVal = TILE_FLOOR) {
   }
 }
 
-function carveCorridor(tiles, x0, y0, x1, y1, rng) {
+function carveCorridor(tiles, x0, y0, x1, y1, rng, torches = null, theme = null) {
   let cx = Math.round(x0);
   let cy = Math.round(y0);
   const tx = Math.round(x1);
   const ty = Math.round(y1);
   const horizontalFirst = rng() < 0.5;
+  let steps = 0;
 
   const paintWide = (px, py) => {
-    for (let dy = 0; dy <= 1; dy++) {
-      for (let dx = 0; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
         const nx = px + dx;
         const ny = py + dy;
         if (nx > 1 && nx < tiles[0].length - 2 && ny > 1 && ny < tiles.length - 2) {
@@ -892,6 +893,16 @@ function carveCorridor(tiles, x0, y0, x1, y1, rng) {
           }
         }
       }
+    }
+    steps++;
+    if (torches && theme && steps % 7 === 4) {
+      torches.push({
+        x: px + 0.5,
+        y: py + 0.5,
+        color: theme.torchColor,
+        radius: 4.8,
+        corridor: true,
+      });
     }
   };
 
@@ -915,6 +926,238 @@ function carveCorridor(tiles, x0, y0, x1, y1, rng) {
     }
   }
   paintWide(tx, ty);
+}
+
+export const ROOM_ARCHETYPES = [
+  'cathedral_nave',
+  'octagonal_rotunda',
+  'cruciform_crypt',
+  'chasm_bridge',
+  'cloister_courtyard',
+  'reliquary_vault',
+];
+
+const ROOM_LABELS = {
+  start_vestibule: 'Entry Vestibule',
+  cathedral_nave: 'Cathedral Nave',
+  octagonal_rotunda: 'Octagonal Rotunda',
+  cruciform_crypt: 'Cruciform Crypt',
+  chasm_bridge: 'Magma Chasm Bridge',
+  cloister_courtyard: 'Cloister Courtyard',
+  reliquary_vault: 'Reliquary Vault',
+  stairs_sanctum: 'Descent Sanctum',
+  boss_sanctum: 'Malakor Obsidian Lava Pit',
+};
+
+function carveShapedRoom(tiles, room) {
+  const { x, y, w, h, shape } = room;
+  const height = tiles.length;
+  const width = tiles[0].length;
+  const setTile = (tx, ty, val) => {
+    if (tx > 1 && tx < width - 2 && ty > 1 && ty < height - 2) {
+      tiles[ty][tx] = val;
+    }
+  };
+
+  if (shape === 'octagonal_rotunda' || shape === 'start_vestibule' || shape === 'stairs_sanctum' || shape === 'boss_sanctum') {
+    const chamfer = Math.max(1, Math.min(2, Math.floor(Math.min(w, h) / 4)));
+    for (let ry = 0; ry < h; ry++) {
+      for (let rx = 0; rx < w; rx++) {
+        const cornerDist =
+          Math.min(rx, w - 1 - rx) + Math.min(ry, h - 1 - ry);
+        if (cornerDist >= chamfer) {
+          setTile(x + rx, y + ry, TILE_FLOOR);
+        }
+      }
+    }
+  } else if (shape === 'cruciform_crypt') {
+    const armX = Math.max(2, Math.floor(w / 3));
+    const armY = Math.max(2, Math.floor(h / 3));
+    for (let ry = 0; ry < h; ry++) {
+      for (let rx = 0; rx < w; rx++) {
+        const inVertical = rx >= armX && rx < w - armX;
+        const inHorizontal = ry >= armY && ry < h - armY;
+        if (inVertical || inHorizontal) {
+          setTile(x + rx, y + ry, TILE_FLOOR);
+        }
+      }
+    }
+  } else {
+    carveRect(tiles, x, y, w, h, TILE_FLOOR);
+  }
+}
+
+function decorateShapedRoom(tiles, room, theme, torches, rng) {
+  const { x, y, w, h, cx, cy, shape } = room;
+  const midX = Math.floor(cx);
+  const midY = Math.floor(cy);
+  const safeSet = (tx, ty, val) => {
+    if (tx > 1 && tx < tiles[0].length - 2 && ty > 1 && ty < tiles.length - 2) {
+      tiles[ty][tx] = val;
+    }
+  };
+  const addTorch = (tx, ty, radius = 5.6) => {
+    if (isWalkableTile(tiles[Math.floor(ty)]?.[Math.floor(tx)])) {
+      torches.push({ x: tx, y: ty, color: theme.torchColor, radius });
+    }
+  };
+
+  if (shape === 'start_vestibule') {
+    addTorch(x + 1.5, y + 1.5, 6.2);
+    addTorch(x + w - 1.5, y + 1.5, 6.2);
+    addTorch(x + 1.5, y + h - 1.5, 6.0);
+    addTorch(x + w - 1.5, y + h - 1.5, 6.0);
+    return;
+  }
+
+  if (shape === 'cathedral_nave') {
+    const horizontal = w >= h;
+    if (horizontal) {
+      for (let px = x + 2; px <= x + w - 3; px += 3) {
+        safeSet(px, y + 1, TILE_PILLAR);
+        safeSet(px, y + h - 2, TILE_PILLAR);
+      }
+      for (let vx = x + 2; vx <= x + w - 3; vx += 2) {
+        safeSet(vx, midY, TILE_VENT);
+      }
+    } else {
+      for (let py = y + 2; py <= y + h - 3; py += 3) {
+        safeSet(x + 1, py, TILE_PILLAR);
+        safeSet(x + w - 2, py, TILE_PILLAR);
+      }
+      for (let vy = y + 2; vy <= y + h - 3; vy += 2) {
+        safeSet(midX, vy, TILE_VENT);
+      }
+    }
+    addTorch(x + 1.5, y + 1.5, 6.2);
+    addTorch(x + w - 1.5, y + 1.5, 6.2);
+    addTorch(x + 1.5, y + h - 1.5, 6.2);
+    addTorch(x + w - 1.5, y + h - 1.5, 6.2);
+  } else if (shape === 'octagonal_rotunda') {
+    safeSet(midX, midY, TILE_VENT);
+    safeSet(midX - 1, midY, TILE_VENT);
+    safeSet(midX + 1, midY, TILE_VENT);
+    safeSet(midX, midY - 1, TILE_VENT);
+    safeSet(midX, midY + 1, TILE_VENT);
+    safeSet(x + 2, y + 2, TILE_PILLAR);
+    safeSet(x + w - 3, y + 2, TILE_PILLAR);
+    safeSet(x + 2, y + h - 3, TILE_PILLAR);
+    safeSet(x + w - 3, y + h - 3, TILE_PILLAR);
+    addTorch(midX + 0.5, y + 1.2, 6.2);
+    addTorch(midX + 0.5, y + h - 1.2, 6.2);
+    addTorch(x + 1.2, midY + 0.5, 6.2);
+    addTorch(x + w - 1.2, midY + 0.5, 6.2);
+  } else if (shape === 'cruciform_crypt') {
+    safeSet(midX, midY, TILE_VENT);
+    addTorch(midX + 0.5, y + 1.2, 5.8);
+    addTorch(midX + 0.5, y + h - 1.2, 5.8);
+    addTorch(x + 1.2, midY + 0.5, 5.8);
+    addTorch(x + w - 1.2, midY + 0.5, 5.8);
+  } else if (shape === 'chasm_bridge') {
+    // Glowing magma/vent trenches flanking a wide 3-tile central gothic bridge
+    const horizontal = w >= h;
+    if (horizontal) {
+      for (let ry = y + 1; ry < y + h - 1; ry++) {
+        if (Math.abs(ry - midY) <= 1) continue;
+        safeSet(midX - 1, ry, TILE_VENT);
+        safeSet(midX, ry, TILE_VENT);
+        safeSet(midX + 1, ry, TILE_VENT);
+      }
+      safeSet(midX - 2, midY - 2, TILE_PILLAR);
+      safeSet(midX + 2, midY - 2, TILE_PILLAR);
+      safeSet(midX - 2, midY + 2, TILE_PILLAR);
+      safeSet(midX + 2, midY + 2, TILE_PILLAR);
+    } else {
+      for (let rx = x + 1; rx < x + w - 1; rx++) {
+        if (Math.abs(rx - midX) <= 1) continue;
+        safeSet(rx, midY - 1, TILE_VENT);
+        safeSet(rx, midY, TILE_VENT);
+        safeSet(rx, midY + 1, TILE_VENT);
+      }
+      safeSet(midX - 2, midY - 2, TILE_PILLAR);
+      safeSet(midX + 2, midY - 2, TILE_PILLAR);
+      safeSet(midX - 2, midY + 2, TILE_PILLAR);
+      safeSet(midX + 2, midY + 2, TILE_PILLAR);
+    }
+    addTorch(x + 1.5, y + 1.5, 6.0);
+    addTorch(x + w - 1.5, y + h - 1.5, 6.0);
+    addTorch(midX + 0.5, midY - 1.4, 5.5);
+  } else if (shape === 'cloister_courtyard') {
+    // Open square courtyard with a central 4-pillar battle island for kiting & whirlwind loops
+    safeSet(midX - 1, midY - 1, TILE_PILLAR);
+    safeSet(midX + 1, midY - 1, TILE_PILLAR);
+    safeSet(midX - 1, midY + 1, TILE_PILLAR);
+    safeSet(midX + 1, midY + 1, TILE_PILLAR);
+    safeSet(midX, midY, TILE_VENT);
+    addTorch(x + 1.5, y + 1.5, 6.2);
+    addTorch(x + w - 1.5, y + 1.5, 6.2);
+    addTorch(x + 1.5, y + h - 1.5, 6.2);
+    addTorch(x + w - 1.5, y + h - 1.5, 6.2);
+  } else if (shape === 'reliquary_vault') {
+    safeSet(midX, midY, TILE_VENT);
+    addTorch(x + 1.4, y + 1.4, 5.8);
+    addTorch(x + w - 1.4, y + h - 1.4, 5.8);
+  } else if (shape === 'boss_sanctum') {
+    safeSet(midX, y + 2, TILE_VENT);
+    safeSet(midX, y + h - 3, TILE_VENT);
+    safeSet(x + 2, midY, TILE_VENT);
+    safeSet(x + w - 3, midY, TILE_VENT);
+    addTorch(x + 2.5, y + 2.5, 7.2);
+    addTorch(x + w - 2.5, y + 2.5, 7.2);
+    addTorch(x + 2.5, y + h - 2.5, 7.2);
+    addTorch(x + w - 2.5, y + h - 2.5, 7.2);
+  } else {
+    // stairs_sanctum or fallback
+    if (w >= 6 && h >= 6) {
+      safeSet(x + 2, y + 2, TILE_PILLAR);
+      safeSet(x + w - 3, y + 2, TILE_PILLAR);
+      safeSet(x + 2, y + h - 3, TILE_PILLAR);
+      safeSet(x + w - 3, y + h - 3, TILE_PILLAR);
+    }
+    if (rng() < 0.8) safeSet(midX, midY, TILE_VENT);
+    addTorch(x + 1.6, y + 1.6, 5.8);
+    addTorch(x + w - 1.6, y + h - 1.6, 5.8);
+  }
+}
+
+function findWalkableInRoom(tiles, room, rng, prefX = null, prefY = null) {
+  if (prefX !== null && prefY !== null) {
+    const px = Math.floor(prefX);
+    const py = Math.floor(prefY);
+    if (isWalkableTile(tiles[py]?.[px])) {
+      return { x: px + 0.5, y: py + 0.5 };
+    }
+  }
+  for (let tries = 0; tries < 24; tries++) {
+    const gx = room.x + 1 + rngInt(rng, 0, Math.max(0, room.w - 3));
+    const gy = room.y + 1 + rngInt(rng, 0, Math.max(0, room.h - 3));
+    if (isWalkableTile(tiles[gy]?.[gx])) {
+      return { x: gx + 0.5, y: gy + 0.5 };
+    }
+  }
+  const cx = Math.floor(room.cx);
+  const cy = Math.floor(room.cy);
+  if (isWalkableTile(tiles[cy]?.[cx])) {
+    return { x: cx + 0.5, y: cy + 0.5 };
+  }
+  for (let ry = room.y; ry < room.y + room.h; ry++) {
+    for (let rx = room.x; rx < room.x + room.w; rx++) {
+      if (isWalkableTile(tiles[ry]?.[rx])) {
+        return { x: rx + 0.5, y: ry + 0.5 };
+      }
+    }
+  }
+  return { x: room.cx, y: room.cy };
+}
+
+export function getRoomAtPosition(dungeon, x, y) {
+  if (!dungeon || !Array.isArray(dungeon.rooms)) return null;
+  for (const room of dungeon.rooms) {
+    if (x >= room.x && x <= room.x + room.w && y >= room.y && y <= room.y + room.h) {
+      return room;
+    }
+  }
+  return null;
 }
 
 export function isWalkableTile(tile) {
@@ -976,30 +1219,33 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
   const fNum = clamp(Math.floor(floorNum), 1, MAX_DUNGEON_FLOORS);
   const theme = FLOOR_THEMES[fNum - 1];
   const rng = createRng(`${seed}:floor:${fNum}`);
-  const width = 30;
-  const height = 30;
+  const width = 44;
+  const height = 44;
   const tiles = Array.from({ length: height }, () => Array(width).fill(TILE_WALL));
 
   const rooms = [];
-  const targetRoomCount = fNum === 5 ? 8 : 7 + (fNum % 3);
+  const targetRoomCount = fNum === 5 ? 10 : 11 + (fNum % 2);
 
-  // Place Start Room in upper-west quadrant
+  // 1) Grand chamfered Start Vestibule in upper-west quadrant
   const startRoom = {
     id: 0,
     x: 3,
     y: 3,
-    w: 5,
-    h: 5,
-    cx: 5.5,
-    cy: 5.5,
+    w: 7,
+    h: 7,
+    cx: 6.5,
+    cy: 6.5,
     role: 'start',
+    shape: 'start_vestibule',
+    label: ROOM_LABELS.start_vestibule,
   };
   rooms.push(startRoom);
-  carveRect(tiles, startRoom.x, startRoom.y, startRoom.w, startRoom.h, TILE_FLOOR);
+  carveShapedRoom(tiles, startRoom);
 
-  // Place Boss / Stairs Room in far south-east quadrant
-  const bossW = fNum === 5 ? 8 : 6;
-  const bossH = fNum === 5 ? 8 : 6;
+  // 2) Boss Lava-Pit Sanctum (11x11 octagon) or Descent Sanctum (8x8 octagon) in far south-east quadrant
+  const bossW = fNum === 5 ? 11 : 8;
+  const bossH = fNum === 5 ? 11 : 8;
+  const bossShape = fNum === 5 ? 'boss_sanctum' : 'stairs_sanctum';
   const bossRoom = {
     id: 1,
     x: width - bossW - 3,
@@ -1009,16 +1255,34 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
     cx: width - bossW - 3 + bossW * 0.5,
     cy: height - bossH - 3 + bossH * 0.5,
     role: fNum === 5 ? 'boss_sanctum' : 'stairs',
+    shape: bossShape,
+    label: ROOM_LABELS[bossShape],
   };
   rooms.push(bossRoom);
-  carveRect(tiles, bossRoom.x, bossRoom.y, bossRoom.w, bossRoom.h, TILE_FLOOR);
+  carveShapedRoom(tiles, bossRoom);
 
-  // Carve intermediate procedural rooms
+  // 3) Guaranteed signature architectural room deck so every floor feels varied & epic
+  const shapeSpecs = [
+    { shape: 'cathedral_nave', w: 11, h: 7, role: 'combat' },
+    { shape: 'octagonal_rotunda', w: 9, h: 9, role: 'combat' },
+    { shape: 'chasm_bridge', w: 11, h: 7, role: 'combat' },
+    { shape: 'cruciform_crypt', w: 9, h: 9, role: 'combat' },
+    { shape: 'cloister_courtyard', w: 9, h: 9, role: 'combat' },
+    { shape: 'reliquary_vault', w: 6, h: 6, role: 'reliquary' },
+    { shape: 'cathedral_nave', w: 7, h: 11, role: 'combat' },
+    { shape: 'octagonal_rotunda', w: 8, h: 8, role: 'combat' },
+    { shape: 'chasm_bridge', w: 7, h: 11, role: 'combat' },
+    { shape: 'reliquary_vault', w: 6, h: 6, role: 'reliquary' },
+  ];
+
+  // Rotate starting offset by floorNum so each floor leads with a fresh signature hall
+  let specIdx = (fNum - 1) * 2;
   let attempts = 0;
-  while (rooms.length < targetRoomCount && attempts < 140) {
+  while (rooms.length < targetRoomCount && attempts < 360) {
     attempts++;
-    const rw = rngInt(rng, 4, 6);
-    const rh = rngInt(rng, 4, 6);
+    const spec = shapeSpecs[specIdx % shapeSpecs.length];
+    const rw = spec.w;
+    const rh = spec.h;
     const rx = rngInt(rng, 2, width - rw - 3);
     const ry = rngInt(rng, 2, height - rh - 3);
 
@@ -1038,14 +1302,22 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
         h: rh,
         cx: rx + rw * 0.5,
         cy: ry + rh * 0.5,
-        role: 'combat',
+        role: spec.role,
+        shape: spec.shape,
+        label: ROOM_LABELS[spec.shape] || 'Gothic Chamber',
       };
       rooms.push(room);
-      carveRect(tiles, rx, ry, rw, rh, TILE_FLOOR);
+      carveShapedRoom(tiles, room);
+      specIdx++;
+    } else if (attempts % 32 === 0) {
+      // Try next smaller room archetype if large hall couldn't fit remaining gaps
+      specIdx++;
     }
   }
 
-  // Connect rooms via Prim MST so every room is reachable
+  const torches = [];
+
+  // 4) Connect all rooms via Prim MST with wide 3-tile grand corridors
   const connected = new Set([0]);
   while (connected.size < rooms.length) {
     let bestA = 0;
@@ -1062,69 +1334,45 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
         }
       }
     }
-    carveCorridor(tiles, rooms[bestA].cx, rooms[bestA].cy, rooms[bestB].cx, rooms[bestB].cy, rng);
+    carveCorridor(tiles, rooms[bestA].cx, rooms[bestA].cy, rooms[bestB].cx, rooms[bestB].cy, rng, torches, theme);
     connected.add(bestB);
   }
 
-  // Add 2 extra flanking loop corridors
-  for (let i = 0; i < 2 && rooms.length >= 4; i++) {
+  // 5) Add 3 extra flanking loop corridors for Diablo-style non-linear dungeon flow
+  for (let i = 0; i < 3 && rooms.length >= 5; i++) {
     const a = rooms[rngInt(rng, 0, rooms.length - 1)];
     const b = rooms[rngInt(rng, 0, rooms.length - 1)];
     if (a !== b) {
-      carveCorridor(tiles, a.cx, a.cy, b.cx, b.cy, rng);
+      carveCorridor(tiles, a.cx, a.cy, b.cx, b.cy, rng, torches, theme);
     }
   }
 
-  // Add stone pillars in larger non-start rooms and glowing floor vents
-  const torches = [];
+  // 6) Decorate each shaped room with colonnades, magma bridges, braziers, and vents
   for (const room of rooms) {
-    // Corner torches for warm Diablo lighting pools
-    torches.push({ x: room.x + 0.6, y: room.y + 0.6, color: theme.torchColor, radius: 5.2 });
-    torches.push({
-      x: room.x + room.w - 0.6,
-      y: room.y + room.h - 0.6,
-      color: theme.torchColor,
-      radius: 5.0,
-    });
-
-    if (room.role !== 'start' && room.w >= 6 && room.h >= 6) {
-      // Symmetrical stone pillars inside large rooms (never on center)
-      tiles[room.y + 1][room.x + 1] = TILE_PILLAR;
-      tiles[room.y + 1][room.x + room.w - 2] = TILE_PILLAR;
-      tiles[room.y + room.h - 2][room.x + 1] = TILE_PILLAR;
-      tiles[room.y + room.h - 2][room.x + room.w - 2] = TILE_PILLAR;
-    }
-
-    // Glowing E-115 / magma floor vents
-    const vx = Math.floor(room.cx);
-    const vy = Math.floor(room.cy);
-    if (room.role === 'boss_sanctum') {
-      tiles[room.y + 2][vx] = TILE_VENT;
-      tiles[room.y + room.h - 3][vx] = TILE_VENT;
-      tiles[vy][room.x + 2] = TILE_VENT;
-      tiles[vy][room.x + room.w - 3] = TILE_VENT;
-    } else if (room.role === 'combat' && rng() < 0.72) {
-      tiles[vy][vx] = TILE_VENT;
-    }
+    decorateShapedRoom(tiles, room, theme, torches, rng);
   }
 
   const startPos = { x: Math.floor(startRoom.cx) + 0.5, y: Math.floor(startRoom.cy) + 0.5 };
-  const stairsPos = {
-    x: Math.floor(bossRoom.x + bossRoom.w - 1.5) + 0.5,
-    y: Math.floor(bossRoom.y + bossRoom.h - 1.5) + 0.5,
-  };
+  const stairsTile = findWalkableInRoom(
+    tiles,
+    bossRoom,
+    rng,
+    bossRoom.x + bossRoom.w - 2.5,
+    bossRoom.y + bossRoom.h - 2.5
+  );
+  const stairsPos = { x: stairsTile.x, y: stairsTile.y };
 
   tiles[Math.floor(startPos.y)][Math.floor(startPos.x)] = TILE_ENTRY;
   tiles[Math.floor(stairsPos.y)][Math.floor(stairsPos.x)] = TILE_STAIRS;
 
-  // Guarantee start -> stairs path
+  // Guarantee start -> stairs path even after interior pillar/vent decoration
   if (!hasWalkablePath(tiles, startPos.x, startPos.y, stairsPos.x, stairsPos.y)) {
     carveCorridor(tiles, startPos.x, startPos.y, stairsPos.x, stairsPos.y, rng);
     tiles[Math.floor(startPos.y)][Math.floor(startPos.x)] = TILE_ENTRY;
     tiles[Math.floor(stairsPos.y)][Math.floor(stairsPos.x)] = TILE_STAIRS;
   }
 
-  // Spawn enemies across non-start rooms
+  // 7) Spawn demonic packs tailored to room archetype
   const enemies = [];
   let enemySeq = 1;
   const hpScale = 1 + (fNum - 1) * 0.22;
@@ -1174,10 +1422,11 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
         ichorColor: arch.ichorColor,
         alive: true,
       });
-      // Add 2 sanctum honor guards
+      // Add 2 sanctum honor guards on guaranteed walkable spots
       for (let g = 0; g < 2; g++) {
         const gType = theme.enemyTypes[g % theme.enemyTypes.length];
         const archG = ENEMY_ARCHETYPES[gType];
+        const gPos = findWalkableInRoom(tiles, room, rng, room.x + 2.5 + g * 5.2, room.y + 3.2);
         enemies.push({
           id: `f${fNum}_e${enemySeq++}`,
           type: gType,
@@ -1187,8 +1436,8 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
           shape: archG.shape,
           rigType: archG.rigType,
           heads: archG.heads || 1,
-          x: room.x + 2.2 + g * 3.4,
-          y: room.y + 2.3,
+          x: gPos.x,
+          y: gPos.y,
           vx: 0,
           vy: 0,
           facing: Math.PI * 0.75,
@@ -1220,16 +1469,19 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
       continue;
     }
 
-    const packSize = room.role === 'stairs' ? 3 : rngInt(rng, 2, 4);
+    const packSize =
+      room.shape === 'cathedral_nave' || room.shape === 'cloister_courtyard'
+        ? rngInt(rng, 4, 6)
+        : room.role === 'reliquary'
+          ? 3
+          : room.role === 'stairs'
+            ? 4
+            : rngInt(rng, 3, 5);
+
     for (let i = 0; i < packSize; i++) {
       const eType = theme.enemyTypes[rngInt(rng, 0, theme.enemyTypes.length - 1)];
       const arch = ENEMY_ARCHETYPES[eType];
-      let ex = room.x + 1.2 + rng() * Math.max(1.2, room.w - 2.4);
-      let ey = room.y + 1.2 + rng() * Math.max(1.2, room.h - 2.4);
-      if (!isWalkableTile(tiles[Math.floor(ey)]?.[Math.floor(ex)])) {
-        ex = room.cx;
-        ey = room.cy;
-      }
+      const pos = findWalkableInRoom(tiles, room, rng);
       const startAng = rng() * Math.PI * 2;
       enemies.push({
         id: `f${fNum}_e${enemySeq++}`,
@@ -1240,8 +1492,8 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
         shape: arch.shape,
         rigType: arch.rigType,
         heads: arch.heads || 1,
-        x: ex,
-        y: ey,
+        x: pos.x,
+        y: pos.y,
         vx: 0,
         vy: 0,
         facing: startAng,
@@ -1272,47 +1524,61 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
     }
   }
 
-  // Place breakable supply crates / chests (4-6 per floor)
+  // 8) Place breakable supply crates / gilded Relic chests (6-8 per floor, prioritized in Reliquary Vaults)
   const chests = [];
   let chestSeq = 1;
-  for (let i = 1; i < rooms.length && chests.length < 6; i++) {
+  for (let i = 1; i < rooms.length && chests.length < 8; i++) {
     const room = rooms[i];
-    const cx = room.x + 1.4;
-    const cy = room.y + room.h - 1.5;
-    if (isWalkableTile(tiles[Math.floor(cy)]?.[Math.floor(cx)])) {
-      chests.push({
-        id: `f${fNum}_chest_${chestSeq++}`,
-        x: cx,
-        y: cy,
-        hp: 25,
-        maxHp: 25,
-        opened: false,
-        tierBias: room.role === 'stairs' || room.role === 'boss_sanctum' ? Math.min(4, fNum + 1) : Math.min(4, fNum),
-        isRelicVault: room.role === 'boss_sanctum' || (fNum >= 3 && i === 2),
-      });
-    }
+    const cPos = findWalkableInRoom(tiles, room, rng, room.x + 1.5, room.y + room.h - 2.5);
+    chests.push({
+      id: `f${fNum}_chest_${chestSeq++}`,
+      x: cPos.x,
+      y: cPos.y,
+      hp: 25,
+      maxHp: 25,
+      opened: false,
+      tierBias:
+        room.role === 'reliquary' || room.role === 'stairs' || room.role === 'boss_sanctum'
+          ? Math.min(4, fNum + 1)
+          : Math.min(4, fNum),
+      isRelicVault: room.role === 'reliquary' || room.role === 'boss_sanctum' || (fNum >= 3 && i === 2),
+    });
   }
 
-  // Place 1-2 Health / Energy Shrines
+  // 9) Place 2-3 Health / Energy Restoration Shrines
   const shrines = [];
-  if (rooms.length >= 3) {
-    const shrineRoom = rooms[Math.min(2, rooms.length - 1)];
+  const shrineCandidates = rooms.filter((r) => r.role !== 'start');
+  if (shrineCandidates.length >= 1) {
+    const sRoom1 = shrineCandidates[Math.min(1, shrineCandidates.length - 1)];
+    const sPos1 = findWalkableInRoom(tiles, sRoom1, rng, sRoom1.x + sRoom1.w - 2.5, sRoom1.y + 2.5);
     shrines.push({
       id: `f${fNum}_shrine_1`,
-      x: shrineRoom.x + shrineRoom.w - 1.5,
-      y: shrineRoom.y + 1.5,
+      x: sPos1.x,
+      y: sPos1.y,
       used: false,
       label: 'E-115 Restoration Shrine',
     });
   }
-  if (rooms.length >= 5) {
-    const shrineRoom2 = rooms[rooms.length - 1];
+  if (shrineCandidates.length >= 4) {
+    const sRoom2 = shrineCandidates[Math.floor(shrineCandidates.length * 0.6)];
+    const sPos2 = findWalkableInRoom(tiles, sRoom2, rng, sRoom2.x + 2.5, sRoom2.y + 2.5);
     shrines.push({
       id: `f${fNum}_shrine_2`,
-      x: shrineRoom2.x + 1.5,
-      y: shrineRoom2.y + 1.5,
+      x: sPos2.x,
+      y: sPos2.y,
       used: false,
       label: 'Crimson Vitality Shrine',
+    });
+  }
+  if (shrineCandidates.length >= 7) {
+    const sRoom3 = shrineCandidates[shrineCandidates.length - 1];
+    const sPos3 = findWalkableInRoom(tiles, sRoom3, rng, sRoom3.cx, sRoom3.y + 2.5);
+    shrines.push({
+      id: `f${fNum}_shrine_3`,
+      x: sPos3.x,
+      y: sPos3.y,
+      used: false,
+      label: 'E-115 Restoration Shrine',
     });
   }
 

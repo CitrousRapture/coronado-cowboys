@@ -23,80 +23,84 @@ export const ARPG_GLB_WEAPONS = {
     file: 'w1_malebranche_pitchfork.glb',
     targetLength: 1.55,
     orientation: 'vertical',
-    offset: [0, 0.04, 0.04],
-    rot: [-Math.PI * 0.36, 0, 0],
+    offset: [0, 0.02, 0.04],
+    rot: [0.35, 0, 0],
   },
   w2_geryon_halberd: {
     id: 'w2_geryon_halberd',
     file: 'w2_geryon_halberd.glb',
     targetLength: 1.78,
     orientation: 'vertical',
-    offset: [0, 0.05, 0.04],
-    rot: [-Math.PI * 0.36, 0, 0],
+    offset: [0, 0.02, 0.04],
+    rot: [0.35, 0, 0],
   },
   w3_minotaur_axe: {
     id: 'w3_minotaur_axe',
     file: 'w3_minotaur_axe.glb',
     targetLength: 1.68,
     orientation: 'vertical',
-    offset: [0, 0.05, 0.04],
-    rot: [-Math.PI * 0.36, 0, 0],
+    offset: [0, 0.02, 0.04],
+    rot: [0.35, 0, 0],
   },
   w4_ossuary_flail: {
     id: 'w4_ossuary_flail',
     file: 'w4_ossuary_flail.glb',
     targetLength: 1.25,
     orientation: 'vertical',
-    offset: [0, 0.03, 0.03],
-    rot: [-Math.PI * 0.36, 0, 0],
+    offset: [0, 0.02, 0.04],
+    rot: [0.35, 0, 0],
   },
   w5_censer_whip: {
     id: 'w5_censer_whip',
     file: 'w5_censer_whip.glb',
     targetLength: 1.35,
     orientation: 'vertical',
-    offset: [0, 0.03, 0.03],
-    rot: [-Math.PI * 0.36, 0, 0],
+    offset: [0, 0.02, 0.04],
+    rot: [0.35, 0, 0],
   },
   w6_malakor_glaive: {
     id: 'w6_malakor_glaive',
     file: 'w6_malakor_glaive.glb',
     targetLength: 2.75,
     orientation: 'vertical',
-    offset: [0, 0.08, 0.06],
-    rot: [-Math.PI * 0.36, 0, 0],
+    offset: [0, 0.04, 0.06],
+    rot: [0.32, 0, 0],
   },
   wh1_hero_chainsaw: {
     id: 'wh1_hero_chainsaw',
     file: 'wh1_hero_chainsaw.glb',
-    targetLength: 1.15,
+    targetLength: 1.24,
     orientation: 'horizontal',
-    offset: [0.02, 0.04, 0.06],
-    rot: [0, -Math.PI * 0.5, 0],
+    forwardSign: -1, // Tip of saw blade is at -Z, motor/rear handle is at +Z
+    offset: [-0.04, 0.0, 0.1],
+    rot: [0, 0, 0],
   },
   wh2_hero_scattergun: {
     id: 'wh2_hero_scattergun',
     file: 'wh2_hero_scattergun.glb',
-    targetLength: 1.05,
+    targetLength: 1.12,
     orientation: 'horizontal',
-    offset: [0.02, 0.04, 0.06],
-    rot: [0, -Math.PI * 0.5, 0],
+    forwardSign: 1,
+    offset: [-0.04, 0.02, 0.1],
+    rot: [0, 0, 0],
   },
   wh3_hero_plasma: {
     id: 'wh3_hero_plasma',
     file: 'wh3_hero_plasma.glb',
-    targetLength: 1.12,
+    targetLength: 1.16,
     orientation: 'horizontal',
-    offset: [0.02, 0.04, 0.06],
-    rot: [0, -Math.PI * 0.5, 0],
+    forwardSign: 1,
+    offset: [-0.04, 0.02, 0.1],
+    rot: [0, 0, 0],
   },
   wh4_hero_arc_cannon: {
     id: 'wh4_hero_arc_cannon',
     file: 'wh4_hero_arc_cannon.glb',
-    targetLength: 1.24,
+    targetLength: 1.26,
     orientation: 'horizontal',
-    offset: [0.02, 0.05, 0.06],
-    rot: [0, -Math.PI * 0.5, 0],
+    forwardSign: -1,
+    offset: [-0.04, 0.02, 0.1],
+    rot: [0, 0, 0],
   },
 };
 
@@ -105,13 +109,15 @@ export const ARPG_GLB_HERO_MANIFEST = {
     id: 'hero_marine_mk1',
     file: 'hero_marine_mk1.glb',
     targetHeight: 1.9,
-    tnlPreset: 'subtle_hem',
+    yawOffset: -Math.PI * 0.5, // Tripo Mixamo bipeds face +X -> rotate to +Z forward
+    tnlPreset: null,
   },
   hero_marine_mk4: {
     id: 'hero_marine_mk4',
     file: 'hero_marine_mk4.glb',
     targetHeight: 2.04,
-    tnlPreset: 'tattered_cloth',
+    yawOffset: -Math.PI * 0.5,
+    tnlPreset: null,
   },
 };
 
@@ -122,6 +128,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 1,
     file: 'malebranche_harrier.glb',
     targetHeight: 1.78,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w1_malebranche_pitchfork',
     tnlPreset: 'demon_wings',
   },
@@ -131,6 +138,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 1,
     file: 'stygian_hound.glb',
     targetHeight: 1.12,
+    yawOffset: -0.7,
     weaponId: null,
     tnlPreset: 'barbed_tail_fiend',
   },
@@ -140,6 +148,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 1,
     file: 'geryon_warder.glb',
     targetHeight: 2.02,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w2_geryon_halberd',
     tnlPreset: 'barbed_tail_fiend',
   },
@@ -149,6 +158,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 2,
     file: 'cerberean_hound.glb',
     targetHeight: 1.36,
+    yawOffset: -0.64,
     weaponId: null,
     tnlPreset: 'hellfire_tendrils',
   },
@@ -158,6 +168,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 2,
     file: 'phlegethon_wraith.glb',
     targetHeight: 1.92,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w5_censer_whip',
     tnlPreset: 'spectral_wisp',
   },
@@ -167,6 +178,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 2,
     file: 'crete_minotaur.glb',
     targetHeight: 2.28,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w3_minotaur_axe',
     tnlPreset: 'subtle_hem',
   },
@@ -176,6 +188,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 3,
     file: 'thornwood_harpy.glb',
     targetHeight: 1.82,
+    yawOffset: -Math.PI * 0.5,
     weaponId: null,
     tnlPreset: 'demon_wings',
   },
@@ -185,6 +198,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 3,
     file: 'fallen_ophanim.glb',
     targetHeight: 1.88,
+    yawOffset: 0,
     weaponId: null,
     tnlPreset: 'hellfire_tendrils',
   },
@@ -194,6 +208,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 3,
     file: 'ossuary_iron_knight.glb',
     targetHeight: 2.08,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w4_ossuary_flail',
     tnlPreset: 'tattered_cloth',
   },
@@ -203,6 +218,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 4,
     file: 'scourge_flagellant.glb',
     targetHeight: 1.8,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w5_censer_whip',
     tnlPreset: 'hellfire_tendrils',
   },
@@ -212,6 +228,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 4,
     file: 'gluttony_bile_choir.glb',
     targetHeight: 2.12,
+    yawOffset: -Math.PI * 0.5,
     weaponId: null,
     tnlPreset: 'subtle_hem',
   },
@@ -221,6 +238,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 4,
     file: 'barbariccia_fiend.glb',
     targetHeight: 2.22,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w1_malebranche_pitchfork',
     tnlPreset: 'barbed_tail_fiend',
   },
@@ -230,6 +248,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
     floor: 5,
     file: 'malakor_cocytus.glb',
     targetHeight: 3.45,
+    yawOffset: -Math.PI * 0.5,
     weaponId: 'w6_malakor_glaive',
     tnlPreset: 'demon_wings',
   },
@@ -275,9 +294,12 @@ export function normalizeLoadedGlbScene(scene, targetHeight = 1.85, yawOffset = 
     -box.min.y * scale,
     -center.z * scale
   );
-  if (yawOffset) {
-    scene.rotation.y += yawOffset;
-  }
+
+  // Rotate inside an inner pivot so centering happens before yaw alignment
+  const pivot = new THREE.Group();
+  pivot.name = 'glb_yaw_pivot';
+  pivot.rotation.y = yawOffset || 0;
+  pivot.add(scene);
 
   scene.traverse((obj) => {
     if (obj.isMesh || obj.isSkinnedMesh) {
@@ -286,18 +308,19 @@ export function normalizeLoadedGlbScene(scene, targetHeight = 1.85, yawOffset = 
     }
   });
 
-  wrapper.add(scene);
+  wrapper.add(pivot);
   wrapper.userData = {
     ...(wrapper.userData || {}),
     isGlbOverride: true,
     normalizedHeight: targetHeight,
+    yawOffset: yawOffset || 0,
   };
   return wrapper;
 }
 
 /**
- * Normalize a standalone static weapon .glb so its grip sits near the origin
- * before mounting into a Mixamo hand socket.
+ * Normalize a standalone static weapon .glb so its rear grip sits at the origin
+ * and its blade/muzzle extends cleanly along +Z (horizontal weapons) or +Y (polearms).
  */
 export function normalizeLoadedWeaponScene(scene, spec) {
   const weaponGroup = new THREE.Group();
@@ -313,32 +336,63 @@ export function normalizeLoadedWeaponScene(scene, spec) {
   const scale = (spec.targetLength || 1.45) / longest;
   scene.scale.multiplyScalar(scale);
 
+  const innerPivot = new THREE.Group();
   if (spec.orientation === 'horizontal') {
-    const gripX = box.min.x + size.x * 0.24;
-    scene.position.set(-gripX * scale, -center.y * scale, -center.z * scale);
+    if (size.z >= size.x) {
+      // Tripo horizontal weapons are built along Z ([-0.5, +0.5]); orient blade/muzzle to +Z
+      const forwardSign = spec.forwardSign ?? 1;
+      const gripZ = forwardSign < 0
+        ? box.max.z - size.z * 0.22
+        : box.min.z + size.z * 0.22;
+      scene.position.set(-center.x * scale, -center.y * scale, -gripZ * scale);
+      if (forwardSign < 0) innerPivot.rotation.y = Math.PI;
+    } else {
+      const gripX = box.min.x + size.x * 0.24;
+      scene.position.set(-gripX * scale, -center.y * scale, -center.z * scale);
+      innerPivot.rotation.y = -Math.PI * 0.5;
+    }
   } else {
+    // Vertical polearm/halberd/axe: handle grip at 30% up shaft along +Y
     const gripY = box.min.y + size.y * 0.3;
     scene.position.set(-center.x * scale, -gripY * scale, -center.z * scale);
   }
+  innerPivot.add(scene);
 
-  const rot = spec.rot || [-Math.PI * 0.36, 0, 0];
+  const rot = spec.rot || [0, 0, 0];
   const off = spec.offset || [0, 0, 0];
   weaponGroup.rotation.set(rot[0], rot[1], rot[2]);
   weaponGroup.position.set(off[0], off[1], off[2]);
-  weaponGroup.add(scene);
+  weaponGroup.add(innerPivot);
   return weaponGroup;
 }
 
+/**
+ * Attach a normalized weapon cleanly into a Mixamo hand socket, canceling both
+ * inherited parent scale AND Tripo's tilted A-pose hand bind quaternion so the
+ * weapon's +Z/+Y axes match upright character space (+Z forward, +Y up) in the palm!
+ */
 function attachWeaponNormalizedToSocket(rigRoot, socketName, weaponGroup) {
-  const res = attachGearToSocket(rigRoot, socketName, weaponGroup);
-  if (res && res.attached && weaponGroup.parent) {
+  const alignGroup = new THREE.Group();
+  alignGroup.name = `socket_align_${weaponGroup.name}`;
+  alignGroup.add(weaponGroup);
+
+  const res = attachGearToSocket(rigRoot, socketName, alignGroup);
+  if (res && res.attached && alignGroup.parent) {
     rigRoot.updateMatrixWorld(true);
     const parentWorldScale = new THREE.Vector3(1, 1, 1);
-    weaponGroup.parent.getWorldScale(parentWorldScale);
+    alignGroup.parent.getWorldScale(parentWorldScale);
     const avgScale = (parentWorldScale.x + parentWorldScale.y + parentWorldScale.z) / 3;
     if (Number.isFinite(avgScale) && avgScale > 0.01) {
-      weaponGroup.scale.divideScalar(avgScale);
+      alignGroup.scale.divideScalar(avgScale);
     }
+
+    // Cancel hand bone's bind-pose orientation relative to rigRoot character space
+    const rootQuat = new THREE.Quaternion();
+    const handQuat = new THREE.Quaternion();
+    rigRoot.getWorldQuaternion(rootQuat);
+    alignGroup.parent.getWorldQuaternion(handQuat);
+    const handInCharSpace = rootQuat.clone().invert().multiply(handQuat);
+    alignGroup.quaternion.copy(handInCharSpace).invert();
   }
   return res;
 }
@@ -385,19 +439,22 @@ export async function preloadArpgGlbBestiary(options = {}) {
     registerGlbRigOverride('space_marine', (initialLoadout) => {
       const heroRoot = new THREE.Group();
       heroRoot.name = 'glb_space_marine_hero';
-      heroRoot.userData = { type: 'space_marine', isGlbOverride: true };
+      heroRoot.userData = { type: 'space_marine', isGlbOverride: true, isHeroMarine: true };
 
       const variantRigs = {};
       const weaponAnchorsByVariant = {};
 
       for (const [hid, entry] of heroTemplates.entries()) {
         const cloned = SkeletonUtils.clone(entry.scene);
-        const norm = normalizeLoadedGlbScene(cloned, entry.spec.targetHeight);
-        applyTnLWispyMaterial(norm, { preset: entry.spec.tnlPreset });
+        const norm = normalizeLoadedGlbScene(cloned, entry.spec.targetHeight, entry.spec.yawOffset);
+        norm.userData.isHeroMarine = true;
+        if (entry.spec.tnlPreset) {
+          applyTnLWispyMaterial(norm, { preset: entry.spec.tnlPreset });
+        }
         heroRoot.add(norm);
         variantRigs[hid] = norm;
 
-        // Mount all 4 hero weapons cleanly onto mixamorig:RightHand so switching is instant
+        // Mount all 4 hero weapons cleanly onto mixamorig:RightHand with exact palm alignment
         const wMap = {};
         for (const wid of ['wh1_hero_chainsaw', 'wh2_hero_scattergun', 'wh3_hero_plasma', 'wh4_hero_arc_cannon']) {
           if (!weaponTemplates.has(wid)) continue;
@@ -477,7 +534,7 @@ export async function preloadArpgGlbBestiary(options = {}) {
 
       const factory = () => {
         const cloned = SkeletonUtils.clone(templateScene);
-        const rigRoot = normalizeLoadedGlbScene(cloned, spec.targetHeight);
+        const rigRoot = normalizeLoadedGlbScene(cloned, spec.targetHeight, spec.yawOffset || 0);
         rigRoot.userData.rigType = spec.rigType;
         rigRoot.userData.archetypeId = spec.id;
         rigRoot.userData.isGlbOverride = true;

@@ -25,6 +25,8 @@ import {
   FLOOR_THEMES,
   ENEMY_ARCHETYPES,
   ENEMY_RIG_TYPES,
+  ROOM_ARCHETYPES,
+  getRoomAtPosition,
   TILE_WALL,
   CUTSCENE_DURATION,
 } from '../src/arpg/abyssArpgEngine.js';
@@ -459,4 +461,31 @@ test('Chainsaw Whirlwind spins 360 degrees, slices enemies in all quadrants, tag
   assert.equal(state.player.whirlwindActive, false);
 });
 
+test('upgraded 44x44 dungeon generator builds varied gothic landmark rooms, 3-tile corridors, and guaranteed walkable spawns across all 5 floors', () => {
+  assert.ok(ROOM_ARCHETYPES.length >= 6);
+  for (let floorNum = 1; floorNum <= 5; floorNum++) {
+    const floor = generateDungeonFloor(floorNum, 1986);
+    assert.equal(floor.width, 44, `Floor ${floorNum} width must be 44`);
+    assert.equal(floor.height, 44, `Floor ${floorNum} height must be 44`);
+    assert.ok(floor.rooms.length >= 7, `Floor ${floorNum} should generate rich multi-room layouts (got ${floor.rooms.length})`);
 
+    const shapes = new Set(floor.rooms.map((r) => r.shape));
+    assert.ok(shapes.size >= 4, `Floor ${floorNum} should include at least 4 distinct architectural room shapes (got ${Array.from(shapes).join(', ')})`);
+
+    const startRoom = getRoomAtPosition(floor, floor.startPos.x, floor.startPos.y);
+    assert.ok(startRoom && startRoom.shape === 'start_vestibule', `Floor ${floorNum} startPos must resolve to Entry Vestibule`);
+
+    for (const en of floor.enemies) {
+      const tile = floor.tiles[Math.floor(en.y)]?.[Math.floor(en.x)];
+      assert.equal(isWalkableTile(tile), true, `Enemy ${en.id} on Floor ${floorNum} must spawn on a walkable tile`);
+    }
+    for (const ch of floor.chests) {
+      const tile = floor.tiles[Math.floor(ch.y)]?.[Math.floor(ch.x)];
+      assert.equal(isWalkableTile(tile), true, `Chest ${ch.id} on Floor ${floorNum} must spawn on a walkable tile`);
+    }
+    for (const sh of floor.shrines) {
+      const tile = floor.tiles[Math.floor(sh.y)]?.[Math.floor(sh.x)];
+      assert.equal(isWalkableTile(tile), true, `Shrine ${sh.id} on Floor ${floorNum} must spawn on a walkable tile`);
+    }
+  }
+});
