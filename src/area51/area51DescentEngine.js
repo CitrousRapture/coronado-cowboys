@@ -25,6 +25,7 @@ import {
 } from './area51MazeGenerator.js';
 import {
   clampSensitivity,
+  clampAudioLevel,
   clampChaseDist,
   clampChaseHeight,
   clampCamStiffness,
@@ -827,6 +828,41 @@ export function mountArea51Descent({
           <button id="a51OptAutoLvlBtn" style="padding:4px 10px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;">6-DOF Zero-G</button>
         </div>
 
+        <div style="border-top:1px solid rgba(232,225,209,0.16);padding-top:8px;display:flex;flex-direction:column;gap:7px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div style="font-size:10px;font-weight:700;letter-spacing:0.12em;color:#fde68a;">3D SPATIAL AUDIO &amp; ADAPTIVE SCORE</div>
+            <button id="a51OptHrtfBtn" style="padding:3px 9px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;">3D HRTF</button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <div style="font-weight:700;">Master Volume</div>
+              <div id="a51OptAudioMasterVal" style="font-size:9.5px;color:#6ee7b7;">85%</div>
+            </div>
+            <input id="a51OptAudioMasterRange" type="range" min="0" max="1" step="0.05" value="0.85" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <div style="font-weight:700;">Weapons, Propulsion &amp; SFX</div>
+              <div id="a51OptAudioSfxVal" style="font-size:9.5px;color:#6ee7b7;">90%</div>
+            </div>
+            <input id="a51OptAudioSfxRange" type="range" min="0" max="1" step="0.05" value="0.90" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <div style="font-weight:700;">Stratum Ambience &amp; Reverb</div>
+              <div id="a51OptAudioAmbVal" style="font-size:9.5px;color:#6ee7b7;">78%</div>
+            </div>
+            <input id="a51OptAudioAmbRange" type="range" min="0" max="1" step="0.05" value="0.78" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <div style="font-weight:700;">Adaptive Score (Descent to Cathedral)</div>
+              <div id="a51OptAudioMusicVal" style="font-size:9.5px;color:#6ee7b7;">65%</div>
+            </div>
+            <input id="a51OptAudioMusicRange" type="range" min="0" max="1" step="0.05" value="0.65" style="width:155px;accent-color:#6ee7b7;cursor:pointer;" />
+          </div>
+        </div>
+
         <div style="margin-top:4px;padding-top:8px;border-top:1px solid rgba(232,225,209,0.16);font-size:10px;line-height:1.5;color:#bdb5a4;">
           <div id="a51OptPadStatus" style="color:#6ee7b7;font-weight:700;margin-bottom:3px;">GAMEPAD: Plug in or press any button to activate</div>
           <div><strong style="color:#f0e9d8;">Camera:</strong> [C] Cycle 1st/3rd Person | Orbit Drag in 3P Orbit</div>
@@ -1044,12 +1080,21 @@ export function mountArea51Descent({
   }
   resize();
 
-  // ==================== STUDIO PROCEDURAL WEBAUDIO DSP ====================
-  const audio = createArea51AudioDsp();
-  function initAudio() { audio.ensureAudio(); }
-
-  // ==================== STATE & PERSISTENT FLIGHT PREFERENCES ====================
+  // ==================== STATE & PERSISTENT FLIGHT + AUDIO PREFERENCES ====================
   const savedPrefs = loadArea51Controls();
+  const audio = createArea51AudioDsp({
+    master: savedPrefs.audioMaster,
+    sfx: savedPrefs.audioSfx,
+    ambience: savedPrefs.audioAmbience,
+    music: savedPrefs.audioMusic,
+    hrtf: savedPrefs.audioHrtf
+  });
+  function initAudio() {
+    if (audio.ensureAudio()) {
+      audio.setStratum(state.currentFloor || 1, state.phase || 'mine');
+    }
+  }
+
   const state = {
     phase: startPhase, // 'boarding' | 'mine' | 'cascade' | 'cutscene' | 'credits'
     runSeed,
@@ -1067,6 +1112,7 @@ export function mountArea51Descent({
     archShimmer: 0.0,
     hellBlend: 0.0,
     morph: 0.0,
+    combatHeat: 0.0,
     shaderFx: { peristalsis: 0.0, warp: 0.0, eyes: 0.0, nerves: 0.04, topo: 0.0, chroma: 0.0, trip: 0.0, bloom: 0.22 },
     lastBeatIdx: -1,
     lastBeatDub: -1,
@@ -1085,6 +1131,11 @@ export function mountArea51Descent({
     camFov: savedPrefs.camFov ?? 74,
     camRollLock: Boolean(savedPrefs.camRollLock),
     speedFovKick: savedPrefs.speedFovKick !== false,
+    audioMaster: savedPrefs.audioMaster ?? 0.85,
+    audioSfx: savedPrefs.audioSfx ?? 0.90,
+    audioAmbience: savedPrefs.audioAmbience ?? 0.78,
+    audioMusic: savedPrefs.audioMusic ?? 0.65,
+    audioHrtf: savedPrefs.audioHrtf !== false,
     optionsOpen: false,
 
     pos: [0, 2.3, 14.0],
@@ -1204,6 +1255,15 @@ export function mountArea51Descent({
   const optSensRange = root.querySelector('#a51OptSensRange');
   const optSensVal = root.querySelector('#a51OptSensVal');
   const optAutoLvlBtn = root.querySelector('#a51OptAutoLvlBtn');
+  const optHrtfBtn = root.querySelector('#a51OptHrtfBtn');
+  const optAudioMasterRange = root.querySelector('#a51OptAudioMasterRange');
+  const optAudioMasterVal = root.querySelector('#a51OptAudioMasterVal');
+  const optAudioSfxRange = root.querySelector('#a51OptAudioSfxRange');
+  const optAudioSfxVal = root.querySelector('#a51OptAudioSfxVal');
+  const optAudioAmbRange = root.querySelector('#a51OptAudioAmbRange');
+  const optAudioAmbVal = root.querySelector('#a51OptAudioAmbVal');
+  const optAudioMusicRange = root.querySelector('#a51OptAudioMusicRange');
+  const optAudioMusicVal = root.querySelector('#a51OptAudioMusicVal');
   const optPadStatus = root.querySelector('#a51OptPadStatus');
   const padBadge = root.querySelector('#a51PadBadge');
   const statusDot = root.querySelector('#a51StatusDot');
@@ -1236,7 +1296,12 @@ export function mountArea51Descent({
       sensitivity: state.sensitivity,
       autoLevel: state.autoLevel,
       medium: Math.min(4, state.medium),
-      ...getCamPrefs()
+      ...getCamPrefs(),
+      audioMaster: state.audioMaster,
+      audioSfx: state.audioSfx,
+      audioAmbience: state.audioAmbience,
+      audioMusic: state.audioMusic,
+      audioHrtf: state.audioHrtf
     });
   }
 
@@ -1364,7 +1429,8 @@ export function mountArea51Descent({
     });
     if (state.wallArcs.length > 14) state.wallArcs.shift();
     if (atmoFxRig) atmoFxRig.triggerImpactDust(pos, norm, 0.95);
-    audio.playWallFizzle();
+    audio.playWallFizzle(pos);
+    audio.playRockfallDebris(pos, 0.8);
   }
 
   function setRenderMode(mode) {
@@ -1499,6 +1565,7 @@ export function mountArea51Descent({
         : `FLOOR ${maze.floor}/5 // SHATTER THE SEAL TO OPEN THE WARP PORTAL`,
       3.8
     );
+    audio.setStratum(maze.floor, 'mine');
     audio.playWarpPortal();
     syncHudText();
   }
@@ -1513,6 +1580,7 @@ export function mountArea51Descent({
     state.transitionFlash = 0.88;
     state.bolts = [];
     state.wallArcs = [];
+    audio.setStratum(state.currentFloor || 1, phase);
     if (bottomBarEl) bottomBarEl.style.display = (phase === 'credits') ? 'none' : 'flex';
 
     if (phase === 'boarding') {
@@ -1669,6 +1737,18 @@ export function mountArea51Descent({
       optAutoLvlBtn.textContent = state.autoLevel ? 'Auto-Level ON' : '6-DOF Zero-G';
       optAutoLvlBtn.style.cssText = `padding:4px 10px;border-radius:4px;font:700 10px/1 ui-monospace,Menlo,monospace;cursor:pointer;${state.autoLevel ? activePill : idlePill}`;
     }
+    if (optHrtfBtn) {
+      optHrtfBtn.textContent = state.audioHrtf ? '3D HRTF' : 'Stereo';
+      optHrtfBtn.style.cssText = `padding:3px 9px;border-radius:4px;font:700 9.5px/1.1 ui-monospace,Menlo,monospace;cursor:pointer;${state.audioHrtf ? activePill : idlePill}`;
+    }
+    if (optAudioMasterRange) optAudioMasterRange.value = String(state.audioMaster);
+    if (optAudioMasterVal) optAudioMasterVal.textContent = `${Math.round(state.audioMaster * 100)}%`;
+    if (optAudioSfxRange) optAudioSfxRange.value = String(state.audioSfx);
+    if (optAudioSfxVal) optAudioSfxVal.textContent = `${Math.round(state.audioSfx * 100)}%`;
+    if (optAudioAmbRange) optAudioAmbRange.value = String(state.audioAmbience);
+    if (optAudioAmbVal) optAudioAmbVal.textContent = `${Math.round(state.audioAmbience * 100)}%`;
+    if (optAudioMusicRange) optAudioMusicRange.value = String(state.audioMusic);
+    if (optAudioMusicVal) optAudioMusicVal.textContent = `${Math.round(state.audioMusic * 100)}%`;
     if (optPadStatus) {
       optPadStatus.textContent = state.gamepadConnected
         ? `GAMEPAD ACTIVE: ${state.gamepadId}`
@@ -1743,36 +1823,41 @@ export function mountArea51Descent({
   }
 
   function applyDirectDamageToTarget(targetObj, targetType, dmg, electricCrawl = false) {
+    state.combatHeat = Math.min(1.0, (state.combatHeat || 0) + 0.28);
     if (targetType === 'seal' && state.sealAlive) {
+      const sp = state.maze?.sealPos || null;
       state.sealHp = Math.max(0, state.sealHp - dmg);
       state.screenShake = 0.42;
-      if (electricCrawl) audio.playElectricCrawlHit();
-      else audio.playHit(false);
+      if (electricCrawl) audio.playElectricCrawlHit(sp);
+      else audio.playHit(false, sp);
       if (state.sealHp <= 0) {
         state.sealAlive = false;
         state.portalUnlocked = true;
         state.transitionFlash = 0.65;
         state.score += 2500;
         spawnDebrisBurst(state.maze.sealPos, 20);
-        audio.playKill(false);
+        audio.playKill(false, sp);
+        audio.playRockfallDebris(sp, 1.3);
         showStatus(`FLOOR ${state.currentFloor} SEAL SHATTERED! ENTER THE EMERALD WARP PORTAL!`, 4.8);
       } else {
         showStatus(`FLOOR ${state.currentFloor} SEAL INTEGRITY: ${Math.round((state.sealHp / state.sealMaxHp) * 100)}%`, 1.4);
       }
     } else if (targetType === 'boss' && state.boss && state.boss.alive) {
+      const bp = state.boss.pos;
       const prevPhase = state.boss.phase;
       state.boss.hp = Math.max(0, state.boss.hp - dmg);
       state.boss.hitT = 1.0;
       if (electricCrawl) state.boss.shockCrawl = 1.0;
       state.screenShake = 0.48;
+      state.combatHeat = 1.0;
       const nextPhase = (state.boss.hp / state.boss.maxHp) <= 0.32 ? 3 : ((state.boss.hp / state.boss.maxHp) <= 0.66 ? 2 : 1);
       if (nextPhase > prevPhase) {
         state.boss.phase = nextPhase;
-        audio.playBossPhase(nextPhase);
+        audio.playBossPhase(nextPhase, bp);
       } else if (electricCrawl) {
-        audio.playElectricCrawlHit();
+        audio.playElectricCrawlHit(bp);
       } else {
-        audio.playHit(false);
+        audio.playHit(false, bp);
       }
       if (state.boss.hp <= 0) {
         state.boss.alive = false;
@@ -1781,10 +1866,11 @@ export function mountArea51Descent({
         state.transitionFlash = 0.92;
         state.score += 10000;
         spawnDebrisBurst(state.boss.pos, 32);
-        audio.playKill(true);
+        audio.playKill(true, bp);
         showStatus('ARCHON MALAKOR BANISHED! FLY INTO THE EMERALD PORTAL TO LAND!', 6.0);
       }
     } else if (targetType === 'drone' && targetObj && targetObj.alive) {
+      const dp = targetObj.pos;
       targetObj.hp -= dmg;
       targetObj.hitT = 1.0;
       if (electricCrawl) targetObj.shockCrawl = 1.0;
@@ -1793,13 +1879,13 @@ export function mountArea51Descent({
         state.dronesDestroyed++;
         state.score += targetObj.type === 2 ? 1000 : 600;
         state.screenShake = 0.45;
-        spawnDebrisBurst(targetObj.pos, 10);
-        audio.playKill(targetObj.type === 2 || state.morph > 0.5);
+        spawnDebrisBurst(dp, 10);
+        audio.playKill(targetObj.type === 2 || state.morph > 0.5, dp);
         showStatus(targetObj.type === 2 ? 'ABYSSAL SENTINEL BANISHED' : 'S-4 SECURITY DRONE DESTROYED', 1.6);
       } else if (electricCrawl) {
-        audio.playElectricCrawlHit();
+        audio.playElectricCrawlHit(dp);
       } else {
-        audio.playHit(false);
+        audio.playHit(false, dp);
       }
     }
   }
@@ -2716,6 +2802,7 @@ export function mountArea51Descent({
         saucerRig.triggerShieldHit([0, 0.15, -1], Math.min(1.1, col.impactSpeed * 0.08));
         if (atmoFxRig) atmoFxRig.triggerImpactDust(state.pos, [0, -1, 0], Math.min(1.2, col.impactSpeed * 0.1));
         audio.playHullThud(col.impactSpeed * 0.08);
+        audio.playRockfallDebris(state.pos, Math.min(1.15, col.impactSpeed * 0.09));
       }
 
       const anRes = stepNonEuclideanAnomaly({
@@ -2875,12 +2962,13 @@ export function mountArea51Descent({
               if (state.bolts.length >= 26) state.bolts.shift();
               state.bolts.push({ pos: v3.add(b.pos, v3.scale(dirV, 6.0)), vel: v3.scale(dirV, 26.0), kind: 'enemy', hell: true, r: 0.65, dmg: 10, life: 3.2, age: 0 });
             }
-            audio.playEnemyFire(true);
+            audio.playEnemyFire(true, b.pos);
           }
         }
       }
 
       // Enemy Drones / Abyssal Sentinels AI
+      let nearHostileHeat = (state.boss && state.boss.alive) ? 0.65 : 0;
       for (const dr of state.drones) {
         if (!dr.alive) continue;
         dr.hitT = Math.max(0, dr.hitT - dt * 4);
@@ -2894,6 +2982,7 @@ export function mountArea51Descent({
 
         const toP = v3.sub(state.pos, dr.pos);
         const distP = v3.len(toP);
+        if (distP < 38.0) nearHostileHeat = Math.max(nearHostileHeat, Math.max(0, 1 - distP / 38.0) * 0.65);
         if (distP < 36.0 && distP > 5.0) {
           dr.fireT -= dt;
           if (dr.fireT <= 0) {
@@ -2901,6 +2990,7 @@ export function mountArea51Descent({
             const aim = v3.norm(toP);
             if (state.bolts.length >= 26) state.bolts.shift();
             state.bolts.push({ pos: v3.add(dr.pos, v3.scale(aim, dr.r + 0.6)), vel: v3.scale(aim, 25.0), kind: 'enemy', hell: dr.type === 2, r: 0.46, dmg: 8, life: 2.8, age: 0 });
+            audio.playEnemyFire(dr.type === 2, dr.pos);
           }
         }
       }
@@ -2919,6 +3009,7 @@ export function mountArea51Descent({
             state.hitFlash = 0.85;
             state.screenShake = 0.65;
             state.archShimmer = 0.95;
+            state.combatHeat = Math.min(1.0, (state.combatHeat || 0) + 0.35);
             const hitVec = v3.sub(b.pos, state.pos);
             const locHit = [
               v3.dot(hitVec, state.basis.right),
@@ -2936,7 +3027,7 @@ export function mountArea51Descent({
 
           // 1. Floor Seal Lock Node (Floors 1..4)
           if (state.sealAlive && state.maze.sealPos && distPointToSegment(state.maze.sealPos, prevPos, b.pos) < 5.2 + b.r) {
-            if (isHeavyOrb) { audio.playOrbImpact(); state.screenShake = 0.72; }
+            if (isHeavyOrb) { audio.playOrbImpact(b.pos); state.screenShake = 0.72; }
             applyDirectDamageToTarget(null, 'seal', b.dmg, isElectric);
             state.bolts.splice(i, 1);
             continue;
@@ -2944,7 +3035,7 @@ export function mountArea51Descent({
 
           // 2. Floor 5 Boss: ARCHON MALAKOR
           if (state.boss && state.boss.alive && distPointToSegment(state.boss.pos, prevPos, b.pos) < state.boss.r + b.r + 0.8) {
-            if (isHeavyOrb) { audio.playOrbImpact(); state.screenShake = 0.75; }
+            if (isHeavyOrb) { audio.playOrbImpact(b.pos); state.screenShake = 0.75; }
             applyDirectDamageToTarget(state.boss, 'boss', b.dmg, isElectric);
             state.bolts.splice(i, 1);
             continue;
@@ -2956,7 +3047,7 @@ export function mountArea51Descent({
             if (!dr.alive) continue;
             if (distPointToSegment(dr.pos, prevPos, b.pos) < dr.r + b.r + 0.75) {
               hitDrone = true;
-              if (isHeavyOrb) { audio.playOrbImpact(); state.screenShake = 0.72; }
+              if (isHeavyOrb) { audio.playOrbImpact(b.pos); state.screenShake = 0.72; }
               applyDirectDamageToTarget(dr, 'drone', b.dmg, isElectric);
               break;
             }
@@ -2975,13 +3066,14 @@ export function mountArea51Descent({
             }
             b.pos = v3.add(prevPos, v3.scale(n, 0.35));
             b.bounces--;
-            audio.playPrismBounce();
+            audio.playPrismBounce(b.pos);
             continue;
           }
           if (b.kind === 'lance' || b.kind === 'laser') {
             spawnWallFizzle(b.pos);
           } else if (b.kind === 'orb' || b.kind === 'missile') {
-            audio.playOrbImpact();
+            audio.playOrbImpact(b.pos);
+            audio.playRockfallDebris(b.pos, 1.25);
             state.screenShake = 0.55;
             spawnDebrisBurst(b.pos, 10);
           }
@@ -3008,9 +3100,37 @@ export function mountArea51Descent({
         }
       }
 
-      const baseHz = 42 - state.hellBlend * 11 + v3.len(state.vel) * 1.0;
-      const harmRatio = 1.5 - state.hellBlend * 0.086;
-      audio.updateAmbient({ baseHz, harmRatio, level: 0.13 });
+      // Smooth combat heat & live 3D Spatial Acoustics + S-4 Propulsion/Downwash + Adaptive Score update!
+      const fireHeatBoost = (state.mouseDownLeft || state.bolts.length > 0) ? 0.32 : 0;
+      const targetHeat = Math.min(1.0, Math.max(nearHostileHeat, fireHeatBoost));
+      const heatRate = targetHeat > state.combatHeat ? 2.4 : 0.28;
+      state.combatHeat += (targetHeat - state.combatHeat) * Math.min(1, dt * heatRate);
+
+      const shipWallClearance = Math.max(0.5, camSdfFn(state.pos));
+      const shipFloorProbe = Math.max(0.5, camSdfFn([state.pos[0], state.pos[1] - 2.6, state.pos[2]]) + 2.6);
+      const activeAudioCamPos = (isThirdPersonActive() && state.camFrame) ? state.camFrame.pos : state.pos;
+      const activeAudioCamFwd = (isThirdPersonActive() && state.camFrame) ? state.camFrame.fwd : state.basis.fwd;
+      const activeAudioCamUp = (isThirdPersonActive() && state.camFrame) ? state.camFrame.up : state.basis.up;
+      audio.updateFrame(dt, state.time, {
+        floorNum: state.currentFloor,
+        phase: state.phase,
+        combatHeat: state.combatHeat,
+        bossPhase: (state.boss && state.boss.alive) ? state.boss.phase : 1,
+        listenerPos: activeAudioCamPos,
+        listenerFwd: activeAudioCamFwd,
+        listenerUp: activeAudioCamUp,
+        activePropulsion: true,
+        flight: {
+          speed: state.lastFlight.speed,
+          thrust: state.lastFlight.thrust,
+          strafe: state.lastFlight.strafe,
+          vert: state.lastFlight.vert,
+          yawRate: state.lastFlight.yawRate,
+          boost: state.lastFlight.boost,
+          wallDist: shipWallClearance,
+          floorDist: shipFloorProbe
+        }
+      });
       if (state.morph > 0.32) {
         const beatPos = state.time * 0.72;
         const beatIdx = Math.floor(beatPos);
@@ -3805,6 +3925,51 @@ export function mountArea51Descent({
       syncHudText();
     });
   }
+  if (optHrtfBtn) {
+    optHrtfBtn.onclick = () => {
+      initAudio();
+      state.audioHrtf = !state.audioHrtf;
+      audio.setMix({ hrtf: state.audioHrtf });
+      persistPrefs();
+      syncHudText();
+    };
+  }
+  if (optAudioMasterRange) {
+    optAudioMasterRange.addEventListener('input', (ev) => {
+      initAudio();
+      state.audioMaster = clampAudioLevel(ev.target.value, 0.85);
+      audio.setMix({ master: state.audioMaster });
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optAudioSfxRange) {
+    optAudioSfxRange.addEventListener('input', (ev) => {
+      initAudio();
+      state.audioSfx = clampAudioLevel(ev.target.value, 0.90);
+      audio.setMix({ sfx: state.audioSfx });
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optAudioAmbRange) {
+    optAudioAmbRange.addEventListener('input', (ev) => {
+      initAudio();
+      state.audioAmbience = clampAudioLevel(ev.target.value, 0.78);
+      audio.setMix({ ambience: state.audioAmbience });
+      persistPrefs();
+      syncHudText();
+    });
+  }
+  if (optAudioMusicRange) {
+    optAudioMusicRange.addEventListener('input', (ev) => {
+      initAudio();
+      state.audioMusic = clampAudioLevel(ev.target.value, 0.65);
+      audio.setMix({ music: state.audioMusic });
+      persistPrefs();
+      syncHudText();
+    });
+  }
   abortBtn.onclick = () => { unmount(); onAbort(); };
 
   function unmount() {
@@ -3855,6 +4020,18 @@ export function mountArea51Descent({
     triggerShieldHit: (dir, str) => saucerRig.triggerShieldHit(dir, str),
     getGreebleStats: () => greebleRig?.stats || null,
     triggerImpactDust: (pos, norm = [0, -1, 0], intensity = 1.0) => atmoFxRig?.triggerImpactDust(pos, norm, intensity),
+    getAudioMix: () => audio.getMix(),
+    setAudioMix: (partial) => {
+      const m = audio.setMix(partial);
+      state.audioMaster = m.master;
+      state.audioSfx = m.sfx;
+      state.audioAmbience = m.ambience;
+      state.audioMusic = m.music;
+      state.audioHrtf = m.hrtf;
+      persistPrefs();
+      syncHudText();
+      return m;
+    },
     getCameraState: () => ({ mode: state.cameraMode, camState: state.camState, camFrame: state.camFrame, aimPoint: state.aimPoint, aimHitKind: state.aimHitKind }),
     jumpPhase(phase) { enterPhase(phase); render(); },
     jumpToFloor(floorNum = 1) {

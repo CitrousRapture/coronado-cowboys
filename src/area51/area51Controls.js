@@ -29,8 +29,20 @@ export const DEFAULT_AREA51_CONTROLS = Object.freeze({
   camStiffness: 11.5,         // 4.0 .. 22.0
   camFov: 74,                 // 60 .. 100
   camRollLock: false,         // false = full 6-DOF ship horizon follow, true = level horizon to world-up
-  speedFovKick: true          // subtle +0..+9 deg dynamic FOV kick at high thrust speed
+  speedFovKick: true,         // subtle +0..+9 deg dynamic FOV kick at high thrust speed
+  audioMaster: 0.85,          // 0.0 .. 1.0
+  audioSfx: 0.90,             // 0.0 .. 1.0
+  audioAmbience: 0.78,        // 0.0 .. 1.0
+  audioMusic: 0.65,           // 0.0 .. 1.0
+  audioHrtf: true             // true = 3D HRTF spatializer, false = equalpower stereo
 });
+
+export function clampAudioLevel(val, fallback = 0.85) {
+  if (val === null || val === undefined || val === '') return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1, Math.round(n * 100) / 100));
+}
 
 export function clampSensitivity(val) {
   if (val === null || val === undefined || val === '') return 1.0;
@@ -93,7 +105,14 @@ export function normalizeArea51Controls(raw) {
       : Boolean(src.camRollLock),
     speedFovKick: src.speedFovKick === undefined
       ? DEFAULT_AREA51_CONTROLS.speedFovKick
-      : Boolean(src.speedFovKick)
+      : Boolean(src.speedFovKick),
+    audioMaster: clampAudioLevel(src.audioMaster, DEFAULT_AREA51_CONTROLS.audioMaster),
+    audioSfx: clampAudioLevel(src.audioSfx, DEFAULT_AREA51_CONTROLS.audioSfx),
+    audioAmbience: clampAudioLevel(src.audioAmbience, DEFAULT_AREA51_CONTROLS.audioAmbience),
+    audioMusic: clampAudioLevel(src.audioMusic, DEFAULT_AREA51_CONTROLS.audioMusic),
+    audioHrtf: src.audioHrtf === undefined
+      ? DEFAULT_AREA51_CONTROLS.audioHrtf
+      : Boolean(src.audioHrtf)
   };
 }
 

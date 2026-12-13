@@ -64,22 +64,47 @@ test('Area 51 dual-layer electricity system populates plasma tendrils, forked li
 });
 
 test('Area 51 Studio WebAudio DSP degrades gracefully headless without throwing', () => {
-  const dsp = createArea51AudioDsp();
+  const dsp = createArea51AudioDsp({ master: 0.75, music: 0.5, hrtf: true });
   assert.equal(dsp.ensureAudio(), false);
+  const m0 = dsp.getMix();
+  assert.equal(m0.master, 0.75);
+  assert.equal(m0.music, 0.5);
+  assert.equal(m0.hrtf, true);
+  const m1 = dsp.setMix({ sfx: 0.95, ambience: 0.62, hrtf: false });
+  assert.equal(m1.sfx, 0.95);
+  assert.equal(m1.ambience, 0.62);
+  assert.equal(m1.hrtf, false);
+  assert.ok(dsp.getAcousticProfiles()[1] && dsp.getAcousticProfiles()[5]);
+
   assert.doesNotThrow(() => {
-    dsp.playLanceFire(-1);
-    dsp.playLanceFire(1);
-    dsp.playElectricCrawlHit();
-    dsp.playWallFizzle();
-    dsp.playPhaseArc();
-    dsp.playPrismFire();
-    dsp.playPrismBounce();
-    dsp.playOrbFire();
-    dsp.playOrbImpact();
+    dsp.setStratum(1, 'mine');
+    dsp.setStratum(3, 'mine');
+    dsp.updateListener([0, 0, 0], [0, 0, -1], [0, 1, 0]);
+    dsp.updateFrame(0.016, 1.2, {
+      floorNum: 2,
+      phase: 'mine',
+      combatHeat: 0.65,
+      bossPhase: 2,
+      listenerPos: [0, 0, 0],
+      listenerFwd: [0, 0, -1],
+      listenerUp: [0, 1, 0],
+      flight: { speed: 18, thrust: 1, strafe: 0.3, vert: 0, yawRate: 0.2, boost: 0.6, wallDist: 3.5, floorDist: 2.5 }
+    });
+    dsp.playLanceFire(-1, [0, 0, -4]);
+    dsp.playLanceFire(1, [0, 0, -4]);
+    dsp.playElectricCrawlHit([2, 1, -12]);
+    dsp.playWallFizzle([5, 0, -8]);
+    dsp.playRockfallDebris([5, 2, -8], 1.1);
+    dsp.playPhaseArc([0, 0, -6]);
+    dsp.playPrismFire([0, 0, -3]);
+    dsp.playPrismBounce([-6, 1, -14]);
+    dsp.playOrbFire([0, 0, -4]);
+    dsp.playOrbImpact([0, 0, -24]);
     dsp.playMorphStart(0.28);
     dsp.playMorphLock();
-    dsp.playBossPhase(3);
-    dsp.playKill(true);
+    dsp.playBossPhase(3, [0, 0, -60]);
+    dsp.playKill(true, [4, 2, -18]);
+    dsp.pulseRealityShift(1.0);
     dsp.updateAmbient({ baseHz: 42, harmRatio: 1.45, level: 0.12 });
     dsp.close();
   });

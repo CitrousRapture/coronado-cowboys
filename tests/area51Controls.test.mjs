@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_AREA51_CONTROLS,
   clampSensitivity,
+  clampAudioLevel,
   normalizeArea51Controls,
   loadArea51Controls,
   saveArea51Controls,
@@ -13,7 +14,7 @@ import {
   sampleArea51Gamepad
 } from '../src/area51/area51Controls.js';
 
-test('Area 51 controls normalize, clamp sensitivity, and persist round-trip', () => {
+test('Area 51 controls normalize, clamp sensitivity & audio mix, and persist round-trip', () => {
   const mem = new Map();
   const mockStorage = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -23,15 +24,34 @@ test('Area 51 controls normalize, clamp sensitivity, and persist round-trip', ()
   assert.deepEqual(loadArea51Controls(mockStorage), DEFAULT_AREA51_CONTROLS);
   assert.equal(clampSensitivity(0.1), 0.4);
   assert.equal(clampSensitivity(9.0), 2.0);
+  assert.equal(clampAudioLevel(-0.5), 0);
+  assert.equal(clampAudioLevel(2.5), 1);
+  assert.equal(clampAudioLevel('bad', 0.65), 0.65);
 
-  saveArea51Controls({ lookMode: 'locked', invertY: true, sensitivity: 1.45, autoLevel: true, medium: 2 }, mockStorage);
+  saveArea51Controls({
+    lookMode: 'locked',
+    invertY: true,
+    sensitivity: 1.45,
+    autoLevel: true,
+    medium: 2,
+    audioMaster: 0.72,
+    audioSfx: 0.95,
+    audioAmbience: 0.60,
+    audioMusic: 0.40,
+    audioHrtf: false
+  }, mockStorage);
   assert.deepEqual(loadArea51Controls(mockStorage), {
     ...DEFAULT_AREA51_CONTROLS,
     lookMode: 'locked',
     invertY: true,
     sensitivity: 1.45,
     autoLevel: true,
-    medium: 2
+    medium: 2,
+    audioMaster: 0.72,
+    audioSfx: 0.95,
+    audioAmbience: 0.60,
+    audioMusic: 0.40,
+    audioHrtf: false
   });
 
   assert.equal(normalizeArea51Controls({ lookMode: 'bogus', medium: 99 }).lookMode, 'tethered');
