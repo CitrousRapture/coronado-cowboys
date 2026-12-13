@@ -13,6 +13,7 @@ import {
   DEV_UNLOCK_TOGGLES,
   DEV_CHEAT_TOGGLES,
   DEV_COMBAT_TOGGLES,
+  DEV_MODE_LAUNCHERS,
   mapKonamiKey,
   createDevConsoleController
 } from '../src/ui/devConsoleController.js';
@@ -279,3 +280,57 @@ test('createDevConsoleController handles Konami entry, activation, toggles, and 
   assert.equal(map.get('devModeOverlay').classList.contains('hidden'), true);
   assert.equal(map.get('openDevConsoleTitleBtn').classList.contains('hidden'), true);
 });
+
+test('createDevConsoleController renders all direct mode launchers and dispatches each game mode cleanly', () => {
+  const { doc, win, map } = createFakeDom({
+    devModeOverlay: [],
+    devModeGateBox: ['hidden'],
+    devModeControlsBox: [],
+    devModeLaunchers: [],
+    devUnlockToggles: [],
+    devCombatToggles: []
+  });
+
+  const profileStore = {
+    selectedPilot: 'maverick',
+    devMode: true,
+    devFlags: { ...DEV_DEFAULT_FLAGS },
+    profiles: { maverick: { credits: 5000, parts: 50, intel: 10, level: 8, currentCampaignIdx: 0 } }
+  };
+
+  const calls = [];
+  const devCtrl = createDevConsoleController({
+    profileStore,
+    saveProfile: () => {},
+    AudioFX: { unlock() {}, click() {} },
+    launchCampaignMap: (idx) => calls.push(['campaign_map', idx]),
+    launchArea51Mode: (phase) => calls.push(['area51', phase]),
+    openPitHub: (tab) => calls.push(['pit_hub', tab]),
+    openPitBoss: () => calls.push(['pit_boss']),
+    navigateToUrl: (url) => calls.push(['url', url]),
+    doc,
+    win
+  });
+
+  devCtrl.renderDevConsoleUI();
+  const renderedButtons = map.get('devModeLaunchers').children;
+  assert.equal(renderedButtons.length, DEV_MODE_LAUNCHERS.length);
+  assert.ok(DEV_MODE_LAUNCHERS.length >= 10, 'Must provide direct jump buttons for all campaign and side modes');
+
+  // Verify clicking each launcher routes to its exact mode start
+  renderedButtons.forEach((btn) => btn.dispatchEvent('click'));
+  assert.deepEqual(calls, [
+    ['campaign_map', 0],
+    ['campaign_map', 1],
+    ['url', './modes/basin.html'],
+    ['url', './modes/crossroads.html'],
+    ['area51', 'boarding'],
+    ['url', './arpg.html?stage=landing&from=descent'],
+    ['url', './arpg.html?stage=dungeon&floor=1'],
+    ['url', './modes/ascend.html'],
+    ['pit_hub', 'binder'],
+    ['pit_boss'],
+  ]);
+  assert.equal(map.get('devModeOverlay').classList.contains('hidden'), true);
+});
+

@@ -9256,7 +9256,24 @@ export function startCoronadoGame(pixiVfx, services = {}) {
         syncPlaytestWallUI,
         syncUnlockHud,
         showBanner,
-        launchArea51Mode
+        launchCampaignMap: (mapIdx) => {
+          selectedMapIdx = mapIdx;
+          if (profile) {
+            profile.currentCampaignIdx = mapIdx;
+            profile.missionSave = null;
+          }
+          saveProfile();
+          renderMapSelector();
+          startGame();
+        },
+        launchArea51Mode,
+        openPitHub,
+        openPitBoss: () => {
+          hideAllMajorOverlays();
+          hudLayer.classList.add('hidden'); hudLayer.classList.remove('flex');
+          if (state) state.mode = 'title';
+          pitHub.openPitBoss();
+        }
       });
       const refreshDevConsoleBtn = devConsole.refreshDevConsoleBtn;
       const openDevModeDialog = devConsole.openDevModeDialog;
