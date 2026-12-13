@@ -412,19 +412,24 @@ export async function preloadArpgGlbBestiary(options = {}) {
 
       let activeVariantId = variantRigs.hero_marine_mk1 ? 'hero_marine_mk1' : Object.keys(variantRigs)[0];
       let activeWeaponId = 'wh1_hero_chainsaw';
+      let hasChainsaw = Boolean(initialLoadout?.hasChainsaw);
+      let hasRanged = Boolean(initialLoadout?.hasRanged);
 
       const syncVisibility = () => {
         for (const [hid, rigObj] of Object.entries(variantRigs)) {
           rigObj.visible = hid === activeVariantId;
           const wMap = weaponAnchorsByVariant[hid] || {};
           for (const [wid, wObj] of Object.entries(wMap)) {
-            wObj.visible = wid === activeWeaponId;
+            const unlocked = wid === 'wh1_hero_chainsaw' ? hasChainsaw : hasRanged;
+            wObj.visible = unlocked && wid === activeWeaponId;
           }
         }
       };
 
       heroRoot.userData.onApplyTierVisuals = (style) => {
-        const tier = style?.armorTier ?? 1;
+        const tier = style?.armorTier ?? 0;
+        hasChainsaw = Boolean(style?.showChainsaw);
+        hasRanged = Boolean(style?.showRanged);
         activeVariantId =
           tier >= 4 && variantRigs.hero_marine_mk4
             ? 'hero_marine_mk4'
@@ -446,7 +451,11 @@ export async function preloadArpgGlbBestiary(options = {}) {
       };
 
       if (initialLoadout) {
-        heroRoot.userData.onApplyTierVisuals({ armorTier: initialLoadout.armorTier ?? 1 });
+        heroRoot.userData.onApplyTierVisuals({
+          armorTier: initialLoadout.armorTier ?? 0,
+          showChainsaw: Boolean(initialLoadout.hasChainsaw),
+          showRanged: Boolean(initialLoadout.hasRanged),
+        });
       } else {
         syncVisibility();
       }

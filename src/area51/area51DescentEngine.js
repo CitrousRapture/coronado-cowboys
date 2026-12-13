@@ -2053,14 +2053,15 @@ export function mountArea51Descent({
     }
   }
 
-  function completeMission() {
+  function completeMission(extra = {}) {
     if (state.destroyed) return;
     const payload = {
       score: state.score + 18000,
       dronesDestroyed: state.dronesDestroyed,
       elapsedSec: Math.round(state.time),
       seed: state.runSeed,
-      revealId: 'resonance_cascade_complete'
+      revealId: 'resonance_cascade_complete',
+      ...extra,
     };
     unmount();
     onComplete(payload);
@@ -2923,7 +2924,7 @@ export function mountArea51Descent({
         if (state.currentFloor < 5) {
           loadProceduralFloor(state.currentFloor + 1);
         } else {
-          enterPhase('cascade');
+          completeMission({ nextMode: 'abyss_arpg', revealId: 'abyss_arpg_landing' });
         }
         return;
       }
@@ -3206,7 +3207,7 @@ export function mountArea51Descent({
           audio.playCascade(true);
         }
         if (state.cascadeTimer >= 5.2) {
-          enterPhase('cutscene');
+          completeMission({ nextMode: 'abyss_arpg', revealId: 'abyss_arpg_landing' });
           return;
         }
       }

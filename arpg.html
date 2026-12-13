@@ -142,6 +142,16 @@
     }
     #bannerTitle { font-size: 14px; font-weight: 800; color: #fde047; letter-spacing: 0.08em; }
     #bannerSub { font-size: 11px; color: #d6c8b0; margin-top: 2px; }
+    #cutsceneBar {
+      position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
+      z-index: 35; display: none; align-items: center; gap: 14px;
+      background: rgba(10, 9, 15, 0.92);
+      border: 1px solid rgba(251, 191, 36, 0.72);
+      border-radius: 8px; padding: 10px 18px; max-width: 780px;
+    }
+    #cutsceneSubtitle {
+      font-size: 13px; font-weight: 700; color: #f5e9d3; letter-spacing: 0.03em;
+    }
   </style>
 </head>
 <body>
@@ -165,6 +175,8 @@
 
   <div id="topRightHud">
     <div class="hud-row">
+      <button class="hud-btn" data-stage="cutscene_landing">Landing</button>
+      <button class="hud-btn" data-stage="armory_hallway">Armory</button>
       <button class="hud-btn active" data-floor="1">Floor 1</button>
       <button class="hud-btn" data-floor="2">Floor 2</button>
       <button class="hud-btn" data-floor="3">Floor 3</button>
@@ -183,6 +195,11 @@
   <div id="bannerToast">
     <div id="bannerTitle"></div>
     <div id="bannerSub"></div>
+  </div>
+
+  <div id="cutsceneBar">
+    <div id="cutsceneSubtitle">S-4 Craft descending into Volcanic Sector 09. Touchdown pad locked.</div>
+    <button class="hud-btn relic" id="btnSkipCutscene">Skip Cutscene [Space]</button>
   </div>
 
   <div id="slowMoPill">EXECUTION SLOW-MO 0.22X</div>

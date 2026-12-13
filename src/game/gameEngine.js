@@ -8181,6 +8181,11 @@ export function startCoronadoGame(pixiVfx, services = {}) {
             renderMapSelector();
             renderPilotSelector();
             renderAircraftBayUI();
+            if (res.nextMode === 'abyss_arpg') {
+              const arpgUrl = new URL('./arpg.html?stage=landing&from=descent', window.location.href).href;
+              window.location.href = arpgUrl;
+              return;
+            }
             AudioFX.pauseMusic(false);
             AudioFX.playTrack('menu', false);
             openHangar({

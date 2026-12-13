@@ -48,6 +48,10 @@ async function bootLiveArpg() {
   const btnZoom = document.getElementById('btnZoom');
   const btnRelicGear = document.getElementById('btnRelicGear');
   const slotWhirlwind = document.getElementById('slotWhirlwind');
+  const bottomHud = document.getElementById('bottomHud');
+  const cutsceneBar = document.getElementById('cutsceneBar');
+  const cutsceneSubtitle = document.getElementById('cutsceneSubtitle');
+  const btnSkipCutscene = document.getElementById('btnSkipCutscene');
 
   // 1) Preload all 25 sculpted Tripo v3 .glb models BEFORE creating renderer rigs
   const preloadStats = await preloadArpgGlbBestiary({
@@ -64,9 +68,19 @@ async function bootLiveArpg() {
   }
 
   // 2) Initialize pure-JS ARPG state & Three.js 3D Isometric Renderer
+  const params = new URLSearchParams(window.location.search);
+  const requestedStage = params.get('stage') || (params.get('from') === 'descent' ? 'landing' : 'dungeon');
+  const requestedFloor = Math.max(1, Math.min(5, Number(params.get('floor')) || 1));
+
   const state = createArpgState(1986);
-  suitUpInArmory(state);
-  jumpToArpgStage(state, 'dungeon', 1);
+  if (requestedStage === 'landing' || requestedStage === 'cutscene_landing') {
+    jumpToArpgStage(state, 'cutscene_landing');
+  } else if (requestedStage === 'armory' || requestedStage === 'armory_hallway') {
+    jumpToArpgStage(state, 'armory_hallway');
+  } else {
+    suitUpInArmory(state);
+    jumpToArpgStage(state, 'dungeon', requestedFloor);
+  }
 
   const renderer3d = createArpg3dRenderer(canvas, {
     width: window.innerWidth,
@@ -91,6 +105,15 @@ async function bootLiveArpg() {
     btnZoom.classList.toggle('active', manualZoom > 1.15);
   };
 
+  const syncStageButtons = () => {
+    document.querySelectorAll('[data-stage]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.stage === state.stage);
+    });
+    document.querySelectorAll('[data-floor]').forEach((b) => {
+      b.classList.toggle('active', state.stage === 'dungeon' && Number(b.dataset.floor) === (state.dungeon?.floorNum || state.floorNum));
+    });
+  };
+
   const equipTier4RelicSet = () => {
     const floor = state.dungeon?.floorNum || 1;
     const armor = createGearItem('armor', 4, state, floor, 1.35);
@@ -110,14 +133,31 @@ async function bootLiveArpg() {
 
   const jumpFloor = (floorNum) => {
     jumpToArpgStage(state, 'dungeon', floorNum);
-    document.querySelectorAll('[data-floor]').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.floor) === floorNum);
-    });
+    syncStageButtons();
   };
+
+  const jumpStage = (stageName) => {
+    jumpToArpgStage(state, stageName);
+    syncStageButtons();
+  };
+
+  syncStageButtons();
+
+  document.querySelectorAll('[data-stage]').forEach((btn) => {
+    btn.addEventListener('click', () => jumpStage(btn.dataset.stage));
+  });
 
   document.querySelectorAll('[data-floor]').forEach((btn) => {
     btn.addEventListener('click', () => jumpFloor(Number(btn.dataset.floor)));
   });
+
+  if (btnSkipCutscene) {
+    btnSkipCutscene.addEventListener('click', () => {
+      if (state.stage === 'cutscene_landing') {
+        jumpStage('armory_hallway');
+      }
+    });
+  }
 
   btnRenderMode.addEventListener('click', () => {
     const next = renderer3d.getRenderMode() === 'pbr' ? 'd2_retro' : 'pbr';
@@ -162,6 +202,12 @@ async function bootLiveArpg() {
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (state.stage === 'cutscene_landing') {
+      if (k === ' ' || k === 'enter' || k === 'escape') {
+        jumpStage('armory_hallway');
+      }
+      return;
+    }
     if (k === '1' || k === '2' || k === '3' || k === '4') {
       selectedRangedSlot = Number(k) - 1;
       castRangedSkill(state, selectedRangedSlot, pointerWorld.x, pointerWorld.y);
@@ -192,6 +238,10 @@ async function bootLiveArpg() {
   });
 
   canvas.addEventListener('mousedown', (e) => {
+    if (state.stage === 'cutscene_landing') {
+      jumpStage('armory_hallway');
+      return;
+    }
     const w = renderer3d.screenToWorld(e.clientX, e.clientY);
     if (w) pointerWorld = w;
     if (e.button === 0) {
@@ -227,13 +277,44 @@ async function bootLiveArpg() {
 
   // 4) Main Game + Render Loop (synchronized with Kill-Cam slow-mo dilation)
   let lastTs = performance.now();
+  let lastHudStage = '';
   function syncHud() {
-    const floorNum = state.dungeon?.floorNum || 1;
-    const theme = FLOOR_THEMES[floorNum - 1] || FLOOR_THEMES[0];
-    const aliveDemons = (state.dungeon?.enemies || []).filter((e) => e.alive).length;
-    floorTitleEl.textContent = theme.name;
-    floorStatsEl.textContent =
-      `Demons: ${aliveDemons} | Slain: ${state.metrics.kills} | GLB Rigs: ${preloadStats.loadedIds.length} | Weapons: ${preloadStats.loadedWeapons.length}`;
+    if (lastHudStage !== `${state.stage}:${state.floorNum}`) {
+      lastHudStage = `${state.stage}:${state.floorNum}`;
+      syncStageButtons();
+    }
+
+    if (state.stage === 'cutscene_landing') {
+      floorTitleEl.textContent = 'SECTOR 09 // VOLCANIC LANDING PAD';
+      floorStatsEl.textContent = 'S-4 Sport Model Touchdown Sequence | Click or Press SPACE to skip';
+      if (cutsceneBar) cutsceneBar.style.display = 'flex';
+      if (cutsceneSubtitle) cutsceneSubtitle.textContent = state.cutscene?.subtitle || '';
+      if (bottomHud) bottomHud.style.display = 'none';
+      topCenterHud.style.display = 'none';
+      slowMoPill.style.display = 'none';
+      bannerToast.style.display = 'none';
+      return;
+    }
+
+    if (cutsceneBar) cutsceneBar.style.display = 'none';
+    if (bottomHud) bottomHud.style.display = 'flex';
+
+    if (state.stage === 'armory_hallway') {
+      const racks = state.armory?.racks || [];
+      const collected = racks.filter((r) => r.collected).length;
+      floorTitleEl.textContent = 'S-4 SUBTERRANEAN ARMORY HALLWAY';
+      floorStatsEl.textContent =
+        collected < racks.length
+          ? `Gear Equipped: ${collected}/${racks.length} | Walk down hallway (WASD/Click) to put on Green Exosuit & Chainsaw`
+          : `All Gear Equipped (${collected}/${racks.length})! Walk into the Glowing Gate to begin the Descent!`;
+    } else {
+      const floorNum = state.dungeon?.floorNum || 1;
+      const theme = FLOOR_THEMES[floorNum - 1] || FLOOR_THEMES[0];
+      const aliveDemons = (state.dungeon?.enemies || []).filter((e) => e.alive).length;
+      floorTitleEl.textContent = theme.name;
+      floorStatsEl.textContent =
+        `Demons: ${aliveDemons} | Slain: ${state.metrics.kills} | GLB Rigs: ${preloadStats.loadedIds.length} | Weapons: ${preloadStats.loadedWeapons.length}`;
+    }
 
     const stats = getPlayerComputedStats(state.player);
     const hpPct = Math.max(0, Math.min(100, (state.player.hp / Math.max(1, stats.maxHp)) * 100));
@@ -248,7 +329,7 @@ async function bootLiveArpg() {
     }
 
     const boss = (state.dungeon?.enemies || []).find((e) => e.isBoss && e.alive);
-    if (boss) {
+    if (state.stage === 'dungeon' && boss) {
       topCenterHud.style.display = 'block';
       bossNameEl.textContent = `${boss.name} (${Math.ceil(boss.hp)} / ${boss.maxHp})`;
       bossBarFill.style.width = `${Math.max(0, (boss.hp / Math.max(1, boss.maxHp)) * 100)}%`;

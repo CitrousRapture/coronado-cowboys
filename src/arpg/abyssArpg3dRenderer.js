@@ -5779,7 +5779,16 @@ export function createArpg3dRenderer(canvas, options = {}) {
       }
       focusX = 6.6 + walkProg * 1.4;
       focusZ = 5.0;
-      updateBrazierLights([], focusX, focusZ, time);
+      updateBrazierLights(
+        [
+          { x: 4.4, y: 3.6, color: '#fb923c', radius: 9.5 },
+          { x: 7.4, y: 6.4, color: '#fde047', radius: 8.5 },
+          { x: 10.6, y: 5.0, color: '#38bdf8', radius: 7.5 },
+        ],
+        focusX,
+        focusZ,
+        time
+      );
     } else {
       marineRig.visible = true;
       marineRig.position.set(focusX, 0, focusZ);
