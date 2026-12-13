@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   BASIN_PHASES,
@@ -11,6 +14,12 @@ import {
   worldToIso,
   isoToWorld,
 } from '../src/basin/basinStrikeEngine.js';
+
+import {
+  BASIN_SPRITE_MANIFEST,
+  BASIN_SPRITE_KEYS,
+  getBasinUnitSpriteKey,
+} from '../src/basin/basinStrikeSprites.js';
 
 test('deterministic basin world generation produces identical layouts for the same seed and varies across seeds', () => {
   const a = createBasinStrikeState(1986);
@@ -252,3 +261,73 @@ test('jumpToBasinPhase cleanly transitions to every supported mission phase', ()
     }
   }
 });
+
+test('BASIN_SPRITE_MANIFEST covers all 10 isometric sprites on disk and maps every basin unit type', () => {
+  const expectedKeys = [
+    'basin_gunship',
+    'basin_f14',
+    'basin_oil_platform',
+    'basin_sam_battery',
+    'basin_radar_dome',
+    'basin_gunboat',
+    'basin_convoy_truck',
+    'basin_resupply_pad',
+    'basin_hangar_tower',
+    'basin_turret_deck',
+  ];
+
+  assert.equal(BASIN_SPRITE_KEYS.length, expectedKeys.length);
+  for (const key of expectedKeys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(BASIN_SPRITE_MANIFEST, key), `missing sprite key ${key}`);
+  }
+
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const spriteDir = path.resolve(testDir, '../public/assets/sprites/basin');
+
+  for (const key of expectedKeys) {
+    const entry = BASIN_SPRITE_MANIFEST[key];
+    assert.equal(entry.id, key);
+    assert.ok(entry.width > 0 && entry.height > 0, `invalid dimensions for ${key}`);
+    assert.ok(entry.anchorX >= 0 && entry.anchorX <= 1, `invalid anchorX for ${key}`);
+    assert.ok(entry.anchorY >= 0 && entry.anchorY <= 1, `invalid anchorY for ${key}`);
+    assert.ok(typeof entry.category === 'string' && entry.category.length > 0, `missing category for ${key}`);
+
+    const webpPath = path.join(spriteDir, entry.file);
+    assert.ok(fs.existsSync(webpPath), `missing sprite asset file ${webpPath}`);
+    assert.ok(fs.statSync(webpPath).size > 512, `sprite asset file too small: ${webpPath}`);
+  }
+
+  // Verify every live enemy type, boss module type, aircraft, and structure maps to a valid sprite
+  const state = createBasinStrikeState(1986);
+  const allUnitTypes = new Set([
+    'f14',
+    'vtol',
+    'farp',
+    'airstrip',
+    'oil_platform',
+    'oil_core',
+    'drone',
+    ...state.enemies.map((e) => e.type),
+    ...state.oilPlatform.modules.map((m) => m.type),
+  ]);
+
+  for (const unitType of allUnitTypes) {
+    const spriteKey = getBasinUnitSpriteKey(unitType);
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(BASIN_SPRITE_MANIFEST, spriteKey),
+      `unit type "${unitType}" mapped to unknown sprite "${spriteKey}"`
+    );
+  }
+
+  assert.equal(getBasinUnitSpriteKey('vtol'), 'basin_gunship');
+  assert.equal(getBasinUnitSpriteKey('f14'), 'basin_f14');
+  assert.equal(getBasinUnitSpriteKey('oil_platform'), 'basin_oil_platform');
+  assert.equal(getBasinUnitSpriteKey('sam'), 'basin_sam_battery');
+  assert.equal(getBasinUnitSpriteKey('radar'), 'basin_radar_dome');
+  assert.equal(getBasinUnitSpriteKey('gunboat'), 'basin_gunboat');
+  assert.equal(getBasinUnitSpriteKey('tank'), 'basin_convoy_truck');
+  assert.equal(getBasinUnitSpriteKey('farp'), 'basin_resupply_pad');
+  assert.equal(getBasinUnitSpriteKey('airstrip'), 'basin_hangar_tower');
+  assert.equal(getBasinUnitSpriteKey('aa_turret'), 'basin_turret_deck');
+});
+

@@ -21,6 +21,7 @@ import {
   RANGED_SKILLS,
   FLOOR_THEMES,
   ENEMY_ARCHETYPES,
+  ENEMY_RIG_TYPES,
   TILE_WALL,
   CUTSCENE_DURATION,
 } from '../src/arpg/abyssArpgEngine.js';
@@ -100,13 +101,19 @@ test('armory hallway equips Mk-I green exosuit, chainsaw, and ranged arsenal and
   assert.ok(state.dungeon, 'Floor 1 should be generated on entry');
 });
 
-test('deterministic 5-floor procedural dungeon generation guarantees connected paths, chests, demonic bestiary, and Floor 5 Malakor boss', () => {
+test('deterministic 5-floor procedural dungeon generation guarantees Dante Inferno bestiary, articulated rigs, and Floor 5 Arch-Fiend Malakor boss', () => {
   assert.equal(FLOOR_THEMES.length, 5);
   assert.equal(RANGED_SKILLS.length, 4);
   assert.ok(RARITY_TIERS.relic && RARITY_TIERS.common);
   assert.equal(Object.keys(ENEMY_ARCHETYPES).length, 13);
 
   const validFamilies = new Set(['demon', 'aberration', 'undead', 'demon_lord']);
+  const validRigTypes = new Set(ENEMY_RIG_TYPES);
+
+  for (const [id, spec] of Object.entries(ENEMY_ARCHETYPES)) {
+    assert.ok(validRigTypes.has(spec.rigType), `Archetype ${id} must map to a valid 3D rigType`);
+    assert.ok(typeof spec.circle === 'string' && spec.circle.length > 0, `Archetype ${id} must have a Dante circle tag`);
+  }
 
   for (let floorNum = 1; floorNum <= 5; floorNum++) {
     const floorA = generateDungeonFloor(floorNum, 2026);
@@ -124,8 +131,11 @@ test('deterministic 5-floor procedural dungeon generation guarantees connected p
 
     for (const enemy of floorA.enemies) {
       assert.ok(validFamilies.has(enemy.family), `Enemy ${enemy.name} must belong to demonic bestiary`);
-      assert.ok(typeof enemy.shape === 'string' && enemy.shape.length > 0, `Enemy ${enemy.name} must have a silhouette shape`);
+      assert.ok(validRigTypes.has(enemy.rigType), `Enemy ${enemy.name} must carry a valid 3D rigType`);
+      assert.ok(typeof enemy.shape === 'string' && enemy.shape.length > 0, `Enemy ${enemy.name} must have a shape`);
       assert.ok(typeof enemy.ichorColor === 'string' && enemy.ichorColor.startsWith('#'), `Enemy ${enemy.name} must have ichorColor`);
+      assert.equal(typeof enemy.walkPhase, 'number');
+      assert.equal(enemy.deathAnim, 0);
     }
 
     const connected = hasWalkablePath(
@@ -139,27 +149,29 @@ test('deterministic 5-floor procedural dungeon generation guarantees connected p
 
     const bosses = floorA.enemies.filter((e) => e.isBoss);
     if (floorNum === 5) {
-      assert.equal(bosses.length, 1, 'Floor 5 must contain Malakor, Abyssal Overlord boss');
-      assert.equal(bosses[0].type, 'abyssal_overlord');
-      assert.equal(bosses[0].name, 'Malakor, Abyssal Overlord');
-      assert.equal(bosses[0].shape, 'overlord');
+      assert.equal(bosses.length, 1, 'Floor 5 must contain Arch-Fiend Malakor of Cocytus boss');
+      assert.equal(bosses[0].type, 'malakor_cocytus');
+      assert.equal(bosses[0].name, 'Arch-Fiend Malakor of Cocytus');
+      assert.equal(bosses[0].rigType, 'cocytus_archfiend');
+      assert.equal(bosses[0].heads, 3);
     } else {
       assert.equal(bosses.length, 0, `Floor ${floorNum} should not spawn the Floor 5 boss`);
     }
   }
 });
 
-test('point-and-click movement advances player and clamps against dungeon walls', () => {
+test('point-and-click movement advances player, drives walkPhase/aimAngle, and clamps against dungeon walls', () => {
   const state = createArpgState(101);
   jumpToArpgStage(state, 'dungeon', 1);
 
   const startX = state.player.x;
   const startY = state.player.y;
+  const walkBefore = state.player.walkPhase;
 
   // Click nearby walkable floor tile inside start room
   const targetX = startX + 1.4;
   const targetY = startY + 0.6;
-  stepArpg(state, { moveTarget: { x: targetX, y: targetY } }, 0.05);
+  stepArpg(state, { moveTarget: { x: targetX, y: targetY }, aimX: targetX, aimY: targetY }, 0.05);
   for (let i = 0; i < 18; i++) {
     stepArpg(state, {}, 0.05);
   }
@@ -168,6 +180,8 @@ test('point-and-click movement advances player and clamps against dungeon walls'
     Math.hypot(state.player.x - targetX, state.player.y - targetY) < 0.35,
     'Player should smoothly move to clicked floor tile'
   );
+  assert.ok(state.player.walkPhase > walkBefore, 'Walking must advance articulated walkPhase');
+  assert.ok(Number.isFinite(state.player.aimAngle), 'Player aimAngle must remain finite');
 
   // Push straight into solid wall at north edge of map
   for (let i = 0; i < 80; i++) {
@@ -178,7 +192,7 @@ test('point-and-click movement advances player and clamps against dungeon walls'
   assert.equal(isWalkableTile(tileUnder), true, 'Collision clamping must keep player on walkable tiles');
 });
 
-test('chainsaw melee cleave hits demons, restores energy, leaves ichor decals on kill, and all 4 ranged skills deal damage', () => {
+test('chainsaw melee cleave hits demons, drives attackAnim/deathAnim, leaves ichor decals, and all 4 ranged skills deal damage', () => {
   const state = createArpgState(303);
   jumpToArpgStage(state, 'dungeon', 1);
 
@@ -203,6 +217,8 @@ test('chainsaw melee cleave hits demons, restores energy, leaves ichor decals on
   const energyBefore = p.energy;
   const cleaveRes = performChainsawCleave(state, 0);
   assert.equal(cleaveRes.swung, true);
+  assert.equal(p.attackAnim, 1.0);
+  assert.equal(p.attackType, 'chainsaw');
   assert.ok(cleaveRes.hits >= 1, 'Chainsaw cleave must hit close demon');
   assert.ok(dummy1.hp < hpBefore, 'Chainsaw cleave must damage demon');
   assert.ok(p.energy > energyBefore, 'Chainsaw hit must regenerate Weapon Energy');
@@ -214,6 +230,8 @@ test('chainsaw melee cleave hits demons, restores energy, leaves ichor decals on
     const beforeTotalHp = dummy1.hp + dummy2.hp;
     const res = castRangedSkill(state, slot, dummy2.x, dummy2.y);
     assert.equal(res.ok, true, `Skill slot ${slot} (${RANGED_SKILLS[slot].name}) should cast`);
+    assert.equal(p.attackAnim, 1.0);
+    assert.equal(p.attackType, RANGED_SKILLS[slot].id);
     assert.ok(p.energy < p.maxEnergy, `Skill slot ${slot} should consume energy`);
     assert.ok(p.skillCooldowns[slot] > 0, `Skill slot ${slot} should trigger cooldown`);
 
@@ -230,15 +248,17 @@ test('chainsaw melee cleave hits demons, restores energy, leaves ichor decals on
     // Keep targets alive for remaining skill checks
     dummy1.alive = true;
     dummy1.hp = 240;
+    dummy1.deathAnim = 0;
     dummy1.x = p.x + 2.4;
     dummy1.y = p.y;
     dummy2.alive = true;
     dummy2.hp = 240;
+    dummy2.deathAnim = 0;
     dummy2.x = p.x + 3.4;
     dummy2.y = p.y + 0.1;
   }
 
-  // Kill dummy1 with Arc Cannon to confirm XP gain, kill count, and persistent floor decal
+  // Kill dummy1 with Arc Cannon to confirm XP gain, kill count, deathAnim collapse, and persistent floor decal
   const killsBefore = state.metrics.kills;
   const decalsBefore = state.dungeon.decals.length;
   const xpBefore = p.xp + p.level * 1000;
@@ -247,6 +267,9 @@ test('chainsaw melee cleave hits demons, restores energy, leaves ichor decals on
   p.skillCooldowns[3] = 0;
   castRangedSkill(state, 3, dummy1.x, dummy1.y);
   assert.equal(dummy1.alive, false, 'Demon should die when HP hits zero');
+  assert.ok(dummy1.deathAnim > 0, 'Killed demon must start deathAnim collapse');
+  for (let i = 0; i < 4; i++) stepArpg(state, {}, 0.05);
+  assert.ok(dummy1.deathAnim > 0.2, 'Stepping simulation must advance demon deathAnim');
   assert.equal(state.metrics.kills, killsBefore + 1);
   assert.ok(state.dungeon.decals.length > decalsBefore, 'Slaying a demon must leave a floor ichor splatter decal');
   assert.ok(p.xp + p.level * 1000 > xpBefore, 'Slaying a demon must award XP');
@@ -299,8 +322,74 @@ test('descending dungeon stairs advances cleanly from Floor 1 through Floor 5', 
     assert.equal(state.dungeon.theme.floorNum, expected);
   }
 
-  // On Floor 5, Malakor, Abyssal Overlord boss is present
+  // On Floor 5, Arch-Fiend Malakor of Cocytus boss is present
   const boss = state.dungeon.enemies.find((e) => e.isBoss);
-  assert.ok(boss, 'Floor 5 must have Malakor, Abyssal Overlord boss');
-  assert.equal(boss.type, 'abyssal_overlord');
+  assert.ok(boss, 'Floor 5 must have Arch-Fiend Malakor of Cocytus boss');
+  assert.equal(boss.type, 'malakor_cocytus');
+  assert.equal(boss.rigType, 'cocytus_archfiend');
 });
+
+test('ARPG_SPRITE_MANIFEST covers all 15 Diablo 2 sprites on disk and maps every enemy archetype and marine tier', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const {
+    ARPG_SPRITE_MANIFEST,
+    getArpgEnemySpriteKey,
+    getArpgMarineSpriteKey,
+  } = await import('../src/arpg/abyssArpgSprites.js');
+
+  const expectedKeys = [
+    'd2_marine_praetor',
+    'd2_marine_relic',
+    'd2_imp',
+    'd2_crawler',
+    'd2_horned_brute',
+    'd2_hellhound',
+    'd2_eyeball',
+    'd2_skeleton',
+    'd2_abomination',
+    'd2_baron',
+    'd2_malakor_boss',
+    'd2_chest_relic',
+    'd2_brazier',
+    'd2_tile_stone',
+    'd2_tile_lava_vent',
+  ];
+
+  const manifestKeys = Object.keys(ARPG_SPRITE_MANIFEST);
+  assert.equal(manifestKeys.length, 15, 'Manifest must define exactly 15 Diablo 2 isometric sprites');
+  for (const key of expectedKeys) {
+    assert.ok(ARPG_SPRITE_MANIFEST[key], `Missing manifest entry for ${key}`);
+  }
+
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const spriteDir = path.join(repoRoot, 'public', 'assets', 'sprites', 'arpg');
+
+  for (const [key, entry] of Object.entries(ARPG_SPRITE_MANIFEST)) {
+    assert.equal(entry.id, key);
+    assert.ok(entry.width > 0 && entry.height > 0, `Sprite ${key} must have positive dimensions`);
+    assert.ok(entry.anchorX >= 0 && entry.anchorX <= 1, `Sprite ${key} anchorX must be normalized`);
+    assert.ok(entry.anchorY >= 0 && entry.anchorY <= 1, `Sprite ${key} anchorY must be normalized`);
+    assert.ok(typeof entry.role === 'string' && entry.role.length > 0, `Sprite ${key} must have a role`);
+
+    const webpPath = path.join(spriteDir, entry.file);
+    assert.equal(fs.existsSync(webpPath), true, `Sprite file missing on disk: ${webpPath}`);
+    assert.ok(fs.statSync(webpPath).size > 500, `Sprite file ${entry.file} should be non-empty`);
+  }
+
+  for (const [archetypeId, spec] of Object.entries(ENEMY_ARCHETYPES)) {
+    const spriteKey = getArpgEnemySpriteKey(spec.shape, Boolean(spec.isBoss));
+    assert.ok(
+      ARPG_SPRITE_MANIFEST[spriteKey],
+      `Archetype ${archetypeId} (shape=${spec.shape}) mapped to unknown sprite key: ${spriteKey}`
+    );
+  }
+
+  assert.equal(getArpgEnemySpriteKey('overlord', true), 'd2_malakor_boss');
+  assert.equal(getArpgMarineSpriteKey({ armorTier: 0, highestTier: 0 }), null);
+  assert.equal(getArpgMarineSpriteKey({ armorTier: 1, highestTier: 1 }), 'd2_marine_praetor');
+  assert.equal(getArpgMarineSpriteKey({ armorTier: 3, highestTier: 3 }), 'd2_marine_praetor');
+  assert.equal(getArpgMarineSpriteKey({ armorTier: 4, highestTier: 4 }), 'd2_marine_relic');
+});
+

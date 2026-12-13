@@ -135,8 +135,8 @@ export const FLOOR_THEMES = [
   {
     floorNum: 1,
     id: 'catacomb_vault',
-    name: 'Floor 1: S-4 Catacomb Vault',
-    shortName: 'Catacomb Vault',
+    name: 'Floor 1: S-4 Catacomb Vault (Outer Vestibule)',
+    shortName: 'Outer Vestibule',
     floorBase: '#252932',
     floorAlt: '#2d323d',
     wallTop: '#3e4452',
@@ -145,13 +145,13 @@ export const FLOOR_THEMES = [
     ventColor: '#38bdf8',
     torchColor: '#fb923c',
     ambientDark: 'rgba(8, 10, 16, 0.56)',
-    enemyTypes: ['hell_imp', 'flesh_crawler', 'gorgon_brute'],
+    enemyTypes: ['malebranche_harrier', 'stygian_hound', 'geryon_warder'],
   },
   {
     floorNum: 2,
     id: 'basalt_foundry',
-    name: 'Floor 2: Basalt Foundry',
-    shortName: 'Basalt Foundry',
+    name: 'Floor 2: Basalt Foundry (City of Dis)',
+    shortName: 'City of Dis',
     floorBase: '#282221',
     floorAlt: '#332a28',
     wallTop: '#4a3833',
@@ -160,13 +160,13 @@ export const FLOOR_THEMES = [
     ventColor: '#f97316',
     torchColor: '#fbbf24',
     ambientDark: 'rgba(18, 8, 6, 0.54)',
-    enemyTypes: ['hellhound', 'cinder_wraith', 'magma_fiend'],
+    enemyTypes: ['cerberean_hound', 'phlegethon_wraith', 'crete_minotaur'],
   },
   {
     floorNum: 3,
     id: 'calcified_reliquary',
-    name: 'Floor 3: Calcified Reliquary',
-    shortName: 'Calcified Reliquary',
+    name: 'Floor 3: Calcified Reliquary (Wood of Suicides)',
+    shortName: 'Wood of Suicides',
     floorBase: '#262b2c',
     floorAlt: '#30383a',
     wallTop: '#525b58',
@@ -175,13 +175,13 @@ export const FLOOR_THEMES = [
     ventColor: '#2dd4bf',
     torchColor: '#5eead4',
     ambientDark: 'rgba(6, 16, 18, 0.56)',
-    enemyTypes: ['bone_reaper', 'plague_eye', 'dread_knight'],
+    enemyTypes: ['thornwood_harpy', 'fallen_ophanim', 'ossuary_iron_knight'],
   },
   {
     floorNum: 4,
     id: 'crimson_crypt',
-    name: 'Floor 4: Crimson Crypt',
-    shortName: 'Crimson Crypt',
+    name: 'Floor 4: Crimson Crypt (Malebolge)',
+    shortName: 'Malebolge',
     floorBase: '#2a1d22',
     floorAlt: '#36232a',
     wallTop: '#542d37',
@@ -190,13 +190,13 @@ export const FLOOR_THEMES = [
     ventColor: '#f43f5e',
     torchColor: '#fb7185',
     ambientDark: 'rgba(20, 6, 10, 0.58)',
-    enemyTypes: ['blood_imp', 'abomination_maw', 'hell_baron'],
+    enemyTypes: ['scourge_flagellant', 'gluttony_bile_choir', 'barbariccia_fiend'],
   },
   {
     floorNum: 5,
     id: 'abyssal_sanctum',
-    name: 'Floor 5: Abyssal Sanctum',
-    shortName: 'Abyssal Sanctum',
+    name: 'Floor 5: Abyssal Sanctum (Cocytus)',
+    shortName: 'Cocytus Sanctum',
     floorBase: '#1d1b2b',
     floorAlt: '#27233a',
     wallTop: '#473c66',
@@ -205,85 +205,115 @@ export const FLOOR_THEMES = [
     ventColor: '#c084fc',
     torchColor: '#fbbf24',
     ambientDark: 'rgba(10, 6, 22, 0.58)',
-    enemyTypes: ['blood_imp', 'plague_eye', 'hell_baron'],
-    bossType: 'abyssal_overlord',
+    enemyTypes: ['scourge_flagellant', 'fallen_ophanim', 'barbariccia_fiend'],
+    bossType: 'malakor_cocytus',
   },
 ];
 
+export const ENEMY_RIG_TYPES = [
+  'malebranche',
+  'cerberus_hound',
+  'geryon_warder',
+  'censer_wraith',
+  'minotaur',
+  'harpy',
+  'ophanim_wheel',
+  'ossuary_knight',
+  'scourge_fiend',
+  'bile_choir',
+  'barbariccia',
+  'cocytus_archfiend',
+];
+
 export const ENEMY_ARCHETYPES = {
-  hell_imp: {
-    name: 'Brimstone Imp',
+  malebranche_harrier: {
+    name: 'Malebranche Harrier',
+    circle: 'Circle VIII (Vestibule)',
     family: 'demon',
     shape: 'imp',
+    rigType: 'malebranche',
+    heads: 1,
     maxHp: 56,
-    speed: 2.45,
+    speed: 2.5,
     damage: 9,
     range: 5.5,
     attackCd: 1.55,
     xp: 24,
     radius: 0.42,
     ranged: true,
-    bodyColor: '#8c3b2b',
-    trimColor: '#f97316',
+    bodyColor: '#6d2a22',
+    trimColor: '#c97a38',
     eyeColor: '#fde047',
-    ichorColor: '#991b1b',
+    ichorColor: '#8c1a1a',
   },
-  flesh_crawler: {
-    name: 'Skittering Fiend',
-    family: 'aberration',
-    shape: 'crawler',
-    maxHp: 42,
-    speed: 3.35,
+  stygian_hound: {
+    name: 'Stygian Shade-Hound',
+    circle: 'Circle V (Styx)',
+    family: 'demon',
+    shape: 'hound',
+    rigType: 'cerberus_hound',
+    heads: 1,
+    maxHp: 44,
+    speed: 3.4,
     damage: 8,
     range: 1.25,
     attackCd: 0.95,
     xp: 20,
-    radius: 0.36,
+    radius: 0.38,
     ranged: false,
-    bodyColor: '#6b1d2f',
-    trimColor: '#fb7185',
+    bodyColor: '#2a2228',
+    trimColor: '#94a3b8',
     eyeColor: '#fde047',
-    ichorColor: '#881337',
+    ichorColor: '#6b1224',
   },
-  gorgon_brute: {
-    name: 'Horned Bruiser',
+  geryon_warder: {
+    name: 'Geryon Warder',
+    circle: 'Circle VII (Fraud Cliff)',
     family: 'demon',
     shape: 'horned_brute',
-    maxHp: 96,
+    rigType: 'geryon_warder',
+    heads: 1,
+    maxHp: 98,
     speed: 1.95,
     damage: 15,
-    range: 1.55,
+    range: 1.6,
     attackCd: 1.35,
     xp: 42,
     radius: 0.54,
     ranged: false,
-    bodyColor: '#7f1d1d',
-    trimColor: '#e2e8f0',
-    eyeColor: '#fde047',
+    bodyColor: '#662421',
+    trimColor: '#cbd5e1',
+    eyeColor: '#fbbf24',
     ichorColor: '#7f1d1d',
   },
-  hellhound: {
-    name: 'Cinder Hellhound',
+  cerberean_hound: {
+    name: 'Cerberean Maw-Hound',
+    circle: 'Circle III (Gluttony)',
     family: 'demon',
     shape: 'hound',
-    maxHp: 68,
+    rigType: 'cerberus_hound',
+    heads: 3,
+    maxHp: 72,
     speed: 3.65,
     damage: 12,
-    range: 1.3,
+    range: 1.35,
     attackCd: 0.9,
-    xp: 32,
-    radius: 0.4,
+    xp: 34,
+    radius: 0.44,
     ranged: false,
-    bodyColor: '#3b1512',
+    bodyColor: '#381512',
     trimColor: '#f97316',
     eyeColor: '#fef08a',
-    ichorColor: '#c2410c',
+    ichorColor: '#b91c1c',
   },
-  cinder_wraith: {
-    name: 'Floating Eye Fiend',
+  phlegethon_wraith: {
+    name: 'Phlegethon Cinder-Wraith',
+    circle: 'Circle VII (Boiling River)',
     family: 'aberration',
     shape: 'eyeball',
-    maxHp: 82,
+    rigType: 'censer_wraith',
+    heads: 1,
+    maxHp: 84,
     speed: 2.25,
     damage: 13,
     range: 6.2,
@@ -291,66 +321,78 @@ export const ENEMY_ARCHETYPES = {
     xp: 38,
     radius: 0.45,
     ranged: true,
-    bodyColor: '#991b1b',
+    bodyColor: '#3a1a1c',
     trimColor: '#f59e0b',
-    eyeColor: '#4ade80',
+    eyeColor: '#fb923c',
     ichorColor: '#9a3412',
   },
-  magma_fiend: {
-    name: 'Obsidian Hell-Golem',
+  crete_minotaur: {
+    name: 'Minotaur of Crete',
+    circle: 'Circle VII (Violence)',
     family: 'demon',
     shape: 'horned_brute',
-    maxHp: 145,
-    speed: 1.65,
+    rigType: 'minotaur',
+    heads: 1,
+    maxHp: 150,
+    speed: 1.7,
     damage: 21,
-    range: 1.7,
-    attackCd: 1.6,
-    xp: 64,
+    range: 1.75,
+    attackCd: 1.55,
+    xp: 66,
     radius: 0.62,
     ranged: false,
-    bodyColor: '#292524',
-    trimColor: '#ef4444',
+    bodyColor: '#4a2b20',
+    trimColor: '#d97706',
     eyeColor: '#fde047',
-    ichorColor: '#ea580c',
+    ichorColor: '#991b1b',
   },
-  bone_reaper: {
-    name: 'Crypt Skeleton Fiend',
-    family: 'undead',
-    shape: 'skeleton',
+  thornwood_harpy: {
+    name: 'Harpy of the Thornwood',
+    circle: 'Circle VII (Wood of Suicides)',
+    family: 'aberration',
+    shape: 'imp',
+    rigType: 'harpy',
+    heads: 1,
     maxHp: 96,
-    speed: 3.45,
+    speed: 3.25,
     damage: 16,
-    range: 1.4,
-    attackCd: 0.95,
+    range: 5.8,
+    attackCd: 1.3,
     xp: 48,
     radius: 0.42,
-    ranged: false,
-    bodyColor: '#d6d3d1',
-    trimColor: '#2dd4bf',
-    eyeColor: '#5eead4',
+    ranged: true,
+    bodyColor: '#374147',
+    trimColor: '#5eead4',
+    eyeColor: '#99f6e4',
     ichorColor: '#115e59',
   },
-  plague_eye: {
-    name: 'Blighted Oculus',
+  fallen_ophanim: {
+    name: 'Fallen Ophanim Wheel',
+    circle: 'Circle VI (Heresy)',
     family: 'aberration',
     shape: 'eyeball',
-    maxHp: 108,
+    rigType: 'ophanim_wheel',
+    heads: 1,
+    maxHp: 112,
     speed: 2.15,
-    damage: 17,
+    damage: 18,
     range: 6.8,
     attackCd: 1.4,
-    xp: 55,
-    radius: 0.44,
+    xp: 56,
+    radius: 0.48,
     ranged: true,
-    bodyColor: '#365314',
-    trimColor: '#2dd4bf',
-    eyeColor: '#bef264',
-    ichorColor: '#3f6212',
+    bodyColor: '#785a28',
+    trimColor: '#facc15',
+    eyeColor: '#38bdf8',
+    ichorColor: '#365314',
   },
-  dread_knight: {
-    name: 'Ossuary Dread-Demon',
-    family: 'demon',
-    shape: 'horned_brute',
+  ossuary_iron_knight: {
+    name: 'Iron-Maiden Ossuary Knight',
+    circle: 'Circle VI (Tombs of Dis)',
+    family: 'undead',
+    shape: 'skeleton',
+    rigType: 'ossuary_knight',
+    heads: 1,
     maxHp: 185,
     speed: 2.05,
     damage: 24,
@@ -359,66 +401,78 @@ export const ENEMY_ARCHETYPES = {
     xp: 82,
     radius: 0.56,
     ranged: false,
-    bodyColor: '#44403c',
-    trimColor: '#5eead4',
-    eyeColor: '#2dd4bf',
+    bodyColor: '#475569',
+    trimColor: '#2dd4bf',
+    eyeColor: '#5eead4',
     ichorColor: '#134e4a',
   },
-  blood_imp: {
-    name: 'Gore Stalker',
+  scourge_flagellant: {
+    name: 'Scourge Flagellant Fiend',
+    circle: 'Circle VIII (Bolgia I)',
     family: 'demon',
     shape: 'imp',
+    rigType: 'scourge_fiend',
+    heads: 1,
     maxHp: 132,
     speed: 3.1,
     damage: 22,
-    range: 1.5,
+    range: 1.65,
     attackCd: 1.0,
     xp: 72,
     radius: 0.45,
     ranged: false,
-    bodyColor: '#991b1b',
-    trimColor: '#fda4af',
+    bodyColor: '#881337',
+    trimColor: '#fb7185',
     eyeColor: '#fde047',
     ichorColor: '#991b1b',
   },
-  abomination_maw: {
-    name: 'Bile Abomination',
+  gluttony_bile_choir: {
+    name: 'Gluttony Bile-Choir',
+    circle: 'Circle III (Boschian Maw)',
     family: 'aberration',
     shape: 'abomination',
-    maxHp: 148,
+    rigType: 'bile_choir',
+    heads: 1,
+    maxHp: 152,
     speed: 1.35,
     damage: 20,
     range: 7.4,
     attackCd: 1.25,
     xp: 78,
-    radius: 0.52,
+    radius: 0.54,
     ranged: true,
     bodyColor: '#4c1d3d',
     trimColor: '#84cc16',
     eyeColor: '#fde047',
     ichorColor: '#4d7c0f',
   },
-  hell_baron: {
-    name: 'Crimson Hell-Baron',
+  barbariccia_fiend: {
+    name: 'Barbariccia Arch-Fiend',
+    circle: 'Circle VIII (Malebolge)',
     family: 'demon',
     shape: 'baron',
-    maxHp: 235,
+    rigType: 'barbariccia',
+    heads: 1,
+    maxHp: 240,
     speed: 2.2,
     damage: 28,
-    range: 1.8,
+    range: 1.85,
     attackCd: 1.3,
     xp: 108,
     radius: 0.6,
     ranged: false,
-    bodyColor: '#881337',
-    trimColor: '#4ade80',
+    bodyColor: '#7f1d1d',
+    trimColor: '#f59e0b',
     eyeColor: '#fde047',
     ichorColor: '#991b1b',
   },
-  abyssal_overlord: {
-    name: 'Malakor, Abyssal Overlord',
+  malakor_cocytus: {
+    name: 'Arch-Fiend Malakor of Cocytus',
+    circle: 'Circle IX (Cocytus)',
     family: 'demon_lord',
     shape: 'overlord',
+    rigType: 'cocytus_archfiend',
+    heads: 3,
     maxHp: 980,
     speed: 2.1,
     damage: 34,
@@ -428,10 +482,10 @@ export const ENEMY_ARCHETYPES = {
     radius: 0.88,
     ranged: true,
     isBoss: true,
-    bodyColor: '#450a0a',
+    bodyColor: '#3b0a14',
     trimColor: '#f59e0b',
-    eyeColor: '#fde047',
-    ichorColor: '#b91c1c',
+    eyeColor: '#7dd3fc',
+    ichorColor: '#991b1b',
   },
 };
 
@@ -1066,13 +1120,21 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
         id: `f${fNum}_boss`,
         type: theme.bossType,
         name: arch.name,
+        circle: arch.circle,
         family: arch.family,
         shape: arch.shape,
+        rigType: arch.rigType,
+        heads: arch.heads || 1,
         x: room.cx,
         y: room.cy,
         vx: 0,
         vy: 0,
         facing: Math.PI * 0.75,
+        aimAngle: Math.PI * 0.75,
+        walkPhase: 0,
+        attackAnim: 0,
+        attackType: 'none',
+        deathAnim: 0,
         hp: arch.maxHp,
         maxHp: arch.maxHp,
         speed: arch.speed,
@@ -1101,13 +1163,21 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
           id: `f${fNum}_e${enemySeq++}`,
           type: gType,
           name: archG.name,
+          circle: archG.circle,
           family: archG.family,
           shape: archG.shape,
+          rigType: archG.rigType,
+          heads: archG.heads || 1,
           x: room.x + 2.2 + g * 3.4,
           y: room.y + 2.3,
           vx: 0,
           vy: 0,
           facing: Math.PI * 0.75,
+          aimAngle: Math.PI * 0.75,
+          walkPhase: g * 1.4,
+          attackAnim: 0,
+          attackType: 'none',
+          deathAnim: 0,
           hp: Math.round(archG.maxHp * hpScale),
           maxHp: Math.round(archG.maxHp * hpScale),
           speed: archG.speed,
@@ -1141,17 +1211,26 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
         ex = room.cx;
         ey = room.cy;
       }
+      const startAng = rng() * Math.PI * 2;
       enemies.push({
         id: `f${fNum}_e${enemySeq++}`,
         type: eType,
         name: arch.name,
+        circle: arch.circle,
         family: arch.family,
         shape: arch.shape,
+        rigType: arch.rigType,
+        heads: arch.heads || 1,
         x: ex,
         y: ey,
         vx: 0,
         vy: 0,
-        facing: rng() * Math.PI * 2,
+        facing: startAng,
+        aimAngle: startAng,
+        walkPhase: rng() * Math.PI * 2,
+        attackAnim: 0,
+        attackType: 'none',
+        deathAnim: 0,
         hp: Math.round(arch.maxHp * hpScale),
         maxHp: Math.round(arch.maxHp * hpScale),
         speed: arch.speed,
@@ -1268,8 +1347,13 @@ export function createArpgState(seed = 1986) {
       vx: 0,
       vy: 0,
       facing: 0,
+      aimAngle: 0,
       radius: 0.38,
       stridePhase: 0,
+      walkPhase: 0,
+      attackAnim: 0,
+      attackType: 'none',
+      deathAnim: 0,
       hp: 110,
       maxHp: 110,
       energy: 100,
@@ -1544,12 +1628,15 @@ function enterDungeonFloor(state, floorNum) {
   state.player.targetEnemyId = null;
   state.player.targetLootId = null;
   state.player.alive = true;
+  state.player.deathAnim = 0;
+  state.player.attackAnim = 0;
+  state.player.attackType = 'none';
   state.player.hp = Math.min(state.player.maxHp, Math.round(state.player.hp + state.player.maxHp * 0.3));
   state.player.energy = Math.min(state.player.maxEnergy, Math.round(state.player.energy + state.player.maxEnergy * 0.4));
   state.victory = false;
   state.banner = {
     text: state.dungeon.theme.name.toUpperCase(),
-    subtext: fNum === 5 ? 'Slay Malakor, Abyssal Overlord' : 'Slay the demonic horde and reach the Descent Stairwell',
+    subtext: fNum === 5 ? 'Slay Arch-Fiend Malakor of Cocytus' : 'Slay the medieval demonic horde and reach the Descent Stairwell',
     timer: 3.0,
   };
   return state.dungeon;
@@ -1568,6 +1655,7 @@ export function descendToNextFloor(state) {
 export function revivePlayer(state) {
   if (!state.dungeon) return;
   state.player.alive = true;
+  state.player.deathAnim = 0;
   state.player.hp = state.player.maxHp;
   state.player.energy = state.player.maxEnergy;
   state.player.x = state.dungeon.startPos.x;
@@ -1617,6 +1705,8 @@ export function jumpToArpgStage(state, stage, floorNum = 1) {
     state.player.x = state.armory.startPos.x;
     state.player.y = state.armory.startPos.y;
     state.player.facing = 0;
+    state.player.aimAngle = 0;
+    state.player.deathAnim = 0;
     state.banner = {
       text: 'SUBTERRANEAN ARMORY HALLWAY',
       subtext: 'Collect Exosuit, Ripper Chainsaw, and Ranged Arsenal',
@@ -1714,6 +1804,7 @@ function damageEnemy(state, enemy, rawDamage, knockX = 0, knockY = 0, knockPower
   if (enemy.hp <= 0) {
     enemy.alive = false;
     enemy.hp = 0;
+    enemy.deathAnim = 0.001;
     state.metrics.kills++;
     awardXp(state, enemy.xp);
 
@@ -1742,8 +1833,8 @@ function damageEnemy(state, enemy, rawDamage, knockX = 0, knockY = 0, knockPower
       state.dungeon.bossDefeated = true;
       state.victory = true;
       state.banner = {
-        text: 'MALAKOR, ABYSSAL OVERLORD SLAIN',
-        subtext: 'Abyssal Sanctum purged. Claim your Relic spoils.',
+        text: 'ARCH-FIEND MALAKOR OF COCYTUS SLAIN',
+        subtext: 'Cocytus Sanctum purged. Claim your Relic spoils.',
         timer: 4.5,
       };
       spawnLootAt(state, enemy.x, enemy.y, { slot: 'armor', tier: 4 });
@@ -1795,8 +1886,11 @@ export function performChainsawCleave(state, aimAngle) {
 
   const tier = player.visualLoadout.chainsawTier || 1;
   player.facing = aimAngle;
+  player.aimAngle = aimAngle;
   player.chainsawCooldown = Math.max(0.24, 0.38 - (tier - 1) * 0.035);
   player.chainsawSwingTimer = 0.24;
+  player.attackAnim = 1.0;
+  player.attackType = 'chainsaw';
   player.rangedPoseTimer = 0;
 
   const cleaveRadius = 2.45 + (tier - 1) * 0.14;
@@ -1873,10 +1967,13 @@ export function castRangedSkill(state, slotIndex, targetX, targetY) {
   const aimAngle = Math.atan2(ty - player.y, tx - player.x);
 
   player.facing = aimAngle;
+  player.aimAngle = aimAngle;
   player.activeSkill = slotIndex;
   player.energy = Math.max(0, player.energy - skill.energyCost);
   player.skillCooldowns[slotIndex] = skill.cooldown;
   player.rangedPoseTimer = 0.42;
+  player.attackAnim = 1.0;
+  player.attackType = skill.id;
   state.metrics.rangedCasts++;
 
   const powerMult = 1 + (player.stats.rangedPower || 0) / 55;
@@ -2225,7 +2322,22 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
   if (player.hitFlash > 0) {
     player.hitFlash = Math.max(0, player.hitFlash - dt);
   }
+  if (player.attackAnim > 0) {
+    player.attackAnim = Math.max(0, player.attackAnim - dt * 3.6);
+    if (player.attackAnim === 0) player.attackType = 'none';
+  }
+  if (!player.alive) {
+    player.deathAnim = Math.min(1, (player.deathAnim || 0) + dt * 2.2);
+  }
   player.chainsawRevPhase += dt * (player.chainsawSwingTimer > 0 ? 34 : 11);
+
+  if (player.alive && Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
+    const adx = input.aimX - player.x;
+    const ady = input.aimY - player.y;
+    if (adx * adx + ady * ady > 0.01) {
+      player.aimAngle = Math.atan2(ady, adx);
+    }
+  }
 
   if (player.alive) {
     player.energy = Math.min(player.maxEnergy, player.energy + player.stats.energyRegen * dt);
@@ -2295,7 +2407,11 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
     player.vx = nx * speed;
     player.vy = ny * speed;
     player.facing = Math.atan2(ny, nx);
+    if (!Number.isFinite(input.aimX) && player.attackAnim <= 0) {
+      player.aimAngle = player.facing;
+    }
     player.stridePhase += dt * 10.5;
+    player.walkPhase = player.stridePhase;
     moveWithSlide(grid, player, nx * stepDist, ny * stepDist);
   } else {
     player.vx = 0;
@@ -2438,10 +2554,19 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
       }
     }
 
-    // Update enemies
+    // Update enemies (including 3D death collapse progression)
     for (const enemy of floor.enemies) {
-      if (!enemy.alive) continue;
+      if (!enemy.alive) {
+        if ((enemy.deathAnim || 0) < 1) {
+          enemy.deathAnim = Math.min(1, (enemy.deathAnim || 0) + dt * 2.1);
+        }
+        continue;
+      }
       if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+      if (enemy.attackAnim > 0) {
+        enemy.attackAnim = Math.max(0, enemy.attackAnim - dt * 2.8);
+        if (enemy.attackAnim === 0) enemy.attackType = 'none';
+      }
       if (enemy.staggerTimer > 0) {
         enemy.staggerTimer = Math.max(0, enemy.staggerTimer - dt);
         continue;
@@ -2456,14 +2581,20 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
       const d = Math.hypot(dx, dy);
       const aggroRange = enemy.isBoss ? 12.5 : 8.8;
 
-      if (d > aggroRange) continue;
+      if (d > aggroRange) {
+        enemy.walkPhase = (enemy.walkPhase || 0) + dt * 1.8;
+        continue;
+      }
       enemy.facing = Math.atan2(dy, dx);
+      enemy.aimAngle = enemy.facing;
 
-      // Boss special radial plasma nova
+      // Boss special radial Cocytus frost-hellfire nova
       if (enemy.isBoss) {
         enemy.specialTimer = (enemy.specialTimer ?? 3.5) - dt;
         if (enemy.specialTimer <= 0) {
           enemy.specialTimer = 4.2;
+          enemy.attackAnim = 1.0;
+          enemy.attackType = 'nova';
           const spokes = 8;
           for (let s = 0; s < spokes; s++) {
             const a = (s / spokes) * Math.PI * 2 + state.time;
@@ -2477,15 +2608,15 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
               damage: Math.round(enemy.damage * 0.65),
               radius: 0.25,
               life: 1.65,
-              color: '#c084fc',
-              accent: '#fde047',
+              color: '#7dd3fc',
+              accent: '#f97316',
             });
           }
           pushEffect(state, {
             type: 'level_ring',
             x: enemy.x,
             y: enemy.y,
-            color: '#c084fc',
+            color: '#7dd3fc',
             radius: 2.6,
             age: 0,
             duration: 0.5,
@@ -2495,13 +2626,19 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
 
       if (enemy.ranged) {
         const preferred = Math.max(2.6, enemy.range * 0.65);
+        let moved = false;
         if (d > enemy.range * 0.92) {
           moveWithSlide(floor.tiles, enemy, (dx / d) * enemy.speed * dt, (dy / d) * enemy.speed * dt);
+          moved = true;
         } else if (d < preferred * 0.55 && !enemy.isBoss) {
           moveWithSlide(floor.tiles, enemy, -(dx / d) * enemy.speed * 0.65 * dt, -(dy / d) * enemy.speed * 0.65 * dt);
+          moved = true;
         }
+        enemy.walkPhase = (enemy.walkPhase || 0) + dt * (moved ? 8.2 : 2.6);
         if (d <= enemy.range && enemy.attackTimer <= 0) {
           enemy.attackTimer = enemy.attackCd;
+          enemy.attackAnim = 1.0;
+          enemy.attackType = 'ranged';
           const a = Math.atan2(dy, dx);
           state.projectiles.push({
             id: `eproj_${++state.nextId}`,
@@ -2518,11 +2655,16 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
           });
         }
       } else {
+        let moved = false;
         if (d > enemy.range * 0.85) {
           moveWithSlide(floor.tiles, enemy, (dx / d) * enemy.speed * dt, (dy / d) * enemy.speed * dt);
+          moved = true;
         }
+        enemy.walkPhase = (enemy.walkPhase || 0) + dt * (moved ? 9.5 : 2.4);
         if (d <= enemy.range + player.radius && enemy.attackTimer <= 0) {
           enemy.attackTimer = enemy.attackCd;
+          enemy.attackAnim = 1.0;
+          enemy.attackType = 'melee';
           applyDamageToPlayer(state, enemy.damage);
           pushEffect(state, {
             type: 'spark_burst',
@@ -2562,6 +2704,7 @@ function applyDamageToPlayer(state, rawDamage) {
 
   if (player.hp <= 0) {
     player.alive = false;
+    player.deathAnim = 0.001;
     player.moveTarget = null;
     player.targetEnemyId = null;
     state.banner = {
