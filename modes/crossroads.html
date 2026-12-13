@@ -1,0 +1,2955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coronado Cowboys: Area 51 S-4 Crossroads Hub &amp; Cutscene Lab</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: #070a0f;
+      color: #e6edf5;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 13px;
+      overflow-x: hidden;
+    }
+
+    .app-shell {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 10px 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .top-bar {
+      background: #101620;
+      border: 1px solid #233042;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-col {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .kicker {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: #8ca0b8;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+      display: inline-block;
+    }
+
+    .badge {
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: #090e15;
+      border: 1px solid #26364b;
+      color: #cfe4ff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    .badge-amber {
+      border-color: #b45309;
+      color: #fcd34d;
+      background: #1f1407;
+    }
+
+    .badge-emerald {
+      border-color: #059669;
+      color: #6ee7b7;
+      background: #061e16;
+    }
+
+    .badge-cyan {
+      border-color: #0891b2;
+      color: #67e8f9;
+      background: #071b24;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: #f1f6fc;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+
+    button {
+      background: #0c131d;
+      color: #dbe7f5;
+      border: 1px solid #2b3b52;
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.12s, background 0.12s, color 0.12s;
+      white-space: nowrap;
+    }
+
+    button:hover {
+      border-color: #38bdf8;
+      background: #132032;
+      color: #ffffff;
+    }
+
+    button.active {
+      border-color: #38bdf8;
+      background: #10273b;
+      color: #7dd3fc;
+    }
+
+    button.btn-descend {
+      border-color: #d97706;
+      background: #241608;
+      color: #fde68a;
+    }
+
+    button.btn-descend:hover {
+      border-color: #f59e0b;
+      background: #38210a;
+      color: #fffbeb;
+    }
+
+    button.btn-ascend {
+      border-color: #059669;
+      background: #062118;
+      color: #a7f3d0;
+    }
+
+    button.btn-ascend:hover {
+      border-color: #10b981;
+      background: #0a3325;
+      color: #ecfdf5;
+    }
+
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      min-height: 520px;
+      max-height: 78vh;
+      background: #04070b;
+      border: 1px solid #243347;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      user-select: none;
+    }
+
+    .stage-wrap canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    .stage-wrap canvas:active {
+      cursor: grabbing;
+    }
+
+    .hud-top-left {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-chip {
+      background: rgba(8, 13, 21, 0.86);
+      border: 1px solid #25364c;
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: #c8daee;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-top-right {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .reticle {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 10px;
+      height: 10px;
+      margin-left: -5px;
+      margin-top: -5px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(190, 220, 245, 0.55);
+      pointer-events: none;
+      z-index: 9;
+      transition: border-color 0.12s, transform 0.12s;
+    }
+
+    .reticle.near-npc {
+      border-color: #38bdf8;
+      transform: scale(1.4);
+    }
+
+    .reticle.near-descend {
+      border-color: #f59e0b;
+      transform: scale(1.45);
+    }
+
+    .reticle.near-ascend {
+      border-color: #10b981;
+      transform: scale(1.45);
+    }
+
+    .prompt-pill {
+      position: absolute;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      background: rgba(9, 15, 24, 0.92);
+      border: 1px solid #38bdf8;
+      border-radius: 9px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #eef6ff;
+      z-index: 14;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .prompt-pill.prompt-descend {
+      border-color: #f59e0b;
+      background: rgba(31, 18, 6, 0.94);
+      color: #fef3c7;
+    }
+
+    .prompt-pill.prompt-ascend {
+      border-color: #10b981;
+      background: rgba(6, 28, 20, 0.94);
+      color: #d1fae5;
+    }
+
+    .keycap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 5px;
+      background: #172334;
+      border: 1px solid #496585;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    /* Cinematic Cutscene Overlay */
+    .cutscene-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .letterbox-top, .letterbox-bottom {
+      background: rgba(4, 7, 11, 0.92);
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: auto;
+    }
+
+    .letterbox-top {
+      border-bottom: 1px solid #1e3348;
+    }
+
+    .letterbox-bottom {
+      border-top: 1px solid #1e3348;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .caption-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .caption-speaker {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: #6ee7b7;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .caption-text {
+      font-size: 14px;
+      line-height: 1.4;
+      color: #f0f6fc;
+      font-weight: 500;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      background: #182331;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #34d399;
+    }
+
+    /* Interactive NPC Dialogue Box */
+    .dialogue-box {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      width: min(790px, calc(100% - 28px));
+      background: rgba(8, 14, 23, 0.96);
+      border: 1px solid #2f6c91;
+      border-radius: 11px;
+      padding: 13px 16px;
+      z-index: 25;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .dialogue-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid #1c3147;
+      padding-bottom: 7px;
+    }
+
+    .npc-id {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .npc-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      background: #0d2738;
+      border: 1px solid #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 11px;
+      color: #67e8f9;
+    }
+
+    .npc-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: #7dd3fc;
+      letter-spacing: 0.04em;
+    }
+
+    .dialogue-body {
+      font-size: 13.5px;
+      line-height: 1.48;
+      color: #eef5fc;
+      min-height: 40px;
+    }
+
+    .dialogue-topics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .topic-btn {
+      padding: 4px 9px;
+      font-size: 10.5px;
+      border-radius: 5px;
+      background: #0b1826;
+      border-color: #24405c;
+      color: #9ec5e6;
+    }
+
+    .topic-btn.active {
+      border-color: #38bdf8;
+      color: #ffffff;
+      background: #13314a;
+    }
+
+    .dialogue-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #1c3147;
+    }
+
+    .dialogue-left-actions, .dialogue-right-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    /* Launch Commitment Overlay */
+    .launch-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    .launch-card {
+      width: min(500px, calc(100% - 32px));
+      background: rgba(8, 12, 19, 0.94);
+      border: 1px solid #f59e0b;
+      border-radius: 12px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: auto;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.78);
+    }
+
+    .launch-card.launch-ascend {
+      border-color: #10b981;
+    }
+
+    .launch-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #fde68a;
+    }
+
+    .launch-card.launch-ascend .launch-title {
+      color: #6ee7b7;
+    }
+
+    .launch-desc {
+      font-size: 13px;
+      line-height: 1.45;
+      color: #dce8f5;
+    }
+
+    .footer-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #0d131c;
+      border: 1px solid #1f2c3d;
+      border-radius: 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: #8ea2b9;
+    }
+
+    .err-banner {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 4, 6, 0.94);
+      color: #fca5a5;
+      padding: 20px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow: auto;
+      z-index: 40;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-col">
+        <div class="kicker">
+          <span class="live-dot"></span>
+          <span>AREA 51 S-4 SUB-LEVEL ZERO</span>
+          <span id="phaseBadge" class="badge badge-cyan">CUTSCENE</span>
+          <span id="fpsBadge" class="badge">-- FPS</span>
+        </div>
+        <h1>Area 51 Crossroads Hub &amp; Portal Arrival Prototype</h1>
+      </div>
+      <div class="controls-row">
+        <button id="btnReplayCutscene" type="button">Replay Arrival Cutscene</button>
+        <button id="btnTalkNpc" type="button">Talk to NPC [E]</button>
+        <button id="btnInspectDescend" type="button">Inspect Descend Bay</button>
+        <button id="btnInspectAscend" type="button">Inspect Ascend Bay</button>
+        <button id="btnChooseDescend" class="btn-descend" type="button">CHOOSE DESCEND</button>
+        <button id="btnChooseAscend" class="btn-ascend" type="button">CHOOSE ASCEND</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="glCanvas"></canvas>
+
+      <div class="hud-top-left">
+        <div class="hud-chip">
+          <span id="coordsReadout">POS (0.0, 5.2)</span>
+          <span>|</span>
+          <span id="proxReadout">NEAR: OPEN FLOOR</span>
+        </div>
+        <div class="hud-chip">
+          <span>WASD Walk | Drag Look | E Interact | Space Skip</span>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="hud-chip">
+          <span class="badge badge-amber">SW: DESCEND S-4</span>
+          <span class="badge badge-emerald">NE: ASCEND MATRIX</span>
+        </div>
+      </div>
+
+      <div id="reticle" class="reticle"></div>
+
+      <div id="promptPill" class="prompt-pill hidden">
+        <span id="promptKey" class="keycap">E</span>
+        <span id="promptLabel">Interact</span>
+      </div>
+
+      <!-- Cutscene Letterbox & Subtitle Overlay -->
+      <section id="cutsceneOverlay" class="cutscene-overlay">
+        <div class="letterbox-top">
+          <div class="kicker">
+            <span class="live-dot"></span>
+            <span id="cutsceneBeatLabel">BEAT 1 / 3: SILO PORTAL VORTEX</span>
+          </div>
+          <button id="btnSkipCutscene" type="button">Skip Cutscene [SPACE]</button>
+        </div>
+        <div class="letterbox-bottom">
+          <div class="caption-row">
+            <span id="cutsceneSpeaker" class="caption-speaker">TELEMETRY LINK</span>
+            <span id="cutsceneCaption" class="caption-text">Breakout Basin silo doors breached. Transit through the emerald wormhole conduit underway.</span>
+          </div>
+          <div class="progress-track">
+            <div id="cutsceneProgressFill" class="progress-fill"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive NPC Dialogue Box -->
+      <section id="dialogueBox" class="dialogue-box hidden">
+        <div class="dialogue-head">
+          <div class="npc-id">
+            <div class="npc-avatar">EV</div>
+            <div>
+              <div id="dialogueSpeaker" class="npc-name">Dr. Elena Vance (S-4 Chief Archivist)</div>
+            </div>
+          </div>
+          <span id="dialogueCounter" class="badge badge-cyan">BRIEFING 1 / 5</span>
+        </div>
+        <div id="dialogueText" class="dialogue-body"></div>
+        <div class="dialogue-topics">
+          <button type="button" class="topic-btn" data-topic="overview">Nexus Overview</button>
+          <button type="button" class="topic-btn" data-topic="descend">About DESCEND</button>
+          <button type="button" class="topic-btn" data-topic="ascend">About ASCEND</button>
+          <button type="button" class="topic-btn" data-topic="silo_portal">Silo Portal</button>
+        </div>
+        <div class="dialogue-actions">
+          <div class="dialogue-left-actions">
+            <button id="btnDialogueNext" type="button" class="active">Next Line [E]</button>
+            <button id="btnDialogueClose" type="button">Close</button>
+          </div>
+          <div class="dialogue-right-actions">
+            <button id="btnDlgDescend" type="button" class="btn-descend">CHOOSE DESCEND</button>
+            <button id="btnDlgAscend" type="button" class="btn-ascend">CHOOSE ASCEND</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Launch Sequence Overlay -->
+      <section id="launchOverlay" class="launch-overlay hidden">
+        <div id="launchCard" class="launch-card">
+          <div id="launchTitle" class="launch-title">DESCENDING: S-4 HANGAR AIRLOCK</div>
+          <div id="launchDesc" class="launch-desc">Sealing airlock hatch and dropping toward the S-4 Sport Model saucer bay.</div>
+          <div class="progress-track">
+            <div id="launchProgressFill" class="progress-fill"></div>
+          </div>
+          <div class="controls-row">
+            <span id="launchPctBadge" class="badge">0%</span>
+            <button id="btnLaunchReturn" type="button">Return to Crossroads</button>
+            <button id="btnLaunchReplay" type="button">Replay Arrival Cutscene</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="errBanner" class="err-banner hidden"></div>
+    </main>
+
+    <footer class="footer-strip">
+      <span>PURE WEBGL2 PROCEDURAL CHAMBER | ZERO EXTERNAL DEPENDENCIES | DPR CAPPED AT 1.25</span>
+      <span id="statusSummary">Ready in Sub-Level Zero Nexus</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. PURE STATE MACHINE (Mirrors src/area51/area51CrossroadsHub.js)
+      // =========================================================================
+      const CROSSROADS_CONFIG = {
+        chamberHalfWidth: 7.5,
+        chamberHalfDepth: 7.5,
+        ceilingHeight: 5.4,
+        eyeHeight: 1.68,
+        walkSpeed: 4.4,
+        sprintMultiplier: 1.55,
+        turnSpeed: 1.9,
+        pitchLimit: 1.05,
+        cutsceneDuration: 6.5,
+        launchDuration: 2.4,
+        spawn: { x: 0.0, z: 5.2, yaw: 0.0, pitch: -0.04 },
+        holoTable: { x: 0.0, z: 0.0, radius: 1.68 },
+        npc: {
+          id: 'npc',
+          name: 'Dr. Elena Vance',
+          title: 'S-4 Chief Archivist',
+          x: 0.95,
+          z: -1.95,
+          collisionRadius: 0.68,
+          interactRadius: 3.6
+        },
+        descendBay: {
+          id: 'descend',
+          label: 'DESCEND: S-4 Hangar Airlock',
+          x: -5.6,
+          z: 1.4,
+          interactRadius: 3.25
+        },
+        ascendBay: {
+          id: 'ascend',
+          label: 'ASCEND: Matrix Sky-Lift Conduit',
+          x: 5.6,
+          z: -2.2,
+          interactRadius: 3.25
+        }
+      };
+
+      const CUTSCENE_BEATS = [
+        {
+          index: 0,
+          id: 'vortex_transit',
+          start: 0.0,
+          end: 2.2,
+          label: 'BEAT 1 / 3: SILO PORTAL VORTEX',
+          speaker: 'TELEMETRY LINK',
+          caption: 'Breakout Basin silo doors breached. Transit through the emerald wormhole conduit underway.'
+        },
+        {
+          index: 1,
+          id: 's4_materialize',
+          start: 2.2,
+          end: 4.4,
+          label: 'BEAT 2 / 3: S-4 SUB-LEVEL ZERO',
+          speaker: 'FACILITY PA',
+          caption: 'Hard materialization inside Area 51 S-4 Sub-Level Zero. Blast shutters retracting as emergency klaxons settle into subterranean hum.'
+        },
+        {
+          index: 2,
+          id: 'archivist_briefing',
+          start: 4.4,
+          end: 6.5,
+          label: 'BEAT 3 / 3: THE SPLIT-AXIS NEXUS',
+          speaker: 'DR. ELENA VANCE',
+          caption: 'Welcome to the S-4 Nexus, pilot. Below lies the Cheyenne subterranean abyss. Above rises the simulated Matrix sky-metropolis.'
+        }
+      ];
+
+      const NPC_DIALOGUE_LINES = [
+        {
+          id: 'intro',
+          topic: 'overview',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'You made it through the Breakout Basin oil rig silo drop. The portal folded you straight into Sub-Level Zero, the Area 51 S-4 Nexus.',
+          highlight: 'holo'
+        },
+        {
+          id: 'anomaly_split',
+          topic: 'overview',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'Study the holographic split-axis table. Two live anomalies branch from this chamber: deep underground vaults below us and a synthetic sky-metropolis above.',
+          highlight: 'holo'
+        },
+        {
+          id: 'path_descend',
+          topic: 'descend',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'South-West bay is DESCEND. Cross the hazard airlock to board the S-4 Sport Model saucer and fly 6-DOF strata through Cheyenne Complex down to the Living Core.',
+          highlight: 'descend'
+        },
+        {
+          id: 'path_ascend',
+          topic: 'ascend',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'North-East bay is ASCEND. Step into the emerald Matrix code-rain lift to upload into the infinite simulated Matrix Cityscape 3D arcade battle.',
+          highlight: 'ascend'
+        },
+        {
+          id: 'decision',
+          topic: 'overview',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'Both conduits are primed and unlocked. Walk over to inspect either bay, ask me about a vector, or commit DESCEND or ASCEND whenever you are ready.',
+          highlight: 'both'
+        }
+      ];
+
+      const NPC_DIALOGUE_TOPICS = {
+        overview: {
+          id: 'overview',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'Sub-Level Zero bridges the real subterranean S-4 hangar and the upper Matrix simulation lattice. Choose DESCEND for the saucer abyss or ASCEND for the sky-metropolis.',
+          highlight: 'holo'
+        },
+        descend: {
+          id: 'descend',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'Behind the South-West glass airlock sits a primed S-4 Sport Model saucer. Taking DESCEND launches the 6-DOF subterranean descent from Cold Storage through Cheyenne Complex to the Living Core.',
+          highlight: 'descend'
+        },
+        ascend: {
+          id: 'ascend',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'The North-East code-rain conduit runs straight upward into a digital atmosphere. Taking ASCEND launches the infinite Matrix Cityscape 3D arcade shooter path.',
+          highlight: 'ascend'
+        },
+        silo_portal: {
+          id: 'silo_portal',
+          speaker: 'Dr. Elena Vance (S-4 Chief Archivist)',
+          text: 'Those offshore oil rig silo doors mask an Einstein-Rosen aperture wired straight to our arrival pad. Once the shutters open, return travel seals off until a vector completes.',
+          highlight: 'holo'
+        }
+      };
+
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function smoothstep(e0, e1, x) {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+      function normalizeAngle(rad) {
+        let a = rad;
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+      }
+
+      function getCutsceneBeatInfo(cutsceneTime) {
+        const t = clamp(Number(cutsceneTime) || 0, 0, CROSSROADS_CONFIG.cutsceneDuration);
+        for (let i = 0; i < CUTSCENE_BEATS.length; i++) {
+          const b = CUTSCENE_BEATS[i];
+          if (t >= b.start && (t < b.end || i === CUTSCENE_BEATS.length - 1)) {
+            return {
+              ...b,
+              localProgress: clamp((t - b.start) / Math.max(0.001, b.end - b.start), 0, 1),
+              globalProgress: clamp(t / CROSSROADS_CONFIG.cutsceneDuration, 0, 1)
+            };
+          }
+        }
+        return { ...CUTSCENE_BEATS[0], localProgress: 0, globalProgress: 0 };
+      }
+
+      function resolveChamberPosition(x, z) {
+        const cfg = CROSSROADS_CONFIG;
+        let px = Number.isFinite(x) ? x : cfg.spawn.x;
+        let pz = Number.isFinite(z) ? z : cfg.spawn.z;
+        const obs = [
+          { x: cfg.holoTable.x, z: cfg.holoTable.z, r: cfg.holoTable.radius },
+          { x: cfg.npc.x, z: cfg.npc.z, r: cfg.npc.collisionRadius }
+        ];
+        for (let p = 0; p < 2; p++) {
+          for (let i = 0; i < obs.length; i++) {
+            const o = obs[i];
+            const dx = px - o.x;
+            const dz = pz - o.z;
+            const d = Math.hypot(dx, dz);
+            if (d < o.r) {
+              if (d < 1e-6) pz = o.z + o.r;
+              else {
+                px = o.x + (dx / d) * o.r;
+                pz = o.z + (dz / d) * o.r;
+              }
+            }
+          }
+          px = clamp(px, -cfg.chamberHalfWidth, cfg.chamberHalfWidth);
+          pz = clamp(pz, -cfg.chamberHalfDepth, cfg.chamberHalfDepth);
+        }
+        return { x: px, z: pz };
+      }
+
+      function updateProximityState(state) {
+        const cfg = CROSSROADS_CONFIG;
+        const px = state.player.x;
+        const pz = state.player.z;
+        const npcD = Math.hypot(px - cfg.npc.x, pz - cfg.npc.z);
+        const descD = Math.hypot(px - cfg.descendBay.x, pz - cfg.descendBay.z);
+        const ascD = Math.hypot(px - cfg.ascendBay.x, pz - cfg.ascendBay.z);
+        const npcIn = npcD <= cfg.npc.interactRadius;
+        const descIn = descD <= cfg.descendBay.interactRadius;
+        const ascIn = ascD <= cfg.ascendBay.interactRadius;
+        let target = null;
+        let minD = Infinity;
+        if (npcIn && npcD < minD) { target = 'npc'; minD = npcD; }
+        if (descIn && descD < minD) { target = 'descend'; minD = descD; }
+        if (ascIn && ascD < minD) { target = 'ascend'; minD = ascD; }
+        state.proximity = {
+          target,
+          distance: Number.isFinite(minD) ? minD : null,
+          npcInRange: npcIn,
+          descendInRange: descIn,
+          ascendInRange: ascIn,
+          npcDistance: npcD,
+          descendDistance: descD,
+          ascendDistance: ascD
+        };
+      }
+
+      function createCrossroadsHubState() {
+        const cfg = CROSSROADS_CONFIG;
+        const b = getCutsceneBeatInfo(0);
+        const st = {
+          phase: 'cutscene_portal_arrival',
+          elapsed: 0,
+          cutsceneTime: 0,
+          cutsceneDuration: cfg.cutsceneDuration,
+          cutsceneBeat: b.index,
+          cutsceneBeatId: b.id,
+          cutsceneBeatLabel: b.label,
+          cutsceneCaption: b.caption,
+          cutsceneSpeaker: b.speaker,
+          cutsceneSkipped: false,
+          shutterOpen: 0,
+          vortexIntensity: 1,
+          klaxonLevel: 0.25,
+          player: {
+            x: cfg.spawn.x,
+            y: cfg.eyeHeight,
+            z: cfg.spawn.z,
+            yaw: cfg.spawn.yaw,
+            pitch: cfg.spawn.pitch,
+            walkBob: 0,
+            moving: false
+          },
+          npcDialogue: {
+            open: false,
+            lineIndex: 0,
+            activeTopic: null,
+            speaker: NPC_DIALOGUE_LINES[0].speaker,
+            text: NPC_DIALOGUE_LINES[0].text,
+            highlight: NPC_DIALOGUE_LINES[0].highlight,
+            hasSpoken: false,
+            completedBriefing: false
+          },
+          proximity: {},
+          launchTime: 0,
+          launchDuration: cfg.launchDuration,
+          launchProgress: 0,
+          selectedBranch: null,
+          completed: false,
+          lastEvent: 'cutscene_started'
+        };
+        updateProximityState(st);
+        return st;
+      }
+
+      function skipCutscene(state) {
+        const cfg = CROSSROADS_CONFIG;
+        if (state.phase === 'cutscene_portal_arrival') {
+          state.cutsceneTime = state.cutsceneDuration;
+          const b = getCutsceneBeatInfo(state.cutsceneDuration);
+          state.cutsceneBeat = b.index;
+          state.cutsceneBeatId = b.id;
+          state.cutsceneBeatLabel = b.label;
+          state.cutsceneCaption = b.caption;
+          state.cutsceneSpeaker = b.speaker;
+          state.cutsceneSkipped = true;
+          state.shutterOpen = 1;
+          state.vortexIntensity = 0;
+          state.klaxonLevel = 0;
+          state.phase = 'hub_explore';
+          state.player.x = cfg.spawn.x;
+          state.player.y = cfg.eyeHeight;
+          state.player.z = cfg.spawn.z;
+          state.player.yaw = cfg.spawn.yaw;
+          state.player.pitch = cfg.spawn.pitch;
+          state.lastEvent = 'cutscene_skipped';
+          updateProximityState(state);
+        }
+      }
+
+      function replayCutscene(state) {
+        const cfg = CROSSROADS_CONFIG;
+        const b = getCutsceneBeatInfo(0);
+        state.phase = 'cutscene_portal_arrival';
+        state.cutsceneTime = 0;
+        state.cutsceneBeat = b.index;
+        state.cutsceneBeatId = b.id;
+        state.cutsceneBeatLabel = b.label;
+        state.cutsceneCaption = b.caption;
+        state.cutsceneSpeaker = b.speaker;
+        state.cutsceneSkipped = false;
+        state.shutterOpen = 0;
+        state.vortexIntensity = 1;
+        state.klaxonLevel = 0.25;
+        state.launchTime = 0;
+        state.launchProgress = 0;
+        state.selectedBranch = null;
+        state.completed = false;
+        state.npcDialogue.open = false;
+        state.npcDialogue.activeTopic = null;
+        state.player.x = cfg.spawn.x;
+        state.player.y = cfg.eyeHeight;
+        state.player.z = cfg.spawn.z;
+        state.player.yaw = cfg.spawn.yaw;
+        state.player.pitch = cfg.spawn.pitch;
+        state.lastEvent = 'cutscene_replayed';
+        updateProximityState(state);
+      }
+
+      function setCutsceneTimeDirect(state, tSec) {
+        replayCutscene(state);
+        state.cutsceneTime = clamp(tSec, 0, state.cutsceneDuration);
+        const b = getCutsceneBeatInfo(state.cutsceneTime);
+        state.cutsceneBeat = b.index;
+        state.cutsceneBeatId = b.id;
+        state.cutsceneBeatLabel = b.label;
+        state.cutsceneCaption = b.caption;
+        state.cutsceneSpeaker = b.speaker;
+        if (state.cutsceneTime < 2.2) {
+          state.vortexIntensity = 1 - smoothstep(1.65, 2.2, state.cutsceneTime) * 0.25;
+          state.shutterOpen = 0;
+          state.klaxonLevel = 0.25 + 0.55 * smoothstep(1.5, 2.2, state.cutsceneTime);
+        } else if (state.cutsceneTime < 4.4) {
+          state.vortexIntensity = 1 - smoothstep(2.2, 2.85, state.cutsceneTime);
+          state.shutterOpen = smoothstep(2.45, 4.15, state.cutsceneTime);
+          state.klaxonLevel = 0.8 * (1 - smoothstep(2.4, 4.2, state.cutsceneTime));
+        } else {
+          state.vortexIntensity = 0;
+          state.shutterOpen = 1;
+          state.klaxonLevel = 0;
+        }
+      }
+
+      function inspectTarget(state, targetId) {
+        if (state.phase === 'cutscene_portal_arrival') skipCutscene(state);
+        if (state.phase === 'launching_descend' || state.phase === 'launching_ascend') {
+          state.phase = 'hub_explore';
+          state.launchTime = 0;
+          state.launchProgress = 0;
+          state.selectedBranch = null;
+          state.completed = false;
+        }
+        const cfg = CROSSROADS_CONFIG;
+        let px = cfg.spawn.x, pz = cfg.spawn.z, lookX = 0, lookZ = -1.2, pitch = -0.04;
+        if (targetId === 'npc') {
+          px = 2.45; pz = 1.25; lookX = 0.45; lookZ = -1.05; pitch = -0.02;
+        } else if (targetId === 'descend') {
+          px = -3.15; pz = 2.15; lookX = cfg.descendBay.x - 0.15; lookZ = cfg.descendBay.z; pitch = -0.40;
+          state.npcDialogue.open = false;
+        } else if (targetId === 'ascend') {
+          px = 3.45; pz = -2.20; lookX = cfg.ascendBay.x + 0.4; lookZ = cfg.ascendBay.z; pitch = 0.30;
+          state.npcDialogue.open = false;
+        }
+        const res = resolveChamberPosition(px, pz);
+        state.player.x = res.x;
+        state.player.y = cfg.eyeHeight;
+        state.player.z = res.z;
+        state.player.yaw = normalizeAngle(Math.atan2(-(lookX - res.x), -(lookZ - res.z)));
+        state.player.pitch = clamp(pitch, -cfg.pitchLimit, cfg.pitchLimit);
+        state.lastEvent = 'inspect_' + targetId;
+        updateProximityState(state);
+      }
+
+      function advanceNpcDialogue(state) {
+        if (state.phase === 'cutscene_portal_arrival') skipCutscene(state);
+        if (state.phase !== 'hub_explore') {
+          state.phase = 'hub_explore';
+          state.launchTime = 0;
+          state.launchProgress = 0;
+          state.selectedBranch = null;
+          state.completed = false;
+        }
+        const dlg = state.npcDialogue;
+        if (!dlg.open) {
+          dlg.open = true;
+          dlg.activeTopic = null;
+          dlg.hasSpoken = true;
+          const line = NPC_DIALOGUE_LINES[dlg.lineIndex] || NPC_DIALOGUE_LINES[0];
+          dlg.speaker = line.speaker;
+          dlg.text = line.text;
+          dlg.highlight = line.highlight;
+          state.lastEvent = 'dialogue_opened';
+          return;
+        }
+        if (dlg.activeTopic !== null) {
+          dlg.activeTopic = null;
+          const line = NPC_DIALOGUE_LINES[dlg.lineIndex] || NPC_DIALOGUE_LINES[0];
+          dlg.speaker = line.speaker;
+          dlg.text = line.text;
+          dlg.highlight = line.highlight;
+          state.lastEvent = 'dialogue_topic_closed';
+          return;
+        }
+        if (dlg.lineIndex < NPC_DIALOGUE_LINES.length - 1) {
+          dlg.lineIndex += 1;
+          const line = NPC_DIALOGUE_LINES[dlg.lineIndex];
+          dlg.speaker = line.speaker;
+          dlg.text = line.text;
+          dlg.highlight = line.highlight;
+          if (dlg.lineIndex === NPC_DIALOGUE_LINES.length - 1) dlg.completedBriefing = true;
+          state.lastEvent = 'dialogue_advanced';
+        } else {
+          dlg.completedBriefing = true;
+          dlg.open = false;
+          dlg.lineIndex = 0;
+          state.lastEvent = 'dialogue_finished';
+        }
+      }
+
+      function selectDialogueTopic(state, topicId) {
+        const topic = NPC_DIALOGUE_TOPICS[topicId];
+        if (!topic) return;
+        if (state.phase === 'cutscene_portal_arrival') skipCutscene(state);
+        if (state.phase !== 'hub_explore') return;
+        state.npcDialogue.open = true;
+        state.npcDialogue.hasSpoken = true;
+        state.npcDialogue.activeTopic = topic.id;
+        state.npcDialogue.speaker = topic.speaker;
+        state.npcDialogue.text = topic.text;
+        state.npcDialogue.highlight = topic.highlight;
+        state.lastEvent = 'dialogue_topic_' + topic.id;
+      }
+
+      function chooseCrossroadsPath(state, branch) {
+        if (branch !== 'descend' && branch !== 'ascend') return;
+        if (state.phase === 'cutscene_portal_arrival') skipCutscene(state);
+        state.phase = branch === 'descend' ? 'launching_descend' : 'launching_ascend';
+        state.selectedBranch = branch;
+        state.launchTime = 0;
+        state.launchProgress = 0;
+        state.completed = false;
+        state.npcDialogue.open = false;
+        state.npcDialogue.activeTopic = null;
+        state.lastEvent = 'launch_' + branch + '_started';
+      }
+
+      function getInteractablePrompt(state) {
+        if (state.phase !== 'hub_explore') return null;
+        const target = state.proximity.target;
+        if (target === 'npc') {
+          return {
+            target: 'npc',
+            key: 'E',
+            label: state.npcDialogue.open ? 'Continue Briefing with Dr. Elena Vance' : 'Talk to Dr. Elena Vance (S-4 Archivist)'
+          };
+        }
+        if (target === 'descend') {
+          return {
+            target: 'descend',
+            key: 'E',
+            label: 'DESCEND: Enter S-4 Hangar Airlock (Sport Model Saucer)'
+          };
+        }
+        if (target === 'ascend') {
+          return {
+            target: 'ascend',
+            key: 'E',
+            label: 'ASCEND: Enter Matrix Sky-Lift Conduit'
+          };
+        }
+        return null;
+      }
+
+      function getCameraPose(state) {
+        const cfg = CROSSROADS_CONFIG;
+        if (state.phase === 'cutscene_portal_arrival') {
+          const t = state.cutsceneTime;
+          if (t < 2.2) {
+            const p = smoothstep(0, 2.2, t);
+            return {
+              x: Math.sin(t * 3.2) * 0.22 * (1 - p),
+              y: cfg.eyeHeight + 0.12 * Math.cos(t * 2.6),
+              z: lerp(6.8, 5.8, p),
+              yaw: Math.sin(t * 1.9) * 0.08,
+              pitch: lerp(-0.22, -0.05, p),
+              roll: Math.sin(t * 2.8) * 0.16 * (1 - p * 0.6),
+              fov: lerp(84, 68, p)
+            };
+          }
+          if (t < 4.4) {
+            const p = smoothstep(2.2, 4.4, t);
+            return {
+              x: lerp(-0.55, 0.2, p),
+              y: lerp(1.38, cfg.eyeHeight + 0.08, p),
+              z: lerp(5.9, 5.1, p),
+              yaw: lerp(0.24, -0.08, p),
+              pitch: lerp(0.14, -0.03, p),
+              roll: (1 - p) * 0.04 * Math.sin(t * 7.0),
+              fov: lerp(68, 63, p)
+            };
+          }
+          const p = smoothstep(4.4, 6.5, t);
+          return {
+            x: lerp(0.2, cfg.spawn.x, p),
+            y: lerp(cfg.eyeHeight + 0.08, cfg.eyeHeight, p),
+            z: lerp(5.1, cfg.spawn.z, p),
+            yaw: lerp(-0.08, cfg.spawn.yaw, p),
+            pitch: lerp(-0.03, cfg.spawn.pitch, p),
+            roll: 0,
+            fov: lerp(63, 62, p)
+          };
+        }
+        if (state.phase === 'launching_descend') {
+          const p = smoothstep(0, 1, state.launchProgress);
+          return {
+            x: lerp(state.player.x, cfg.descendBay.x, smoothstep(0, 0.45, state.launchProgress)),
+            y: lerp(cfg.eyeHeight, -3.6, smoothstep(0.32, 1.0, state.launchProgress)),
+            z: lerp(state.player.z, cfg.descendBay.z, smoothstep(0, 0.45, state.launchProgress)),
+            yaw: lerp(state.player.yaw, Math.PI * 0.5, smoothstep(0, 0.5, state.launchProgress)),
+            pitch: lerp(state.player.pitch, -0.82, p),
+            roll: Math.sin(state.launchTime * 9.0) * 0.025 * p,
+            fov: lerp(62, 76, p)
+          };
+        }
+        if (state.phase === 'launching_ascend') {
+          const p = smoothstep(0, 1, state.launchProgress);
+          return {
+            x: lerp(state.player.x, cfg.ascendBay.x, smoothstep(0, 0.45, state.launchProgress)),
+            y: lerp(cfg.eyeHeight, 10.2, smoothstep(0.30, 1.0, state.launchProgress)),
+            z: lerp(state.player.z, cfg.ascendBay.z, smoothstep(0, 0.45, state.launchProgress)),
+            yaw: lerp(state.player.yaw, -Math.PI * 0.35, smoothstep(0, 0.5, state.launchProgress)),
+            pitch: lerp(state.player.pitch, 0.78, p),
+            roll: Math.sin(state.launchTime * 6.5) * 0.02 * p,
+            fov: lerp(62, 82, p)
+          };
+        }
+        const bob = state.player.moving ? Math.sin(state.player.walkBob * 8.5) * 0.03 : 0;
+        return {
+          x: state.player.x,
+          y: state.player.y + bob,
+          z: state.player.z,
+          yaw: state.player.yaw,
+          pitch: state.player.pitch,
+          roll: 0,
+          fov: 62
+        };
+      }
+
+      function stepHub(state, input, dt) {
+        const safeDt = clamp(dt, 0, 0.25);
+        state.elapsed += safeDt;
+
+        if (state.phase === 'cutscene_portal_arrival') {
+          state.cutsceneTime = clamp(state.cutsceneTime + safeDt, 0, state.cutsceneDuration);
+          const b = getCutsceneBeatInfo(state.cutsceneTime);
+          state.cutsceneBeat = b.index;
+          state.cutsceneBeatId = b.id;
+          state.cutsceneBeatLabel = b.label;
+          state.cutsceneCaption = b.caption;
+          state.cutsceneSpeaker = b.speaker;
+          if (state.cutsceneTime < 2.2) {
+            state.vortexIntensity = 1 - smoothstep(1.65, 2.2, state.cutsceneTime) * 0.25;
+            state.shutterOpen = 0;
+            state.klaxonLevel = 0.25 + 0.55 * smoothstep(1.5, 2.2, state.cutsceneTime);
+          } else if (state.cutsceneTime < 4.4) {
+            state.vortexIntensity = 1 - smoothstep(2.2, 2.85, state.cutsceneTime);
+            state.shutterOpen = smoothstep(2.45, 4.15, state.cutsceneTime);
+            state.klaxonLevel = 0.8 * (1 - smoothstep(2.4, 4.2, state.cutsceneTime));
+          } else {
+            state.vortexIntensity = 0;
+            state.shutterOpen = 1;
+            state.klaxonLevel = 0;
+          }
+          if (state.cutsceneTime >= state.cutsceneDuration) {
+            state.phase = 'hub_explore';
+            state.lastEvent = 'cutscene_completed';
+            updateProximityState(state);
+          }
+          return;
+        }
+
+        if (state.phase === 'launching_descend' || state.phase === 'launching_ascend') {
+          state.launchTime = clamp(state.launchTime + safeDt, 0, state.launchDuration);
+          state.launchProgress = clamp(state.launchTime / state.launchDuration, 0, 1);
+          if (state.launchProgress >= 1 && !state.completed) {
+            state.completed = true;
+            state.lastEvent = 'launch_' + state.selectedBranch + '_completed';
+          }
+          return;
+        }
+
+        const cfg = CROSSROADS_CONFIG;
+        let fwd = clamp(input.forward || 0, -1, 1);
+        let str = clamp(input.strafe || 0, -1, 1);
+        const mag = Math.hypot(fwd, str);
+        if (mag > 1) { fwd /= mag; str /= mag; }
+
+        state.player.yaw = normalizeAngle(state.player.yaw + (input.turnYaw || 0) * cfg.turnSpeed * safeDt);
+        const speed = cfg.walkSpeed * (input.sprint ? cfg.sprintMultiplier : 1);
+        const sy = Math.sin(state.player.yaw);
+        const cy = Math.cos(state.player.yaw);
+        const vx = (-sy * fwd + cy * str) * speed;
+        const vz = (-cy * fwd - sy * str) * speed;
+
+        const next = resolveChamberPosition(state.player.x + vx * safeDt, state.player.z + vz * safeDt);
+        const moved = Math.hypot(next.x - state.player.x, next.z - state.player.z);
+        state.player.x = next.x;
+        state.player.z = next.z;
+        state.player.moving = moved > 1e-4;
+        if (state.player.moving) state.player.walkBob += safeDt;
+        updateProximityState(state);
+      }
+
+      // =========================================================================
+      // 2. DOM REFERENCES & IMMEDIATE UI BINDING
+      // =========================================================================
+      const state = createCrossroadsHubState();
+      const recordedErrors = [];
+
+      const els = {
+        canvas: document.getElementById('glCanvas'),
+        hudTopLeft: document.querySelector('.hud-top-left'),
+        hudTopRight: document.querySelector('.hud-top-right'),
+        phaseBadge: document.getElementById('phaseBadge'),
+        fpsBadge: document.getElementById('fpsBadge'),
+        coordsReadout: document.getElementById('coordsReadout'),
+        proxReadout: document.getElementById('proxReadout'),
+        reticle: document.getElementById('reticle'),
+        promptPill: document.getElementById('promptPill'),
+        promptKey: document.getElementById('promptKey'),
+        promptLabel: document.getElementById('promptLabel'),
+        cutsceneOverlay: document.getElementById('cutsceneOverlay'),
+        cutsceneBeatLabel: document.getElementById('cutsceneBeatLabel'),
+        cutsceneSpeaker: document.getElementById('cutsceneSpeaker'),
+        cutsceneCaption: document.getElementById('cutsceneCaption'),
+        cutsceneProgressFill: document.getElementById('cutsceneProgressFill'),
+        dialogueBox: document.getElementById('dialogueBox'),
+        dialogueSpeaker: document.getElementById('dialogueSpeaker'),
+        dialogueCounter: document.getElementById('dialogueCounter'),
+        dialogueText: document.getElementById('dialogueText'),
+        launchOverlay: document.getElementById('launchOverlay'),
+        launchCard: document.getElementById('launchCard'),
+        launchTitle: document.getElementById('launchTitle'),
+        launchDesc: document.getElementById('launchDesc'),
+        launchProgressFill: document.getElementById('launchProgressFill'),
+        launchPctBadge: document.getElementById('launchPctBadge'),
+        statusSummary: document.getElementById('statusSummary'),
+        errBanner: document.getElementById('errBanner'),
+        btnReplayCutscene: document.getElementById('btnReplayCutscene'),
+        btnTalkNpc: document.getElementById('btnTalkNpc'),
+        btnInspectDescend: document.getElementById('btnInspectDescend'),
+        btnInspectAscend: document.getElementById('btnInspectAscend'),
+        btnChooseDescend: document.getElementById('btnChooseDescend'),
+        btnChooseAscend: document.getElementById('btnChooseAscend'),
+        btnSkipCutscene: document.getElementById('btnSkipCutscene'),
+        btnDialogueNext: document.getElementById('btnDialogueNext'),
+        btnDialogueClose: document.getElementById('btnDialogueClose'),
+        btnDlgDescend: document.getElementById('btnDlgDescend'),
+        btnDlgAscend: document.getElementById('btnDlgAscend'),
+        btnLaunchReturn: document.getElementById('btnLaunchReturn'),
+        btnLaunchReplay: document.getElementById('btnLaunchReplay'),
+        topicBtns: Array.from(document.querySelectorAll('.topic-btn'))
+      };
+
+      function showFatalError(msg) {
+        recordedErrors.push(String(msg));
+        els.errBanner.textContent = 'WebGL2 Initialization Error:\n' + msg;
+        els.errBanner.classList.remove('hidden');
+      }
+
+      function syncHud() {
+        const ph = state.phase;
+        if (ph === 'cutscene_portal_arrival') {
+          els.phaseBadge.textContent = 'ARRIVAL CUTSCENE';
+          els.phaseBadge.className = 'badge badge-emerald';
+        } else if (ph === 'launching_descend') {
+          els.phaseBadge.textContent = state.completed ? 'DESCEND COMPLETE' : 'LAUNCHING DESCEND';
+          els.phaseBadge.className = 'badge badge-amber';
+        } else if (ph === 'launching_ascend') {
+          els.phaseBadge.textContent = state.completed ? 'ASCEND COMPLETE' : 'LAUNCHING ASCEND';
+          els.phaseBadge.className = 'badge badge-emerald';
+        } else {
+          els.phaseBadge.textContent = 'HUB EXPLORE';
+          els.phaseBadge.className = 'badge badge-cyan';
+        }
+
+        els.coordsReadout.textContent = 'POS (' + state.player.x.toFixed(1) + ', ' + state.player.z.toFixed(1) + ')';
+        const prox = state.proximity.target;
+        els.proxReadout.textContent = prox === 'npc'
+          ? 'NEAR: DR. ELENA VANCE'
+          : prox === 'descend'
+            ? 'NEAR: DESCEND S-4 AIRLOCK'
+            : prox === 'ascend'
+              ? 'NEAR: ASCEND MATRIX LIFT'
+              : 'NEAR: NEXUS FLOOR';
+
+        const inCutscene = ph === 'cutscene_portal_arrival';
+        els.hudTopLeft.classList.toggle('hidden', inCutscene);
+        els.hudTopRight.classList.toggle('hidden', inCutscene);
+        els.reticle.className = 'reticle' + (inCutscene ? ' hidden' : (ph === 'hub_explore' && prox ? ' near-' + prox : ''));
+
+        // Cutscene UI
+        if (inCutscene) {
+          els.cutsceneOverlay.classList.remove('hidden');
+          els.cutsceneBeatLabel.textContent = state.cutsceneBeatLabel;
+          els.cutsceneSpeaker.textContent = state.cutsceneSpeaker;
+          els.cutsceneCaption.textContent = state.cutsceneCaption;
+          const pct = clamp((state.cutsceneTime / state.cutsceneDuration) * 100, 0, 100);
+          els.cutsceneProgressFill.style.width = pct.toFixed(1) + '%';
+        } else {
+          els.cutsceneOverlay.classList.add('hidden');
+        }
+
+        // NPC Dialogue UI
+        if (ph === 'hub_explore' && state.npcDialogue.open) {
+          els.dialogueBox.classList.remove('hidden');
+          els.dialogueSpeaker.textContent = state.npcDialogue.speaker;
+          els.dialogueText.textContent = state.npcDialogue.text;
+          if (state.npcDialogue.activeTopic) {
+            els.dialogueCounter.textContent = 'TOPIC: ' + state.npcDialogue.activeTopic.toUpperCase();
+            els.btnDialogueNext.textContent = 'Back to Briefing [E]';
+          } else {
+            els.dialogueCounter.textContent = 'BRIEFING ' + (state.npcDialogue.lineIndex + 1) + ' / ' + NPC_DIALOGUE_LINES.length;
+            els.btnDialogueNext.textContent = state.npcDialogue.lineIndex === NPC_DIALOGUE_LINES.length - 1
+              ? 'Finish Briefing [E]'
+              : 'Next Line [E]';
+          }
+          els.topicBtns.forEach(function (btn) {
+            btn.classList.toggle('active', btn.dataset.topic === state.npcDialogue.activeTopic);
+          });
+        } else {
+          els.dialogueBox.classList.add('hidden');
+        }
+
+        // Proximity Prompt Pill (hide if dialogue box is open)
+        const prompt = getInteractablePrompt(state);
+        if (prompt && !state.npcDialogue.open) {
+          els.promptPill.classList.remove('hidden');
+          els.promptPill.className = 'prompt-pill' + (prompt.target === 'descend' ? ' prompt-descend' : prompt.target === 'ascend' ? ' prompt-ascend' : '');
+          els.promptKey.textContent = prompt.key || 'E';
+          els.promptLabel.textContent = prompt.label;
+        } else {
+          els.promptPill.classList.add('hidden');
+        }
+
+        // Launch Overlay
+        if (ph === 'launching_descend' || ph === 'launching_ascend') {
+          const isAsc = ph === 'launching_ascend';
+          els.launchOverlay.classList.remove('hidden');
+          els.launchCard.className = 'launch-card' + (isAsc ? ' launch-ascend' : '');
+          const pct = Math.round(state.launchProgress * 100);
+          els.launchProgressFill.style.width = pct + '%';
+          els.launchProgressFill.style.background = isAsc ? '#10b981' : '#f59e0b';
+          els.launchPctBadge.textContent = pct + '%';
+          if (state.completed) {
+            els.launchTitle.textContent = isAsc
+              ? 'VECTOR LOCKED: MATRIX CITYSCAPE ASCENT'
+              : 'VECTOR LOCKED: AREA 51 S-4 DESCENT';
+            els.launchDesc.textContent = isAsc
+              ? 'Conduit upload complete. Entering infinite simulated Matrix Cityscape 3D arcade interception path.'
+              : 'Airlock drop complete. Boarding S-4 Sport Model saucer for 6-DOF descent through Cheyenne Complex to the Living Core.';
+          } else {
+            els.launchTitle.textContent = isAsc
+              ? 'ASCENDING: MATRIX SKY-LIFT CONDUIT'
+              : 'DESCENDING: S-4 HANGAR AIRLOCK';
+            els.launchDesc.textContent = isAsc
+              ? 'Rising through the emerald Katakana lattice into the simulated sky-metropolis...'
+              : 'Sealing hazard hatch and descending past gantry floodlights toward the S-4 Sport Model saucer...';
+          }
+        } else {
+          els.launchOverlay.classList.add('hidden');
+        }
+
+        els.statusSummary.textContent = 'Event: ' + state.lastEvent + (state.selectedBranch ? ' | Branch: ' + state.selectedBranch.toUpperCase() : '');
+      }
+
+      // Bind all UI buttons IMMEDIATELY before WebGL init
+      els.btnReplayCutscene.addEventListener('click', function () {
+        replayCutscene(state);
+        syncHud();
+      });
+      els.btnSkipCutscene.addEventListener('click', function () {
+        skipCutscene(state);
+        syncHud();
+      });
+      els.btnTalkNpc.addEventListener('click', function () {
+        inspectTarget(state, 'npc');
+        if (!state.npcDialogue.open) {
+          advanceNpcDialogue(state);
+        } else {
+          advanceNpcDialogue(state);
+        }
+        syncHud();
+      });
+      els.btnInspectDescend.addEventListener('click', function () {
+        inspectTarget(state, 'descend');
+        syncHud();
+      });
+      els.btnInspectAscend.addEventListener('click', function () {
+        inspectTarget(state, 'ascend');
+        syncHud();
+      });
+      els.btnChooseDescend.addEventListener('click', function () {
+        inspectTarget(state, 'descend');
+        chooseCrossroadsPath(state, 'descend');
+        syncHud();
+      });
+      els.btnChooseAscend.addEventListener('click', function () {
+        inspectTarget(state, 'ascend');
+        chooseCrossroadsPath(state, 'ascend');
+        syncHud();
+      });
+      els.btnDialogueNext.addEventListener('click', function () {
+        advanceNpcDialogue(state);
+        syncHud();
+      });
+      els.btnDialogueClose.addEventListener('click', function () {
+        state.npcDialogue.open = false;
+        state.npcDialogue.activeTopic = null;
+        state.lastEvent = 'dialogue_closed';
+        syncHud();
+      });
+      els.btnDlgDescend.addEventListener('click', function () {
+        inspectTarget(state, 'descend');
+        chooseCrossroadsPath(state, 'descend');
+        syncHud();
+      });
+      els.btnDlgAscend.addEventListener('click', function () {
+        inspectTarget(state, 'ascend');
+        chooseCrossroadsPath(state, 'ascend');
+        syncHud();
+      });
+      els.btnLaunchReturn.addEventListener('click', function () {
+        inspectTarget(state, 'center');
+        syncHud();
+      });
+      els.btnLaunchReplay.addEventListener('click', function () {
+        replayCutscene(state);
+        syncHud();
+      });
+      els.promptPill.addEventListener('click', function () {
+        const t = state.proximity.target;
+        if (t === 'npc') advanceNpcDialogue(state);
+        else if (t === 'descend') chooseCrossroadsPath(state, 'descend');
+        else if (t === 'ascend') chooseCrossroadsPath(state, 'ascend');
+        syncHud();
+      });
+      els.topicBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectDialogueTopic(state, btn.dataset.topic);
+          syncHud();
+        });
+      });
+
+      // Keyboard & mouse-drag free-look controls
+      const keys = Object.create(null);
+      window.addEventListener('keydown', function (e) {
+        const code = e.code;
+        keys[code] = true;
+        if (code === 'Space') {
+          if (state.phase === 'cutscene_portal_arrival') {
+            e.preventDefault();
+            skipCutscene(state);
+            syncHud();
+          }
+        } else if (code === 'KeyE') {
+          if (state.phase === 'cutscene_portal_arrival') {
+            skipCutscene(state);
+          } else if (state.phase === 'hub_explore') {
+            if (state.npcDialogue.open || state.proximity.target === 'npc') {
+              advanceNpcDialogue(state);
+            } else if (state.proximity.target === 'descend') {
+              chooseCrossroadsPath(state, 'descend');
+            } else if (state.proximity.target === 'ascend') {
+              chooseCrossroadsPath(state, 'ascend');
+            } else {
+              inspectTarget(state, 'npc');
+              advanceNpcDialogue(state);
+            }
+          }
+          syncHud();
+        }
+      });
+      window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      els.canvas.addEventListener('pointerdown', function (e) {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (els.canvas.setPointerCapture) {
+          try { els.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+      window.addEventListener('pointerup', function () { dragging = false; });
+      window.addEventListener('pointermove', function (e) {
+        if (!dragging || state.phase !== 'hub_explore') return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        state.player.yaw = normalizeAngle(state.player.yaw - dx * 0.0052);
+        state.player.pitch = clamp(state.player.pitch - dy * 0.0042, -CROSSROADS_CONFIG.pitchLimit, CROSSROADS_CONFIG.pitchLimit);
+      });
+
+      syncHud();
+
+      // =========================================================================
+      // 3. PURE WEBGL2 3D ENGINE (Zero External Dependencies)
+      // =========================================================================
+      const gl = els.canvas.getContext('webgl2', {
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance'
+      });
+
+      if (!gl) {
+        showFatalError('WebGL2 context could not be created.');
+        return;
+      }
+
+      function compileShader(type, src) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          const log = gl.getShaderInfoLog(sh);
+          gl.deleteShader(sh);
+          throw new Error((type === gl.VERTEX_SHADER ? 'VS' : 'FS') + ' compile error: ' + log);
+        }
+        return sh;
+      }
+
+      function createProgram(vsSrc, fsSrc) {
+        const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+        const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          const log = gl.getProgramInfoLog(prog);
+          throw new Error('Program link error: ' + log);
+        }
+        return prog;
+      }
+
+      // ---- Matrix math (column-major Float32Array) ----
+      function mat4Identity(out) {
+        out.fill(0);
+        out[0] = out[5] = out[10] = out[15] = 1;
+        return out;
+      }
+
+      function mat4Perspective(out, fovDeg, aspect, near, far) {
+        const f = 1.0 / Math.tan((fovDeg * Math.PI) / 360.0);
+        out.fill(0);
+        out[0] = f / aspect;
+        out[5] = f;
+        out[10] = (far + near) / (near - far);
+        out[11] = -1;
+        out[14] = (2 * far * near) / (near - far);
+        return out;
+      }
+
+      function mat4Mul(out, a, b) {
+        for (let c = 0; c < 4; c++) {
+          const b0 = b[c * 4], b1 = b[c * 4 + 1], b2 = b[c * 4 + 2], b3 = b[c * 4 + 3];
+          out[c * 4]     = a[0] * b0 + a[4] * b1 + a[8] * b2 + a[12] * b3;
+          out[c * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9] * b2 + a[13] * b3;
+          out[c * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+          out[c * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+        }
+        return out;
+      }
+
+      function mat4ViewFromPose(out, pose) {
+        // World -> Camera: Rz(-roll) * Rx(-pitch) * Ry(-yaw) * T(-pos)
+        const cy = Math.cos(pose.yaw), sy = Math.sin(pose.yaw);
+        const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch);
+        const cr = Math.cos(pose.roll || 0), sr = Math.sin(pose.roll || 0);
+
+        // Camera basis in world space:
+        // Forward F = (-sy*cp, sp, -cy*cp)
+        // Right0  R0 = (cy, 0, -sy)
+        // Up0     U0 = (sy*sp, cp, cy*sp)
+        const fx = -sy * cp, fy = sp, fz = -cy * cp;
+        const r0x = cy, r0y = 0, r0z = -sy;
+        const u0x = sy * sp, u0y = cp, u0z = cy * sp;
+
+        // Apply roll around Forward
+        const rx = r0x * cr + u0x * sr;
+        const ry = r0y * cr + u0y * sr;
+        const rz = r0z * cr + u0z * sr;
+        const ux = -r0x * sr + u0x * cr;
+        const uy = -r0y * sr + u0y * cr;
+        const uz = -r0z * sr + u0z * cr;
+
+        // Z-axis of view space is -F
+        const zx = -fx, zy = -fy, zz = -fz;
+        const px = pose.x, py = pose.y, pz = pose.z;
+
+        out[0] = rx; out[4] = ry; out[8]  = rz; out[12] = -(rx * px + ry * py + rz * pz);
+        out[1] = ux; out[5] = uy; out[9]  = uz; out[13] = -(ux * px + uy * py + uz * pz);
+        out[2] = zx; out[6] = zy; out[10] = zz; out[14] = -(zx * px + zy * py + zz * pz);
+        out[3] = 0;  out[7] = 0;  out[11] = 0;  out[15] = 1;
+        return out;
+      }
+
+      function mat4TRS(out, tx, ty, tz, ry, rx, sx, sy, sz) {
+        const cy = Math.cos(ry || 0), sny = Math.sin(ry || 0);
+        const cx = Math.cos(rx || 0), snx = Math.sin(rx || 0);
+        const scx = sx === undefined ? 1 : sx;
+        const scy = sy === undefined ? 1 : sy;
+        const scz = sz === undefined ? 1 : sz;
+
+        // R = Ry * Rx
+        const m00 = cy;
+        const m01 = sny * snx;
+        const m02 = sny * cx;
+        const m10 = 0;
+        const m11 = cx;
+        const m12 = -snx;
+        const m20 = -sny;
+        const m21 = cy * snx;
+        const m22 = cy * cx;
+
+        out[0] = m00 * scx; out[4] = m01 * scy; out[8]  = m02 * scz; out[12] = tx;
+        out[1] = m10 * scx; out[5] = m11 * scy; out[9]  = m12 * scz; out[13] = ty;
+        out[2] = m20 * scx; out[6] = m21 * scy; out[10] = m22 * scz; out[14] = tz;
+        out[3] = 0;         out[7] = 0;         out[11] = 0;         out[15] = 1;
+        return out;
+      }
+
+      // ---- Shaders ----
+      const WORLD_VS = `#version 300 es
+      precision highp float;
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec3 aNorm;
+      layout(location = 2) in vec2 aUv;
+      layout(location = 3) in vec3 aColor;
+      layout(location = 4) in float aMat;
+
+      uniform mat4 uViewProj;
+      uniform mat4 uModel;
+
+      out vec3 vWorldPos;
+      out vec3 vNormal;
+      out vec2 vUv;
+      out vec3 vColor;
+      out float vMat;
+
+      void main() {
+        vec4 wp = uModel * vec4(aPos, 1.0);
+        vWorldPos = wp.xyz;
+        vNormal = normalize(mat3(uModel) * aNorm);
+        vUv = aUv;
+        vColor = aColor;
+        vMat = aMat;
+        gl_Position = uViewProj * wp;
+      }`;
+
+      const WORLD_FS = `#version 300 es
+      precision highp float;
+      in vec3 vWorldPos;
+      in vec3 vNormal;
+      in vec2 vUv;
+      in vec3 vColor;
+      in float vMat;
+
+      uniform vec3 uCamPos;
+      uniform float uTime;
+      uniform float uKlaxon;
+      uniform float uHoloPulse;
+      uniform float uDescendGlow;
+      uniform float uAscendGlow;
+
+      out vec4 fragColor;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      float valueNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      vec3 pointLight(vec3 pos, vec3 norm, vec3 viewDir, vec3 lPos, vec3 lCol, float radius, float rough, float metal, vec3 albedo) {
+        vec3 toL = lPos - pos;
+        float dist = length(toL);
+        vec3 L = toL / max(dist, 0.0001);
+        float att = 1.0 / (1.0 + (dist * dist) / max(radius * radius, 0.25));
+        float ndl = max(dot(norm, L), 0.0);
+        vec3 H = normalize(L + viewDir);
+        float ndh = max(dot(norm, H), 0.0);
+        float specPow = mix(110.0, 10.0, rough);
+        float spec = pow(ndh, specPow) * mix(0.85, 0.08, rough);
+        vec3 diff = albedo * (1.0 - metal * 0.65) * ndl;
+        vec3 specCol = mix(vec3(0.08), albedo, metal) * spec * 1.45;
+        return (diff + specCol) * lCol * att;
+      }
+
+      void main() {
+        vec3 N = normalize(vNormal);
+        vec3 V = normalize(uCamPos - vWorldPos);
+        int matId = int(floor(vMat + 0.5));
+
+        vec3 albedo = vColor;
+        float rough = 0.68;
+        float metal = 0.15;
+        vec3 emissive = vec3(0.0);
+
+        if (matId == 0) {
+          // Brushed concrete & ribbed bunker walls
+          vec2 wp = abs(N.y) > 0.6 ? vWorldPos.xz : vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
+          float grain = valueNoise(wp * 4.5) * 0.55 + valueNoise(wp * 16.0) * 0.45;
+          float panelX = smoothstep(0.025, 0.06, abs(fract(wp.x * 0.5) - 0.5));
+          float panelY = smoothstep(0.02, 0.05, abs(fract(wp.y * 0.42) - 0.5));
+          float seam = mix(0.76, 1.0, panelX * panelY);
+          float heightGrad = mix(0.76, 1.06, clamp(vWorldPos.y / 5.4, 0.0, 1.0));
+          albedo *= (0.86 + grain * 0.24) * seam * heightGrad;
+          rough = 0.72 - grain * 0.12;
+          metal = 0.16;
+        } else if (matId == 1) {
+          // Wet industrial epoxy/concrete floor with subtle specular puddles & expansion joints
+          vec2 fp = vWorldPos.xz;
+          float n1 = valueNoise(fp * 0.75);
+          float n2 = valueNoise(fp * 2.8);
+          float wetness = smoothstep(0.36, 0.72, n1 * 0.65 + n2 * 0.35);
+          float gridX = smoothstep(0.018, 0.045, abs(fract(fp.x * 0.5) - 0.5));
+          float gridZ = smoothstep(0.018, 0.045, abs(fract(fp.y * 0.5) - 0.5));
+          float joints = mix(0.68, 1.0, gridX * gridZ);
+          albedo *= (0.84 + n2 * 0.18) * joints;
+          rough = mix(0.54, 0.14, wetness);
+          metal = mix(0.18, 0.48, wetness);
+
+          // Glowing inlaid floor walkway strips
+          float dCenter = length(fp);
+          float ringTable = smoothstep(0.08, 0.0, abs(dCenter - 1.56));
+          emissive += vec3(0.08, 0.72, 0.92) * ringTable * (0.6 + 0.25 * sin(uTime * 2.6));
+
+          float dSpawn = length(fp - vec2(0.0, 5.2));
+          float ringSpawn = smoothstep(0.07, 0.0, abs(dSpawn - 1.15));
+          emissive += vec3(0.14, 0.85, 0.68) * ringSpawn * 0.55;
+
+          // SW amber guide path to Descend
+          vec2 swA = vec2(-1.6, 0.4);
+          vec2 swB = vec2(-4.4, 1.25);
+          vec2 ab1 = swB - swA;
+          float t1 = clamp(dot(fp - swA, ab1) / dot(ab1, ab1), 0.0, 1.0);
+          float dSw = length(fp - (swA + ab1 * t1));
+          float dash1 = smoothstep(0.35, 0.65, fract(t1 * 6.0 - uTime * 0.65));
+          emissive += vec3(1.0, 0.58, 0.1) * smoothstep(0.11, 0.02, dSw) * (0.45 + 0.55 * dash1) * (0.85 + 0.45 * uDescendGlow);
+
+          // NE emerald guide path to Ascend
+          vec2 neA = vec2(1.5, -0.55);
+          vec2 neB = vec2(4.45, -1.75);
+          vec2 ab2 = neB - neA;
+          float t2 = clamp(dot(fp - neA, ab2) / dot(ab2, ab2), 0.0, 1.0);
+          float dNe = length(fp - (neA + ab2 * t2));
+          float dash2 = smoothstep(0.35, 0.65, fract(t2 * 6.0 - uTime * 0.85));
+          emissive += vec3(0.1, 0.95, 0.52) * smoothstep(0.11, 0.02, dNe) * (0.45 + 0.55 * dash2) * (0.85 + 0.45 * uAscendGlow);
+        } else if (matId == 2) {
+          // Heavy yellow-black hazard chevrons
+          float stripeCoord = (vUv.x + vUv.y) * 4.5;
+          float band = smoothstep(0.47, 0.53, fract(stripeCoord));
+          vec3 yellow = vec3(0.95, 0.68, 0.07);
+          vec3 charcoal = vec3(0.08, 0.09, 0.11);
+          float wear = 0.9 + 0.14 * valueNoise(vWorldPos.xz * 7.0);
+          albedo = mix(charcoal, yellow, band) * wear;
+          rough = 0.36;
+          metal = 0.28;
+        } else if (matId == 3) {
+          // Brushed dark titanium & blast shutters
+          float ribs = 0.9 + 0.1 * sin(vWorldPos.y * 28.0 + vWorldPos.x * 8.0);
+          float grain = 0.92 + 0.12 * valueNoise(vUv * 18.0);
+          albedo *= ribs * grain;
+          rough = 0.32;
+          metal = 0.72;
+        } else if (matId == 4) {
+          // Pure emissive industrial lights / beacons / screens
+          emissive = vColor * 1.45;
+          albedo = vColor;
+          rough = 0.2;
+          metal = 0.1;
+        } else if (matId == 5) {
+          // Stylized NPC character (Dr. Elena Vance) with crisp rim light
+          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+          emissive += vec3(0.14, 0.56, 0.72) * rim * 0.42;
+          rough = 0.52;
+          metal = 0.12;
+        } else if (matId == 6) {
+          // S-4 Sport Model alien saucer metallic pewter-silver hull
+          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+          float radial = 0.92 + 0.08 * sin(length(vWorldPos.xz - vec2(-5.6, 1.4)) * 22.0);
+          albedo *= radial;
+          emissive += vec3(0.28, 0.62, 0.78) * rim * 0.55;
+          rough = 0.16;
+          metal = 0.9;
+        }
+
+        // Ambient + moody subterranean hemisphere fill
+        float hemi = N.y * 0.5 + 0.5;
+        vec3 col = albedo * mix(vec3(0.03, 0.04, 0.06), vec3(0.08, 0.11, 0.14), hemi);
+
+        // Overhead warm-white industrial strip lights (tighter dramatic pools)
+        col += pointLight(vWorldPos, N, V, vec3(0.0, 5.05, 3.8), vec3(0.75, 0.68, 0.58), 4.2, rough, metal, albedo);
+        col += pointLight(vWorldPos, N, V, vec3(0.0, 5.05, 0.0), vec3(0.68, 0.72, 0.78), 4.4, rough, metal, albedo);
+        col += pointLight(vWorldPos, N, V, vec3(0.0, 5.05, -3.8), vec3(0.72, 0.65, 0.56), 4.2, rough, metal, albedo);
+
+        // Central Holo-Table cool cyan core light
+        col += pointLight(vWorldPos, N, V, vec3(0.0, 1.85, 0.0), vec3(0.18, 0.85, 1.15) * (0.95 + 0.2 * uHoloPulse), 3.6, rough, metal, albedo);
+
+        // NPC dedicated key light so Dr. Elena Vance pops sharply against dark concrete
+        col += pointLight(vWorldPos, N, V, vec3(1.45, 2.55, -0.75), vec3(0.68, 0.86, 1.02), 2.8, rough, metal, albedo);
+
+        // SW DESCEND Bay warm amber industrial floodlight + glowing cyan saucer bay light
+        float dBoost = 1.0 + 0.35 * uDescendGlow;
+        col += pointLight(vWorldPos, N, V, vec3(-5.6, 3.5, 1.4), vec3(1.65, 0.82, 0.18) * dBoost, 4.0, rough, metal, albedo);
+        col += pointLight(vWorldPos, N, V, vec3(-5.6, -0.8, 1.4), vec3(0.38, 0.92, 1.25) * dBoost, 3.8, rough, metal, albedo);
+        col += pointLight(vWorldPos, N, V, vec3(-5.6, -2.5, 1.4), vec3(1.35, 0.66, 0.16) * dBoost, 3.6, rough, metal, albedo);
+
+        // NE ASCEND Bay emerald Matrix conduit light
+        float aBoost = 1.0 + 0.38 * uAscendGlow;
+        col += pointLight(vWorldPos, N, V, vec3(5.6, 2.6, -2.2), vec3(0.14, 1.55, 0.66) * aBoost, 4.4, rough, metal, albedo);
+        col += pointLight(vWorldPos, N, V, vec3(5.6, 6.4, -2.2), vec3(0.20, 1.38, 0.78) * aBoost, 5.2, rough, metal, albedo);
+
+        // Emergency klaxon pulse during arrival beat 2
+        if (uKlaxon > 0.01) {
+          float kPulse = 0.5 + 0.5 * sin(uTime * 11.0);
+          col += pointLight(vWorldPos, N, V, vec3(0.0, 4.8, 0.0), vec3(1.55, 0.30, 0.10) * uKlaxon * kPulse, 7.5, rough, metal, albedo);
+        }
+
+        // Rich wet-floor Fresnel reflection sheen from overhead strips + nearest bay lights
+        if (matId == 1) {
+          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          float nearDesc = exp(-length(vWorldPos.xz - vec2(-5.6, 1.4)) * 0.28);
+          float nearAsc = exp(-length(vWorldPos.xz - vec2(5.6, -2.2)) * 0.28);
+          float nearHolo = exp(-length(vWorldPos.xz) * 0.34);
+          col += fres * (
+            vec3(1.05, 0.54, 0.12) * nearDesc * 0.52 +
+            vec3(0.10, 0.92, 0.48) * nearAsc * 0.52 +
+            vec3(0.16, 0.78, 1.00) * nearHolo * 0.44 +
+            vec3(0.14, 0.16, 0.19) * 0.32
+          );
+        }
+
+        col += emissive;
+
+        // Atmospheric depth fog (preserves contrast in chamber, softens deep shaft & upper sky)
+        float camDist = length(uCamPos - vWorldPos);
+        float fogT = 1.0 - exp(-camDist * 0.036);
+        vec3 fogCol = vWorldPos.y > 5.5 ? vec3(0.015, 0.08, 0.05) : vec3(0.02, 0.03, 0.044);
+        col = mix(col, fogCol, clamp(fogT * 0.68, 0.0, 0.72));
+
+        // Filmic ACES-like tonemap + gamma
+        col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+        col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
+        fragColor = vec4(col, 1.0);
+      }`;
+
+      const FX_VS = `#version 300 es
+      precision highp float;
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec2 aUv;
+      layout(location = 2) in vec4 aColor;
+      layout(location = 3) in float aMode;
+
+      uniform mat4 uViewProj;
+      uniform mat4 uModel;
+
+      out vec3 vWorldPos;
+      out vec2 vUv;
+      out vec4 vColor;
+      out float vMode;
+
+      void main() {
+        vec4 wp = uModel * vec4(aPos, 1.0);
+        vWorldPos = wp.xyz;
+        vUv = aUv;
+        vColor = aColor;
+        vMode = aMode;
+        gl_Position = uViewProj * wp;
+      }`;
+
+      const FX_FS = `#version 300 es
+      precision highp float;
+      in vec3 vWorldPos;
+      in vec2 vUv;
+      in vec4 vColor;
+      in float vMode;
+
+      uniform float uTime;
+      uniform sampler2D uMatrixTex;
+      uniform sampler2D uSignTex;
+
+      out vec4 fragColor;
+
+      float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453123); }
+
+      void main() {
+        int mode = int(floor(vMode + 0.5));
+
+        if (mode == 0) {
+          // Holographic split-axis projection (scanlines + wireframe edge glow)
+          float scan = 0.74 + 0.26 * sin(vWorldPos.y * 42.0 - uTime * 7.0);
+          float edgeX = smoothstep(0.06, 0.0, min(vUv.x, 1.0 - vUv.x));
+          float edgeY = smoothstep(0.06, 0.0, min(vUv.y, 1.0 - vUv.y));
+          float wire = max(edgeX, edgeY);
+          vec3 col = vColor.rgb * (0.78 + wire * 1.45) * scan;
+          float alpha = clamp(vColor.a * (0.48 + wire * 0.55) * scan, 0.0, 0.95);
+          fragColor = vec4(col, alpha);
+          return;
+        }
+
+        if (mode == 1) {
+          // Shimmering Matrix Katakana / S-4 code-rain curtain (crisp dense glyphs!)
+          float cols = 16.0;
+          float colId = floor(vUv.x * cols);
+          float speed = 0.28 + hash1(colId + 3.1) * 0.42;
+          float phase = hash1(colId * 1.73 + 9.2);
+          float scrollY = vUv.y - uTime * speed + phase;
+          float drop = fract(scrollY * 1.65);
+          float head = smoothstep(0.11, 0.0, drop);
+          float tail = pow(1.0 - drop, 2.0);
+
+          vec2 glyphUv = vec2(vUv.x * 1.5, fract(vUv.y * 2.8 - floor(uTime * 5.0 * speed) * 0.0625));
+          float glyph = texture(uMatrixTex, glyphUv).r;
+          float edgeFade = smoothstep(0.0, 0.05, vUv.y) * smoothstep(1.0, 0.90, vUv.y);
+          vec3 col = mix(vec3(0.04, 0.96, 0.46), vec3(0.86, 1.0, 0.94), head);
+          float intensity = (0.34 + 0.98 * tail + 1.35 * head) * (0.16 + 1.15 * glyph) * edgeFade;
+          fragColor = vec4(col * intensity * 1.45, clamp(intensity * vColor.a, 0.0, 0.96));
+          return;
+        }
+
+        if (mode == 2) {
+          // Crystal-clear armored airlock glass over Descend S-4 Sport Model saucer bay
+          vec2 g = abs(fract(vUv * 6.0) - 0.5);
+          float grid = smoothstep(0.025, 0.0, min(g.x, g.y));
+          float frame = smoothstep(0.055, 0.0, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
+          vec3 col = mix(vec3(0.16, 0.46, 0.62), vec3(1.0, 0.68, 0.14), frame);
+          col += vec3(0.32, 0.85, 1.0) * grid * 0.48;
+          float alpha = clamp(0.09 + grid * 0.14 + frame * 0.65, 0.0, 0.82);
+          fragColor = vec4(col, alpha);
+          return;
+        }
+
+        if (mode == 3) {
+          // Backlit diegetic bulkhead signage atlas
+          vec4 tex = texture(uSignTex, vUv);
+          fragColor = vec4(tex.rgb * 1.25, tex.a * vColor.a);
+          return;
+        }
+
+        // Mode 4: Soft volumetric shaft beam / glowing energy ring
+        float soft = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
+        float pulse = 0.82 + 0.18 * sin(uTime * 3.8 + vUv.y * 8.0);
+        fragColor = vec4(vColor.rgb * pulse, vColor.a * soft);
+      }`;
+
+      const VORTEX_VS = `#version 300 es
+      precision highp float;
+      const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+      out vec2 vUv;
+      void main() {
+        vec2 p = POS[gl_VertexID];
+        vUv = p * 0.5 + 0.5;
+        gl_Position = vec4(p, 0.0, 1.0);
+      }`;
+
+      const VORTEX_FS = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+
+      uniform float uTime;
+      uniform float uAspect;
+      uniform float uVortexAlpha;
+      uniform float uLaunchMode;   // 0 = none, 1 = descend, 2 = ascend
+      uniform float uLaunchProg;
+      uniform float uKlaxon;
+
+      out vec4 fragColor;
+
+      void main() {
+        vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+
+        vec3 col = vec3(0.0);
+        float alpha = 0.0;
+
+        if (uVortexAlpha > 0.005) {
+          // Swirling Breakout Basin Silo Portal Wormhole Tunnel
+          float invR = 1.0 / (r + 0.11);
+          float twist = ang + invR * 0.95 - uTime * 2.5;
+          float rings = sin(invR * 5.6 - uTime * 12.0);
+          float ribs = smoothstep(0.70, 0.96, abs(sin(twist * 4.0)));
+          float streaks = pow(0.5 + 0.5 * sin(ang * 16.0 + invR * 2.6 - uTime * 9.5), 3.5);
+          float hexGate = smoothstep(0.055, 0.0, abs(fract(invR * 0.90 - uTime * 1.55) - 0.5));
+
+          vec3 emerald = vec3(0.05, 0.95, 0.56);
+          vec3 cyan = vec3(0.08, 0.84, 1.0);
+          vec3 deep = vec3(0.008, 0.035, 0.048);
+
+          vec3 tunnel = deep;
+          tunnel += mix(emerald, cyan, 0.5 + 0.5 * rings) * (0.34 + 0.62 * streaks) * smoothstep(0.03, 0.42, r);
+          tunnel += cyan * ribs * 0.42 * smoothstep(0.08, 0.65, r);
+          tunnel += vec3(0.78, 1.0, 0.94) * hexGate * 0.92 * smoothstep(0.05, 0.52, r);
+
+          // Bright destination aperture core opening as Beat 1 ends
+          float core = exp(-r * 6.0) * (1.25 + 0.4 * sin(uTime * 14.0));
+          tunnel += vec3(0.68, 1.0, 0.92) * core;
+
+          tunnel *= smoothstep(1.35, 0.22, r);
+          col += tunnel;
+          float irisMask = smoothstep(0.0, 0.24, r - (1.0 - uVortexAlpha) * 1.05);
+          alpha = max(alpha, clamp(uVortexAlpha * (0.58 + 0.42 * irisMask), 0.0, 0.97));
+        }
+
+        if (uKlaxon > 0.01) {
+          float kp = 0.5 + 0.5 * sin(uTime * 11.0);
+          float vig = smoothstep(0.32, 0.95, r);
+          col += vec3(0.95, 0.26, 0.08) * vig * uKlaxon * kp * 0.48;
+          alpha = max(alpha, vig * uKlaxon * kp * 0.32);
+        }
+
+        if (uLaunchMode > 0.5 && uLaunchProg > 0.05) {
+          float p2 = smoothstep(0.15, 1.0, uLaunchProg);
+          float rays = pow(0.5 + 0.5 * sin(ang * 18.0 + uTime * 12.0), 5.0);
+          vec3 lCol = uLaunchMode < 1.5 ? vec3(1.0, 0.62, 0.14) : vec3(0.14, 1.0, 0.55);
+          float edge = smoothstep(0.15, 0.85, r);
+          col += lCol * (rays * 0.65 * edge + p2 * 0.38);
+          alpha = max(alpha, clamp(p2 * 0.62 + rays * edge * p2 * 0.35, 0.0, 0.78));
+        }
+
+        fragColor = vec4(col, alpha);
+      }`;
+
+      let worldProg, fxProg, vortexProg;
+      try {
+        worldProg = createProgram(WORLD_VS, WORLD_FS);
+        fxProg = createProgram(FX_VS, FX_FS);
+        vortexProg = createProgram(VORTEX_VS, VORTEX_FS);
+      } catch (err) {
+        showFatalError(err.message || String(err));
+        return;
+      }
+
+      // =========================================================================
+      // 4. PROCEDURAL CANVAS TEXTURES (Matrix Katakana Atlas + Bulkhead Signs)
+      // =========================================================================
+      function createMatrixTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, 512, 512);
+        const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0145S4';
+        ctx.font = 'bold 26px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const cols = 16;
+        const rows = 16;
+        for (let r = 0; r < rows; r++) {
+          for (let col = 0; col < cols; col++) {
+            const idx = (r * 13 + col * 7 + (r ^ col)) % glyphs.length;
+            const ch = glyphs[idx];
+            const b = 155 + ((r * 37 + col * 53) % 100);
+            ctx.fillStyle = 'rgb(' + b + ',' + b + ',' + b + ')';
+            ctx.fillText(ch, (col + 0.5) * (512 / cols), (r + 0.5) * (512 / rows));
+          }
+        }
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return tex;
+      }
+
+      function createSignAtlasTexture() {
+        // 3 stacked horizontal banners in one 1024x512 atlas:
+        // Row 0 (v: 0..0.333): DESCEND // S-4 HANGAR AIRLOCK
+        // Row 1 (v: 0.333..0.666): ASCEND // MATRIX SKY-LIFT
+        // Row 2 (v: 0.666..1.0): AREA 51 S-4 // SUB-LEVEL ZERO NEXUS
+        const c = document.createElement('canvas');
+        c.width = 1024;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#070b10';
+        ctx.fillRect(0, 0, 1024, 512);
+
+        function drawBanner(y, h, borderCol, titleCol, subCol, title, sub, stripeCol) {
+          ctx.fillStyle = '#0b1017';
+          ctx.fillRect(10, y + 8, 1004, h - 16);
+          ctx.strokeStyle = borderCol;
+          ctx.lineWidth = 5;
+          ctx.strokeRect(12, y + 10, 1000, h - 20);
+          ctx.fillStyle = stripeCol;
+          ctx.fillRect(16, y + 14, 18, h - 28);
+          ctx.fillRect(990, y + 14, 18, h - 28);
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = titleCol;
+          ctx.font = 'bold 54px ui-monospace, Menlo, monospace';
+          ctx.fillText(title, 512, y + h * 0.42);
+          ctx.fillStyle = subCol;
+          ctx.font = 'bold 26px ui-monospace, Menlo, monospace';
+          ctx.fillText(sub, 512, y + h * 0.76);
+        }
+
+        drawBanner(0, 170, '#f59e0b', '#fde68a', '#f59e0b', 'DESCEND // S-4 AIRLOCK', 'SPORT MODEL SAUCER HANGAR & CHEYENNE ABYSS', '#f59e0b');
+        drawBanner(170, 170, '#10b981', '#a7f3d0', '#34d399', 'ASCEND // MATRIX SKY-LIFT', 'SIMULATED SKY-METROPOLIS 3D ARCADE CONDUIT', '#10b981');
+        drawBanner(340, 172, '#38bdf8', '#e0f2fe', '#7dd3fc', 'AREA 51 S-4 // SUB-LEVEL ZERO', 'CROSSROADS NEXUS & SPLIT-AXIS TELEMETRY', '#38bdf8');
+
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return tex;
+      }
+
+      const matrixTex = createMatrixTexture();
+      const signTex = createSignAtlasTexture();
+
+      // =========================================================================
+      // 5. PROCEDURAL 3D GEOMETRY BUILDERS
+      // =========================================================================
+      function createMeshBuilder() {
+        const verts = []; // stride 12: pos(3), norm(3), uv(2), color(3), mat(1)
+        const indices = [];
+
+        function pushV(x, y, z, nx, ny, nz, u, v, r, g, b, mat) {
+          const idx = verts.length / 12;
+          verts.push(x, y, z, nx, ny, nz, u, v, r, g, b, mat);
+          return idx;
+        }
+
+        function addQuad(p0, p1, p2, p3, n, col, mat, uScale, vScale) {
+          const us = uScale || 1;
+          const vs = vScale || 1;
+          const i0 = pushV(p0[0], p0[1], p0[2], n[0], n[1], n[2], 0, 0, col[0], col[1], col[2], mat);
+          const i1 = pushV(p1[0], p1[1], p1[2], n[0], n[1], n[2], us, 0, col[0], col[1], col[2], mat);
+          const i2 = pushV(p2[0], p2[1], p2[2], n[0], n[1], n[2], us, vs, col[0], col[1], col[2], mat);
+          const i3 = pushV(p3[0], p3[1], p3[2], n[0], n[1], n[2], 0, vs, col[0], col[1], col[2], mat);
+          indices.push(i0, i1, i2, i0, i2, i3);
+        }
+
+        function addBox(cx, cy, cz, sx, sy, sz, col, mat) {
+          const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+          const x0 = cx - hx, x1 = cx + hx;
+          const y0 = cy - hy, y1 = cy + hy;
+          const z0 = cz - hz, z1 = cz + hz;
+          // +Z
+          addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col, mat, sx, sy);
+          // -Z
+          addQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], col, mat, sx, sy);
+          // +X
+          addQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col, mat, sz, sy);
+          // -X
+          addQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col, mat, sz, sy);
+          // +Y
+          addQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], col, mat, sx, sz);
+          // -Y
+          addQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], col, mat, sx, sz);
+        }
+
+        function addCylinder(cx, y0, y1, rBot, rTop, segs, col, mat, caps) {
+          const dy = y1 - y0;
+          const slope = (rBot - rTop) / Math.max(0.001, dy);
+          for (let i = 0; i < segs; i++) {
+            const a0 = (i / segs) * Math.PI * 2;
+            const a1 = ((i + 1) / segs) * Math.PI * 2;
+            const c0 = Math.cos(a0), s0 = Math.sin(a0);
+            const c1 = Math.cos(a1), s1 = Math.sin(a1);
+            const nLen = Math.hypot(1, slope);
+            const ny = slope / nLen;
+            const nr = 1 / nLen;
+            const i0 = pushV(cx + c0 * rBot, y0, s0 * rBot, c0 * nr, ny, s0 * nr, i / segs, 0, col[0], col[1], col[2], mat);
+            const i1 = pushV(cx + c1 * rBot, y0, s1 * rBot, c1 * nr, ny, s1 * nr, (i + 1) / segs, 0, col[0], col[1], col[2], mat);
+            const i2 = pushV(cx + c1 * rTop, y1, s1 * rTop, c1 * nr, ny, s1 * nr, (i + 1) / segs, 1, col[0], col[1], col[2], mat);
+            const i3 = pushV(cx + c0 * rTop, y1, s0 * rTop, c0 * nr, ny, s0 * nr, i / segs, 1, col[0], col[1], col[2], mat);
+            indices.push(i0, i1, i2, i0, i2, i3);
+          }
+          if (caps !== false) {
+            if (rTop > 0.001) {
+              const center = pushV(cx, y1, 0, 0, 1, 0, 0.5, 0.5, col[0], col[1], col[2], mat);
+              for (let i = 0; i < segs; i++) {
+                const a0 = (i / segs) * Math.PI * 2;
+                const a1 = ((i + 1) / segs) * Math.PI * 2;
+                const v0 = pushV(cx + Math.cos(a0) * rTop, y1, Math.sin(a0) * rTop, 0, 1, 0, 0, 0, col[0], col[1], col[2], mat);
+                const v1 = pushV(cx + Math.cos(a1) * rTop, y1, Math.sin(a1) * rTop, 0, 1, 0, 1, 0, col[0], col[1], col[2], mat);
+                indices.push(center, v1, v0);
+              }
+            }
+            if (rBot > 0.001) {
+              const center = pushV(cx, y0, 0, 0, -1, 0, 0.5, 0.5, col[0], col[1], col[2], mat);
+              for (let i = 0; i < segs; i++) {
+                const a0 = (i / segs) * Math.PI * 2;
+                const a1 = ((i + 1) / segs) * Math.PI * 2;
+                const v0 = pushV(cx + Math.cos(a0) * rBot, y0, Math.sin(a0) * rBot, 0, -1, 0, 0, 0, col[0], col[1], col[2], mat);
+                const v1 = pushV(cx + Math.cos(a1) * rBot, y0, Math.sin(a1) * rBot, 0, -1, 0, 1, 0, col[0], col[1], col[2], mat);
+                indices.push(center, v0, v1);
+              }
+            }
+          }
+        }
+
+        function addCylinderAt(cx, cz, y0, y1, rBot, rTop, segs, col, mat, caps) {
+          const startVert = verts.length;
+          addCylinder(0, y0, y1, rBot, rTop, segs, col, mat, caps);
+          for (let i = startVert; i < verts.length; i += 12) {
+            verts[i] += cx;
+            verts[i + 2] += cz;
+          }
+        }
+
+        function upload() {
+          const vao = gl.createVertexArray();
+          gl.bindVertexArray(vao);
+          const vbo = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+          const ebo = gl.createBuffer();
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+
+          const stride = 12 * 4;
+          gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+          gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+          gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 24);
+          gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, 32);
+          gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 44);
+          gl.bindVertexArray(null);
+          return { vao, count: indices.length };
+        }
+
+        return { addQuad, addBox, addCylinderAt, upload };
+      }
+
+      function createFxBuilder() {
+        const verts = []; // stride 10: pos(3), uv(2), rgba(4), mode(1)
+        const indices = [];
+        function pushV(x, y, z, u, v, r, g, b, a, mode) {
+          const idx = verts.length / 10;
+          verts.push(x, y, z, u, v, r, g, b, a, mode);
+          return idx;
+        }
+        function addQuad(p0, p1, p2, p3, uv0, uv1, uv2, uv3, rgba, mode) {
+          const i0 = pushV(p0[0], p0[1], p0[2], uv0[0], uv0[1], rgba[0], rgba[1], rgba[2], rgba[3], mode);
+          const i1 = pushV(p1[0], p1[1], p1[2], uv1[0], uv1[1], rgba[0], rgba[1], rgba[2], rgba[3], mode);
+          const i2 = pushV(p2[0], p2[1], p2[2], uv2[0], uv2[1], rgba[0], rgba[1], rgba[2], rgba[3], mode);
+          const i3 = pushV(p3[0], p3[1], p3[2], uv3[0], uv3[1], rgba[0], rgba[1], rgba[2], rgba[3], mode);
+          indices.push(i0, i1, i2, i0, i2, i3);
+        }
+        function addBox(cx, cy, cz, sx, sy, sz, rgba, mode) {
+          const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+          const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz;
+          const q = [[0, 0], [1, 0], [1, 1], [0, 1]];
+          addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], q[0], q[1], q[2], q[3], rgba, mode);
+          addQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], q[0], q[1], q[2], q[3], rgba, mode);
+          addQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], q[0], q[1], q[2], q[3], rgba, mode);
+          addQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], q[0], q[1], q[2], q[3], rgba, mode);
+          addQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], q[0], q[1], q[2], q[3], rgba, mode);
+          addQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], q[0], q[1], q[2], q[3], rgba, mode);
+        }
+        function addCylinderShell(cx, cz, y0, y1, rBot, rTop, segs, rgba, mode) {
+          for (let i = 0; i < segs; i++) {
+            const a0 = (i / segs) * Math.PI * 2;
+            const a1 = ((i + 1) / segs) * Math.PI * 2;
+            const u0 = i / segs, u1 = (i + 1) / segs;
+            addQuad(
+              [cx + Math.cos(a0) * rBot, y0, cz + Math.sin(a0) * rBot],
+              [cx + Math.cos(a1) * rBot, y0, cz + Math.sin(a1) * rBot],
+              [cx + Math.cos(a1) * rTop, y1, cz + Math.sin(a1) * rTop],
+              [cx + Math.cos(a0) * rTop, y1, cz + Math.sin(a0) * rTop],
+              [u0, 0], [u1, 0], [u1, 1], [u0, 1],
+              rgba, mode
+            );
+          }
+        }
+        function upload() {
+          const vao = gl.createVertexArray();
+          gl.bindVertexArray(vao);
+          const vbo = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+          const ebo = gl.createBuffer();
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+          const stride = 10 * 4;
+          gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+          gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 12);
+          gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 20);
+          gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 36);
+          gl.bindVertexArray(null);
+          return { vao, count: indices.length };
+        }
+        return { addQuad, addBox, addCylinderShell, upload };
+      }
+
+      // =========================================================================
+      // 6. BUILD STATIC CHAMBER + DESCEND PIT + ASCEND SKY-METROPOLIS + PROPS
+      // =========================================================================
+      const concreteCol = [0.15, 0.17, 0.21];
+      const darkSteelCol = [0.09, 0.11, 0.15];
+      const floorCol = [0.10, 0.12, 0.16];
+      const warmLightCol = [1.0, 0.90, 0.72];
+      const amberCol = [1.0, 0.64, 0.14];
+      const emeraldCol = [0.14, 0.96, 0.56];
+      const cyanCol = [0.16, 0.88, 1.0];
+
+      const chamber = createMeshBuilder();
+
+      // ---- Floor slabs (leaving crisp open rectangular pit around DESCEND bay x:[-6.7,-4.5], z:[0.3,2.5]) ----
+      function addFloorSlab(x0, x1, z0, z1) {
+        chamber.addQuad([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], [0, 1, 0], floorCol, 1, x1 - x0, z1 - z0);
+      }
+      addFloorSlab(-4.5, 8.2, -8.2, 8.2);   // Main East + Center floor
+      addFloorSlab(-8.2, -6.7, -8.2, 8.2);  // Far West strip behind pit
+      addFloorSlab(-6.7, -4.5, -8.2, 0.3);  // North of Descend pit
+      addFloorSlab(-6.7, -4.5, 2.5, 8.2);   // South of Descend pit
+
+      // ---- Ceiling slabs (leaving open vertical shaft above ASCEND bay x:[4.5,6.7], z:[-3.3,-1.1]) ----
+      const H = 5.4;
+      function addCeilSlab(x0, x1, z0, z1) {
+        chamber.addQuad([x0, H, z0], [x1, H, z0], [x1, H, z1], [x0, H, z1], [0, -1, 0], [0.11, 0.13, 0.17], 0, x1 - x0, z1 - z0);
+      }
+      addCeilSlab(-8.2, 4.5, -8.2, 8.2);    // West + Center ceiling
+      addCeilSlab(6.7, 8.2, -8.2, 8.2);     // Far East ceiling strip
+      addCeilSlab(4.5, 6.7, -8.2, -3.3);    // North of Ascend shaft
+      addCeilSlab(4.5, 6.7, -1.1, 8.2);     // South of Ascend shaft
+
+      // ---- 4 Perimeter Bunker Walls + Octagonal Corner Buttresses ----
+      const W = 8.2;
+      // North wall (z = -W)
+      chamber.addQuad([-W, 0, -W], [W, 0, -W], [W, H, -W], [-W, H, -W], [0, 0, 1], concreteCol, 0, 16, 5.4);
+      // South wall (z = +W)
+      chamber.addQuad([W, 0, W], [-W, 0, W], [-W, H, W], [W, H, W], [0, 0, -1], concreteCol, 0, 16, 5.4);
+      // West wall (x = -W)
+      chamber.addQuad([-W, 0, W], [-W, 0, -W], [-W, H, -W], [-W, H, W], [1, 0, 0], concreteCol, 0, 16, 5.4);
+      // East wall (x = +W)
+      chamber.addQuad([W, 0, -W], [W, 0, W], [W, H, W], [W, H, -W], [-1, 0, 0], concreteCol, 0, 16, 5.4);
+
+      // Structural wall ribs & octagonal corner columns (skip x=0 on North wall so Nexus sign sits cleanly)
+      for (let i = -6; i <= 6; i += 3) {
+        if (i !== 0) {
+          chamber.addBox(i, H * 0.5, -W + 0.22, 0.48, H, 0.44, darkSteelCol, 3);
+        }
+        chamber.addBox(i, H * 0.5, W - 0.22, 0.48, H, 0.44, darkSteelCol, 3);
+        chamber.addBox(-W + 0.22, H * 0.5, i, 0.44, H, 0.48, darkSteelCol, 3);
+        chamber.addBox(W - 0.22, H * 0.5, i, 0.44, H, 0.48, darkSteelCol, 3);
+      }
+      // Corner massive chamfered buttresses
+      const corners = [[-7.6, -7.6], [7.6, -7.6], [-7.6, 7.6], [7.6, 7.6]];
+      for (let i = 0; i < corners.length; i++) {
+        chamber.addBox(corners[i][0], H * 0.5, corners[i][1], 1.5, H, 1.5, [0.12, 0.14, 0.18], 0);
+        chamber.addBox(corners[i][0], 0.55, corners[i][1], 1.65, 0.35, 1.65, [1, 1, 1], 2);
+      }
+
+      // Ceiling cross-beams & 3 overhead industrial strip lights
+      const stripZs = [-3.8, 0.0, 3.8];
+      for (let i = 0; i < stripZs.length; i++) {
+        const sz = stripZs[i];
+        chamber.addBox(0, H - 0.22, sz, 15.8, 0.42, 0.52, darkSteelCol, 3);
+        chamber.addBox(-0.6, H - 0.46, sz, 6.8, 0.09, 0.24, warmLightCol, 4);
+      }
+      // Arrival Pad platform at (0, 5.2)
+      chamber.addCylinderAt(0.0, 5.2, 0.0, 0.07, 1.32, 1.24, 16, darkSteelCol, 3, true);
+      chamber.addCylinderAt(0.0, 5.2, 0.07, 0.10, 1.18, 1.16, 16, [0.12, 0.85, 0.65], 4, false);
+
+      // ---- Central Split-Axis Holographic Tactical Table Pedestal at (0, 0) ----
+      chamber.addCylinderAt(0, 0, 0.0, 0.14, 1.48, 1.38, 8, [1, 1, 1], 2, true);      // Hazard octagon base
+      chamber.addCylinderAt(0, 0, 0.14, 0.84, 1.24, 1.04, 8, darkSteelCol, 3, true);  // Tapered titanium column
+      chamber.addCylinderAt(0, 0, 0.84, 0.98, 1.36, 1.32, 8, [0.12, 0.16, 0.22], 3, true); // Tabletop bezel
+      chamber.addCylinderAt(0, 0, 0.98, 1.01, 1.12, 1.12, 16, [0.04, 0.10, 0.15], 3, true); // Dark emitter well
+      chamber.addCylinderAt(0, 0, 0.99, 1.03, 1.18, 1.16, 16, cyanCol, 4, false);     // Glowing cyan emitter rim
+
+      // ---- LEFT / SOUTH-WEST BAY: DESCEND S-4 Hangar Airlock (-5.6, 1.4) ----
+      const dx = -5.6, dz = 1.4;
+      // Heavy yellow-black hazard chevron surround curbs
+      chamber.addBox(dx, 0.08, dz - 1.26, 2.72, 0.16, 0.34, [1, 1, 1], 2);
+      chamber.addBox(dx, 0.08, dz + 1.26, 2.72, 0.16, 0.34, [1, 1, 1], 2);
+      chamber.addBox(dx - 1.26, 0.08, dz, 0.34, 0.16, 2.20, [1, 1, 1], 2);
+      chamber.addBox(dx + 1.26, 0.08, dz, 0.34, 0.16, 2.20, [1, 1, 1], 2);
+
+      // Heavy bulkhead framing pilasters & overhead industrial floodlight canopy
+      chamber.addBox(dx - 1.45, 2.4, dz - 1.45, 0.45, 4.8, 0.45, [1, 1, 1], 2);
+      chamber.addBox(dx - 1.45, 2.4, dz + 1.45, 0.45, 4.8, 0.45, [1, 1, 1], 2);
+      chamber.addBox(dx - 1.2, 4.45, dz, 1.2, 0.45, 3.3, darkSteelCol, 3);
+      // Warm amber overhead industrial floodlight bars + twin beacon domes
+      chamber.addBox(dx - 0.72, 4.18, dz, 0.28, 0.14, 2.4, amberCol, 4);
+      chamber.addBox(dx - 1.15, 2.95, dz - 1.35, 0.22, 0.22, 0.22, [1.0, 0.55, 0.08], 4);
+      chamber.addBox(dx - 1.15, 2.95, dz + 1.35, 0.22, 0.22, 0.22, [1.0, 0.55, 0.08], 4);
+
+      // Deep subterranean hangar airlock pit walls (y = 0 down to y = -6.0)
+      const pitDepth = -6.0;
+      const px0 = -6.7, px1 = -4.5, pz0 = 0.3, pz1 = 2.5;
+      chamber.addQuad([px0, pitDepth, pz0], [px1, pitDepth, pz0], [px1, 0, pz0], [px0, 0, pz0], [0, 0, 1], [0.11, 0.13, 0.16], 0, 2.2, 6);
+      chamber.addQuad([px1, pitDepth, pz1], [px0, pitDepth, pz1], [px0, 0, pz1], [px1, 0, pz1], [0, 0, -1], [0.11, 0.13, 0.16], 0, 2.2, 6);
+      chamber.addQuad([px0, pitDepth, pz1], [px0, pitDepth, pz0], [px0, 0, pz0], [px0, 0, pz1], [1, 0, 0], [0.11, 0.13, 0.16], 0, 2.2, 6);
+      chamber.addQuad([px1, pitDepth, pz0], [px1, pitDepth, pz1], [px1, 0, pz1], [px1, 0, pz0], [-1, 0, 0], [0.11, 0.13, 0.16], 0, 2.2, 6);
+      // Pit bottom bay floor with glowing cyan saucer launch pad ring
+      chamber.addQuad([px0, pitDepth, pz1], [px1, pitDepth, pz1], [px1, pitDepth, pz0], [px0, pitDepth, pz0], [0, 1, 0], [0.08, 0.10, 0.14], 3, 2, 2);
+      chamber.addCylinderAt(dx, dz, pitDepth + 0.02, pitDepth + 0.08, 0.95, 0.92, 16, cyanCol, 4, true);
+
+      // 4 heavy steel downward elevator rails running from canopy down into the pit!
+      const railOffsets = [[-1.02, -1.02], [1.02, -1.02], [-1.02, 1.02], [1.02, 1.02]];
+      for (let i = 0; i < railOffsets.length; i++) {
+        const rx = dx + railOffsets[i][0];
+        const rz = dz + railOffsets[i][1];
+        chamber.addBox(rx, -0.8, rz, 0.14, 10.4, 0.14, [0.18, 0.21, 0.26], 3);
+      }
+      // Horizontal pit depth marker ribs + glowing amber guide strips inside pit
+      for (let y = -0.8; y >= -4.8; y -= 1.0) {
+        chamber.addBox(dx - 1.04, y, dz, 0.10, 0.08, 1.9, amberCol, 4);
+        chamber.addBox(dx + 1.04, y, dz, 0.10, 0.08, 1.9, amberCol, 4);
+      }
+
+      // ---- RIGHT / NORTH-EAST BAY: ASCEND Matrix Sky-Lift Conduit (5.6, -2.2) ----
+      const ax = 5.6, az = -2.2;
+      // Heavy octagonal floor lift platform + glowing emerald perimeter ring
+      chamber.addCylinderAt(ax, az, 0.0, 0.12, 1.48, 1.38, 8, darkSteelCol, 3, true);
+      chamber.addCylinderAt(ax, az, 0.12, 0.17, 1.22, 1.18, 16, emeraldCol, 4, false);
+      chamber.addCylinderAt(ax, az, 0.12, 0.14, 0.95, 0.95, 16, [0.05, 0.18, 0.12], 3, true);
+
+      // 4 tall titanium conduit struts rising from floor straight through open ceiling shaft
+      const ascOffsets = [[-1.08, -1.08], [1.08, -1.08], [-1.08, 1.08], [1.08, 1.08]];
+      for (let i = 0; i < ascOffsets.length; i++) {
+        chamber.addBox(ax + ascOffsets[i][0], 4.2, az + ascOffsets[i][1], 0.20, 8.4, 0.20, darkSteelCol, 3);
+        chamber.addBox(ax + ascOffsets[i][0] * 0.92, 2.7, az + ascOffsets[i][1] * 0.92, 0.06, 5.2, 0.06, emeraldCol, 4);
+      }
+      // Ceiling conduit collar rings
+      chamber.addBox(ax, H - 0.12, az - 1.18, 2.52, 0.36, 0.26, darkSteelCol, 3);
+      chamber.addBox(ax, H - 0.12, az + 1.18, 2.52, 0.36, 0.26, darkSteelCol, 3);
+      chamber.addBox(ax - 1.18, H - 0.12, az, 0.26, 0.36, 2.12, darkSteelCol, 3);
+      chamber.addBox(ax + 1.18, H - 0.12, az, 0.26, 0.36, 2.12, darkSteelCol, 3);
+
+      // Open Simulated Matrix Sky-Metropolis rising ABOVE the ceiling aperture (y = 5.4..17.5)!
+      const skyTop = 17.5;
+      const sx0 = 3.2, sx1 = 8.0, sz0 = -4.6, sz1 = 0.2;
+      // Dark digital sky shaft walls above ceiling
+      chamber.addQuad([sx0, H, sz0], [sx1, H, sz0], [sx1, skyTop, sz0], [sx0, skyTop, sz0], [0, 0, 1], [0.015, 0.08, 0.055], 4, 2, 4);
+      chamber.addQuad([sx1, H, sz1], [sx0, H, sz1], [sx0, skyTop, sz1], [sx1, skyTop, sz1], [0, 0, -1], [0.015, 0.08, 0.055], 4, 2, 4);
+      chamber.addQuad([sx0, H, sz1], [sx0, H, sz0], [sx0, skyTop, sz0], [sx0, skyTop, sz1], [1, 0, 0], [0.015, 0.08, 0.055], 4, 2, 4);
+      chamber.addQuad([sx1, H, sz0], [sx1, H, sz1], [sx1, skyTop, sz1], [sx1, skyTop, sz0], [-1, 0, 0], [0.015, 0.08, 0.055], 4, 2, 4);
+      chamber.addQuad([sx0, skyTop, sz0], [sx1, skyTop, sz0], [sx1, skyTop, sz1], [sx0, skyTop, sz1], [0, -1, 0], [0.05, 0.34, 0.20], 4, 2, 2);
+
+      // Simulated Matrix skyscrapers rising in the upper sky dome!
+      const towers = [
+        [ax - 1.55, az - 1.45, 0.65, 7.8, 0.65],
+        [ax + 1.45, az - 1.50, 0.72, 9.2, 0.72],
+        [ax + 1.55, az + 1.35, 0.62, 6.9, 0.62],
+        [ax - 1.45, az + 1.40, 0.68, 8.4, 0.68],
+        [ax + 0.05, az - 1.75, 0.78, 10.4, 0.55],
+        [ax + 1.72, az - 0.10, 0.55, 8.8, 0.75]
+      ];
+      for (let i = 0; i < towers.length; i++) {
+        const tw = towers[i];
+        chamber.addBox(tw[0], H + tw[3] * 0.5, tw[2], tw[4], tw[3], tw[4], [0.02, 0.12, 0.08], 3);
+        // Glowing emerald skyscraper window bands
+        for (let wy = H + 1.0; wy < H + tw[3] - 0.4; wy += 0.8) {
+          chamber.addBox(tw[0], wy, tw[2], tw[4] + 0.04, 0.11, tw[4] + 0.04, [0.16, 0.98, 0.56], 4);
+        }
+      }
+
+      const chamberMesh = chamber.upload();
+
+      // ---- Dynamic Retractable Blast Shutters (animated via state.shutterOpen) ----
+      const shutterB = createMeshBuilder();
+      shutterB.addBox(0, 0, 0, 0.22, 4.4, 2.7, [0.12, 0.15, 0.19], 3);
+      shutterB.addBox(0, 0, 0, 0.26, 0.42, 2.6, [1, 1, 1], 2);
+      const shutterMesh = shutterB.upload();
+
+      // ---- Dynamic S-4 Sport Model Alien Saucer (hovering prominently below Descend glass airlock!) ----
+      const saucerB = createMeshBuilder();
+      saucerB.addCylinderAt(0, 0, -0.14, 0.06, 0.68, 0.98, 28, [0.68, 0.74, 0.80], 6, true); // Lower flared hull
+      saucerB.addCylinderAt(0, 0, 0.06, 0.24, 0.98, 0.62, 28, [0.80, 0.86, 0.92], 6, true);  // Upper bevel
+      saucerB.addCylinderAt(0, 0, 0.24, 0.46, 0.50, 0.22, 22, [0.66, 0.76, 0.86], 6, true);  // Classic S-4 upper dome
+      saucerB.addCylinderAt(0, 0, 0.03, 0.09, 1.00, 1.00, 28, cyanCol, 4, false);            // Bright rim energy strip
+      saucerB.addCylinderAt(0, 0, 0.23, 0.26, 0.53, 0.53, 22, amberCol, 4, false);           // Dome telemetry ring
+      // 3 classic triangular gravity amplifier emitter pods underneath
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        saucerB.addCylinderAt(Math.cos(a) * 0.40, Math.sin(a) * 0.40, -0.24, -0.13, 0.15, 0.18, 12, [0.35, 0.96, 1.0], 4, true);
+      }
+      const saucerMesh = saucerB.upload();
+
+      // ---- Stylized 3D NPC: Dr. Elena Vance (Body + Articulated Right Arm) ----
+      const npcBodyB = createMeshBuilder();
+      // Boots & tactical navy jumpsuit legs
+      npcBodyB.addBox(-0.14, 0.11, 0.03, 0.15, 0.22, 0.24, [0.08, 0.10, 0.13], 5);
+      npcBodyB.addBox( 0.14, 0.11, 0.03, 0.15, 0.22, 0.24, [0.08, 0.10, 0.13], 5);
+      npcBodyB.addBox(-0.14, 0.54, 0.0, 0.15, 0.66, 0.17, [0.12, 0.18, 0.28], 5);
+      npcBodyB.addBox( 0.14, 0.54, 0.0, 0.15, 0.66, 0.17, [0.12, 0.18, 0.28], 5);
+      // Lab coat lower flared skirt + torso + high collar
+      npcBodyB.addBox(0, 0.82, -0.02, 0.44, 0.44, 0.26, [0.80, 0.85, 0.90], 5);
+      npcBodyB.addBox(0, 1.24, 0.0, 0.46, 0.52, 0.25, [0.85, 0.89, 0.94], 5);
+      // Dark tactical chest harness + glowing cyan S-4 ID badge
+      npcBodyB.addBox(0, 1.24, 0.02, 0.24, 0.46, 0.24, [0.13, 0.21, 0.32], 5);
+      npcBodyB.addBox(0.11, 1.32, 0.14, 0.08, 0.10, 0.02, cyanCol, 4);
+      // Shoulders
+      npcBodyB.addBox(0, 1.46, 0.0, 0.56, 0.14, 0.22, [0.83, 0.88, 0.93], 5);
+      // Neck + Head + Hair + Glowing Cyan Tactical Visor
+      npcBodyB.addCylinderAt(0, 0, 1.50, 1.60, 0.065, 0.065, 10, [0.82, 0.64, 0.54], 5, true);
+      npcBodyB.addBox(0, 1.71, 0.0, 0.22, 0.25, 0.23, [0.86, 0.68, 0.58], 5);
+      npcBodyB.addBox(0, 1.81, -0.03, 0.24, 0.12, 0.25, [0.11, 0.09, 0.08], 5); // Hair crown
+      npcBodyB.addBox(0, 1.72, -0.13, 0.14, 0.14, 0.10, [0.11, 0.09, 0.08], 5); // Hair bun
+      npcBodyB.addBox(0, 1.72, 0.125, 0.21, 0.065, 0.035, cyanCol, 4);          // Glowing AR visor
+      // Left arm holding glowing holographic clipboard/datapad
+      npcBodyB.addBox(-0.30, 1.24, 0.08, 0.12, 0.36, 0.12, [0.82, 0.87, 0.92], 5);
+      npcBodyB.addBox(-0.24, 1.08, 0.24, 0.11, 0.11, 0.28, [0.82, 0.87, 0.92], 5);
+      npcBodyB.addBox(-0.18, 1.12, 0.42, 0.24, 0.03, 0.30, darkSteelCol, 3);
+      npcBodyB.addBox(-0.18, 1.14, 0.42, 0.20, 0.015, 0.25, [0.16, 0.95, 0.88], 4); // Glowing datapad screen
+      const npcBodyMesh = npcBodyB.upload();
+
+      // Articulated Right Arm (origin at shoulder pivot [0.30, 1.42, 0])
+      const npcArmB = createMeshBuilder();
+      npcArmB.addBox(0, -0.16, 0.04, 0.12, 0.34, 0.12, [0.83, 0.88, 0.93], 5);
+      npcArmB.addBox(-0.04, -0.34, 0.18, 0.10, 0.10, 0.26, [0.83, 0.88, 0.93], 5);
+      npcArmB.addBox(-0.05, -0.34, 0.34, 0.08, 0.07, 0.10, [0.84, 0.66, 0.56], 5);
+      const npcArmMesh = npcArmB.upload();
+
+      // =========================================================================
+      // 7. BUILD TRANSLUCENT FX GEOMETRY (Holo-Table, Code-Rain, Glass, Signs)
+      // =========================================================================
+      // 7A. Static FX (Airlock Glass Floor + Bulkhead Signs + Ascend Matrix Code-Rain Curtains)
+      const staticFx = createFxBuilder();
+
+      // Reinforced glass floor over Descend S-4 airlock pit (y = -0.02)
+      staticFx.addQuad(
+        [px0, -0.02, pz1], [px1, -0.02, pz1], [px1, -0.02, pz0], [px0, -0.02, pz0],
+        [0, 0], [1, 0], [1, 1], [0, 1],
+        [0.45, 0.82, 0.98, 0.35], 2
+      );
+
+      // Soft warm downward beam inside Descend pit
+      staticFx.addCylinderShell(dx, dz, -5.8, -0.08, 0.95, 1.05, 16, [1.0, 0.62, 0.16, 0.12], 4);
+
+      // Matrix Katakana Code-Rain vertical cylinders & criss-cross ribbons inside Ascend bay!
+      staticFx.addCylinderShell(ax, az, 0.15, 14.5, 1.04, 1.04, 18, [0.16, 1.0, 0.54, 0.86], 1);
+      staticFx.addCylinderShell(ax, az, 0.15, 15.5, 0.66, 0.66, 14, [0.35, 1.0, 0.72, 0.70], 1);
+      // Inner soft emerald lift beam
+      staticFx.addCylinderShell(ax, az, 0.15, 15.0, 0.34, 0.50, 12, [0.15, 1.0, 0.55, 0.22], 4);
+
+      // Diegetic Backlit 3D Bulkhead Plaques (Mode 3 -> Sign Atlas)
+      // 1. DESCEND plaque mounted cleanly on West bay bulkhead facing +X
+      staticFx.addQuad(
+        [-7.55, 1.65, dz + 1.38], [-7.55, 1.65, dz - 1.38], [-7.55, 2.38, dz - 1.38], [-7.55, 2.38, dz + 1.38],
+        [0, 0.33], [1, 0.33], [1, 0.0], [0, 0.0],
+        [1, 1, 1, 0.98], 3
+      );
+      // 2. ASCEND plaque mounted cleanly on East bay bulkhead facing -X
+      staticFx.addQuad(
+        [7.55, 2.45, az - 1.38], [7.55, 2.45, az + 1.38], [7.55, 3.20, az + 1.38], [7.55, 3.20, az - 1.38],
+        [0, 0.66], [1, 0.66], [1, 0.334], [0, 0.334],
+        [1, 1, 1, 0.98], 3
+      );
+      // 3. AREA 51 S-4 NEXUS plaque on North bulkhead facing +Z (unobstructed!)
+      staticFx.addQuad(
+        [-2.35, 3.25, -7.85], [2.35, 3.25, -7.85], [2.35, 4.18, -7.85], [-2.35, 4.18, -7.85],
+        [0, 1.0], [1, 1.0], [1, 0.668], [0, 0.668],
+        [1, 1, 1, 0.96], 3
+      );
+
+      const staticFxMesh = staticFx.upload();
+
+      // 7B. Animated Split-Axis Hologram Centerpiece (rotates cleanly above table at y = 1.05..2.95)
+      const holoFx = createFxBuilder();
+      // Equatorial cyan divider rings (y = 1.85)
+      holoFx.addCylinderShell(0, 0, 1.80, 1.88, 1.02, 1.02, 24, [0.16, 0.92, 1.0, 0.85], 0);
+      holoFx.addCylinderShell(0, 0, 1.83, 1.85, 1.18, 1.18, 24, [0.16, 0.92, 1.0, 0.55], 0);
+      // LOWER VECTOR (DESCEND: Amber/Cyan subterranean cavern spire pointing DOWN from y=1.80 -> 1.08)
+      holoFx.addCylinderShell(0, 0, 1.08, 1.44, 0.08, 0.36, 8, [1.0, 0.58, 0.14, 0.86], 0);
+      holoFx.addCylinderShell(0, 0, 1.44, 1.76, 0.36, 0.72, 8, [1.0, 0.68, 0.22, 0.74], 0);
+      holoFx.addCylinderShell(0, 0, 1.32, 1.38, 0.58, 0.58, 16, [0.22, 0.88, 1.0, 0.72], 0);
+      // UPPER VECTOR (ASCEND: Emerald Matrix skyscraper skyline rising UP from y=1.88 -> 2.92)
+      const holoTowers = [
+        [0.0, 0.0, 0.20, 0.96, 0.20],
+        [-0.32, 0.12, 0.15, 0.68, 0.15],
+        [0.30, -0.14, 0.16, 0.76, 0.16],
+        [0.14, 0.32, 0.14, 0.58, 0.14],
+        [-0.22, -0.28, 0.14, 0.62, 0.14],
+        [0.44, 0.18, 0.11, 0.44, 0.11],
+        [-0.45, -0.05, 0.11, 0.48, 0.11]
+      ];
+      for (let i = 0; i < holoTowers.length; i++) {
+        const ht = holoTowers[i];
+        holoFx.addBox(ht[0], 1.88 + ht[3] * 0.5, ht[1], ht[2], ht[3], ht[4], [0.16, 1.0, 0.58, 0.84], 0);
+      }
+      holoFx.addCylinderShell(0, 0, 2.38, 2.43, 0.74, 0.74, 16, [0.16, 1.0, 0.60, 0.68], 0);
+      const holoFxMesh = holoFx.upload();
+
+      // 7C. Ascending Matrix Energy Pulse Ring (animates upward inside Ascend shaft)
+      const ascRingB = createFxBuilder();
+      ascRingB.addCylinderShell(0, 0, 0.0, 0.18, 1.12, 1.12, 20, [0.35, 1.0, 0.72, 0.85], 4);
+      const ascRingMesh = ascRingB.upload();
+
+      // Empty VAO for full-screen vortex triangle
+      const vortexVao = gl.createVertexArray();
+
+      // ---- Uniform locations ----
+      const uW = {
+        viewProj: gl.getUniformLocation(worldProg, 'uViewProj'),
+        model: gl.getUniformLocation(worldProg, 'uModel'),
+        camPos: gl.getUniformLocation(worldProg, 'uCamPos'),
+        time: gl.getUniformLocation(worldProg, 'uTime'),
+        klaxon: gl.getUniformLocation(worldProg, 'uKlaxon'),
+        holoPulse: gl.getUniformLocation(worldProg, 'uHoloPulse'),
+        descendGlow: gl.getUniformLocation(worldProg, 'uDescendGlow'),
+        ascendGlow: gl.getUniformLocation(worldProg, 'uAscendGlow')
+      };
+
+      const uF = {
+        viewProj: gl.getUniformLocation(fxProg, 'uViewProj'),
+        model: gl.getUniformLocation(fxProg, 'uModel'),
+        time: gl.getUniformLocation(fxProg, 'uTime'),
+        matrixTex: gl.getUniformLocation(fxProg, 'uMatrixTex'),
+        signTex: gl.getUniformLocation(fxProg, 'uSignTex')
+      };
+
+      const uV = {
+        time: gl.getUniformLocation(vortexProg, 'uTime'),
+        aspect: gl.getUniformLocation(vortexProg, 'uAspect'),
+        vortexAlpha: gl.getUniformLocation(vortexProg, 'uVortexAlpha'),
+        launchMode: gl.getUniformLocation(vortexProg, 'uLaunchMode'),
+        launchProg: gl.getUniformLocation(vortexProg, 'uLaunchProg'),
+        klaxon: gl.getUniformLocation(vortexProg, 'uKlaxon')
+      };
+
+      // =========================================================================
+      // 8. RENDER LOOP & DPR CAPPING (<= 1.25)
+      // =========================================================================
+      const mProj = new Float32Array(16);
+      const mView = new Float32Array(16);
+      const mViewProj = new Float32Array(16);
+      const mModel = new Float32Array(16);
+
+      let frameCount = 0;
+      let fpsAccum = 0;
+      let fpsFrames = 0;
+      let lastTime = performance.now();
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+        const rect = els.canvas.getBoundingClientRect();
+        const w = Math.max(320, Math.round(rect.width * dpr));
+        const h = Math.max(200, Math.round(rect.height * dpr));
+        if (els.canvas.width !== w || els.canvas.height !== h) {
+          els.canvas.width = w;
+          els.canvas.height = h;
+        }
+        gl.viewport(0, 0, els.canvas.width, els.canvas.height);
+      }
+
+      function renderScene() {
+        resizeCanvas();
+        const aspect = els.canvas.width / Math.max(1, els.canvas.height);
+        const pose = getCameraPose(state);
+        mat4Perspective(mProj, pose.fov || 62, aspect, 0.1, 60.0);
+        mat4ViewFromPose(mView, pose);
+        mat4Mul(mViewProj, mProj, mView);
+
+        const t = state.elapsed;
+        gl.clearColor(0.02, 0.03, 0.045, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.CULL_FACE);
+
+        const descGlow = (state.proximity.descendInRange || state.npcDialogue.highlight === 'descend' || state.npcDialogue.highlight === 'both' || state.phase === 'launching_descend') ? 1.0 : 0.2;
+        const ascGlow = (state.proximity.ascendInRange || state.npcDialogue.highlight === 'ascend' || state.npcDialogue.highlight === 'both' || state.phase === 'launching_ascend') ? 1.0 : 0.2;
+
+        // ---- PASS 1: Solid World, Shutters, S-4 Saucer, Dr. Elena Vance ----
+        gl.useProgram(worldProg);
+        gl.uniformMatrix4fv(uW.viewProj, false, mViewProj);
+        gl.uniform3f(uW.camPos, pose.x, pose.y, pose.z);
+        gl.uniform1f(uW.time, t);
+        gl.uniform1f(uW.klaxon, state.klaxonLevel);
+        gl.uniform1f(uW.holoPulse, 0.5 + 0.5 * Math.sin(t * 2.8));
+        gl.uniform1f(uW.descendGlow, descGlow);
+        gl.uniform1f(uW.ascendGlow, ascGlow);
+
+        // Chamber static geometry
+        mat4Identity(mModel);
+        gl.uniformMatrix4fv(uW.model, false, mModel);
+        gl.bindVertexArray(chamberMesh.vao);
+        gl.drawElements(gl.TRIANGLES, chamberMesh.count, gl.UNSIGNED_INT, 0);
+
+        // Animated Retractable Blast Shutters (slide up/away during Beat 2)
+        const shutterLift = state.shutterOpen * 4.25;
+        if (state.shutterOpen < 0.995) {
+          gl.bindVertexArray(shutterMesh.vao);
+          // Descend bay blast shutter
+          mat4TRS(mModel, -4.25, 2.2 + shutterLift, dz, 0, 0, 1, 1, 1);
+          gl.uniformMatrix4fv(uW.model, false, mModel);
+          gl.drawElements(gl.TRIANGLES, shutterMesh.count, gl.UNSIGNED_INT, 0);
+          // Ascend bay blast shutter
+          mat4TRS(mModel, 4.25, 2.2 + shutterLift, az, 0, 0, 1, 1, 1);
+          gl.uniformMatrix4fv(uW.model, false, mModel);
+          gl.drawElements(gl.TRIANGLES, shutterMesh.count, gl.UNSIGNED_INT, 0);
+        }
+
+        // Animated S-4 Sport Model Saucer hovering inside Descend lower hangar pit
+        const saucerY = -1.15 + Math.sin(t * 1.9) * 0.10;
+        mat4TRS(mModel, dx, saucerY, dz, t * 0.65, Math.sin(t * 1.1) * 0.04, 1.04, 1.04, 1.04);
+        gl.uniformMatrix4fv(uW.model, false, mModel);
+        gl.bindVertexArray(saucerMesh.vao);
+        gl.drawElements(gl.TRIANGLES, saucerMesh.count, gl.UNSIGNED_INT, 0);
+
+        // Animated Stylized NPC: Dr. Elena Vance at (0.95, -1.95)
+        const npcX = CROSSROADS_CONFIG.npc.x;
+        const npcZ = CROSSROADS_CONFIG.npc.z;
+        const toPlayerYaw = Math.atan2(pose.x - npcX, pose.z - npcZ);
+        const breath = 1.0 + Math.sin(t * 2.1) * 0.012;
+        mat4TRS(mModel, npcX, 0.0, npcZ, toPlayerYaw, 0, 1.0, breath, 1.0);
+        gl.uniformMatrix4fv(uW.model, false, mModel);
+        gl.bindVertexArray(npcBodyMesh.vao);
+        gl.drawElements(gl.TRIANGLES, npcBodyMesh.count, gl.UNSIGNED_INT, 0);
+
+        // Articulated gesturing right arm (more animated when dialogue is open!)
+        const talkingBoost = state.npcDialogue.open ? 1.0 : 0.25;
+        const armPitch = -0.35 - Math.sin(t * 3.1) * 0.24 * talkingBoost;
+        const armLocalX = 0.30 * Math.cos(toPlayerYaw);
+        const armLocalZ = -0.30 * Math.sin(toPlayerYaw);
+        mat4TRS(mModel, npcX + armLocalX, 1.42 * breath, npcZ + armLocalZ, toPlayerYaw, armPitch, 1.0, 1.0, 1.0);
+        gl.uniformMatrix4fv(uW.model, false, mModel);
+        gl.bindVertexArray(npcArmMesh.vao);
+        gl.drawElements(gl.TRIANGLES, npcArmMesh.count, gl.UNSIGNED_INT, 0);
+
+        // ---- PASS 2: Translucent Hologram, Glass Floor, Bulkhead Signs, Matrix Code-Rain ----
+        gl.useProgram(fxProg);
+        gl.uniformMatrix4fv(uF.viewProj, false, mViewProj);
+        gl.uniform1f(uF.time, t);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, matrixTex);
+        gl.uniform1i(uF.matrixTex, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, signTex);
+        gl.uniform1i(uF.signTex, 1);
+
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.disable(gl.CULL_FACE);
+
+        // Static FX (Glass floor, Signs, Matrix Code-Rain Shaft)
+        mat4Identity(mModel);
+        gl.uniformMatrix4fv(uF.model, false, mModel);
+        gl.bindVertexArray(staticFxMesh.vao);
+        gl.drawElements(gl.TRIANGLES, staticFxMesh.count, gl.UNSIGNED_INT, 0);
+
+        // Rotating Split-Axis Hologram above central table
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        mat4TRS(mModel, 0.0, Math.sin(t * 1.7) * 0.04, 0.0, t * 0.42, 0, 1.0, 1.0, 1.0);
+        gl.uniformMatrix4fv(uF.model, false, mModel);
+        gl.bindVertexArray(holoFxMesh.vao);
+        gl.drawElements(gl.TRIANGLES, holoFxMesh.count, gl.UNSIGNED_INT, 0);
+
+        // Rising emerald rings inside Ascend conduit
+        gl.bindVertexArray(ascRingMesh.vao);
+        for (let i = 0; i < 3; i++) {
+          const ringY = 0.25 + ((t * 1.4 + i * 3.8) % 11.4);
+          mat4TRS(mModel, ax, ringY, az, t * 0.7, 0, 1.0, 1.0, 1.0);
+          gl.uniformMatrix4fv(uF.model, false, mModel);
+          gl.drawElements(gl.TRIANGLES, ascRingMesh.count, gl.UNSIGNED_INT, 0);
+        }
+
+        // ---- PASS 3: Full-Screen Cutscene Vortex & Launch Overlay Shader ----
+        const launchMode = state.phase === 'launching_descend' ? 1.0 : state.phase === 'launching_ascend' ? 2.0 : 0.0;
+        if (state.vortexIntensity > 0.005 || state.klaxonLevel > 0.01 || launchMode > 0.5) {
+          gl.disable(gl.DEPTH_TEST);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.useProgram(vortexProg);
+          gl.uniform1f(uV.time, t);
+          gl.uniform1f(uV.aspect, aspect);
+          gl.uniform1f(uV.vortexAlpha, state.vortexIntensity);
+          gl.uniform1f(uV.launchMode, launchMode);
+          gl.uniform1f(uV.launchProg, state.launchProgress);
+          gl.uniform1f(uV.klaxon, state.klaxonLevel);
+          gl.bindVertexArray(vortexVao);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+
+        gl.depthMask(true);
+        gl.bindVertexArray(null);
+        frameCount += 1;
+      }
+
+      function tick(now) {
+        const dt = clamp((now - lastTime) / 1000, 0.001, 0.25);
+        lastTime = now;
+
+        const input = {
+          forward: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0),
+          strafe: (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0),
+          turnYaw: (keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0),
+          sprint: Boolean(keys.ShiftLeft || keys.ShiftRight)
+        };
+
+        stepHub(state, input, dt);
+        syncHud();
+        renderScene();
+
+        fpsAccum += dt;
+        fpsFrames += 1;
+        if (fpsAccum >= 0.4) {
+          els.fpsBadge.textContent = Math.round(fpsFrames / fpsAccum) + ' FPS';
+          fpsAccum = 0;
+          fpsFrames = 0;
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      // Expose deterministic QA hook for Playwright verification
+      window.__crossroadsLab = {
+        getState: function () {
+          return JSON.parse(JSON.stringify(state));
+        },
+        getMetrics: function () {
+          return {
+            frameCount: frameCount,
+            width: els.canvas.width,
+            height: els.canvas.height,
+            webglError: gl.getError(),
+            errors: recordedErrors.slice()
+          };
+        },
+        setCutsceneTime: function (tSec) {
+          setCutsceneTimeDirect(state, tSec);
+          syncHud();
+          renderScene();
+        },
+        skipCutscene: function () { skipCutscene(state); syncHud(); renderScene(); },
+        replayCutscene: function () { replayCutscene(state); syncHud(); renderScene(); },
+        inspectTarget: function (t) { inspectTarget(state, t); syncHud(); renderScene(); },
+        advanceDialogue: function () { advanceNpcDialogue(state); syncHud(); renderScene(); },
+        selectTopic: function (id) { selectDialogueTopic(state, id); syncHud(); renderScene(); },
+        choosePath: function (b) { chooseCrossroadsPath(state, b); syncHud(); renderScene(); },
+        renderNow: function () { renderScene(); }
+      };
+
+      renderScene();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+
+<a href="../index.html" id="ccBackToHangar" style="position:fixed;bottom:12px;left:12px;z-index:9999;background:rgba(12,16,26,0.92);color:#fde68a;border:1px solid rgba(251,191,36,0.65);border-radius:6px;padding:6px 11px;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:0.06em;text-decoration:none;box-shadow:0 4px 12px rgba(0,0,0,0.5);">&larr; HANGAR / DEV CONSOLE</a>
+</body>
+</html>

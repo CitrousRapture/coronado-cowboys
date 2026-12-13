@@ -9,14 +9,14 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/main-CoUFzEtH.js"></script>
+  <script type="module" crossorigin src="./bundle/main-BVJB7YT-.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./bundle/rolldown-runtime-BLXQ4ufn.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-DRdmcRXE.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-vfx-nMzMGEst.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-audio-Bg0C2ibr.js">
   <link rel="modulepreload" crossorigin href="./bundle/pit-arena-BOsxd4kb.js">
-  <link rel="stylesheet" crossorigin href="./bundle/main-DAojM6pP.css">
+  <link rel="stylesheet" crossorigin href="./bundle/main-BW4RzXGC.css">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-BgVsKdmY.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
@@ -1500,20 +1500,26 @@
     </div>
   </div>
 
-  <div id="devModeOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/90 backdrop-blur-md">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-emerald-400/75 my-auto">
-      <div class="text-center mb-3.5 pb-3 border-b border-slate-800">
-        <div class="inline-block px-3 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 font-arcade text-[10px] font-black tracking-widest mb-1.5">
-          ★ CLASSIFIED CLEARANCE VERIFIED ★
+  <div id="devModeOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-5xl w-full p-4 sm:p-5 shadow-2xl border-emerald-400/75 my-auto">
+      <div class="flex items-start justify-between gap-4 mb-3 pb-2.5 border-b border-slate-800">
+        <div class="text-left min-w-0">
+          <div class="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 font-arcade text-[9px] font-black tracking-widest mb-1">
+            CLASSIFIED CLEARANCE VERIFIED
+          </div>
+          <h2 class="font-arcade text-base sm:text-lg font-black text-amber-300 tracking-wide">"It's an old code but it checks out"</h2>
+          <p id="devModeDesc" class="text-[11px] text-slate-300 mt-0.5">
+            QA Command Deck: jump straight into the start of any game mode, toggle unlocks, or enable combat test flags.
+          </p>
         </div>
-        <h2 class="font-arcade text-lg sm:text-xl font-black text-amber-300 tracking-wide">"It's an old code but it checks out"</h2>
-        <p id="devModeDesc" class="text-[11px] text-slate-300 mt-1">
-          Developer / QA Test Console — toggle unlocks &amp; troubleshooting flags live without replaying campaign stages.
-        </p>
+        <div class="text-right shrink-0 hidden sm:block">
+          <div class="font-arcade text-[9px] font-black tracking-widest text-slate-400">CORONADO COWBOYS</div>
+          <div class="font-arcade text-[10px] font-black text-emerald-300">MUSEUM OF GAMING QA</div>
+        </div>
       </div>
 
       <!-- Initial Gate (shown before Dev Mode is enabled) -->
-      <div id="devModeGateBox" class="flex flex-col gap-2.5">
+      <div id="devModeGateBox" class="flex flex-col gap-2.5 max-w-md mx-auto">
         <button id="enableDevModeBtn" type="button" class="btn-catapult w-full py-3 rounded-xl font-arcade text-xs sm:text-sm font-black tracking-widest cursor-pointer transition">
           ENABLE DEV / TEST MODE (UNLOCK ALL) ▶
         </button>
@@ -1522,34 +1528,48 @@
         </button>
       </div>
 
-      <!-- Full Interactive Toggles Console (shown once Dev Mode is active) -->
-      <div id="devModeControlsBox" class="hidden">
-        <div class="font-arcade text-[9px] font-black text-sky-300 tracking-widest mb-1.5">UNLOCK TOGGLES</div>
-        <div id="devUnlockToggles" class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3.5"></div>
-
-        <div class="font-arcade text-[9px] font-black text-amber-300 tracking-widest mb-1.5">COMBAT &amp; QA TROUBLESHOOTING TOGGLES</div>
-        <div id="devCombatToggles" class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3.5"></div>
-
-        <div class="font-arcade text-[9px] font-black text-emerald-300 tracking-widest mb-1.5">QUICK TEST STIPENDS &amp; DIRECT LAUNCH</div>
-        <div class="grid grid-cols-2 gap-2 mb-2">
-          <button id="devGrantLootBtn" type="button" class="py-2 px-3 rounded-xl font-arcade text-[10px] font-black bg-amber-950/80 hover:bg-amber-900 text-amber-200 border border-amber-400/50 cursor-pointer transition">
-            +5,000 CR &amp; +50 PRT
-          </button>
-          <button id="devGrantLvlBtn" type="button" class="py-2 px-3 rounded-xl font-arcade text-[10px] font-black bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border border-emerald-400/50 cursor-pointer transition">
-            +2 CAREER LVLS (+2 PTS)
-          </button>
+      <!-- Full Interactive QA Command Deck (shown once Dev Mode is active) -->
+      <div id="devModeControlsBox" class="hidden space-y-3">
+        <!-- Section 1: Direct Mode Launchers (balanced 5x2 grid on desktop) -->
+        <div class="rounded-xl bg-slate-900/60 border border-slate-800 p-3">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="font-arcade text-[10px] font-black text-emerald-300 tracking-widest">DIRECT MODE LAUNCH (START OF EACH MODE)</div>
+            <span class="font-arcade text-[9px] text-slate-400">1-CLICK JUMP</span>
+          </div>
+          <div id="devModeLaunchers" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2"></div>
         </div>
-        <button id="devLaunchArea51Btn" type="button" class="w-full mb-4 py-2.5 px-3 rounded-xl font-arcade text-[10px] font-black tracking-wider bg-emerald-900/80 hover:bg-emerald-800 text-emerald-100 border border-emerald-400/80 shadow-md cursor-pointer transition">
-          ★ LAUNCH LEVEL 3: AREA 51 (3D S-4 ABYSS) ▶
-        </button>
 
-        <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-800">
-          <button id="closeDevModeBtn" type="button" class="btn-catapult flex-1 py-2.5 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer transition">
-            SAVE &amp; CLOSE ▶
-          </button>
-          <button id="disableDevModeBtn" type="button" class="btn-danger py-2.5 px-4 rounded-xl font-arcade text-[10px] font-black text-rose-200 border cursor-pointer transition">
-            DISABLE DEV MODE
-          </button>
+        <!-- Section 2: Unlocks + Combat Flags side-by-side -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div class="md:col-span-5 rounded-xl bg-slate-900/50 border border-slate-800 p-3">
+            <div class="font-arcade text-[9px] font-black text-sky-300 tracking-widest mb-2">PROGRESSION UNLOCKS</div>
+            <div id="devUnlockToggles" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+          </div>
+
+          <div class="md:col-span-7 rounded-xl bg-slate-900/50 border border-slate-800 p-3">
+            <div class="font-arcade text-[9px] font-black text-amber-300 tracking-widest mb-2">COMBAT &amp; QA FLAGS</div>
+            <div id="devCombatToggles" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Section 3: Quick Stipends & Session Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-800">
+          <div class="flex flex-wrap gap-2">
+            <button id="devGrantLootBtn" type="button" class="py-2 px-3 rounded-xl font-arcade text-[10px] font-black bg-amber-950/80 hover:bg-amber-900 text-amber-200 border border-amber-400/50 cursor-pointer transition">
+              +5,000 CR &amp; +50 PRT
+            </button>
+            <button id="devGrantLvlBtn" type="button" class="py-2 px-3 rounded-xl font-arcade text-[10px] font-black bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border border-emerald-400/50 cursor-pointer transition">
+              +2 CAREER LVLS (+2 PTS)
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2 ml-auto">
+            <button id="disableDevModeBtn" type="button" class="btn-danger py-2 px-3.5 rounded-xl font-arcade text-[10px] font-black text-rose-200 border cursor-pointer transition">
+              DISABLE DEV MODE
+            </button>
+            <button id="closeDevModeBtn" type="button" class="btn-catapult py-2 px-5 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer transition">
+              SAVE &amp; CLOSE ▶
+            </button>
+          </div>
         </div>
       </div>
     </div>
