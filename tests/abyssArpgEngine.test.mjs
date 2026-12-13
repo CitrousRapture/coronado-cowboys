@@ -10,6 +10,9 @@ import {
   pickupNearbyLoot,
   castRangedSkill,
   performChainsawCleave,
+  startChainsawWhirlwind,
+  stopChainsawWhirlwind,
+  WHIRLWIND_CONFIG,
   interactArmoryRack,
   spawnLootAt,
   spawnRelicCache,
@@ -392,4 +395,68 @@ test('ARPG_SPRITE_MANIFEST covers all 15 Diablo 2 sprites on disk and maps every
   assert.equal(getArpgMarineSpriteKey({ armorTier: 3, highestTier: 3 }), 'd2_marine_praetor');
   assert.equal(getArpgMarineSpriteKey({ armorTier: 4, highestTier: 4 }), 'd2_marine_relic');
 });
+
+test('Chainsaw Whirlwind spins 360 degrees, slices enemies in all quadrants, tags killSource=chainsaw_whirlwind, and finishes cleanly', () => {
+  const state = createArpgState(4242);
+  jumpToArpgStage(state, 'dungeon', 1);
+
+  const enemies = state.dungeon.enemies.slice(0, 4);
+  assert.ok(enemies.length >= 4, 'Floor 1 must have at least 4 enemies');
+
+  // Surround player in all 4 cardinal directions (front, behind, left, right)
+  const offsets = [
+    [1.4, 0],
+    [-1.4, 0],
+    [0, 1.4],
+    [0, -1.4],
+  ];
+  enemies.forEach((en, i) => {
+    en.alive = true;
+    en.hp = 12;
+    en.x = state.player.x + offsets[i][0];
+    en.y = state.player.y + offsets[i][1];
+  });
+
+  const startEnergy = state.player.energy;
+  const startAngle = 0.25;
+  const res = startChainsawWhirlwind(state, startAngle);
+  assert.equal(res.started, true);
+  assert.equal(res.active, true);
+  assert.equal(res.hits, 4, 'Initial 360-degree whirlwind slice must hit all 4 surrounding demons');
+  assert.equal(res.kills, 4, 'All 4 low-HP demons must die on initial whirlwind slice');
+  assert.equal(state.player.whirlwindActive, true);
+  assert.equal(state.player.attackType, 'chainsaw_whirlwind');
+  assert.ok(state.effects.some((fx) => fx.type === 'whirlwind_ring'), 'Whirlwind must emit whirlwind_ring VFX');
+  assert.ok(state.player.energy <= state.player.maxEnergy, 'Energy stays bounded by maxEnergy after kills/level-up');
+
+  for (const en of enemies) {
+    assert.equal(en.alive, false);
+    assert.equal(en.killSource, 'chainsaw_whirlwind');
+  }
+
+  // Step simulation and verify continuous spin angle + movement + clean stop after minDuration
+  const prevAngle = state.player.whirlwindAngle;
+  stepArpg(state, { moveX: 1, moveY: 0 }, 0.05);
+  assert.ok(
+    state.player.whirlwindAngle > prevAngle + WHIRLWIND_CONFIG.spinSpeedRadPerSec * 0.04,
+    'Whirlwind angle must spin continuously'
+  );
+  assert.equal(state.player.facing, state.player.whirlwindAngle);
+
+  for (let i = 0; i < 25; i++) {
+    stepArpg(state, {}, 0.05);
+  }
+  assert.equal(state.player.whirlwindActive, false, 'Whirlwind must finish automatically after minDuration');
+  assert.ok(state.player.whirlwindCooldown >= 0, 'Whirlwind cooldown must engage cleanly');
+
+  // Explicit start cost deduction & stopChainsawWhirlwind when spinning in open space
+  state.player.whirlwindCooldown = 0;
+  state.player.energy = state.player.maxEnergy;
+  const beforeEmptySpin = state.player.energy;
+  startChainsawWhirlwind(state, 0);
+  assert.ok(state.player.energy <= beforeEmptySpin - WHIRLWIND_CONFIG.energyStartCost + 0.01);
+  assert.equal(stopChainsawWhirlwind(state), true);
+  assert.equal(state.player.whirlwindActive, false);
+});
+
 

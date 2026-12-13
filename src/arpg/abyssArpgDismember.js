@@ -168,6 +168,24 @@ export function computeCutPlane(
     cutY = isBoss ? 1.6 : 1.0;
     tilt = mode === 'diagonal_bisect' ? 0.36 : 0.08;
     impulseScale = 1.08;
+  } else if (source === 'chainsaw_whirlwind') {
+    // High-speed 360-degree chainsaw blender: clean waist bisection, diagonal shear, or flying decapitation
+    if (!isBoss && roll < 0.2) {
+      mode = 'decapitate';
+      cutY = 1.34;
+      tilt = 0.1;
+      impulseScale = 1.52;
+    } else if (roll < 0.75) {
+      mode = 'waist_bisect';
+      cutY = isBoss ? 1.48 : 0.92;
+      tilt = 0.08 + roll * 0.08;
+      impulseScale = 1.48;
+    } else {
+      mode = 'diagonal_bisect';
+      cutY = isBoss ? 1.6 : 0.98;
+      tilt = 0.44;
+      impulseScale = 1.46;
+    }
   } else {
     // Ripper Chainsaw cleave: diagonal shoulder-to-hip, clean waist, or high decapitation
     if (!isBoss && roll < 0.22) {
@@ -194,7 +212,7 @@ export function computeCutPlane(
   const normal = normalize3(perpX * tilt, 1.0, perpZ * tilt);
 
   // Mk-IV Solar Plasma Chainsaw (tier >= 4) and plasma/arc weapons cauterize the cut face
-  const isSolarChainsaw = source === 'chainsaw' && tier >= 4;
+  const isSolarChainsaw = (source === 'chainsaw' || source === 'chainsaw_whirlwind') && tier >= 4;
   const cauterized = isSolarChainsaw || source === 'plasma_rifle' || source === 'arc_cannon';
   let glowColor = '#991b1b';
   if (isSolarChainsaw) {
@@ -321,6 +339,7 @@ export function createBisectionPieces(
   );
   const isBoss = Boolean(enemy.isBoss);
   const isElite = Boolean(enemy.isElite || (enemy.maxHp || 0) >= 130);
+  const isWhirlwind = source === 'chainsaw_whirlwind';
   const cutPlane = killMeta.cutPlane || computeCutPlane(killAngle, source, weaponTier, isBoss, rand);
 
   const ichorColor = enemy.ichorColor || '#991b1b';
@@ -335,6 +354,7 @@ export function createBisectionPieces(
 
   const spawnedHalves = [];
   const baseLaunch = (isBoss ? 3.2 : 4.4) * cutPlane.impulseScale;
+  const spinBoost = isWhirlwind ? 1.75 : 1.0;
 
   if (cutPlane.mode !== 'explosive_gib') {
     const topPiece = {
@@ -349,13 +369,13 @@ export function createBisectionPieces(
       z: cutPlane.cutY * 0.42,
       vx: cosA * baseLaunch * (0.95 + rand() * 0.4) + perpX * (0.9 + rand() * 0.9),
       vy: sinA * baseLaunch * (0.95 + rand() * 0.4) + perpY * (0.9 + rand() * 0.9),
-      vz: (cutPlane.mode === 'decapitate' ? 5.6 : 4.2) + rand() * 1.9,
+      vz: (cutPlane.mode === 'decapitate' ? 5.6 : (isWhirlwind ? 4.9 : 4.2)) + rand() * 1.9,
       yaw: safeNum(enemy.facing, killAngle),
       pitch: 0.12,
       roll: 0.08,
-      vYaw: (rand() - 0.5) * 9.0,
-      vPitch: (2.8 + rand() * 4.2) * (rand() < 0.5 ? 1 : -1),
-      vRoll: (3.2 + rand() * 4.5) * (rand() < 0.5 ? 1 : -1),
+      vYaw: (rand() - 0.5) * 9.0 * spinBoost,
+      vPitch: (2.8 + rand() * 4.2) * (rand() < 0.5 ? 1 : -1) * (isWhirlwind ? 1.35 : 1.0),
+      vRoll: (3.2 + rand() * 4.5) * (rand() < 0.5 ? 1 : -1) * (isWhirlwind ? 1.45 : 1.0),
       scale: baseScale,
       radius: safeNum(enemy.radius, 0.45),
       bodyColor,
@@ -386,11 +406,11 @@ export function createBisectionPieces(
       z: 0.06,
       vx: cosA * baseLaunch * 0.38 - perpX * (0.8 + rand() * 0.7),
       vy: sinA * baseLaunch * 0.38 - perpY * (0.8 + rand() * 0.7),
-      vz: 1.45 + rand() * 1.1,
+      vz: (isWhirlwind ? 2.0 : 1.45) + rand() * 1.1,
       yaw: safeNum(enemy.facing, killAngle),
       pitch: 0,
       roll: 0,
-      vYaw: (rand() - 0.5) * 3.8,
+      vYaw: (rand() - 0.5) * 3.8 * spinBoost,
       vPitch: (1.5 + rand() * 2.2) * (rand() < 0.5 ? 1 : -1),
       vRoll: (1.8 + rand() * 2.4) * (rand() < 0.5 ? 1 : -1),
       scale: baseScale,
@@ -462,14 +482,16 @@ export function createBisectionPieces(
     system.stats.gibBursts += 1;
   }
 
-  // High-velocity directional arterial blood/ichor spray arcs (24 to 48 droplets, more on bosses)
-  const dropletCount = isBoss
+  // High-velocity directional arterial blood/ichor spray arcs (boosted on whirlwind blender kills)
+  const baseDroplets = isBoss
     ? 48
     : (isElite ? 38 : (cutPlane.mode === 'explosive_gib' ? 36 : 28));
+  const dropletCount = baseDroplets + (isWhirlwind ? 14 : 0);
+  const fanWidth = cutPlane.mode === 'explosive_gib' ? Math.PI * 2 : (isWhirlwind ? 2.4 : 1.55);
   for (let i = 0; i < dropletCount; i++) {
-    const spread = (rand() - 0.5) * (cutPlane.mode === 'explosive_gib' ? Math.PI * 2 : 1.55);
+    const spread = (rand() - 0.5) * fanWidth;
     const a = killAngle + spread;
-    const spd = (2.6 + rand() * 6.8) * cutPlane.impulseScale;
+    const spd = (2.6 + rand() * 6.8) * cutPlane.impulseScale * (isWhirlwind ? 1.16 : 1.0);
     pushCapped(
       system.droplets,
       {
@@ -478,8 +500,8 @@ export function createBisectionPieces(
         z: clamp(cutPlane.cutY * (0.55 + rand() * 0.45), 0.25, 2.2),
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        vz: 2.0 + rand() * 5.2,
-        size: (0.045 + rand() * 0.065) * (isBoss ? 1.4 : 1.0),
+        vz: (isWhirlwind ? 2.6 : 2.0) + rand() * 5.4,
+        size: (0.045 + rand() * 0.065) * (isBoss ? 1.4 : (isWhirlwind ? 1.15 : 1.0)),
         color: i % 5 === 0 && cutPlane.cauterized ? cutPlane.glowColor : ichorColor,
         age: 0,
         maxAge: 0.9 + rand() * 0.85,
@@ -490,10 +512,12 @@ export function createBisectionPieces(
   }
 
   // Bouncing bone, horn, chitin, and viscera gib chunks
-  const gibCount = isBoss ? 14 : (cutPlane.mode === 'explosive_gib' ? 12 : (isElite ? 8 : 6));
+  const gibCount =
+    (isBoss ? 14 : (cutPlane.mode === 'explosive_gib' ? 12 : (isElite ? 8 : 6))) +
+    (isWhirlwind ? 4 : 0);
   const gibKinds = ['bone', 'horn', 'chitin', 'viscera', 'skull'];
   for (let i = 0; i < gibCount; i++) {
-    const a = killAngle + (rand() - 0.5) * Math.PI * 1.65;
+    const a = killAngle + (rand() - 0.5) * Math.PI * (isWhirlwind ? 2.0 : 1.65);
     const spd = (2.2 + rand() * 5.4) * cutPlane.impulseScale;
     const kind = gibKinds[i % gibKinds.length];
     const gibColor =
@@ -533,21 +557,21 @@ export function createBisectionPieces(
   }
 
   // Multi-layer glossy wet crimson floor puddles + directional slash spray
-  const puddleLayers = isBoss ? 5 : 3;
+  const puddleLayers = (isBoss ? 5 : 3) + (isWhirlwind ? 2 : 0);
   for (let i = 0; i < puddleLayers; i++) {
     const forward = i * (0.42 + rand() * 0.25);
-    const lateral = (rand() - 0.5) * 0.55;
+    const lateral = (rand() - 0.5) * (isWhirlwind ? 0.85 : 0.55);
     pushCapped(
       system.floorDecals,
       {
         type: i === 0 ? 'puddle' : 'spray',
         x: enemy.x + cosA * forward + perpX * lateral,
         y: enemy.y + sinA * forward + perpY * lateral,
-        rx: (isBoss ? 1.35 : 0.68) * (1 - i * 0.14) + rand() * 0.28,
-        ry: (isBoss ? 1.05 : 0.48) * (1 - i * 0.1) + rand() * 0.22,
+        rx: (isBoss ? 1.35 : 0.68) * (1 - i * 0.12) + rand() * 0.28,
+        ry: (isBoss ? 1.05 : 0.48) * (1 - i * 0.09) + rand() * 0.22,
         angle: killAngle + (rand() - 0.5) * 0.5,
         color: ichorColor,
-        alpha: 0.92 - i * 0.1,
+        alpha: 0.92 - i * 0.08,
         wetness: 0.95,
         seed: rand() * 6.28,
         cauterized: cutPlane.cauterized && i === 0,
@@ -559,7 +583,10 @@ export function createBisectionPieces(
   // Project directional arterial splatter rays onto nearby vertical dungeon walls/pillars
   let wallSplattersSpawned = 0;
   if (tiles && tiles.length) {
-    const rayAngles = [-0.46, -0.18, 0.0, 0.22, 0.48, Math.PI * 0.5, -Math.PI * 0.5];
+    const rayAngles = isWhirlwind
+      ? [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75, Math.PI, -Math.PI * 0.75, -Math.PI * 0.5, -Math.PI * 0.25]
+      : [-0.46, -0.18, 0.0, 0.22, 0.48, Math.PI * 0.5, -Math.PI * 0.5];
+    const maxWallDist = isBoss ? 4.2 : (isWhirlwind ? 3.5 : 2.9);
     for (let i = 0; i < rayAngles.length; i++) {
       const ra = killAngle + rayAngles[i] + (rand() - 0.5) * 0.14;
       const hit = castWallSplatter(
@@ -569,7 +596,7 @@ export function createBisectionPieces(
         cutPlane.cutY * 0.85,
         Math.cos(ra),
         Math.sin(ra),
-        isBoss ? 4.2 : 2.9
+        maxWallDist
       );
       if (hit.hit) {
         const proximity = clamp(1 - hit.dist / 3.4, 0.35, 1.0);

@@ -11,6 +11,7 @@ import {
   suitUpInArmory,
   stepArpg,
   performChainsawCleave,
+  startChainsawWhirlwind,
   castRangedSkill,
   pickupNearbyLoot,
   createGearItem,
@@ -46,6 +47,7 @@ async function bootLiveArpg() {
   const btnKillCam = document.getElementById('btnKillCam');
   const btnZoom = document.getElementById('btnZoom');
   const btnRelicGear = document.getElementById('btnRelicGear');
+  const slotWhirlwind = document.getElementById('slotWhirlwind');
 
   // 1) Preload all 25 sculpted Tripo v3 .glb models BEFORE creating renderer rigs
   const preloadStats = await preloadArpgGlbBestiary({
@@ -145,6 +147,9 @@ async function bootLiveArpg() {
       if (s === 'chainsaw') {
         const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
         performChainsawCleave(state, ang);
+      } else if (s === 'whirlwind') {
+        const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
+        startChainsawWhirlwind(state, ang);
       } else {
         selectedRangedSlot = Number(s);
         document.querySelectorAll('.skill-slot').forEach((el) => el.classList.remove('selected'));
@@ -160,6 +165,9 @@ async function bootLiveArpg() {
     if (k === '1' || k === '2' || k === '3' || k === '4') {
       selectedRangedSlot = Number(k) - 1;
       castRangedSkill(state, selectedRangedSlot, pointerWorld.x, pointerWorld.y);
+    } else if (k === 'q' || k === 'shift') {
+      const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
+      startChainsawWhirlwind(state, ang);
     } else if (k === 'z') {
       manualZoom = manualZoom > 1.25 ? 1.0 : 1.6;
       updateZoomUi();
@@ -235,6 +243,10 @@ async function bootLiveArpg() {
     hpVal.textContent = `${Math.ceil(state.player.hp)}/${stats.maxHp}`;
     enVal.textContent = `${Math.ceil(state.player.energy)}/${stats.maxEnergy}`;
 
+    if (slotWhirlwind) {
+      slotWhirlwind.classList.toggle('whirlwind-active', Boolean(state.player.whirlwindActive));
+    }
+
     const boss = (state.dungeon?.enemies || []).find((e) => e.isBoss && e.alive);
     if (boss) {
       topCenterHud.style.display = 'block';
@@ -262,6 +274,7 @@ async function bootLiveArpg() {
 
     const moveX = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const moveY = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+    const holdingWhirlwind = keys.has('q') || keys.has('shift');
 
     const kcScale = renderer3d.dismemberSystem?.killCam?.timeScale ?? 1.0;
     const simDt = rawDt * kcScale;
@@ -273,6 +286,8 @@ async function bootLiveArpg() {
           moveY,
           aimX: pointerWorld.x,
           aimY: pointerWorld.y,
+          whirlwind: holdingWhirlwind,
+          whirlwindMoveTowardAim: holdingWhirlwind,
         },
         simDt
       );
@@ -299,6 +314,43 @@ async function bootLiveArpg() {
     setZoom: (z) => {
       manualZoom = z;
       updateZoomUi();
+    },
+    showcaseWhirlwind: (floorNum = 1, opts = {}) => {
+      jumpFloor(floorNum);
+      state.banner = null;
+      if (opts.relic) equipTier4RelicSet();
+      const enemies = (state.dungeon?.enemies || []).filter((e) => e.alive);
+      if (enemies.length > 0) {
+        const anchor = enemies.find((e) => !e.isBoss) || enemies[0];
+        state.player.x = anchor.x;
+        state.player.y = anchor.y;
+        // Pack 4 demons around the Marine inside the whirlwind blender radius
+        let packed = 0;
+        for (const en of enemies) {
+          if (packed >= 4) break;
+          const a = packed * (Math.PI * 0.5) + 0.35;
+          const r = packed < 3 ? 1.55 : 2.15;
+          en.x = state.player.x + Math.cos(a) * r;
+          en.y = state.player.y + Math.sin(a) * r;
+          en.facing = Math.atan2(state.player.y - en.y, state.player.x - en.x);
+          if (packed < 3) en.hp = 1; // Ensure immediate 3-demon simultaneous chainsaw bisection!
+          packed++;
+        }
+        startChainsawWhirlwind(state, 0.45);
+      }
+      if (opts.zoom) {
+        manualZoom = opts.zoom;
+        updateZoomUi();
+      }
+      if (opts.mode) {
+        renderer3d.setRenderMode(opts.mode);
+      }
+      return {
+        floorNum,
+        whirlwindActive: state.player.whirlwindActive,
+        whirlwindKills: state.player.whirlwindKills,
+        gore: renderer3d.getGoreTelemetry(),
+      };
     },
     showcaseFloorFight: (floorNum, opts = {}) => {
       jumpFloor(floorNum);

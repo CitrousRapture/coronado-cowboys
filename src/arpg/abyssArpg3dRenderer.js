@@ -332,15 +332,32 @@ export function computeMarinePose(player, time = 0) {
   let leftArmPitch = (-0.36 + strideSin * 0.24 * moveFactor) * aliveWeight;
   let weaponRecoil = 0;
 
-  // Chainsaw cleave sweep
+  // Chainsaw Whirlwind (360-degree extended-arm saw spin) vs. standard frontal Chainsaw Cleave
+  const isWhirlwind =
+    alive &&
+    (Boolean(p.whirlwindActive) || attackType === 'chainsaw_whirlwind');
   const isChainsaw =
     alive &&
+    !isWhirlwind &&
     ((attackAnim > 0 && attackType === 'chainsaw') || chainsawSwingTimer > 0);
   const swingStrength = isChainsaw
     ? Math.max(attackAnim, clamp(chainsawSwingTimer / 0.24, 0, 1))
     : 0;
 
-  if (swingStrength > 0) {
+  if (isWhirlwind) {
+    // Hold the Ripper Chainsaw straight out horizontally at full arm reach while spinning
+    const spinPulse = Math.sin(t * 26);
+    rightArmPitch = -1.52 + spinPulse * 0.05;
+    rightArmYaw = 0.88;
+    leftArmPitch = -1.16 - spinPulse * 0.06;
+    torsoYaw = 0.62;
+    torsoLean = 0.26;
+    bobY = 0.05 + Math.abs(spinPulse) * 0.03;
+    leftThighPitch = -0.26 + Math.sin(walkPhase * 1.4) * 0.24;
+    rightThighPitch = 0.26 - Math.sin(walkPhase * 1.4) * 0.24;
+    leftShinPitch = 0.34;
+    rightShinPitch = 0.34;
+  } else if (swingStrength > 0) {
     // 0 -> 1 progress through the cleave arc
     const progress = 1 - swingStrength;
     const slashWave = Math.sin(progress * Math.PI);
@@ -356,6 +373,7 @@ export function computeMarinePose(player, time = 0) {
   // Ranged fire pose & recoil kick
   const isRanged =
     alive &&
+    !isWhirlwind &&
     !isChainsaw &&
     ((attackAnim > 0 && attackType !== 'none') || rangedPoseTimer > 0);
   if (isRanged) {
@@ -375,7 +393,7 @@ export function computeMarinePose(player, time = 0) {
 
   // Spinning chainsaw blade teeth phase
   const chainsawSpin =
-    (chainsawRevPhase + t * (swingStrength > 0 ? 32 : 10)) * aliveWeight;
+    (chainsawRevPhase + t * (isWhirlwind ? 54 : swingStrength > 0 ? 32 : 10)) * aliveWeight;
 
   // Death collapse interpolation
   const collapsePitch = deathEase * 1.48;
@@ -404,6 +422,7 @@ export function computeMarinePose(player, time = 0) {
     collapsePitch,
     weaponRecoil,
     moveFactor,
+    isWhirlwind,
     isChainsaw,
     isRanged,
   };
@@ -937,6 +956,8 @@ export function animateMixamoGlbRig(rig, entity, time = 0) {
     : 0;
 
   const attackAnim = clamp(safeNum(e.attackAnim, 0), 0, 1);
+  const isWhirlwind =
+    alive && (Boolean(e.whirlwindActive) || e.attackType === 'chainsaw_whirlwind');
   const atkWave = attackAnim > 0 ? Math.sin((1 - attackAnim) * Math.PI) : 0;
   const windup = attackAnim > 0.55 ? (attackAnim - 0.55) / 0.45 : 0;
   const cleave = attackAnim > 0 && attackAnim <= 0.55 ? Math.sin((attackAnim / 0.55) * Math.PI) : 0;
@@ -947,26 +968,47 @@ export function animateMixamoGlbRig(rig, entity, time = 0) {
   ) * aliveWeight;
 
   const breath = Math.sin(t * 2.8) * 0.035 * aliveWeight;
-  const leftLegPitch = Math.sin(walkPhase) * 0.64 * strideAmp * aliveWeight;
-  const rightLegPitch = -leftLegPitch;
-  const leftKneeBend = Math.max(0, -Math.cos(walkPhase)) * 0.68 * strideAmp * aliveWeight;
-  const rightKneeBend = Math.max(0, Math.cos(walkPhase)) * 0.68 * strideAmp * aliveWeight;
+  let leftLegPitch = Math.sin(walkPhase) * 0.64 * strideAmp * aliveWeight;
+  let rightLegPitch = -leftLegPitch;
+  let leftKneeBend = Math.max(0, -Math.cos(walkPhase)) * 0.68 * strideAmp * aliveWeight;
+  let rightKneeBend = Math.max(0, Math.cos(walkPhase)) * 0.68 * strideAmp * aliveWeight;
 
-  const torsoLean = (0.06 + strideAmp * 0.14 + cleave * 0.34 - windup * 0.16 - stagger * 0.34 + breath) * aliveWeight;
-  const torsoTwist = (Math.sin(walkPhase) * 0.12 * strideAmp + cleave * 0.48 - windup * 0.36) * aliveWeight;
-  const bobY = (Math.abs(Math.sin(walkPhase)) * 0.055 * strideAmp + Math.sin(t * 2.8) * 0.012) * aliveWeight;
+  let torsoLean = (0.06 + strideAmp * 0.14 + cleave * 0.34 - windup * 0.16 - stagger * 0.34 + breath) * aliveWeight;
+  let torsoTwist = (Math.sin(walkPhase) * 0.12 * strideAmp + cleave * 0.48 - windup * 0.36) * aliveWeight;
+  let bobY = (Math.abs(Math.sin(walkPhase)) * 0.055 * strideAmp + Math.sin(t * 2.8) * 0.012) * aliveWeight;
 
-  const rightArmPitch =
+  let rightArmPitch =
     (-rightLegPitch * 0.52 - windup * 1.28 + cleave * 1.05 - atkWave * 0.35 - stagger * 0.45) * aliveWeight;
-  const rightArmYaw = (cleave * 0.55 - windup * 0.42) * aliveWeight;
-  const rightForeArmBend = (-0.28 - windup * 0.58 - cleave * 0.36 - strideAmp * 0.18) * aliveWeight;
+  let rightArmYaw = (cleave * 0.55 - windup * 0.42) * aliveWeight;
+  let rightArmRoll = 0;
+  let rightForeArmBend = (-0.28 - windup * 0.58 - cleave * 0.36 - strideAmp * 0.18) * aliveWeight;
 
-  const leftArmPitch =
+  let leftArmPitch =
     (-leftLegPitch * 0.52 + windup * 0.22 - cleave * 0.42 - stagger * 0.38) * aliveWeight;
-  const leftForeArmBend = (-0.22 - strideAmp * 0.16 - atkWave * 0.25) * aliveWeight;
+  let leftArmRoll = 0;
+  let leftForeArmBend = (-0.22 - strideAmp * 0.16 - atkWave * 0.25) * aliveWeight;
 
   const headPitch = (Math.sin(t * 2.1) * 0.04 + cleave * 0.22 - stagger * 0.38) * aliveWeight;
   const collapsePitch = deathEase * 1.42;
+
+  if (isWhirlwind) {
+    // Extended-arm chainsaw blender stance: right arm straight out laterally holding saw horizontally
+    const sawPulse = Math.sin(t * 28);
+    torsoLean = 0.28;
+    torsoTwist = 0.52;
+    bobY = 0.03 + Math.abs(sawPulse) * 0.025;
+    rightArmPitch = -1.36 + sawPulse * 0.06;
+    rightArmYaw = 0.55;
+    rightArmRoll = -0.58;
+    rightForeArmBend = -0.1;
+    leftArmPitch = -0.68 - sawPulse * 0.06;
+    leftArmRoll = 0.72;
+    leftForeArmBend = -0.35;
+    leftLegPitch = -0.28 + Math.sin(t * 14) * 0.18;
+    rightLegPitch = 0.28 - Math.sin(t * 14) * 0.18;
+    leftKneeBend = 0.38;
+    rightKneeBend = 0.38;
+  }
 
   if (bones.hips) {
     const r = rest.hips;
@@ -1017,13 +1059,13 @@ export function animateMixamoGlbRig(rig, entity, time = 0) {
   if (bones.leftArm) {
     const r = rest.leftArm;
     bones.leftArm.rotation.x = r.rx + leftArmPitch - deathEase * 0.65;
-    bones.leftArm.rotation.z = r.rz + deathEase * 0.45;
+    bones.leftArm.rotation.z = r.rz + leftArmRoll + deathEase * 0.45;
   }
   if (bones.rightArm) {
     const r = rest.rightArm;
     bones.rightArm.rotation.x = r.rx + rightArmPitch - deathEase * 0.72;
     bones.rightArm.rotation.y = r.ry + rightArmYaw;
-    bones.rightArm.rotation.z = r.rz - deathEase * 0.48;
+    bones.rightArm.rotation.z = r.rz + rightArmRoll - deathEase * 0.48;
   }
   if (bones.leftForeArm) {
     const r = rest.leftForeArm;
@@ -1047,6 +1089,7 @@ export function animateMixamoGlbRig(rig, entity, time = 0) {
   return {
     boneCount: count,
     strideAmp,
+    whirlwindWeight: isWhirlwind ? 1 : 0,
     leftLegPitch,
     rightLegPitch,
     leftKneeBend,
@@ -1796,18 +1839,28 @@ export function createBisectedRigHalves(sourceRig, cutPlane, ichorColor = '#991b
     });
   }
 
-  let capRadius = 0.24;
+  let effectiveCutY = cutY;
+  let capRadius = 0.2;
   if (!bounds.isEmpty()) {
     const size = new THREE.Vector3();
     bounds.getSize(size);
+    if (Number.isFinite(size.y) && size.y > 0.25) {
+      effectiveCutY = clamp(cutY, bounds.min.y + size.y * 0.24, bounds.max.y - size.y * 0.16);
+      if (Math.abs(effectiveCutY - cutY) > 1e-4) {
+        const adjCutPoint = new THREE.Vector3(0, effectiveCutY, 0);
+        topPlane.setFromNormalAndCoplanarPoint(localNormal.clone(), adjCutPoint);
+        bottomPlane.setFromNormalAndCoplanarPoint(localNormal.clone().negate(), adjCutPoint);
+      }
+    }
     const horizontalSpan = Math.min(size.x, size.z);
     if (Number.isFinite(horizontalSpan) && horizontalSpan > 0.05) {
-      capRadius = clamp(horizontalSpan * 0.34, 0.16, 0.56);
+      const heightRatio = clamp(size.y / 2.0, 0.65, 1.55);
+      capRadius = clamp(horizontalSpan * 0.17, 0.11, 0.25 * heightRatio);
     }
   }
 
-  const topCap = buildCutCapGroup(capRadius, cutY, localNormal, 1, cauterized, glowColor, ichorColor);
-  const bottomCap = buildCutCapGroup(capRadius, cutY, localNormal, -1, cauterized, glowColor, ichorColor);
+  const topCap = buildCutCapGroup(capRadius, effectiveCutY, localNormal, 1, cauterized, glowColor, ichorColor);
+  const bottomCap = buildCutCapGroup(capRadius, effectiveCutY, localNormal, -1, cauterized, glowColor, ichorColor);
   topHalf.add(topCap);
   bottomHalf.add(bottomCap);
 
@@ -5150,7 +5203,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
 
         const killSource = enemy.killSource || 'chainsaw';
         const weaponTier =
-          killSource === 'chainsaw'
+          killSource === 'chainsaw' || killSource === 'chainsaw_whirlwind'
             ? safeNum(vl.chainsawTier, 1)
             : safeNum(vl.rangedTier, 1);
         const killAngle = safeNum(
@@ -5479,6 +5532,89 @@ export function createArpg3dRenderer(canvas, options = {}) {
         arc.rotation.x = -Math.PI * 0.5;
         arc.rotation.z = -safeNum(fx.angle, 0) + (frac - 0.5) * 0.65;
         fxGroup.add(arc);
+      } else if (fx.type === 'whirlwind_ring') {
+        const outerR = safeNum(fx.radius, 2.65) * (0.94 + frac * 0.12);
+        const spinAngle = safeNum(fx.angle, 0) + frac * 4.4;
+        const vortexGeo = new THREE.PlaneGeometry(outerR * 2.25, outerR * 2.25);
+        const vortexMat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: {
+            uAlpha: { value: alpha },
+            uSpin: { value: spinAngle },
+            uColor: { value: new THREE.Color(fx.color || '#fbbf24') },
+            uBlood: { value: new THREE.Color('#c81e1e') },
+            uHot: { value: new THREE.Color(fx.tier >= 4 ? '#fff7d6' : '#fed7aa') },
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv * 2.0 - 1.0;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform float uAlpha;
+            uniform float uSpin;
+            uniform vec3 uColor;
+            uniform vec3 uBlood;
+            uniform vec3 uHot;
+            varying vec2 vUv;
+            void main() {
+              float r = length(vUv);
+              if (r < 0.44 || r > 0.98) discard;
+              float theta = atan(vUv.y, vUv.x);
+              // Primary sweeping chainsaw blade arc with sharp leading edge & smooth exponential trail
+              float rel1 = fract((theta - uSpin) / 6.2831853);
+              float trail1 = pow(1.0 - rel1, 2.8) * smoothstep(0.0, 0.035, rel1);
+              // Secondary counter-phase blood-spray arc
+              float rel2 = fract((theta - uSpin + 3.1415926) / 6.2831853);
+              float trail2 = pow(1.0 - rel2, 3.6) * smoothstep(0.0, 0.04, rel2);
+
+              // Thin razor-edge radial bands + high-frequency sawtooth motion streaks
+              float outerBand = exp(-pow((r - 0.84) / 0.075, 2.0));
+              float innerStreak = exp(-pow((r - 0.67) / 0.11, 2.0));
+              float teeth = 0.65 + 0.35 * sin(r * 58.0 - rel1 * 18.0);
+              float mistNoise = 0.55 + 0.45 * sin(theta * 9.0 + r * 26.0 - uSpin * 2.0);
+
+              float bladeMask = (trail1 * (outerBand * 1.15 + innerStreak * 0.45 * teeth) + trail2 * outerBand * 0.55) * smoothstep(0.98, 0.88, r);
+              float bloodMask = (trail1 * 0.55 + trail2 * 0.78) * innerStreak * mistNoise * smoothstep(0.44, 0.56, r);
+
+              float hotTip = smoothstep(0.14, 0.0, rel1) * outerBand;
+              vec3 col = uBlood * bloodMask * 1.35 + uColor * bladeMask * 1.25 + uHot * hotTip * 1.85;
+              float a = clamp((bladeMask * 0.72 + bloodMask * 0.48 + hotTip * 0.65) * uAlpha, 0.0, 0.84);
+              if (a < 0.015) discard;
+              gl_FragColor = vec4(col, a);
+            }
+          `,
+        });
+        const vortexMesh = new THREE.Mesh(vortexGeo, vortexMat);
+        vortexMesh.position.set(fx.x, 0.88, fx.y);
+        vortexMesh.rotation.x = -Math.PI * 0.5;
+        fxGroup.add(vortexMesh);
+
+        // White-hot centrifugal spark beads flung off the outer saw teeth
+        const sparkMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(fx.tier >= 4 ? '#fef08a' : '#fb923c'),
+          transparent: true,
+          opacity: alpha * 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        for (let si = 0; si < 8; si++) {
+          const sa = spinAngle + si * (Math.PI * 0.25) + frac * 2.4;
+          const sr = outerR * (0.82 + frac * 0.34);
+          const spark = new THREE.Mesh(fxSphereGeo, sparkMat);
+          spark.position.set(
+            fx.x + Math.cos(sa) * sr,
+            0.82 + Math.sin(sa * 2.0 + frac * 6.0) * 0.26,
+            fx.y + Math.sin(sa) * sr
+          );
+          spark.scale.setScalar((0.065 + (si % 2) * 0.035) * alpha);
+          fxGroup.add(spark);
+        }
       } else if (fx.type === 'arc_chain' && Array.isArray(fx.points) && fx.points.length >= 2) {
         const pts = [];
         for (let i = 0; i < fx.points.length - 1; i++) {
@@ -5658,7 +5794,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
           0,
           focusZ,
           engineAngleToThreeYaw(state.player?.facing),
-          safeNum(state.player?.attackAnim, 0),
+          state.player?.whirlwindActive ? 1.85 : safeNum(state.player?.attackAnim, 0),
           rawDt
         );
         updateTnLWispyUniforms(marineRig, time, marineWhipVec);

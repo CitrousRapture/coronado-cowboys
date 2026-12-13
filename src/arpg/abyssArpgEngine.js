@@ -131,6 +131,25 @@ export const RANGED_SKILLS = [
   },
 ];
 
+export const WHIRLWIND_CONFIG = {
+  id: 'chainsaw_whirlwind',
+  name: 'Chainsaw Whirlwind',
+  shortName: 'Whirlwind',
+  key: 'Q',
+  energyStartCost: 12,
+  energyPerSecond: 16,
+  energySiphonPerHit: 4,
+  minDuration: 0.72,
+  maxChannelDuration: 3.2,
+  cooldown: 0.65,
+  spinSpeedRadPerSec: 18.5,
+  tickInterval: 0.14,
+  radiusBase: 2.55,
+  radiusPerTier: 0.16,
+  damageMult: 0.72,
+  moveSpeedMult: 0.84,
+};
+
 export const FLOOR_THEMES = [
   {
     floorNum: 1,
@@ -1370,6 +1389,13 @@ export function createArpgState(seed = 1986) {
       chainsawCooldown: 0,
       chainsawSwingTimer: 0,
       chainsawRevPhase: 0,
+      whirlwindActive: false,
+      whirlwindTimer: 0,
+      whirlwindElapsed: 0,
+      whirlwindAngle: 0,
+      whirlwindTickTimer: 0,
+      whirlwindCooldown: 0,
+      whirlwindKills: 0,
       rangedPoseTimer: 0,
       hitFlash: 0,
       equipped: {
@@ -1406,6 +1432,8 @@ export function createArpgState(seed = 1986) {
       lootPickedUp: 0,
       floorsCleared: 0,
       chainsawHits: 0,
+      whirlwindHits: 0,
+      whirlwindKills: 0,
       rangedCasts: 0,
     },
     screenShake: 0,
@@ -1631,6 +1659,12 @@ function enterDungeonFloor(state, floorNum) {
   state.player.deathAnim = 0;
   state.player.attackAnim = 0;
   state.player.attackType = 'none';
+  state.player.whirlwindActive = false;
+  state.player.whirlwindTimer = 0;
+  state.player.whirlwindElapsed = 0;
+  state.player.whirlwindTickTimer = 0;
+  state.player.whirlwindCooldown = 0;
+  state.player.whirlwindKills = 0;
   state.player.hp = Math.min(state.player.maxHp, Math.round(state.player.hp + state.player.maxHp * 0.3));
   state.player.energy = Math.min(state.player.maxEnergy, Math.round(state.player.energy + state.player.maxEnergy * 0.4));
   state.victory = false;
@@ -1656,6 +1690,10 @@ export function revivePlayer(state) {
   if (!state.dungeon) return;
   state.player.alive = true;
   state.player.deathAnim = 0;
+  state.player.whirlwindActive = false;
+  state.player.whirlwindTimer = 0;
+  state.player.whirlwindElapsed = 0;
+  state.player.whirlwindCooldown = 0;
   state.player.hp = state.player.maxHp;
   state.player.energy = state.player.maxEnergy;
   state.player.x = state.dungeon.startPos.x;
@@ -1798,7 +1836,7 @@ function damageEnemy(state, enemy, rawDamage, knockX = 0, knockY = 0, knockPower
     enemy.x,
     enemy.y - 0.35,
     `-${dmg}`,
-    source === 'chainsaw' ? '#fde047' : '#7dd3fc'
+    source === 'chainsaw' || source === 'chainsaw_whirlwind' ? '#fde047' : '#7dd3fc'
   );
 
   if (enemy.hp <= 0) {
@@ -1959,6 +1997,142 @@ export function performChainsawCleave(state, aimAngle) {
   return { swung: true, hits };
 }
 
+function performWhirlwindTick(state) {
+  const player = state.player;
+  if (!player.alive || !player.visualLoadout.hasChainsaw) return { hits: 0, kills: 0 };
+
+  const tier = player.visualLoadout.chainsawTier || 1;
+  const radius = WHIRLWIND_CONFIG.radiusBase + (tier - 1) * WHIRLWIND_CONFIG.radiusPerTier;
+  const damage = Math.max(8, Math.round((player.stats?.chainsawDamage || 24) * WHIRLWIND_CONFIG.damageMult));
+  const slashColors = ['#facc15', '#facc15', '#4ade80', '#38bdf8', '#fb923c'];
+  const color = slashColors[tier] || '#facc15';
+
+  pushEffect(state, {
+    type: 'whirlwind_ring',
+    x: player.x,
+    y: player.y,
+    angle: player.whirlwindAngle || player.facing || 0,
+    radius,
+    color,
+    tier,
+    age: 0,
+    duration: 0.24,
+  });
+
+  let hits = 0;
+  let kills = 0;
+
+  if (state.dungeon) {
+    for (const enemy of state.dungeon.enemies) {
+      if (!enemy.alive) continue;
+      const dx = enemy.x - player.x;
+      const dy = enemy.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > radius + enemy.radius) continue;
+
+      hits++;
+      state.metrics.chainsawHits++;
+      state.metrics.whirlwindHits = (state.metrics.whirlwindHits || 0) + 1;
+
+      // Centrifugal tangential + outward sling so bisected halves whip violently around the vortex
+      const invD = d > 1e-4 ? 1 / d : 1;
+      const radX = d > 1e-4 ? dx * invD : Math.cos(player.whirlwindAngle || 0);
+      const radY = d > 1e-4 ? dy * invD : Math.sin(player.whirlwindAngle || 0);
+      const tangX = -radY;
+      const tangY = radX;
+      const slingX = radX * 0.58 + tangX * 0.82;
+      const slingY = radY * 0.58 + tangY * 0.82;
+
+      const killed = damageEnemy(state, enemy, damage, slingX, slingY, 1.55, 'chainsaw_whirlwind');
+      player.energy = Math.min(player.maxEnergy, player.energy + WHIRLWIND_CONFIG.energySiphonPerHit);
+
+      pushEffect(state, {
+        type: 'spark_burst',
+        x: enemy.x,
+        y: enemy.y,
+        color: tier >= 4 ? '#fde047' : '#ef4444',
+        radius: 0.95,
+        age: 0,
+        duration: 0.24,
+      });
+
+      if (killed) {
+        kills++;
+        player.whirlwindKills = (player.whirlwindKills || 0) + 1;
+        state.metrics.whirlwindKills = (state.metrics.whirlwindKills || 0) + 1;
+      }
+    }
+
+    for (const chest of state.dungeon.chests) {
+      if (chest.opened) continue;
+      const d = dist(player.x, player.y, chest.x, chest.y);
+      if (d <= radius + 0.45) {
+        smashChest(state, chest, damage);
+      }
+    }
+  }
+
+  if (hits > 0) {
+    state.screenShake = Math.max(state.screenShake, kills > 0 ? 0.26 : 0.14);
+  }
+  return { hits, kills };
+}
+
+export function startChainsawWhirlwind(state, aimAngle = null) {
+  const player = state.player;
+  if (!player.alive || !player.visualLoadout.hasChainsaw) {
+    return { started: false, active: false, reason: 'locked', hits: 0, kills: 0 };
+  }
+  if (player.whirlwindActive) {
+    player.whirlwindTimer = Math.max(player.whirlwindTimer, 0.22);
+    return { started: false, active: true, reason: 'already_active', hits: 0, kills: 0 };
+  }
+  if ((player.whirlwindCooldown || 0) > 0) {
+    return { started: false, active: false, reason: 'cooldown', hits: 0, kills: 0 };
+  }
+  if (player.energy < WHIRLWIND_CONFIG.energyStartCost) {
+    return { started: false, active: false, reason: 'energy', hits: 0, kills: 0 };
+  }
+
+  player.energy = Math.max(0, player.energy - WHIRLWIND_CONFIG.energyStartCost);
+  player.whirlwindActive = true;
+  player.whirlwindTimer = WHIRLWIND_CONFIG.minDuration;
+  player.whirlwindElapsed = 0;
+  player.whirlwindAngle = Number.isFinite(aimAngle) ? aimAngle : player.facing;
+  player.whirlwindTickTimer = WHIRLWIND_CONFIG.tickInterval;
+  player.whirlwindKills = 0;
+  player.facing = player.whirlwindAngle;
+  player.attackAnim = 1.0;
+  player.attackType = 'chainsaw_whirlwind';
+  player.chainsawSwingTimer = 0.22;
+  player.rangedPoseTimer = 0;
+
+  const initialTick = performWhirlwindTick(state);
+  return {
+    started: true,
+    active: true,
+    hits: initialTick.hits,
+    kills: initialTick.kills,
+  };
+}
+
+export function stopChainsawWhirlwind(state) {
+  const player = state.player;
+  if (!player || !player.whirlwindActive) return false;
+  player.whirlwindActive = false;
+  player.whirlwindTimer = 0;
+  player.whirlwindTickTimer = 0;
+  player.whirlwindCooldown = WHIRLWIND_CONFIG.cooldown;
+  if (Number.isFinite(player.aimAngle)) {
+    player.facing = player.aimAngle;
+  }
+  if (player.attackType === 'chainsaw_whirlwind') {
+    player.attackType = 'none';
+    player.attackAnim = 0;
+  }
+  return true;
+}
+
 export function castRangedSkill(state, slotIndex, targetX, targetY) {
   const player = state.player;
   const skill = RANGED_SKILLS[slotIndex];
@@ -1966,6 +2140,7 @@ export function castRangedSkill(state, slotIndex, targetX, targetY) {
   if (!player.visualLoadout.hasRanged) return { ok: false, reason: 'locked' };
   if (player.skillCooldowns[slotIndex] > 0) return { ok: false, reason: 'cooldown' };
   if (player.energy < skill.energyCost) return { ok: false, reason: 'energy' };
+  if (player.whirlwindActive) stopChainsawWhirlwind(state);
 
   const tx = Number.isFinite(targetX) ? targetX : player.x + Math.cos(player.facing) * 5;
   const ty = Number.isFinite(targetY) ? targetY : player.y + Math.sin(player.facing) * 5;
@@ -2318,6 +2493,9 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
   if (player.chainsawCooldown > 0) {
     player.chainsawCooldown = Math.max(0, player.chainsawCooldown - dt);
   }
+  if (player.whirlwindCooldown > 0 && !player.whirlwindActive) {
+    player.whirlwindCooldown = Math.max(0, player.whirlwindCooldown - dt);
+  }
   if (player.chainsawSwingTimer > 0) {
     player.chainsawSwingTimer = Math.max(0, player.chainsawSwingTimer - dt);
   }
@@ -2327,14 +2505,15 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
   if (player.hitFlash > 0) {
     player.hitFlash = Math.max(0, player.hitFlash - dt);
   }
-  if (player.attackAnim > 0) {
+  if (!player.whirlwindActive && player.attackAnim > 0) {
     player.attackAnim = Math.max(0, player.attackAnim - dt * 3.6);
     if (player.attackAnim === 0) player.attackType = 'none';
   }
   if (!player.alive) {
+    if (player.whirlwindActive) stopChainsawWhirlwind(state);
     player.deathAnim = Math.min(1, (player.deathAnim || 0) + dt * 2.2);
   }
-  player.chainsawRevPhase += dt * (player.chainsawSwingTimer > 0 ? 34 : 11);
+  player.chainsawRevPhase += dt * (player.whirlwindActive ? 48 : player.chainsawSwingTimer > 0 ? 34 : 11);
 
   if (player.alive && Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
     const adx = input.aimX - player.x;
@@ -2344,7 +2523,7 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
     }
   }
 
-  if (player.alive) {
+  if (player.alive && !(player.whirlwindActive && input.whirlwind)) {
     player.energy = Math.min(player.maxEnergy, player.energy + player.stats.energyRegen * dt);
   }
 
@@ -2364,6 +2543,9 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
   if (input.pickupLoot && state.stage === 'dungeon') {
     pickupNearbyLoot(state, 3.2);
   }
+  if (player.alive && input.whirlwind && !player.whirlwindActive) {
+    startChainsawWhirlwind(state, player.aimAngle);
+  }
 
   // Movement: WASD overrides point-and-click target
   const grid = getCurrentGrid(state);
@@ -2375,15 +2557,29 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
     player.moveTarget = null;
     player.targetEnemyId = null;
   } else if (player.alive) {
-    // Follow targeted enemy if selected
-    if (state.stage === 'dungeon' && state.dungeon && player.targetEnemyId) {
+    // When holding whirlwind without WASD, carve smoothly toward cursor if requested
+    if (
+      player.whirlwindActive &&
+      input.whirlwind &&
+      input.whirlwindMoveTowardAim &&
+      Number.isFinite(input.aimX) &&
+      Number.isFinite(input.aimY)
+    ) {
+      const adx = input.aimX - player.x;
+      const ady = input.aimY - player.y;
+      if (Math.hypot(adx, ady) > 0.35) {
+        moveX = adx;
+        moveY = ady;
+      }
+    } else if (state.stage === 'dungeon' && state.dungeon && player.targetEnemyId) {
+      // Follow targeted enemy if selected
       const targetEnemy = state.dungeon.enemies.find((e) => e.id === player.targetEnemyId && e.alive);
       if (targetEnemy) {
         const d = dist(player.x, player.y, targetEnemy.x, targetEnemy.y);
         if (d > 1.75) {
           moveX = targetEnemy.x - player.x;
           moveY = targetEnemy.y - player.y;
-        } else {
+        } else if (!player.whirlwindActive) {
           const aim = Math.atan2(targetEnemy.y - player.y, targetEnemy.x - player.x);
           performChainsawCleave(state, aim);
         }
@@ -2407,15 +2603,17 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
   if (player.alive && moveLen > 0.001) {
     const nx = moveX / moveLen;
     const ny = moveY / moveLen;
-    const speed = player.stats.moveSpeed;
+    const speed = player.stats.moveSpeed * (player.whirlwindActive ? WHIRLWIND_CONFIG.moveSpeedMult : 1.0);
     const stepDist = Math.min(speed * dt, player.moveTarget && !hasWasd ? moveLen : speed * dt);
     player.vx = nx * speed;
     player.vy = ny * speed;
-    player.facing = Math.atan2(ny, nx);
-    if (!Number.isFinite(input.aimX) && player.attackAnim <= 0) {
-      player.aimAngle = player.facing;
+    if (!player.whirlwindActive) {
+      player.facing = Math.atan2(ny, nx);
+      if (!Number.isFinite(input.aimX) && player.attackAnim <= 0) {
+        player.aimAngle = player.facing;
+      }
     }
-    player.stridePhase += dt * 10.5;
+    player.stridePhase += dt * (player.whirlwindActive ? 14.0 : 10.5);
     player.walkPhase = player.stridePhase;
     moveWithSlide(grid, player, nx * stepDist, ny * stepDist);
   } else {
@@ -2423,8 +2621,39 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
     player.vy = 0;
   }
 
+  // Active Chainsaw Whirlwind 360-degree spin & periodic carnage slices
+  if (player.alive && player.whirlwindActive) {
+    player.whirlwindElapsed += dt;
+    player.whirlwindAngle = (player.whirlwindAngle || 0) + WHIRLWIND_CONFIG.spinSpeedRadPerSec * dt;
+    player.facing = player.whirlwindAngle;
+    player.attackAnim = 1.0;
+    player.attackType = 'chainsaw_whirlwind';
+    player.chainsawSwingTimer = 0.18;
+
+    if (
+      input.whirlwind &&
+      player.whirlwindElapsed < WHIRLWIND_CONFIG.maxChannelDuration &&
+      player.energy > 0.5
+    ) {
+      player.energy = Math.max(0, player.energy - WHIRLWIND_CONFIG.energyPerSecond * dt);
+      player.whirlwindTimer = Math.max(player.whirlwindTimer, 0.14);
+    } else {
+      player.whirlwindTimer = Math.max(0, player.whirlwindTimer - dt);
+    }
+
+    player.whirlwindTickTimer -= dt;
+    while (player.whirlwindTickTimer <= 0) {
+      performWhirlwindTick(state);
+      player.whirlwindTickTimer += WHIRLWIND_CONFIG.tickInterval;
+    }
+
+    if (player.whirlwindTimer <= 0 || player.energy <= 0) {
+      stopChainsawWhirlwind(state);
+    }
+  }
+
   // Manual melee cleave
-  if (player.alive && input.meleeAttack) {
+  if (player.alive && input.meleeAttack && !player.whirlwindActive) {
     let aim = player.facing;
     if (Number.isFinite(input.aimX) && Number.isFinite(input.aimY)) {
       aim = Math.atan2(input.aimY - player.y, input.aimX - player.x);

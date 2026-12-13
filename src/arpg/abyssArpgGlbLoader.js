@@ -237,6 +237,7 @@ export const ARPG_GLB_MODEL_MANIFEST = {
 
 const SKILL_TO_HERO_WEAPON = {
   chainsaw: 'wh1_hero_chainsaw',
+  chainsaw_whirlwind: 'wh1_hero_chainsaw',
   scattergun: 'wh2_hero_scattergun',
   plasma_rifle: 'wh3_hero_plasma',
   micro_rocket: 'wh3_hero_plasma',

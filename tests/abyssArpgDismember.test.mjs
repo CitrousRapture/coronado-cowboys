@@ -643,3 +643,52 @@ test('createBisectedRigHalves produces opposing clipping planes, solid cut caps,
   assert.equal(foundStaticBaked, true, 'SkinnedMesh must be baked into static mesh in bisected halves');
 });
 
+test('chainsaw_whirlwind produces high-impulse bisection, Mk-IV solar cauterization, boosted gore, and extended-arm Mixamo pose', async () => {
+  const { computeMarinePose } = await import('../src/arpg/abyssArpg3dRenderer.js');
+  const rng = makeDismemberRng(777);
+  const wwCut = computeCutPlane(0.6, 'chainsaw_whirlwind', 4, false, rng);
+  assert.equal(wwCut.cauterized, true, 'Mk-IV whirlwind must cauterize cut plane');
+  assert.equal(wwCut.glowColor, '#ff8a1f');
+  assert.ok(wwCut.impulseScale >= 1.4, `Whirlwind impulseScale should be >= 1.4 (got ${wwCut.impulseScale})`);
+
+  const sysStd = createDismemberSystem();
+  const sysWw = createDismemberSystem();
+  const enemy = {
+    id: 501,
+    x: 5.5,
+    y: 5.5,
+    facing: 0.4,
+    radius: 0.45,
+    rigType: 'malebranche',
+    archetype: 'malebranche_harrier',
+    ichorColor: '#991b1b',
+    maxHp: 60,
+  };
+  const stdRes = createBisectionPieces(sysStd, enemy, { source: 'chainsaw', weaponTier: 1, killAngle: 0.4 }, null, makeDismemberRng(55));
+  const wwRes = createBisectionPieces(sysWw, enemy, { source: 'chainsaw_whirlwind', weaponTier: 4, killAngle: 0.4 }, null, makeDismemberRng(55));
+  assert.equal(wwRes.halves.length, 2, 'Whirlwind kill must bisect into 2 halves');
+  assert.ok(wwRes.dropletsSpawned > stdRes.dropletsSpawned, 'Whirlwind must spray more arterial droplets');
+  assert.ok(wwRes.gibsSpawned > stdRes.gibsSpawned, 'Whirlwind must burst more gib chunks');
+
+  const marinePose = computeMarinePose({
+    alive: true,
+    whirlwindActive: true,
+    attackType: 'chainsaw_whirlwind',
+    attackAnim: 1.0,
+    facing: 1.2,
+  }, 0.5);
+  assert.equal(marinePose.isWhirlwind, true);
+  assert.ok(marinePose.rightArmPitch < -1.2, 'Right arm must extend outward horizontally');
+  assert.ok(marinePose.rightArmYaw > 0.5, 'Right arm must swing outward for saw reach');
+
+  const { root: mixRoot, bones } = buildMockMixamoRig();
+  const mixOut = animateMixamoGlbRig(
+    mixRoot,
+    { alive: true, whirlwindActive: true, attackType: 'chainsaw_whirlwind', attackAnim: 1.0, walkPhase: 2.0 },
+    0.5
+  );
+  assert.equal(mixOut.whirlwindWeight, 1);
+  assert.ok(bones.rightArm.rotation.x < -1.0, 'Mixamo rightArm must extend out for whirlwind chainsaw');
+});
+
+
