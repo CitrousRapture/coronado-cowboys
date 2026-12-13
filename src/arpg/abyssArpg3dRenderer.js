@@ -699,22 +699,26 @@ export const MIXAMO_SOCKET_ALIASES = {
 };
 
 const MIXAMO_BONE_ALIASES = {
-  hips: ['mixamorigHips', 'mixamorig:Hips', 'Hips', 'pelvis'],
-  spine: ['mixamorigSpine', 'mixamorig:Spine', 'Spine'],
-  spine1: ['mixamorigSpine1', 'mixamorig:Spine1', 'Spine1'],
-  spine2: ['mixamorigSpine2', 'mixamorig:Spine2', 'Spine2', 'UpperChest'],
-  neck: ['mixamorigNeck', 'mixamorig:Neck', 'Neck'],
-  head: ['mixamorigHead', 'mixamorig:Head', 'Head'],
-  leftUpLeg: ['mixamorigLeftUpLeg', 'mixamorig:LeftUpLeg', 'LeftUpLeg', 'Left_UpLeg', 'thigh.L'],
-  rightUpLeg: ['mixamorigRightUpLeg', 'mixamorig:RightUpLeg', 'RightUpLeg', 'Right_UpLeg', 'thigh.R'],
-  leftLeg: ['mixamorigLeftLeg', 'mixamorig:LeftLeg', 'LeftLeg', 'Left_Leg', 'shin.L'],
-  rightLeg: ['mixamorigRightLeg', 'mixamorig:RightLeg', 'RightLeg', 'Right_Leg', 'shin.R'],
-  leftArm: ['mixamorigLeftArm', 'mixamorig:LeftArm', 'LeftArm', 'Left_Arm', 'upper_arm.L'],
-  rightArm: ['mixamorigRightArm', 'mixamorig:RightArm', 'RightArm', 'Right_Arm', 'upper_arm.R'],
-  leftForeArm: ['mixamorigLeftForeArm', 'mixamorig:LeftForeArm', 'LeftForeArm', 'Left_ForeArm', 'forearm.L'],
-  rightForeArm: ['mixamorigRightForeArm', 'mixamorig:RightForeArm', 'RightForeArm', 'Right_ForeArm', 'forearm.R'],
+  hips: ['mixamorigHips', 'mixamorig:Hips', 'Hips', 'pelvis', 'tripo::Root'],
+  spine: ['mixamorigSpine', 'mixamorig:Spine', 'Spine', 'tripo::Spine_0'],
+  spine1: ['mixamorigSpine1', 'mixamorig:Spine1', 'Spine1', 'tripo::Spine_1'],
+  spine2: ['mixamorigSpine2', 'mixamorig:Spine2', 'Spine2', 'UpperChest', 'tripo::Spine_2'],
+  neck: ['mixamorigNeck', 'mixamorig:Neck', 'Neck', 'tripo::Spine_3'],
+  head: ['mixamorigHead', 'mixamorig:Head', 'Head', 'tripo::Head_0', 'tripo::Head_1'],
+  leftUpLeg: ['mixamorigLeftUpLeg', 'mixamorig:LeftUpLeg', 'LeftUpLeg', 'Left_UpLeg', 'thigh.L', 'tripo::1_Left_Limb_0'],
+  rightUpLeg: ['mixamorigRightUpLeg', 'mixamorig:RightUpLeg', 'RightUpLeg', 'Right_UpLeg', 'thigh.R', 'tripo::1_Right_Limb_0'],
+  leftLeg: ['mixamorigLeftLeg', 'mixamorig:LeftLeg', 'LeftLeg', 'Left_Leg', 'shin.L', 'tripo::1_Left_Limb_1'],
+  rightLeg: ['mixamorigRightLeg', 'mixamorig:RightLeg', 'RightLeg', 'Right_Leg', 'shin.R', 'tripo::1_Right_Limb_1'],
+  leftArm: ['mixamorigLeftArm', 'mixamorig:LeftArm', 'LeftArm', 'Left_Arm', 'upper_arm.L', 'tripo::0_Left_Limb_0'],
+  rightArm: ['mixamorigRightArm', 'mixamorig:RightArm', 'RightArm', 'Right_Arm', 'upper_arm.R', 'tripo::0_Right_Limb_0'],
+  leftForeArm: ['mixamorigLeftForeArm', 'mixamorig:LeftForeArm', 'LeftForeArm', 'Left_ForeArm', 'forearm.L', 'tripo::0_Left_Limb_1'],
+  rightForeArm: ['mixamorigRightForeArm', 'mixamorig:RightForeArm', 'RightForeArm', 'Right_ForeArm', 'forearm.R', 'tripo::0_Right_Limb_1'],
   leftHand: ['mixamorigLeftHand', 'mixamorig:LeftHand', 'LeftHand', 'Left_Hand', 'hand.L'],
   rightHand: ['mixamorigRightHand', 'mixamorig:RightHand', 'RightHand', 'Right_Hand', 'hand.R'],
+  tail0: ['tripo::Tail_0', 'Tail1', 'Tail_0', 'tail_0'],
+  tail1: ['tripo::Tail_1', 'Tail2', 'Tail_1', 'tail_1'],
+  tail2: ['tripo::Tail_2', 'Tail3', 'Tail_2', 'tail_2'],
+  tail3: ['tripo::Tail_3', 'Tail4', 'Tail_3', 'tail_3'],
 };
 
 const glbRigOverrideRegistry = new Map();
@@ -1028,6 +1032,16 @@ export function animateMixamoGlbRig(rig, entity, time = 0) {
   if (bones.rightForeArm) {
     const r = rest.rightForeArm;
     bones.rightForeArm.rotation.x = r.rx + rightForeArmBend;
+  }
+  const tailKeys = ['tail0', 'tail1', 'tail2', 'tail3'];
+  for (let ti = 0; ti < tailKeys.length; ti++) {
+    const tk = tailKeys[ti];
+    if (bones[tk]) {
+      const r = rest[tk];
+      const wave = Math.sin(t * 4.2 - ti * 0.75 + walkPhase * 0.5);
+      bones[tk].rotation.y = r.ry + wave * (0.18 + strideAmp * 0.16 + atkWave * 0.25) * aliveWeight;
+      bones[tk].rotation.x = r.rx + Math.cos(t * 3.1 - ti * 0.6) * 0.1 * aliveWeight;
+    }
   }
 
   return {
@@ -2248,6 +2262,7 @@ export function createMedievalDemonRig(enemy) {
   const rigType = ENEMY_RIG_TYPES.includes(e.rigType) ? e.rigType : 'malebranche';
   const overrideFactory =
     (typeof e.archetypeId === 'string' && glbRigOverrideRegistry.get(e.archetypeId)) ||
+    (typeof e.archetype === 'string' && glbRigOverrideRegistry.get(e.archetype)) ||
     glbRigOverrideRegistry.get(rigType);
   if (typeof overrideFactory === 'function') {
     const customRig = overrideFactory(e);
