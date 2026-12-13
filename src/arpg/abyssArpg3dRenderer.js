@@ -1459,12 +1459,7 @@ function extractMeshColorData(colorAttr) {
   return { colors: arr, colorStride: 1 };
 }
 
-function computeAndAttachWispWeightsForRoot(root, params, { isolateSharedGeometries = true } = {}) {
-  updateTopmostAncestorWorld(root);
-  const invRootMatrix = root.matrixWorld.clone().invert();
-  const relMatrix = new THREE.Matrix4();
-  const tmpV = new THREE.Vector3();
-
+function computeAndAttachWispWeightsForRoot(root, params, { isolateSharedGeometries = true, forceRecompute = false } = {}) {
   const meshes = [];
   let totalVerts = 0;
 
@@ -1480,6 +1475,38 @@ function computeAndAttachWispWeightsForRoot(root, params, { isolateSharedGeometr
   if (meshes.length === 0 || totalVerts === 0) {
     return { meshCount: 0, bounds: computePositionBounds(null), meshes: [] };
   }
+
+  const maskSig = `${params.autoMaskMode}|${params.heightPin}|${params.radialPin}|${params.stiffness}`;
+  if (!forceRecompute) {
+    let allCached = true;
+    let cachedBounds = null;
+    for (const entry of meshes) {
+      const geo = entry.mesh.geometry;
+      if (
+        !geo.getAttribute('aWispWeight') ||
+        geo.userData?.tnlWispSig !== maskSig ||
+        (isolateSharedGeometries && (geo.userData?.sharedGeometry || entry.mesh.userData?.sharedGeometry))
+      ) {
+        allCached = false;
+        break;
+      }
+      if (!cachedBounds && geo.userData?.tnlWispBounds) {
+        cachedBounds = geo.userData.tnlWispBounds;
+      }
+    }
+    if (allCached) {
+      return {
+        meshCount: meshes.length,
+        bounds: cachedBounds || computePositionBounds(null),
+        meshes,
+      };
+    }
+  }
+
+  updateTopmostAncestorWorld(root);
+  const invRootMatrix = root.matrixWorld.clone().invert();
+  const relMatrix = new THREE.Matrix4();
+  const tmpV = new THREE.Vector3();
 
   const allRootPositions = new Float32Array(totalVerts * 3);
   for (const entry of meshes) {
@@ -1530,6 +1557,11 @@ function computeAndAttachWispWeightsForRoot(root, params, { isolateSharedGeometr
     } else {
       geo.setAttribute('aWispWeight', new THREE.BufferAttribute(weights, 1));
     }
+    geo.userData = {
+      ...(geo.userData || {}),
+      tnlWispSig: maskSig,
+      tnlWispBounds: unifiedBounds,
+    };
   }
 
   return { meshCount: meshes.length, bounds: unifiedBounds, meshes };
@@ -1625,6 +1657,7 @@ export function recomputeTnLWispMask(rigOrGroup, options = {}) {
 
   const { meshCount, bounds } = computeAndAttachWispWeightsForRoot(root, nextParams, {
     isolateSharedGeometries: true,
+    forceRecompute: true,
   });
 
   if (existing) {
@@ -3841,85 +3874,148 @@ export function createGothicSetPieceGroup(layout) {
     emissiveIntensity: 1.85,
   });
 
-  // 1) Pointed Gothic Lancet Arches
+  // Helper to compose parent * child instance matrices cleanly without allocations
+  const _pObj = new THREE.Object3D();
+  const _cObj = new THREE.Object3D();
+  const _mOut = new THREE.Matrix4();
+  const writePart = (inst, idx, pos, rot, scl) => {
+    _cObj.position.set(pos[0], pos[1], pos[2]);
+    _cObj.rotation.set(rot ? rot[0] : 0, rot ? rot[1] : 0, rot ? rot[2] : 0);
+    _cObj.scale.set(scl ? scl[0] : 1, scl ? scl[1] : 1, scl ? scl[2] : 1);
+    _cObj.updateMatrix();
+    _mOut.multiplyMatrices(_pObj.matrix, _cObj.matrix);
+    inst.setMatrixAt(idx, _mOut);
+  };
+
+  // 1) Pointed Gothic Lancet Arches (GPU InstancedMesh batch: 4 draw calls total!)
   const arches = layout.arches || [];
   if (arches.length > 0) {
     const archesGroup = new THREE.Group();
     archesGroup.name = 'gothic_arches';
     root.add(archesGroup);
 
-    for (let i = 0; i < arches.length; i++) {
+    const aCount = arches.length;
+    const isBoneStyle = arches[0]?.style === 'warped_ossuary';
+    const mainArchMat = isBoneStyle ? boneMat : archStoneMat;
+    const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const finialGeo = new THREE.ConeGeometry(0.085, 0.22, 4);
+
+    // 4 main stone/bone pieces per arch (2 jambs + 2 pointed ogive ribs)
+    const instMain = new THREE.InstancedMesh(unitBoxGeo, mainArchMat, aCount * 4);
+    // 4 dark masonry caps/bases per arch (2 bases + 2 capitals)
+    const instTrim = new THREE.InstancedMesh(unitBoxGeo, darkMasonryMat, aCount * 4);
+    const instFinial = new THREE.InstancedMesh(finialGeo, darkMasonryMat, aCount);
+    const instRecess = new THREE.InstancedMesh(unitBoxGeo, recessedMat, aCount);
+    instMain.castShadow = true;
+    instMain.receiveShadow = true;
+
+    for (let i = 0; i < aCount; i++) {
       const a = arches[i];
-      const ag = new THREE.Group();
-      ag.position.set(a.x, 0, a.y);
-      ag.rotation.y = engineAngleToThreeYaw(a.angle);
-      if (a.style === 'warped_ossuary') {
-        ag.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.065;
-      }
+      _pObj.position.set(a.x, 0, a.y);
+      _pObj.rotation.set(0, engineAngleToThreeYaw(a.angle), a.style === 'warped_ossuary' ? (i % 2 === 0 ? 1 : -1) * 0.065 : 0);
+      _pObj.scale.set(1, 1, 1);
+      _pObj.updateMatrix();
 
       const w = safeNum(a.width, 0.92);
       const h = safeNum(a.height, 1.38);
       const jambH = h * 0.62;
-      const mat = a.style === 'warped_ossuary' ? boneMat : archStoneMat;
-
-      // Left & right gothic jamb piers with bases and capitals
-      for (const side of [-1, 1]) {
-        const px = side * w * 0.44;
-        addMesh(ag, new THREE.BoxGeometry(0.11, jambH, 0.12), mat, [px, jambH * 0.5, 0.02]);
-        addMesh(ag, new THREE.BoxGeometry(0.16, 0.1, 0.16), darkMasonryMat, [px, 0.05, 0.03]);
-        addMesh(ag, new THREE.BoxGeometry(0.15, 0.08, 0.15), darkMasonryMat, [px, jambH, 0.03]);
-      }
-
-      // Pointed Gothic Lancet Ogive arch ribs meeting at apex
       const ribLen = Math.hypot(w * 0.44, h - jambH) * 1.06;
       const ribTilt = Math.atan2(w * 0.44, h - jambH);
-      addMesh(ag, new THREE.BoxGeometry(0.1, ribLen, 0.13), mat, [-w * 0.22, jambH + (h - jambH) * 0.5, 0.03], [0, 0, -ribTilt]);
-      addMesh(ag, new THREE.BoxGeometry(0.1, ribLen, 0.13), mat, [w * 0.22, jambH + (h - jambH) * 0.5, 0.03], [0, 0, ribTilt]);
-      // Carved keystone finial at apex
-      addMesh(ag, new THREE.ConeGeometry(0.085, 0.22, 4), darkMasonryMat, [0, h + 0.08, 0.04]);
-      // Recessed dark blind-arch shadow panel
-      addMesh(ag, new THREE.BoxGeometry(w * 0.72, h * 0.78, 0.03), recessedMat, [0, h * 0.42, -0.02]);
 
-      archesGroup.add(ag);
+      writePart(instMain, i * 4, [-w * 0.44, jambH * 0.5, 0.02], null, [0.11, jambH, 0.12]);
+      writePart(instMain, i * 4 + 1, [w * 0.44, jambH * 0.5, 0.02], null, [0.11, jambH, 0.12]);
+      writePart(instMain, i * 4 + 2, [-w * 0.22, jambH + (h - jambH) * 0.5, 0.03], [0, 0, -ribTilt], [0.1, ribLen, 0.13]);
+      writePart(instMain, i * 4 + 3, [w * 0.22, jambH + (h - jambH) * 0.5, 0.03], [0, 0, ribTilt], [0.1, ribLen, 0.13]);
+
+      writePart(instTrim, i * 4, [-w * 0.44, 0.05, 0.03], null, [0.16, 0.1, 0.16]);
+      writePart(instTrim, i * 4 + 1, [w * 0.44, 0.05, 0.03], null, [0.16, 0.1, 0.16]);
+      writePart(instTrim, i * 4 + 2, [-w * 0.44, jambH, 0.03], null, [0.15, 0.08, 0.15]);
+      writePart(instTrim, i * 4 + 3, [w * 0.44, jambH, 0.03], null, [0.15, 0.08, 0.15]);
+
+      writePart(instFinial, i, [0, h + 0.08, 0.04], null, [1, 1, 1]);
+      writePart(instRecess, i, [0, h * 0.42, -0.02], null, [w * 0.72, h * 0.78, 0.03]);
     }
+    instMain.instanceMatrix.needsUpdate = true;
+    instTrim.instanceMatrix.needsUpdate = true;
+    instFinial.instanceMatrix.needsUpdate = true;
+    instRecess.instanceMatrix.needsUpdate = true;
+    archesGroup.add(instMain, instTrim, instFinial, instRecess);
   }
 
-  // 2) Wall Buttresses, Ossuary Bone Ribs & Lava-Tube Ribs
+  // 2) Wall Buttresses, Ossuary Bone Ribs & Lava-Tube Ribs (GPU InstancedMesh batch: 2-3 draw calls total!)
   const buttresses = layout.buttresses || [];
   if (buttresses.length > 0) {
     const buttressesGroup = new THREE.Group();
     buttressesGroup.name = 'gothic_buttresses';
     root.add(buttressesGroup);
 
-    for (let i = 0; i < buttresses.length; i++) {
-      const b = buttresses[i];
-      const bg = new THREE.Group();
-      bg.position.set(b.x, 0, b.y);
-      bg.rotation.y = engineAngleToThreeYaw(b.angle);
-
-      const h = safeNum(b.height, profile.wallHeight || 1.6);
-      const warp = safeNum(b.warp, 0);
-      const twist = warp > 0 ? Math.sin(b.x * 2.3 + b.y * 1.7) * warp * 0.22 : 0;
-      bg.rotation.z = twist;
-
-      if (b.style === 'lava_rib') {
-        // Warped volcanic lava-tube basalt rib with glowing molten fissure spine
-        addMesh(bg, new THREE.BoxGeometry(0.24, h * 0.65, 0.26), obsidianMat, [0, h * 0.32, 0.08], [0.14, 0, 0]);
-        addMesh(bg, new THREE.BoxGeometry(0.18, h * 0.48, 0.22), obsidianMat, [0, h * 0.78, 0.18], [-0.26, 0, 0]);
-        addMesh(bg, new THREE.BoxGeometry(0.055, h * 0.85, 0.06), emberVeinMat, [0, h * 0.48, 0.2]);
-      } else if (b.style === 'bone_buttress') {
-        // Warped ossuary ribcage buttress with iron binding rings
-        addMesh(bg, new THREE.CylinderGeometry(0.085, 0.12, h * 0.65, 6), boneMat, [0, h * 0.34, 0.08], [0.16, 0, 0]);
-        addMesh(bg, new THREE.CylinderGeometry(0.06, 0.085, h * 0.46, 6), boneMat, [0, h * 0.76, 0.16], [-0.28, 0, 0]);
-        addMesh(bg, new THREE.TorusGeometry(0.11, 0.025, 5, 10), ironMat, [0, h * 0.52, 0.12], [Math.PI * 0.5, 0, 0]);
-      } else {
-        // Classic stepped gothic fluted stone buttress & pinnacle
-        addMesh(bg, new THREE.BoxGeometry(0.28, 0.28, 0.32), darkMasonryMat, [0, 0.14, 0.1]);
-        addMesh(bg, new THREE.CylinderGeometry(0.095, 0.125, h * 0.82, 6), archStoneMat, [0, h * 0.48, 0.08]);
-        addMesh(bg, new THREE.ConeGeometry(0.11, 0.34, 4), darkMasonryMat, [0, h * 0.96, 0.08]);
+    const bCount = buttresses.length;
+    const style = buttresses[0]?.style || 'gothic_fluted';
+    if (style === 'lava_rib') {
+      const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+      const instObs = new THREE.InstancedMesh(unitBoxGeo, obsidianMat, bCount * 2);
+      const instVein = new THREE.InstancedMesh(unitBoxGeo, emberVeinMat, bCount);
+      for (let i = 0; i < bCount; i++) {
+        const b = buttresses[i];
+        const h = safeNum(b.height, profile.wallHeight || 1.6);
+        const warp = safeNum(b.warp, 0);
+        const twist = warp > 0 ? Math.sin(b.x * 2.3 + b.y * 1.7) * warp * 0.22 : 0;
+        _pObj.position.set(b.x, 0, b.y);
+        _pObj.rotation.set(0, engineAngleToThreeYaw(b.angle), twist);
+        _pObj.scale.set(1, 1, 1);
+        _pObj.updateMatrix();
+        writePart(instObs, i * 2, [0, h * 0.32, 0.08], [0.14, 0, 0], [0.24, h * 0.65, 0.26]);
+        writePart(instObs, i * 2 + 1, [0, h * 0.78, 0.18], [-0.26, 0, 0], [0.18, h * 0.48, 0.22]);
+        writePart(instVein, i, [0, h * 0.48, 0.2], null, [0.055, h * 0.85, 0.06]);
       }
-
-      buttressesGroup.add(bg);
+      instObs.instanceMatrix.needsUpdate = true;
+      instVein.instanceMatrix.needsUpdate = true;
+      buttressesGroup.add(instObs, instVein);
+    } else if (style === 'bone_buttress') {
+      const cylGeo = new THREE.CylinderGeometry(0.08, 0.11, 1, 6);
+      const ringGeo = new THREE.TorusGeometry(0.11, 0.025, 5, 10);
+      const instBone = new THREE.InstancedMesh(cylGeo, boneMat, bCount * 2);
+      const instRing = new THREE.InstancedMesh(ringGeo, ironMat, bCount);
+      for (let i = 0; i < bCount; i++) {
+        const b = buttresses[i];
+        const h = safeNum(b.height, profile.wallHeight || 1.6);
+        const warp = safeNum(b.warp, 0);
+        const twist = warp > 0 ? Math.sin(b.x * 2.3 + b.y * 1.7) * warp * 0.22 : 0;
+        _pObj.position.set(b.x, 0, b.y);
+        _pObj.rotation.set(0, engineAngleToThreeYaw(b.angle), twist);
+        _pObj.scale.set(1, 1, 1);
+        _pObj.updateMatrix();
+        writePart(instBone, i * 2, [0, h * 0.34, 0.08], [0.16, 0, 0], [1.05, h * 0.65, 1.05]);
+        writePart(instBone, i * 2 + 1, [0, h * 0.76, 0.16], [-0.28, 0, 0], [0.78, h * 0.46, 0.78]);
+        writePart(instRing, i, [0, h * 0.52, 0.12], [Math.PI * 0.5, 0, 0], [1, 1, 1]);
+      }
+      instBone.instanceMatrix.needsUpdate = true;
+      instRing.instanceMatrix.needsUpdate = true;
+      buttressesGroup.add(instBone, instRing);
+    } else {
+      const plinthGeo = new THREE.BoxGeometry(0.28, 0.28, 0.32);
+      const shaftGeo = new THREE.CylinderGeometry(0.095, 0.125, 1, 6);
+      const pinGeo = new THREE.ConeGeometry(0.11, 0.34, 4);
+      const instPlinth = new THREE.InstancedMesh(plinthGeo, darkMasonryMat, bCount);
+      const instShaft = new THREE.InstancedMesh(shaftGeo, archStoneMat, bCount);
+      const instPin = new THREE.InstancedMesh(pinGeo, darkMasonryMat, bCount);
+      for (let i = 0; i < bCount; i++) {
+        const b = buttresses[i];
+        const h = safeNum(b.height, profile.wallHeight || 1.6);
+        const warp = safeNum(b.warp, 0);
+        const twist = warp > 0 ? Math.sin(b.x * 2.3 + b.y * 1.7) * warp * 0.22 : 0;
+        _pObj.position.set(b.x, 0, b.y);
+        _pObj.rotation.set(0, engineAngleToThreeYaw(b.angle), twist);
+        _pObj.scale.set(1, 1, 1);
+        _pObj.updateMatrix();
+        writePart(instPlinth, i, [0, 0.14, 0.1], null, [1, 1, 1]);
+        writePart(instShaft, i, [0, h * 0.48, 0.08], null, [1, h * 0.82, 1]);
+        writePart(instPin, i, [0, h * 0.96, 0.08], null, [1, 1, 1]);
+      }
+      instPlinth.instanceMatrix.needsUpdate = true;
+      instShaft.instanceMatrix.needsUpdate = true;
+      instPin.instanceMatrix.needsUpdate = true;
+      buttressesGroup.add(instPlinth, instShaft, instPin);
     }
   }
 
@@ -4462,7 +4558,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
 
   function applyRenderModeToTarget() {
     const cfg = ARPG_3D_RENDER_MODES[renderMode] || ARPG_3D_RENDER_MODES.pbr;
-    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
     const scale = cfg.resolutionScale * (renderMode === 'd2_retro' ? 1.0 : dpr);
     const rtW = Math.max(64, Math.floor(viewportW * scale));
     const rtH = Math.max(64, Math.floor(viewportH * scale));
@@ -4495,7 +4591,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
     viewportW = Math.max(1, Math.floor(width || 1));
     viewportH = Math.max(1, Math.floor(height || 1));
     aspect = viewportW / viewportH;
-    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.75) : 1;
     renderer.setPixelRatio(dpr);
     renderer.setSize(viewportW, viewportH, false);
 
@@ -4594,6 +4690,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
   let lastRenderTime = null;
   let ventMats = [];
   let brazierFlames = [];
+  let brazierFlameInst = null;
   let cutsceneRefs = null;
   let activeGothicSetPieces = null;
   let activeArchProfile = null;
@@ -4611,9 +4708,11 @@ export function createArpg3dRenderer(canvas, options = {}) {
   const lootMap = new Map();
   let renderedDecalCount = 0;
 
-  // Shared FX & Gore geometries
+  // Shared FX & Gore geometries (allocated ONCE, zero per-frame geometry creation!)
   const fxSphereGeo = new THREE.SphereGeometry(1, 10, 8);
   const fxRingGeo = new THREE.RingGeometry(0.72, 1.0, 24);
+  const fxCleaveArcGeo = new THREE.RingGeometry(0.42, 1.0, 18, 1, -1.05, 2.1);
+  const fxUnitPlaneGeo = new THREE.PlaneGeometry(1, 1);
   const fxBoltGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.65, 6);
   const fxRocketGeo = new THREE.ConeGeometry(0.12, 0.44, 7);
   const goreDropletGeo = new THREE.SphereGeometry(1, 6, 5);
@@ -4628,6 +4727,8 @@ export function createArpg3dRenderer(canvas, options = {}) {
   for (const g of [
     fxSphereGeo,
     fxRingGeo,
+    fxCleaveArcGeo,
+    fxUnitPlaneGeo,
     fxBoltGeo,
     fxRocketGeo,
     goreDropletGeo,
@@ -4640,6 +4741,159 @@ export function createArpg3dRenderer(canvas, options = {}) {
     goreWallQuadGeo,
   ]) {
     g.userData = { sharedGeometry: true };
+  }
+
+  // Reusable scratch objects for zero-GC matrix & color updates every frame
+  const _instDummy = new THREE.Object3D();
+  const _instColor = new THREE.Color();
+
+  // Pre-allocated GPU InstancedMesh Gore Pools (eliminates 100+ new THREE.Mesh() per frame!)
+  function createGoreInstPool(geo, maxCount, roughness = 0.2, emissive = '#000000', emissiveIntensity = 0) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness,
+      metalness: roughness < 0.25 ? 0.18 : 0.22,
+      emissive: new THREE.Color(emissive),
+      emissiveIntensity,
+    });
+    mat.userData.sharedMaterial = true;
+    const inst = new THREE.InstancedMesh(geo, mat, maxCount);
+    inst.count = 0;
+    inst.frustumCulled = false;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    goreDynamicFxGroup.add(inst);
+    return { inst, mat, maxCount, cursor: 0 };
+  }
+
+  const gorePools = {
+    droplets: createGoreInstPool(goreDropletGeo, 220, 0.14, '#240505', 0.2),
+    bone: createGoreInstPool(goreBoneGeo, 64, 0.58),
+    horn: createGoreInstPool(goreHornGeo, 64, 0.42),
+    chitin: createGoreInstPool(goreChitinGeo, 64, 0.42),
+    skull: createGoreInstPool(goreSkullGeo, 32, 0.58),
+    viscera: createGoreInstPool(goreDropletGeo, 64, 0.16),
+    debrisBox: createGoreInstPool(goreDebrisBoxGeo, 72, 0.74),
+    debrisCoal: createGoreInstPool(goreChitinGeo, 56, 0.3, '#ff6b1a', 1.65),
+  };
+
+  function resetGoreInstPools() {
+    for (const p of Object.values(gorePools)) {
+      p.cursor = 0;
+      p.inst.count = 0;
+    }
+  }
+
+  // Hoisted Whirlwind Razor-Vortex GLSL Shader Pool (compiled ONCE at init, zero runtime compiles!)
+  const WHIRLWIND_VORTEX_VS = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv * 2.0 - 1.0;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+  const WHIRLWIND_VORTEX_FS = `
+    uniform float uAlpha;
+    uniform float uSpin;
+    uniform vec3 uColor;
+    uniform vec3 uBlood;
+    uniform vec3 uHot;
+    varying vec2 vUv;
+    void main() {
+      float r = length(vUv);
+      if (r < 0.44 || r > 0.98) discard;
+      float theta = atan(vUv.y, vUv.x);
+      float rel1 = fract((theta - uSpin) / 6.2831853);
+      float trail1 = pow(1.0 - rel1, 2.8) * smoothstep(0.0, 0.035, rel1);
+      float rel2 = fract((theta - uSpin + 3.1415926) / 6.2831853);
+      float trail2 = pow(1.0 - rel2, 3.6) * smoothstep(0.0, 0.04, rel2);
+      float outerBand = exp(-pow((r - 0.84) / 0.075, 2.0));
+      float innerStreak = exp(-pow((r - 0.67) / 0.11, 2.0));
+      float teeth = 0.65 + 0.35 * sin(r * 58.0 - rel1 * 18.0);
+      float mistNoise = 0.55 + 0.45 * sin(theta * 9.0 + r * 26.0 - uSpin * 2.0);
+      float bladeMask = (trail1 * (outerBand * 1.15 + innerStreak * 0.45 * teeth) + trail2 * outerBand * 0.55) * smoothstep(0.98, 0.88, r);
+      float bloodMask = (trail1 * 0.55 + trail2 * 0.78) * innerStreak * mistNoise * smoothstep(0.44, 0.56, r);
+      float hotTip = smoothstep(0.14, 0.0, rel1) * outerBand;
+      vec3 col = uBlood * bloodMask * 1.35 + uColor * bladeMask * 1.25 + uHot * hotTip * 1.85;
+      float a = clamp((bladeMask * 0.72 + bloodMask * 0.48 + hotTip * 0.65) * uAlpha, 0.0, 0.84);
+      if (a < 0.015) discard;
+      gl_FragColor = vec4(col, a);
+    }
+  `;
+
+  function createPooledMeshBank(geo, maxCount, matFactory) {
+    const meshes = [];
+    for (let i = 0; i < maxCount; i++) {
+      const mat = matFactory();
+      mat.userData.sharedMaterial = true;
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      m.frustumCulled = false;
+      fxGroup.add(m);
+      meshes.push(m);
+    }
+    return { meshes, cursor: 0 };
+  }
+
+  const fxPools = {
+    bolts: createPooledMeshBank(fxBoltGeo, 48, () => new THREE.MeshBasicMaterial({ color: 0x38bdf8 })),
+    rockets: createPooledMeshBank(fxRocketGeo, 24, () => new THREE.MeshBasicMaterial({ color: 0xf97316 })),
+    orbs: createPooledMeshBank(fxSphereGeo, 72, () => new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 1 })),
+    sparks: createPooledMeshBank(fxSphereGeo, 48, () => new THREE.MeshBasicMaterial({
+      color: 0xfb923c, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
+    })),
+    cleaves: createPooledMeshBank(fxCleaveArcGeo, 8, () => new THREE.MeshBasicMaterial({
+      color: 0xfacc15, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false,
+    })),
+    rings: createPooledMeshBank(fxRingGeo, 28, () => new THREE.MeshBasicMaterial({
+      color: 0xfb923c, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false,
+    })),
+    vortices: createPooledMeshBank(fxUnitPlaneGeo, 4, () => new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uAlpha: { value: 1.0 },
+        uSpin: { value: 0.0 },
+        uColor: { value: new THREE.Color('#fbbf24') },
+        uBlood: { value: new THREE.Color('#c81e1e') },
+        uHot: { value: new THREE.Color('#fed7aa') },
+      },
+      vertexShader: WHIRLWIND_VORTEX_VS,
+      fragmentShader: WHIRLWIND_VORTEX_FS,
+    })),
+  };
+
+  // Pre-allocated Lightning Chain Line Pool (avoids per-frame BufferGeometry + Vector3[] allocs)
+  const MAX_ARC_LINE_VERTS = 64;
+  const fxArcLines = [];
+  for (let i = 0; i < 6; i++) {
+    const posArr = new Float32Array(MAX_ARC_LINE_VERTS * 3);
+    const lGeo = new THREE.BufferGeometry();
+    lGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    lGeo.setDrawRange(0, 0);
+    lGeo.userData = { sharedGeometry: true };
+    const lMat = new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 1 });
+    lMat.userData.sharedMaterial = true;
+    const line = new THREE.Line(lGeo, lMat);
+    line.visible = false;
+    line.frustumCulled = false;
+    fxGroup.add(line);
+    fxArcLines.push({ line, geo: lGeo, mat: lMat, posArr });
+  }
+
+  function resetFxPools() {
+    for (const bank of Object.values(fxPools)) {
+      for (let i = 0; i < bank.cursor; i++) {
+        bank.meshes[i].visible = false;
+      }
+      bank.cursor = 0;
+    }
+    for (const al of fxArcLines) {
+      al.line.visible = false;
+    }
   }
 
   function getCachedGoreMat(colorHex, roughness = 0.22, emissiveBoost = 0) {
@@ -4670,7 +4924,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
     clearGroup(goreHalvesGroup);
     clearGroup(goreFloorDecalGroup);
     clearGroup(goreWallDecalGroup);
-    clearGroup(goreDynamicFxGroup);
+    resetGoreInstPools();
     halfMeshMap.clear();
     floorDecalMeshMap.clear();
     wallDecalMeshMap.clear();
@@ -4682,7 +4936,8 @@ export function createArpg3dRenderer(canvas, options = {}) {
     clearGroup(staticWorldGroup);
     clearGroup(dynamicPropsGroup);
     clearGroup(decalGroup);
-    clearGroup(fxGroup);
+    resetFxPools();
+    brazierFlameInst = null;
     resetGoreVisuals();
     for (const rig of enemyRigMap.values()) {
       entityGroup.remove(rig);
@@ -5113,7 +5368,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
       staticWorldGroup.add(instPlinth, instBody, instCap);
     }
 
-    // Instanced Forged Iron Brazier Stands + Flickering Flames
+    // Instanced Forged Iron Brazier Stands + Single InstancedMesh for ALL Flickering Flames
     if (torches.length > 0) {
       const ironMat = makeStdMat('#262932', { roughness: 0.45, metalness: 0.82 });
       const bStandGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.56, 6);
@@ -5127,6 +5382,9 @@ export function createArpg3dRenderer(canvas, options = {}) {
         emissive: theme.torchColor || '#f59e0b',
         emissiveIntensity: 2.0,
       });
+      brazierFlameInst = new THREE.InstancedMesh(sharedFlameGeo, sharedFlameMat, torches.length);
+      brazierFlameInst.castShadow = false;
+      brazierFlameInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
       for (let i = 0; i < torches.length; i++) {
         const t = torches[i];
@@ -5138,16 +5396,15 @@ export function createArpg3dRenderer(canvas, options = {}) {
         dummy.position.set(t.x, 0.62, t.y);
         dummy.updateMatrix();
         instBowl.setMatrixAt(i, dummy.matrix);
-
-        const flame = new THREE.Mesh(sharedFlameGeo, sharedFlameMat);
-        flame.position.set(t.x, 0.85, t.y);
-        flame.castShadow = false;
-        staticWorldGroup.add(flame);
-        brazierFlames.push({ mesh: flame, phase: i * 1.73 });
+        dummy.position.set(t.x, 0.85, t.y);
+        dummy.updateMatrix();
+        brazierFlameInst.setMatrixAt(i, dummy.matrix);
+        brazierFlames.push({ x: t.x, y: t.y, phase: i * 1.73 });
       }
       instStand.instanceMatrix.needsUpdate = true;
       instBowl.instanceMatrix.needsUpdate = true;
-      staticWorldGroup.add(instStand, instBowl);
+      brazierFlameInst.instanceMatrix.needsUpdate = true;
+      staticWorldGroup.add(instStand, instBowl, brazierFlameInst);
     }
   }
 
@@ -5750,250 +6007,203 @@ export function createArpg3dRenderer(canvas, options = {}) {
       }
     }
 
-    // 4) Dynamic arterial blood droplets, bouncing 3D gibs, and shattered prop rubble/coals
-    clearGroup(goreDynamicFxGroup);
+    // 4) Dynamic arterial blood droplets, bouncing 3D gibs, and shattered prop rubble/coals (Zero-GC GPU InstancedMesh Pools!)
+    const pushGoreInst = (pool, x, y, z, rx, ry, rz, sx, sy, sz, colorHex) => {
+      if (pool.cursor >= pool.maxCount) return;
+      const idx = pool.cursor++;
+      _instDummy.position.set(x, y, z);
+      _instDummy.rotation.set(rx, ry, rz);
+      _instDummy.scale.set(sx, sy, sz);
+      _instDummy.updateMatrix();
+      pool.inst.setMatrixAt(idx, _instDummy.matrix);
+      _instColor.set(colorHex || '#991b1b');
+      pool.inst.setColorAt(idx, _instColor);
+    };
+
+    for (const p of Object.values(gorePools)) p.cursor = 0;
 
     for (const d of dismemberSystem.droplets) {
-      const mat = getCachedGoreMat(d.color || '#991b1b', 0.14, d.color === '#ff8a1f' ? 1.4 : 0.12);
-      const drop = new THREE.Mesh(goreDropletGeo, mat);
       const sz = clamp(safeNum(d.size, 0.06) * 0.36, 0.014, 0.055);
-      drop.position.set(d.x, Math.max(0.025, d.z), d.y);
       const spd = Math.hypot(d.vx, d.vy, d.vz);
       const stretch = clamp(1 + spd * 0.14, 1, 2.5);
-      drop.scale.set(sz, sz * stretch, sz);
-      goreDynamicFxGroup.add(drop);
+      pushGoreInst(gorePools.droplets, d.x, Math.max(0.025, d.z), d.y, 0, 0, 0, sz, sz * stretch, sz, d.color || '#991b1b');
     }
 
     for (const g of dismemberSystem.gibs) {
-      const geo =
+      const pool =
         g.kind === 'bone'
-          ? goreBoneGeo
+          ? gorePools.bone
           : g.kind === 'horn'
-            ? goreHornGeo
+            ? gorePools.horn
             : g.kind === 'chitin'
-              ? goreChitinGeo
+              ? gorePools.chitin
               : g.kind === 'skull'
-                ? goreSkullGeo
-                : goreDropletGeo;
-      const rough = g.kind === 'viscera' ? 0.16 : g.kind === 'bone' || g.kind === 'skull' ? 0.58 : 0.42;
-      const mat = getCachedGoreMat(g.color || '#991b1b', rough, 0);
-      const mesh = new THREE.Mesh(geo, mat);
+                ? gorePools.skull
+                : gorePools.viscera;
       const sz = clamp(safeNum(g.size, 0.12) * 0.48, 0.028, 0.12);
-      mesh.position.set(g.x, Math.max(0.03, g.z + sz * 0.42), g.y);
-      mesh.rotation.set(g.rx, g.ry, g.rz);
-      mesh.scale.setScalar(sz);
-      goreDynamicFxGroup.add(mesh);
+      pushGoreInst(pool, g.x, Math.max(0.03, g.z + sz * 0.42), g.y, g.rx, g.ry, g.rz, sz, sz, sz, g.color || '#991b1b');
     }
 
     for (const r of dismemberSystem.debris) {
       const isCoal = r.kind === 'coal' || safeNum(r.emissive, 0) > 0.1;
-      const coalPulse = isCoal ? safeNum(r.emissive, 1.8) * (0.85 + Math.sin(time * 12 + r.id) * 0.15) : 0;
-      const rough = isCoal ? 0.32 : r.kind === 'iron' ? 0.36 : 0.78;
-      const mat = getCachedGoreMat(r.color || '#4d5159', rough, coalPulse);
-      const mesh = new THREE.Mesh(isCoal ? goreChitinGeo : goreDebrisBoxGeo, mat);
+      const pool = isCoal ? gorePools.debrisCoal : gorePools.debrisBox;
       const sz = clamp(safeNum(r.size, 0.16), 0.06, 0.4);
-      mesh.position.set(r.x, Math.max(0.04, r.z + sz * 0.38), r.y);
-      mesh.rotation.set(r.rx, r.ry, r.rz);
-      mesh.scale.setScalar(sz);
-      goreDynamicFxGroup.add(mesh);
+      pushGoreInst(pool, r.x, Math.max(0.04, r.z + sz * 0.38), r.y, r.rx, r.ry, r.rz, sz, sz, sz, r.color || '#4d5159');
+    }
+
+    for (const p of Object.values(gorePools)) {
+      p.inst.count = p.cursor;
+      if (p.cursor > 0) {
+        p.inst.instanceMatrix.needsUpdate = true;
+        if (p.inst.instanceColor) p.inst.instanceColor.needsUpdate = true;
+      }
     }
   }
 
-  function rebuildCombatFx(state) {
-    clearGroup(fxGroup);
+  function nextFxMesh(bank) {
+    if (bank.cursor >= bank.meshes.length) return null;
+    const m = bank.meshes[bank.cursor++];
+    m.visible = true;
+    return m;
+  }
 
-    // 3D Projectiles (Scattergun, Plasma Rifle, Micro-Rocket, Enemy Orbs)
+  function rebuildCombatFx(state) {
+    resetFxPools();
+    let arcLineCursor = 0;
+
+    // 3D Projectiles (Scattergun, Plasma Rifle, Micro-Rocket, Enemy Orbs) - zero allocation!
     for (const p of state.projectiles || []) {
       const yaw = engineAngleToThreeYaw(Math.atan2(p.vy || 0, p.vx || 1));
       const color = p.color || '#38bdf8';
-      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color) });
 
       if (p.skillId === 'plasma_rifle') {
-        const bolt = new THREE.Mesh(fxBoltGeo, mat);
+        const bolt = nextFxMesh(fxPools.bolts);
+        if (!bolt) continue;
+        bolt.material.color.set(color);
         bolt.position.set(p.x, 0.72, p.y);
         bolt.rotation.set(Math.PI * 0.5, 0, -yaw);
-        fxGroup.add(bolt);
       } else if (p.skillId === 'micro_rocket') {
-        const rocket = new THREE.Mesh(fxRocketGeo, mat);
+        const rocket = nextFxMesh(fxPools.rockets);
+        if (!rocket) continue;
+        rocket.material.color.set(color);
         rocket.position.set(p.x, 0.72, p.y);
         rocket.rotation.set(Math.PI * 0.5, 0, -yaw);
-        fxGroup.add(rocket);
       } else {
-        const orb = new THREE.Mesh(fxSphereGeo, mat);
+        const orb = nextFxMesh(fxPools.orbs);
+        if (!orb) continue;
         const r = clamp(safeNum(p.radius, 0.22) * 0.78, 0.11, 0.3);
+        orb.material.color.set(color);
+        orb.material.opacity = 1.0;
         orb.position.set(p.x, 0.72, p.y);
         orb.scale.setScalar(r);
-        fxGroup.add(orb);
       }
     }
 
-    // 3D Transient Combat VFX (Chainsaw Cleave Arcs, E-115 Chain Lightning, Explosions, Rings)
+    // 3D Transient Combat VFX (Pooled Cleave Arcs, Hoisted Whirlwind Vortex, Pre-Allocated Lightning Lines & Rings)
     for (const fx of state.effects || []) {
       const frac = clamp(safeNum(fx.age, 0) / Math.max(0.01, safeNum(fx.duration, 0.25)), 0, 1);
       const alpha = 1 - frac;
 
       if (fx.type === 'chainsaw_arc') {
+        const arc = nextFxMesh(fxPools.cleaves);
+        if (!arc) continue;
         const outerR = safeNum(fx.radius, 2.4);
-        const innerR = outerR * 0.42;
-        const arcGeo = new THREE.RingGeometry(innerR, outerR, 18, 1, -1.05, 2.1);
-        const arcMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(fx.color || '#facc15'),
-          transparent: true,
-          opacity: alpha * 0.82,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const arc = new THREE.Mesh(arcGeo, arcMat);
+        arc.material.color.set(fx.color || '#facc15');
+        arc.material.opacity = alpha * 0.82;
         arc.position.set(fx.x, 0.78, fx.y);
-        arc.rotation.x = -Math.PI * 0.5;
-        arc.rotation.z = -safeNum(fx.angle, 0) + (frac - 0.5) * 0.65;
-        fxGroup.add(arc);
+        arc.rotation.set(-Math.PI * 0.5, 0, -safeNum(fx.angle, 0) + (frac - 0.5) * 0.65);
+        arc.scale.setScalar(outerR);
       } else if (fx.type === 'whirlwind_ring') {
         const outerR = safeNum(fx.radius, 2.65) * (0.94 + frac * 0.12);
         const spinAngle = safeNum(fx.angle, 0) + frac * 4.4;
-        const vortexGeo = new THREE.PlaneGeometry(outerR * 2.25, outerR * 2.25);
-        const vortexMat = new THREE.ShaderMaterial({
-          transparent: true,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          uniforms: {
-            uAlpha: { value: alpha },
-            uSpin: { value: spinAngle },
-            uColor: { value: new THREE.Color(fx.color || '#fbbf24') },
-            uBlood: { value: new THREE.Color('#c81e1e') },
-            uHot: { value: new THREE.Color(fx.tier >= 4 ? '#fff7d6' : '#fed7aa') },
-          },
-          vertexShader: `
-            varying vec2 vUv;
-            void main() {
-              vUv = uv * 2.0 - 1.0;
-              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-            }
-          `,
-          fragmentShader: `
-            uniform float uAlpha;
-            uniform float uSpin;
-            uniform vec3 uColor;
-            uniform vec3 uBlood;
-            uniform vec3 uHot;
-            varying vec2 vUv;
-            void main() {
-              float r = length(vUv);
-              if (r < 0.44 || r > 0.98) discard;
-              float theta = atan(vUv.y, vUv.x);
-              // Primary sweeping chainsaw blade arc with sharp leading edge & smooth exponential trail
-              float rel1 = fract((theta - uSpin) / 6.2831853);
-              float trail1 = pow(1.0 - rel1, 2.8) * smoothstep(0.0, 0.035, rel1);
-              // Secondary counter-phase blood-spray arc
-              float rel2 = fract((theta - uSpin + 3.1415926) / 6.2831853);
-              float trail2 = pow(1.0 - rel2, 3.6) * smoothstep(0.0, 0.04, rel2);
+        const vortexMesh = nextFxMesh(fxPools.vortices);
+        if (vortexMesh) {
+          const u = vortexMesh.material.uniforms;
+          u.uAlpha.value = alpha;
+          u.uSpin.value = spinAngle;
+          u.uColor.value.set(fx.color || '#fbbf24');
+          u.uHot.value.set(fx.tier >= 4 ? '#fff7d6' : '#fed7aa');
+          vortexMesh.position.set(fx.x, 0.88, fx.y);
+          vortexMesh.rotation.set(-Math.PI * 0.5, 0, 0);
+          vortexMesh.scale.set(outerR * 2.25, outerR * 2.25, 1);
+        }
 
-              // Thin razor-edge radial bands + high-frequency sawtooth motion streaks
-              float outerBand = exp(-pow((r - 0.84) / 0.075, 2.0));
-              float innerStreak = exp(-pow((r - 0.67) / 0.11, 2.0));
-              float teeth = 0.65 + 0.35 * sin(r * 58.0 - rel1 * 18.0);
-              float mistNoise = 0.55 + 0.45 * sin(theta * 9.0 + r * 26.0 - uSpin * 2.0);
-
-              float bladeMask = (trail1 * (outerBand * 1.15 + innerStreak * 0.45 * teeth) + trail2 * outerBand * 0.55) * smoothstep(0.98, 0.88, r);
-              float bloodMask = (trail1 * 0.55 + trail2 * 0.78) * innerStreak * mistNoise * smoothstep(0.44, 0.56, r);
-
-              float hotTip = smoothstep(0.14, 0.0, rel1) * outerBand;
-              vec3 col = uBlood * bloodMask * 1.35 + uColor * bladeMask * 1.25 + uHot * hotTip * 1.85;
-              float a = clamp((bladeMask * 0.72 + bloodMask * 0.48 + hotTip * 0.65) * uAlpha, 0.0, 0.84);
-              if (a < 0.015) discard;
-              gl_FragColor = vec4(col, a);
-            }
-          `,
-        });
-        const vortexMesh = new THREE.Mesh(vortexGeo, vortexMat);
-        vortexMesh.position.set(fx.x, 0.88, fx.y);
-        vortexMesh.rotation.x = -Math.PI * 0.5;
-        fxGroup.add(vortexMesh);
-
-        // White-hot centrifugal spark beads flung off the outer saw teeth
-        const sparkMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(fx.tier >= 4 ? '#fef08a' : '#fb923c'),
-          transparent: true,
-          opacity: alpha * 0.92,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
+        // White-hot centrifugal spark beads flung off the outer saw teeth (pooled!)
+        const sparkHex = fx.tier >= 4 ? '#fef08a' : '#fb923c';
         for (let si = 0; si < 8; si++) {
+          const spark = nextFxMesh(fxPools.sparks);
+          if (!spark) break;
           const sa = spinAngle + si * (Math.PI * 0.25) + frac * 2.4;
           const sr = outerR * (0.82 + frac * 0.34);
-          const spark = new THREE.Mesh(fxSphereGeo, sparkMat);
+          spark.material.color.set(sparkHex);
+          spark.material.opacity = alpha * 0.92;
           spark.position.set(
             fx.x + Math.cos(sa) * sr,
             0.82 + Math.sin(sa * 2.0 + frac * 6.0) * 0.26,
             fx.y + Math.sin(sa) * sr
           );
           spark.scale.setScalar((0.065 + (si % 2) * 0.035) * alpha);
-          fxGroup.add(spark);
         }
       } else if (fx.type === 'arc_chain' && Array.isArray(fx.points) && fx.points.length >= 2) {
-        const pts = [];
-        for (let i = 0; i < fx.points.length - 1; i++) {
-          const a = fx.points[i];
-          const b = fx.points[i + 1];
+        if (arcLineCursor < fxArcLines.length) {
+          const al = fxArcLines[arcLineCursor++];
+          const arr = al.posArr;
+          let vIdx = 0;
           const segs = 5;
-          for (let s = 0; s <= segs; s++) {
-            const u = s / segs;
-            const jitter = s === 0 || s === segs ? 0 : Math.sin(u * 19 + i * 7 + state.time * 40) * 0.22;
-            pts.push(
-              new THREE.Vector3(
-                a.x + (b.x - a.x) * u + jitter,
-                0.8 + Math.abs(jitter) * 0.7,
-                a.y + (b.y - a.y) * u - jitter
-              )
-            );
+          for (let i = 0; i < fx.points.length - 1; i++) {
+            const a = fx.points[i];
+            const b = fx.points[i + 1];
+            for (let s = 0; s <= segs && vIdx < MAX_ARC_LINE_VERTS; s++) {
+              const u = s / segs;
+              const jitter = s === 0 || s === segs ? 0 : Math.sin(u * 19 + i * 7 + state.time * 40) * 0.22;
+              arr[vIdx * 3] = a.x + (b.x - a.x) * u + jitter;
+              arr[vIdx * 3 + 1] = 0.8 + Math.abs(jitter) * 0.7;
+              arr[vIdx * 3 + 2] = a.y + (b.y - a.y) * u - jitter;
+              vIdx++;
+            }
           }
+          al.geo.attributes.position.needsUpdate = true;
+          al.geo.setDrawRange(0, vIdx);
+          al.mat.color.set(fx.accent || '#67e8f9');
+          al.mat.opacity = alpha;
+          al.line.visible = true;
         }
-        const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
-        const lineMat = new THREE.LineBasicMaterial({
-          color: new THREE.Color(fx.accent || '#67e8f9'),
-          transparent: true,
-          opacity: alpha,
-        });
-        fxGroup.add(new THREE.Line(lineGeo, lineMat));
 
-        // Glowing core orbs at each lightning chain node
-        const nodeMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(fx.color || '#a855f7'),
-          transparent: true,
-          opacity: alpha * 0.9,
-        });
         for (const p of fx.points) {
-          const node = new THREE.Mesh(fxSphereGeo, nodeMat);
+          const node = nextFxMesh(fxPools.orbs);
+          if (!node) break;
+          node.material.color.set(fx.color || '#a855f7');
+          node.material.opacity = alpha * 0.9;
           node.position.set(p.x, 0.8, p.y);
           node.scale.setScalar(0.24 * alpha + 0.08);
-          fxGroup.add(node);
         }
       } else {
-        // Expanding shockwave ring + burst sphere (explosion, death_burst, spark_burst, level_ring, equip_flash, muzzle_flash)
         const rad = safeNum(fx.radius, 1.0) * (0.35 + frac * 0.85);
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(fx.color || '#fb923c'),
-          transparent: true,
-          opacity: alpha * 0.78,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const ring = new THREE.Mesh(fxRingGeo, ringMat);
-        ring.position.set(fx.x, 0.14, fx.y);
-        ring.rotation.x = -Math.PI * 0.5;
-        ring.scale.setScalar(rad);
-        fxGroup.add(ring);
+        const ring = nextFxMesh(fxPools.rings);
+        if (ring) {
+          ring.material.color.set(fx.color || '#fb923c');
+          ring.material.opacity = alpha * 0.78;
+          ring.position.set(fx.x, 0.14, fx.y);
+          ring.rotation.set(-Math.PI * 0.5, 0, 0);
+          ring.scale.setScalar(rad);
+        }
 
         if (fx.type === 'explosion' || fx.type === 'death_burst' || fx.type === 'muzzle_flash') {
-          const burst = new THREE.Mesh(fxSphereGeo, ringMat);
-          burst.position.set(fx.x, 0.55, fx.y);
-          burst.scale.setScalar(rad * 0.45 * alpha);
-          fxGroup.add(burst);
+          const burst = nextFxMesh(fxPools.orbs);
+          if (burst) {
+            burst.material.color.set(fx.color || '#fb923c');
+            burst.material.opacity = alpha * 0.78;
+            burst.position.set(fx.x, 0.55, fx.y);
+            burst.scale.setScalar(rad * 0.45 * alpha);
+          }
         }
       }
     }
   }
+
+  // Pre-allocated scratch buffers for zero-GC closest-brazier light selection
+  const _topTorchIdx = new Int32Array(BRAZIER_LIGHT_COUNT);
+  const _topTorchD2 = new Float64Array(BRAZIER_LIGHT_COUNT);
 
   function updateBrazierLights(torches, focusX, focusZ, time) {
     if (!torches || torches.length === 0) {
@@ -6001,27 +6211,41 @@ export function createArpg3dRenderer(canvas, options = {}) {
       return;
     }
 
-    // Pick closest torches to the player for dynamic flickering pools
-    const ranked = torches
-      .map((t, idx) => ({
-        t,
-        idx,
-        d2: (t.x - focusX) * (t.x - focusX) + (t.y - focusZ) * (t.y - focusZ),
-      }))
-      .sort((a, b) => a.d2 - b.d2);
+    for (let k = 0; k < BRAZIER_LIGHT_COUNT; k++) {
+      _topTorchIdx[k] = -1;
+      _topTorchD2[k] = 225;
+    }
+
+    // Zero-allocation partial top-K insertion scan
+    for (let idx = 0; idx < torches.length; idx++) {
+      const t = torches[idx];
+      const dx = t.x - focusX;
+      const dy = t.y - focusZ;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= _topTorchD2[BRAZIER_LIGHT_COUNT - 1]) continue;
+      let pos = BRAZIER_LIGHT_COUNT - 1;
+      while (pos > 0 && d2 < _topTorchD2[pos - 1]) {
+        _topTorchD2[pos] = _topTorchD2[pos - 1];
+        _topTorchIdx[pos] = _topTorchIdx[pos - 1];
+        pos--;
+      }
+      _topTorchD2[pos] = d2;
+      _topTorchIdx[pos] = idx;
+    }
 
     for (let i = 0; i < BRAZIER_LIGHT_COUNT; i++) {
       const pl = brazierLights[i];
-      const item = ranked[i];
-      if (!item || item.d2 > 225) {
+      const tIdx = _topTorchIdx[i];
+      if (tIdx < 0) {
         pl.visible = false;
         continue;
       }
-      const flicker = 0.86 + Math.sin(time * 9.5 + item.idx * 2.3) * 0.1 + Math.cos(time * 16.2 + item.idx) * 0.06;
+      const t = torches[tIdx];
+      const flicker = 0.86 + Math.sin(time * 9.5 + tIdx * 2.3) * 0.1 + Math.cos(time * 16.2 + tIdx) * 0.06;
       pl.visible = true;
-      pl.color.set(item.t.color || '#fb923c');
-      pl.position.set(item.t.x, 1.35, item.t.y);
-      pl.distance = Math.max(6, safeNum(item.t.radius, 5) * 1.9);
+      pl.color.set(t.color || '#fb923c');
+      pl.position.set(t.x, 1.35, t.y);
+      pl.distance = Math.max(6, safeNum(t.radius, 5) * 1.9);
       pl.intensity = 10.5 * flicker;
     }
   }
@@ -6172,11 +6396,18 @@ export function createArpg3dRenderer(canvas, options = {}) {
     const killCamFrame = stepDismemberSystem(dismemberSystem, activeTiles, rawDt);
     syncDismemberScene(time);
 
-    // Animate flickering brazier flames and glowing lava/E-115 floor vents
-    for (const bf of brazierFlames) {
-      const s = 0.84 + Math.sin(time * 13 + bf.phase) * 0.18;
-      bf.mesh.scale.set(1, s, 1);
-      bf.mesh.rotation.y = time * 2.5 + bf.phase;
+    // Animate flickering brazier flames (single InstancedMesh batch) and glowing floor vents
+    if (brazierFlameInst && brazierFlames.length > 0) {
+      for (let i = 0; i < brazierFlames.length; i++) {
+        const bf = brazierFlames[i];
+        const s = 0.84 + Math.sin(time * 13 + bf.phase) * 0.18;
+        _instDummy.position.set(bf.x, 0.85, bf.y);
+        _instDummy.rotation.set(0, time * 2.5 + bf.phase, 0);
+        _instDummy.scale.set(1, s, 1);
+        _instDummy.updateMatrix();
+        brazierFlameInst.setMatrixAt(i, _instDummy.matrix);
+      }
+      brazierFlameInst.instanceMatrix.needsUpdate = true;
     }
     const ventPulse = 1.35 + Math.sin(time * 3.4) * 0.28;
     for (const vm of ventMats) {
@@ -6286,6 +6517,8 @@ export function createArpg3dRenderer(canvas, options = {}) {
     postMaterial.dispose();
     fxSphereGeo.dispose();
     fxRingGeo.dispose();
+    fxCleaveArcGeo.dispose();
+    fxUnitPlaneGeo.dispose();
     fxBoltGeo.dispose();
     fxRocketGeo.dispose();
     goreDropletGeo.dispose();
@@ -6296,6 +6529,16 @@ export function createArpg3dRenderer(canvas, options = {}) {
     goreDebrisBoxGeo.dispose();
     goreFloorCircleGeo.dispose();
     goreWallQuadGeo.dispose();
+    for (const p of Object.values(gorePools)) {
+      p.mat.dispose();
+    }
+    for (const bank of Object.values(fxPools)) {
+      for (const m of bank.meshes) m.material.dispose();
+    }
+    for (const al of fxArcLines) {
+      al.geo.dispose();
+      al.mat.dispose();
+    }
     if (wallSplatterTex) wallSplatterTex.dispose();
     if (floorSmearTex) floorSmearTex.dispose();
     for (const mat of goreColorMatCache.values()) {

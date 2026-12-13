@@ -14,31 +14,30 @@ export default defineConfig({
     assetsDir: 'bundle',
     sourcemap: false,
     chunkSizeWarningLimit: 750,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: resolve(process.cwd(), 'index.html'),
         arpg: resolve(process.cwd(), 'arpg.html'),
       },
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('pixi.js') || id.includes('@pixi')) return 'vendor-pixi';
-            if (id.includes('/three/')) return 'vendor-three';
-            return 'vendor';
-          }
-          if (id.includes('/src/area51/')) return 'area51-3d';
-          if (id.includes('/src/data/')) return 'game-data';
-          if (
-            id.includes('/src/pit/') ||
-            id.includes('/src/pitboss/pitBossHex.js') ||
-            id.includes('/src/pitboss/pitBossFormations.js') ||
-            id.includes('/src/pitboss/pitBossHexKeyUi.js')
-          ) return 'pit-arena';
-          if (id.includes('/src/pitboss/')) return 'pit-boss';
-          if (id.includes('/src/vfx/')) return 'game-vfx';
-          if (id.includes('/src/audio/')) return 'game-audio';
-        }
-      }
-    }
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-three', test: /node_modules[\\/]three/, priority: 40 },
+            { name: 'vendor-pixi', test: /node_modules[\\/](pixi\.js|@pixi)/, priority: 40 },
+            { name: 'vendor', test: /node_modules/, priority: 30 },
+            { name: 'area51-3d', test: /src[\\/]area51[\\/]/, priority: 20 },
+            { name: 'game-data', test: /src[\\/]data[\\/]/, priority: 20 },
+            {
+              name: 'pit-arena',
+              test: /src[\\/](pit[\\/]|pitboss[\\/](pitBossHex|pitBossFormations|pitBossHexKeyUi)\.js)/,
+              priority: 25,
+            },
+            { name: 'pit-boss', test: /src[\\/]pitboss[\\/]/, priority: 20 },
+            { name: 'game-vfx', test: /src[\\/]vfx[\\/]/, priority: 20 },
+            { name: 'game-audio', test: /src[\\/]audio[\\/]/, priority: 20 },
+          ],
+        },
+      },
+    },
   }
 });

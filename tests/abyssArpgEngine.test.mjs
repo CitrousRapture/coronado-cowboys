@@ -334,68 +334,38 @@ test('descending dungeon stairs advances cleanly from Floor 1 through Floor 5', 
   assert.equal(boss.rigType, 'cocytus_archfiend');
 });
 
-test('ARPG_SPRITE_MANIFEST covers all 15 Diablo 2 sprites on disk and maps every enemy archetype and marine tier', async () => {
+test('ARPG 3D GLB manifest covers all 13 Dante demons, 2 hero armors, and 10 weapons on disk with valid glTF 2.0 headers', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const {
-    ARPG_SPRITE_MANIFEST,
-    getArpgEnemySpriteKey,
-    getArpgMarineSpriteKey,
-  } = await import('../src/arpg/abyssArpgSprites.js');
+    ARPG_GLB_MODEL_MANIFEST,
+    ARPG_GLB_HERO_MANIFEST,
+    ARPG_GLB_WEAPONS,
+  } = await import('../src/arpg/abyssArpgGlbLoader.js');
 
-  const expectedKeys = [
-    'd2_marine_praetor',
-    'd2_marine_relic',
-    'd2_imp',
-    'd2_crawler',
-    'd2_horned_brute',
-    'd2_hellhound',
-    'd2_eyeball',
-    'd2_skeleton',
-    'd2_abomination',
-    'd2_baron',
-    'd2_malakor_boss',
-    'd2_chest_relic',
-    'd2_brazier',
-    'd2_tile_stone',
-    'd2_tile_lava_vent',
-  ];
-
-  const manifestKeys = Object.keys(ARPG_SPRITE_MANIFEST);
-  assert.equal(manifestKeys.length, 15, 'Manifest must define exactly 15 Diablo 2 isometric sprites');
-  for (const key of expectedKeys) {
-    assert.ok(ARPG_SPRITE_MANIFEST[key], `Missing manifest entry for ${key}`);
-  }
+  assert.equal(Object.keys(ARPG_GLB_MODEL_MANIFEST).length, 13);
+  assert.equal(Object.keys(ARPG_GLB_HERO_MANIFEST).length, 2);
+  assert.equal(Object.keys(ARPG_GLB_WEAPONS).length, 10);
 
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const spriteDir = path.join(repoRoot, 'public', 'assets', 'sprites', 'arpg');
+  const modelDir = path.join(repoRoot, 'public', 'assets', 'models', 'arpg');
+  const allEntries = [
+    ...Object.values(ARPG_GLB_MODEL_MANIFEST),
+    ...Object.values(ARPG_GLB_HERO_MANIFEST),
+    ...Object.values(ARPG_GLB_WEAPONS),
+  ];
 
-  for (const [key, entry] of Object.entries(ARPG_SPRITE_MANIFEST)) {
-    assert.equal(entry.id, key);
-    assert.ok(entry.width > 0 && entry.height > 0, `Sprite ${key} must have positive dimensions`);
-    assert.ok(entry.anchorX >= 0 && entry.anchorX <= 1, `Sprite ${key} anchorX must be normalized`);
-    assert.ok(entry.anchorY >= 0 && entry.anchorY <= 1, `Sprite ${key} anchorY must be normalized`);
-    assert.ok(typeof entry.role === 'string' && entry.role.length > 0, `Sprite ${key} must have a role`);
-
-    const webpPath = path.join(spriteDir, entry.file);
-    assert.equal(fs.existsSync(webpPath), true, `Sprite file missing on disk: ${webpPath}`);
-    assert.ok(fs.statSync(webpPath).size > 500, `Sprite file ${entry.file} should be non-empty`);
+  for (const entry of allEntries) {
+    const glbPath = path.join(modelDir, entry.file);
+    assert.equal(fs.existsSync(glbPath), true, `GLB model missing on disk: ${glbPath}`);
+    const fd = fs.openSync(glbPath, 'r');
+    const hdr = Buffer.alloc(12);
+    fs.readSync(fd, hdr, 0, 12, 0);
+    fs.closeSync(fd);
+    assert.equal(hdr.toString('ascii', 0, 4), 'glTF', `${entry.file} must start with valid glTF magic`);
+    assert.equal(hdr.readUInt32LE(4), 2, `${entry.file} must be glTF version 2`);
   }
-
-  for (const [archetypeId, spec] of Object.entries(ENEMY_ARCHETYPES)) {
-    const spriteKey = getArpgEnemySpriteKey(spec.shape, Boolean(spec.isBoss));
-    assert.ok(
-      ARPG_SPRITE_MANIFEST[spriteKey],
-      `Archetype ${archetypeId} (shape=${spec.shape}) mapped to unknown sprite key: ${spriteKey}`
-    );
-  }
-
-  assert.equal(getArpgEnemySpriteKey('overlord', true), 'd2_malakor_boss');
-  assert.equal(getArpgMarineSpriteKey({ armorTier: 0, highestTier: 0 }), null);
-  assert.equal(getArpgMarineSpriteKey({ armorTier: 1, highestTier: 1 }), 'd2_marine_praetor');
-  assert.equal(getArpgMarineSpriteKey({ armorTier: 3, highestTier: 3 }), 'd2_marine_praetor');
-  assert.equal(getArpgMarineSpriteKey({ armorTier: 4, highestTier: 4 }), 'd2_marine_relic');
 });
 
 test('Chainsaw Whirlwind spins 360 degrees, slices enemies in all quadrants, tags killSource=chainsaw_whirlwind, and finishes cleanly', () => {

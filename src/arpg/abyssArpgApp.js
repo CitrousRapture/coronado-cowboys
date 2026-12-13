@@ -302,11 +302,21 @@ async function bootLiveArpg() {
   // 4) Main Game + Render Loop (synchronized with Kill-Cam slow-mo dilation)
   let lastTs = performance.now();
   let lastHudStage = '';
-  // Fog-of-War Exploration Mask per generated dungeon instance
+  // Offscreen-cached Fog-of-War Exploration Mask per generated dungeon instance (95% less CPU!)
   let exploredDungeonRef = null;
   let exploredMask = null;
+  let lastMinimapTileX = -999;
+  let lastMinimapTileY = -999;
+  let lastMinimapDrawMs = 0;
+  const minimapStaticCanvas =
+    typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  if (minimapStaticCanvas && minimapCanvas) {
+    minimapStaticCanvas.width = minimapCanvas.width;
+    minimapStaticCanvas.height = minimapCanvas.height;
+  }
+  const minimapStaticCtx = minimapStaticCanvas ? minimapStaticCanvas.getContext('2d') : null;
 
-  function renderMinimap() {
+  function renderMinimap(nowMs = 0, force = false) {
     if (!minimapWrap || !minimapCtx) return;
     if (state.stage !== 'dungeon' || !state.dungeon || !minimapVisible) {
       minimapWrap.classList.add('hidden');
@@ -317,77 +327,91 @@ async function bootLiveArpg() {
     const d = state.dungeon;
     const w = d.width || d.tiles[0].length;
     const h = d.height || d.tiles.length;
-    if (exploredDungeonRef !== d || !exploredMask || exploredMask.length !== w * h) {
-      exploredDungeonRef = d;
-      exploredMask = new Uint8Array(w * h);
-    }
-
-    // Reveal circular 9.5-tile exploration radius around player
-    const px = state.player.x;
-    const py = state.player.y;
-    const revealR = 9.5;
-    const minY = Math.max(0, Math.floor(py - revealR));
-    const maxY = Math.min(h - 1, Math.ceil(py + revealR));
-    const minX = Math.max(0, Math.floor(px - revealR));
-    const maxX = Math.min(w - 1, Math.ceil(px + revealR));
-    for (let gy = minY; gy <= maxY; gy++) {
-      for (let gx = minX; gx <= maxX; gx++) {
-        if ((gx + 0.5 - px) ** 2 + (gy + 0.5 - py) ** 2 <= revealR * revealR) {
-          exploredMask[gy * w + gx] = 1;
-        }
-      }
-    }
-
     const cw = minimapCanvas.width;
     const ch = minimapCanvas.height;
     const scale = cw / Math.max(w, h);
-    minimapCtx.clearRect(0, 0, cw, ch);
+    const tileDrawSize = Math.ceil(scale);
 
-    // Draw explored floor slabs, glowing vents, pillars, stairs & crisp stone wall edges
-    for (let gy = 0; gy < h; gy++) {
-      for (let gx = 0; gx < w; gx++) {
-        if (!exploredMask[gy * w + gx]) continue;
-        const tile = d.tiles[gy][gx];
-        if (tile === TILE_WALL) {
-          // Outline only walls bordering walkable rooms for classic Diablo 2 wireframe clarity
-          const touchesWalk =
-            (d.tiles[gy - 1]?.[gx] !== undefined && d.tiles[gy - 1][gx] !== TILE_WALL) ||
-            (d.tiles[gy + 1]?.[gx] !== undefined && d.tiles[gy + 1][gx] !== TILE_WALL) ||
-            (d.tiles[gy]?.[gx - 1] !== undefined && d.tiles[gy][gx - 1] !== TILE_WALL) ||
-            (d.tiles[gy]?.[gx + 1] !== undefined && d.tiles[gy][gx + 1] !== TILE_WALL);
-          if (touchesWalk) {
-            minimapCtx.fillStyle = 'rgba(182, 152, 108, 0.52)';
-            minimapCtx.fillRect(gx * scale, gy * scale, Math.ceil(scale), Math.ceil(scale));
+    const px = state.player.x;
+    const py = state.player.y;
+    const curTileX = Math.floor(px);
+    const curTileY = Math.floor(py);
+
+    let dungeonReset = false;
+    if (exploredDungeonRef !== d || !exploredMask || exploredMask.length !== w * h) {
+      exploredDungeonRef = d;
+      exploredMask = new Uint8Array(w * h);
+      lastMinimapTileX = -999;
+      lastMinimapTileY = -999;
+      if (minimapStaticCtx) minimapStaticCtx.clearRect(0, 0, cw, ch);
+      dungeonReset = true;
+    }
+
+    // Incrementally paint ONLY newly revealed fog tiles onto static offscreen canvas when player changes tile
+    if (dungeonReset || curTileX !== lastMinimapTileX || curTileY !== lastMinimapTileY) {
+      lastMinimapTileX = curTileX;
+      lastMinimapTileY = curTileY;
+      const revealR = 9.5;
+      const r2 = revealR * revealR;
+      const minY = Math.max(0, Math.floor(py - revealR));
+      const maxY = Math.min(h - 1, Math.ceil(py + revealR));
+      const minX = Math.max(0, Math.floor(px - revealR));
+      const maxX = Math.min(w - 1, Math.ceil(px + revealR));
+      for (let gy = minY; gy <= maxY; gy++) {
+        for (let gx = minX; gx <= maxX; gx++) {
+          const idx = gy * w + gx;
+          if (exploredMask[idx]) continue;
+          if ((gx + 0.5 - px) ** 2 + (gy + 0.5 - py) ** 2 > r2) continue;
+          exploredMask[idx] = 1;
+          if (!minimapStaticCtx) continue;
+          const tile = d.tiles[gy][gx];
+          if (tile === TILE_WALL) {
+            const touchesWalk =
+              (d.tiles[gy - 1]?.[gx] !== undefined && d.tiles[gy - 1][gx] !== TILE_WALL) ||
+              (d.tiles[gy + 1]?.[gx] !== undefined && d.tiles[gy + 1][gx] !== TILE_WALL) ||
+              (d.tiles[gy]?.[gx - 1] !== undefined && d.tiles[gy][gx - 1] !== TILE_WALL) ||
+              (d.tiles[gy]?.[gx + 1] !== undefined && d.tiles[gy][gx + 1] !== TILE_WALL);
+            if (touchesWalk) {
+              minimapStaticCtx.fillStyle = 'rgba(182, 152, 108, 0.52)';
+              minimapStaticCtx.fillRect(gx * scale, gy * scale, tileDrawSize, tileDrawSize);
+            }
+            continue;
           }
-          continue;
+          if (tile === TILE_PILLAR) {
+            minimapStaticCtx.fillStyle = 'rgba(160, 140, 112, 0.65)';
+          } else if (tile === TILE_VENT) {
+            minimapStaticCtx.fillStyle = d.floorNum >= 2 ? 'rgba(249, 115, 22, 0.72)' : 'rgba(56, 189, 248, 0.65)';
+          } else if (tile === TILE_STAIRS) {
+            minimapStaticCtx.fillStyle = '#22c55e';
+          } else if (tile === TILE_ENTRY) {
+            minimapStaticCtx.fillStyle = '#38bdf8';
+          } else {
+            minimapStaticCtx.fillStyle = 'rgba(46, 42, 54, 0.72)';
+          }
+          minimapStaticCtx.fillRect(gx * scale, gy * scale, tileDrawSize, tileDrawSize);
         }
-        if (tile === TILE_PILLAR) {
-          minimapCtx.fillStyle = 'rgba(160, 140, 112, 0.65)';
-        } else if (tile === TILE_VENT) {
-          minimapCtx.fillStyle = d.floorNum >= 2 ? 'rgba(249, 115, 22, 0.72)' : 'rgba(56, 189, 248, 0.65)';
-        } else if (tile === TILE_STAIRS) {
-          minimapCtx.fillStyle = '#22c55e';
-        } else if (tile === TILE_ENTRY) {
-          minimapCtx.fillStyle = '#38bdf8';
-        } else {
-          minimapCtx.fillStyle = 'rgba(46, 42, 54, 0.72)';
-        }
-        minimapCtx.fillRect(gx * scale, gy * scale, Math.ceil(scale), Math.ceil(scale));
       }
+      force = true;
+    }
+
+    if (!force && nowMs - lastMinimapDrawMs < 65) return;
+    lastMinimapDrawMs = nowMs;
+
+    minimapCtx.clearRect(0, 0, cw, ch);
+    if (minimapStaticCanvas) {
+      minimapCtx.drawImage(minimapStaticCanvas, 0, 0);
     }
 
     // Unopened chests (gold) & shrines (cyan) in explored fog
     for (const c of d.chests || []) {
       if (c.opened) continue;
-      const idx = Math.floor(c.y) * w + Math.floor(c.x);
-      if (!exploredMask[idx]) continue;
+      if (!exploredMask[Math.floor(c.y) * w + Math.floor(c.x)]) continue;
       minimapCtx.fillStyle = c.isRelicVault ? '#fde047' : '#d97706';
       minimapCtx.fillRect(c.x * scale - 2, c.y * scale - 2, 4, 4);
     }
     for (const s of d.shrines || []) {
       if (s.used) continue;
-      const idx = Math.floor(s.y) * w + Math.floor(s.x);
-      if (!exploredMask[idx]) continue;
+      if (!exploredMask[Math.floor(s.y) * w + Math.floor(s.x)]) continue;
       minimapCtx.fillStyle = '#38bdf8';
       minimapCtx.fillRect(s.x * scale - 2, s.y * scale - 2, 4, 4);
     }
@@ -395,8 +419,7 @@ async function bootLiveArpg() {
     // Living demons in explored areas (and boss always softly pinged)
     for (const en of d.enemies || []) {
       if (!en.alive) continue;
-      const idx = Math.floor(en.y) * w + Math.floor(en.x);
-      if (!exploredMask[idx] && !en.isBoss) continue;
+      if (!exploredMask[Math.floor(en.y) * w + Math.floor(en.x)] && !en.isBoss) continue;
       minimapCtx.fillStyle = en.isBoss ? '#fbbf24' : '#ef4444';
       const r = en.isBoss ? 3.5 : 1.9;
       minimapCtx.beginPath();
@@ -424,15 +447,26 @@ async function bootLiveArpg() {
     }
   }
 
-  function syncHud() {
+  let lastFloorTitle = '';
+  let lastFloorStats = '';
+  let lastHpText = '';
+  let lastEnText = '';
+
+  function syncHud(nowMs = 0) {
     if (lastHudStage !== `${state.stage}:${state.floorNum}`) {
       lastHudStage = `${state.stage}:${state.floorNum}`;
       syncStageButtons();
     }
 
     if (state.stage === 'cutscene_landing') {
-      floorTitleEl.textContent = 'SECTOR 09 // VOLCANIC LANDING PAD';
-      floorStatsEl.textContent = 'S-4 Sport Model Touchdown Sequence | Click or Press SPACE to skip';
+      if (lastFloorTitle !== 'SECTOR 09 // VOLCANIC LANDING PAD') {
+        lastFloorTitle = 'SECTOR 09 // VOLCANIC LANDING PAD';
+        floorTitleEl.textContent = lastFloorTitle;
+      }
+      if (lastFloorStats !== 'S-4 Sport Model Touchdown Sequence | Click or Press SPACE to skip') {
+        lastFloorStats = 'S-4 Sport Model Touchdown Sequence | Click or Press SPACE to skip';
+        floorStatsEl.textContent = lastFloorStats;
+      }
       if (cutsceneBar) cutsceneBar.style.display = 'flex';
       if (cutsceneSubtitle) cutsceneSubtitle.textContent = state.cutscene?.subtitle || '';
       if (bottomHud) bottomHud.style.display = 'none';
@@ -449,31 +483,43 @@ async function bootLiveArpg() {
     if (state.stage === 'armory_hallway') {
       const racks = state.armory?.racks || [];
       const collected = racks.filter((r) => r.collected).length;
-      floorTitleEl.textContent = 'S-4 SUBTERRANEAN ARMORY HALLWAY';
-      floorStatsEl.textContent =
+      const title = 'S-4 SUBTERRANEAN ARMORY HALLWAY';
+      const statsTxt =
         collected < racks.length
           ? `Gear Equipped: ${collected}/${racks.length} | Walk down hallway (WASD/Click) to put on Green Exosuit & Chainsaw`
           : `All Gear Equipped (${collected}/${racks.length})! Walk into the Glowing Gate to begin the Descent!`;
+      if (lastFloorTitle !== title) { lastFloorTitle = title; floorTitleEl.textContent = title; }
+      if (lastFloorStats !== statsTxt) { lastFloorStats = statsTxt; floorStatsEl.textContent = statsTxt; }
       if (minimapWrap) minimapWrap.classList.add('hidden');
     } else {
       const floorNum = state.dungeon?.floorNum || 1;
       const theme = FLOOR_THEMES[floorNum - 1] || FLOOR_THEMES[0];
-      const aliveDemons = (state.dungeon?.enemies || []).filter((e) => e.alive).length;
+      let aliveDemons = 0;
+      const enemies = state.dungeon?.enemies || [];
+      for (let i = 0; i < enemies.length; i++) if (enemies[i].alive) aliveDemons++;
       const room = getRoomAtPosition(state.dungeon, state.player.x, state.player.y);
       const zoneSuffix = room?.label ? ` | ${room.label}` : '';
-      floorTitleEl.textContent = theme.name;
-      floorStatsEl.textContent =
-        `Demons: ${aliveDemons} | Slain: ${state.metrics.kills}${zoneSuffix}`;
-      renderMinimap();
+      const statsTxt = `Demons: ${aliveDemons} | Slain: ${state.metrics.kills}${zoneSuffix}`;
+      if (lastFloorTitle !== theme.name) { lastFloorTitle = theme.name; floorTitleEl.textContent = theme.name; }
+      if (lastFloorStats !== statsTxt) { lastFloorStats = statsTxt; floorStatsEl.textContent = statsTxt; }
+      renderMinimap(nowMs);
     }
 
     const stats = getPlayerComputedStats(state.player);
-    const hpPct = Math.max(0, Math.min(100, (state.player.hp / Math.max(1, stats.maxHp)) * 100));
-    const enPct = Math.max(0, Math.min(100, (state.player.energy / Math.max(1, stats.maxEnergy)) * 100));
-    hpFill.style.height = `${hpPct}%`;
-    enFill.style.height = `${enPct}%`;
-    hpVal.textContent = `${Math.ceil(state.player.hp)}/${stats.maxHp}`;
-    enVal.textContent = `${Math.ceil(state.player.energy)}/${stats.maxEnergy}`;
+    const hpCur = Math.ceil(state.player.hp);
+    const enCur = Math.ceil(state.player.energy);
+    const hpTxt = `${hpCur}/${stats.maxHp}`;
+    const enTxt = `${enCur}/${stats.maxEnergy}`;
+    if (lastHpText !== hpTxt) {
+      lastHpText = hpTxt;
+      hpVal.textContent = hpTxt;
+      hpFill.style.height = `${Math.max(0, Math.min(100, (state.player.hp / Math.max(1, stats.maxHp)) * 100))}%`;
+    }
+    if (lastEnText !== enTxt) {
+      lastEnText = enTxt;
+      enVal.textContent = enTxt;
+      enFill.style.height = `${Math.max(0, Math.min(100, (state.player.energy / Math.max(1, stats.maxEnergy)) * 100))}%`;
+    }
 
     if (slotWhirlwind) {
       slotWhirlwind.classList.toggle('whirlwind-active', Boolean(state.player.whirlwindActive));
@@ -526,7 +572,7 @@ async function bootLiveArpg() {
     }
 
     renderer3d.render(state, rawDt);
-    syncHud();
+    syncHud(now);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

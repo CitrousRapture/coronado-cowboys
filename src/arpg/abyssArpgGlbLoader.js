@@ -541,6 +541,18 @@ export async function preloadArpgGlbBestiary(options = {}) {
 
   // 3) Register all preloaded Dante's Inferno Demons
   for (const { scene: templateScene, spec } of demonTemplates.values()) {
+    // Mark template materials shared once so cloned instances isolate per-demon T&L uniforms
+    // while sharing the compiled WebGL program, GPU textures, and cached aWispWeight buffer.
+    templateScene.traverse((obj) => {
+      if (!obj || !obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m) {
+          m.userData = { ...(m.userData || {}), sharedMaterial: true, sharedTexture: true };
+        }
+      }
+    });
+
     const factory = () => {
       const cloned = SkeletonUtils.clone(templateScene);
       const rigRoot = normalizeLoadedGlbScene(cloned, spec.targetHeight, spec.yawOffset || 0);
