@@ -98,6 +98,9 @@ async function bootLiveArpg() {
     height: window.innerHeight,
     renderMode: 'pbr',
   });
+  if (typeof renderer3d.prewarmCombatShaders === 'function') {
+    renderer3d.prewarmCombatShaders();
+  }
 
   setTimeout(() => {
     if (loadOverlay) loadOverlay.classList.add('hidden');
@@ -154,12 +157,24 @@ async function bootLiveArpg() {
 
   syncStageButtons();
 
+  const blurFocusedControl = () => {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+  };
+
   document.querySelectorAll('[data-stage]').forEach((btn) => {
-    btn.addEventListener('click', () => jumpStage(btn.dataset.stage));
+    btn.addEventListener('click', () => {
+      jumpStage(btn.dataset.stage);
+      blurFocusedControl();
+    });
   });
 
   document.querySelectorAll('[data-floor]').forEach((btn) => {
-    btn.addEventListener('click', () => jumpFloor(Number(btn.dataset.floor)));
+    btn.addEventListener('click', () => {
+      jumpFloor(Number(btn.dataset.floor));
+      blurFocusedControl();
+    });
   });
 
   if (btnSkipCutscene) {
@@ -167,6 +182,7 @@ async function bootLiveArpg() {
       if (state.stage === 'cutscene_landing') {
         jumpStage('armory_hallway');
       }
+      blurFocusedControl();
     });
   }
 
@@ -175,17 +191,20 @@ async function bootLiveArpg() {
     renderer3d.setRenderMode(next);
     btnRenderMode.textContent = next === 'd2_retro' ? 'D2 Retro [T]' : 'PBR Smooth [T]';
     btnRenderMode.classList.toggle('active', next === 'd2_retro');
+    blurFocusedControl();
   });
 
   btnKillCam.addEventListener('click', () => {
     const on = renderer3d.toggleKillCam();
     btnKillCam.textContent = on ? 'Kill-Cam: ON' : 'Kill-Cam: OFF';
     btnKillCam.classList.toggle('gore', on);
+    blurFocusedControl();
   });
 
   btnZoom.addEventListener('click', () => {
     manualZoom = manualZoom > 1.25 ? 1.0 : 1.6;
     updateZoomUi();
+    blurFocusedControl();
   });
 
   let minimapVisible = true;
@@ -195,11 +214,15 @@ async function bootLiveArpg() {
     if (minimapWrap) minimapWrap.classList.toggle('hidden', !minimapVisible || state.stage !== 'dungeon');
   };
   if (btnMinimap) {
-    btnMinimap.addEventListener('click', toggleMinimap);
+    btnMinimap.addEventListener('click', () => {
+      toggleMinimap();
+      blurFocusedControl();
+    });
   }
 
   btnRelicGear.addEventListener('click', () => {
     equipTier4RelicSet();
+    blurFocusedControl();
   });
 
   document.querySelectorAll('.skill-slot').forEach((slotEl) => {
@@ -217,11 +240,15 @@ async function bootLiveArpg() {
         slotEl.classList.add('selected');
         castRangedSkill(state, selectedRangedSlot, pointerWorld.x, pointerWorld.y);
       }
+      blurFocusedControl();
     });
   });
 
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'tab' || k.startsWith('arrow')) {
+      e.preventDefault();
+    }
     keys.add(k);
     if (state.stage === 'cutscene_landing') {
       if (k === ' ' || k === 'enter' || k === 'escape') {
@@ -236,7 +263,6 @@ async function bootLiveArpg() {
       const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
       startChainsawWhirlwind(state, ang);
     } else if (k === 'm' || k === 'tab') {
-      e.preventDefault();
       toggleMinimap();
     } else if (k === 'z') {
       manualZoom = manualZoom > 1.25 ? 1.0 : 1.6;
@@ -250,6 +276,7 @@ async function bootLiveArpg() {
     } else if (k === 'r' && !state.player.alive) {
       revivePlayer(state);
     } else if (k === ' ') {
+      blurFocusedControl();
       const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
       performChainsawCleave(state, ang);
     }
@@ -262,6 +289,7 @@ async function bootLiveArpg() {
   });
 
   canvas.addEventListener('mousedown', (e) => {
+    blurFocusedControl();
     if (state.stage === 'cutscene_landing') {
       jumpStage('armory_hallway');
       return;
@@ -269,12 +297,16 @@ async function bootLiveArpg() {
     const w = renderer3d.screenToWorld(e.clientX, e.clientY);
     if (w) pointerWorld = w;
     if (e.button === 0) {
-      // If clicking near an enemy, chainsaw cleave; otherwise walk toward click
+      // If clicking near an enemy (or holding Shift/Alt), chainsaw cleave; otherwise walk toward click
       const nearest = (state.dungeon?.enemies || []).find(
-        (en) => en.alive && Math.hypot(en.x - pointerWorld.x, en.y - pointerWorld.y) < 1.8
+        (en) => en.alive && Math.hypot(en.x - pointerWorld.x, en.y - pointerWorld.y) < 2.4
       );
       const ang = Math.atan2(pointerWorld.y - state.player.y, pointerWorld.x - state.player.x);
-      if (nearest && Math.hypot(nearest.x - state.player.x, nearest.y - state.player.y) < 3.4) {
+      if (
+        e.shiftKey ||
+        e.altKey ||
+        (nearest && Math.hypot(nearest.x - state.player.x, nearest.y - state.player.y) < 3.8)
+      ) {
         performChainsawCleave(state, ang);
       } else {
         state.player.moveTarget = { x: pointerWorld.x, y: pointerWorld.y };
@@ -546,34 +578,42 @@ async function bootLiveArpg() {
     }
   }
 
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+  });
+
   function frame(now) {
+    requestAnimationFrame(frame);
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
 
-    const moveX = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-    const moveY = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
-    const holdingWhirlwind = keys.has('q') || keys.has('shift');
+    try {
+      const moveX = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+      const moveY = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+      const holdingWhirlwind = keys.has('q') || keys.has('shift');
 
-    const kcScale = renderer3d.dismemberSystem?.killCam?.timeScale ?? 1.0;
-    const simDt = rawDt * kcScale;
-    if (simDt > 0) {
-      stepArpg(
-        state,
-        {
-          moveX,
-          moveY,
-          aimX: pointerWorld.x,
-          aimY: pointerWorld.y,
-          whirlwind: holdingWhirlwind,
-          whirlwindMoveTowardAim: holdingWhirlwind,
-        },
-        simDt
-      );
+      const kcScale = renderer3d.dismemberSystem?.killCam?.timeScale ?? 1.0;
+      const simDt = rawDt * kcScale;
+      if (simDt > 0) {
+        stepArpg(
+          state,
+          {
+            moveX,
+            moveY,
+            aimX: pointerWorld.x,
+            aimY: pointerWorld.y,
+            whirlwind: holdingWhirlwind,
+            whirlwindMoveTowardAim: holdingWhirlwind,
+          },
+          simDt
+        );
+      }
+
+      renderer3d.render(state, rawDt);
+      syncHud(now);
+    } catch (err) {
+      console.error('ARPG frame error:', err);
     }
-
-    renderer3d.render(state, rawDt);
-    syncHud(now);
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 

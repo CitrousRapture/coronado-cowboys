@@ -1819,9 +1819,8 @@ export function snapshotSkinnedMeshGeometry(skinnedMesh) {
     }
     posAttr.needsUpdate = true;
 
-    if (bakedGeo.getAttribute('normal') && bakedGeo.index !== undefined) {
-      bakedGeo.computeVertexNormals();
-    } else if (bakedGeo.getAttribute('normal')) {
+    // Only compute vertex normals if missing (sculpted GLBs already carry smooth baked normals)
+    if (!bakedGeo.getAttribute('normal')) {
       bakedGeo.computeVertexNormals();
     }
   }
@@ -1841,6 +1840,9 @@ function cloneMaterialForBisection(mat, clipPlane, hasWispWeight = false) {
     return fallback;
   }
   const cloned = mat.clone();
+  // Reset copied hooks before re-patching so onBeforeCompile never double-wraps
+  cloned.onBeforeCompile = THREE.Material.prototype.onBeforeCompile;
+  cloned.customProgramCacheKey = THREE.Material.prototype.customProgramCacheKey;
   cloned.side = THREE.DoubleSide;
   cloned.clippingPlanes = [clipPlane];
   cloned.clipShadows = true;
@@ -1992,16 +1994,17 @@ export function createBisectedRigHalves(sourceRig, cutPlane, ichorColor = '#991b
       topMesh.position.copy(pos);
       topMesh.quaternion.copy(quat);
       topMesh.scale.copy(scl);
-      topMesh.castShadow = true;
+      topMesh.castShadow = false;
       topMesh.receiveShadow = true;
       topHalf.add(topMesh);
 
-      const botMesh = new THREE.Mesh(bakedGeo.clone(), Array.isArray(child.material) ? botMats : botMats[0]);
+      const botMesh = new THREE.Mesh(bakedGeo, Array.isArray(child.material) ? botMats : botMats[0]);
       botMesh.name = child.name ? `${child.name}_bottom` : 'bisect_mesh_bottom';
+      botMesh.userData = { ...(botMesh.userData || {}), sharedGeometry: true };
       botMesh.position.copy(pos);
       botMesh.quaternion.copy(quat);
       botMesh.scale.copy(scl);
-      botMesh.castShadow = true;
+      botMesh.castShadow = false;
       botMesh.receiveShadow = true;
       bottomHalf.add(botMesh);
 
@@ -4485,7 +4488,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.18;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.localClippingEnabled = true;
 
@@ -4758,11 +4761,15 @@ export function createArpg3dRenderer(canvas, options = {}) {
     });
     mat.userData.sharedMaterial = true;
     const inst = new THREE.InstancedMesh(geo, mat, maxCount);
-    inst.count = 0;
     inst.frustumCulled = false;
     inst.castShadow = false;
     inst.receiveShadow = false;
     inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Pre-allocate instanceColor buffer once at init so first chainsaw kill never recompiles shaders
+    _instColor.setHex(0x991b1b);
+    inst.setColorAt(0, _instColor);
+    if (inst.instanceColor) inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    inst.count = 0;
     goreDynamicFxGroup.add(inst);
     return { inst, mat, maxCount, cursor: 0 };
   }
@@ -5787,24 +5794,28 @@ export function createArpg3dRenderer(canvas, options = {}) {
         );
 
         if (bisection.cutPlane && bisection.halves.length > 0) {
-          const halves3d = createBisectedRigHalves(
-            rig,
-            bisection.cutPlane,
-            enemy.ichorColor || '#991b1b'
-          );
-          let usedTop = false;
-          let usedBottom = false;
-          for (const piece of bisection.halves) {
-            if (piece.side === 'top' && !usedTop) {
-              registerBisectedHalfMesh(piece, halves3d.topHalf);
-              usedTop = true;
-            } else if (piece.side === 'bottom' && !usedBottom) {
-              registerBisectedHalfMesh(piece, halves3d.bottomHalf);
-              usedBottom = true;
+          try {
+            const halves3d = createBisectedRigHalves(
+              rig,
+              bisection.cutPlane,
+              enemy.ichorColor || '#991b1b'
+            );
+            let usedTop = false;
+            let usedBottom = false;
+            for (const piece of bisection.halves) {
+              if (piece.side === 'top' && !usedTop) {
+                registerBisectedHalfMesh(piece, halves3d.topHalf);
+                usedTop = true;
+              } else if (piece.side === 'bottom' && !usedBottom) {
+                registerBisectedHalfMesh(piece, halves3d.bottomHalf);
+                usedBottom = true;
+              }
             }
+            if (!usedTop) disposeObject3D(halves3d.topHalf);
+            if (!usedBottom) disposeObject3D(halves3d.bottomHalf);
+          } catch (err) {
+            console.warn('ARPG bisection mesh snapshot fallback:', err);
           }
-          if (!usedTop) disposeObject3D(halves3d.topHalf);
-          if (!usedBottom) disposeObject3D(halves3d.bottomHalf);
           rig.visible = false;
         }
 
@@ -6548,6 +6559,59 @@ export function createArpg3dRenderer(canvas, options = {}) {
     renderer.dispose();
   }
 
+  function prewarmCombatShaders() {
+    try {
+      // Temporarily activate 1 instance per gore pool and 1 mesh per FX bank
+      for (const p of Object.values(gorePools)) p.inst.count = 1;
+      for (const bank of Object.values(fxPools)) {
+        if (bank.meshes[0]) bank.meshes[0].visible = true;
+      }
+      if (fxArcLines[0]) fxArcLines[0].line.visible = true;
+
+      // Tiny off-camera warmup group covering clipped bisection halves, textured clipped GLB halves,
+      // glossy blood puddles, smear decals, and wall splatters
+      const warmGroup = new THREE.Group();
+      warmGroup.position.set(0, -100, 0);
+      const warmPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const warmGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
+      warmGeo.setAttribute('aWispWeight', new THREE.BufferAttribute(new Float32Array(warmGeo.attributes.position.count), 1));
+
+      const clippedMat = makeStdMat('#7a1c1c', { roughness: 0.5, metalness: 0.2, doubleSided: true });
+      clippedMat.clippingPlanes = [warmPlane];
+      clippedMat.clipShadows = true;
+      patchMaterialWithTnLWispy(clippedMat, createTnLWispyUniforms(resolveTnLWispyParams({ preset: 'demon_wings' })));
+      warmGroup.add(new THREE.Mesh(warmGeo, clippedMat));
+
+      if (floorSmearTex) {
+        const clippedTexMat = makeStdMat('#ffffff', { roughness: 0.5, metalness: 0.2, doubleSided: true });
+        clippedTexMat.map = floorSmearTex;
+        clippedTexMat.userData.sharedTexture = true;
+        clippedTexMat.clippingPlanes = [warmPlane];
+        clippedTexMat.clipShadows = true;
+        patchMaterialWithTnLWispy(clippedTexMat, createTnLWispyUniforms(resolveTnLWispyParams({ preset: 'barbed_tail_fiend' })));
+        warmGroup.add(new THREE.Mesh(warmGeo, clippedTexMat));
+
+        const smearMat = makeStdMat('#8c1a1a', { roughness: 0.16, metalness: 0.22, transparent: true, opacity: 0.85, doubleSided: true });
+        smearMat.alphaMap = floorSmearTex;
+        smearMat.userData.sharedTexture = true;
+        warmGroup.add(new THREE.Mesh(goreWallQuadGeo, smearMat));
+      }
+
+      const puddleMat = makeStdMat('#8c1a1a', { roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.85, doubleSided: true });
+      warmGroup.add(new THREE.Mesh(goreFloorCircleGeo, puddleMat));
+
+      scene.add(warmGroup);
+      renderer.compile(scene, camera);
+      scene.remove(warmGroup);
+      disposeObject3D(warmGroup);
+    } catch {
+      // Safe no-op in headless/mock contexts
+    } finally {
+      resetGoreInstPools();
+      resetFxPools();
+    }
+  }
+
   resize(viewportW, viewportH);
 
   return {
@@ -6558,6 +6622,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
     dismemberSystem,
     render,
     resize,
+    prewarmCombatShaders,
     setRenderMode,
     getRenderMode,
     setTnLWispyConfig,
