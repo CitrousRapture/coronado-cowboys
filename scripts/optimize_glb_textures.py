@@ -23,7 +23,7 @@ def pad4(buf: bytes, pad_byte: bytes = b'\x00') -> bytes:
 def target_size_for(filename: str) -> tuple[int, int]:
     if filename.startswith('w'):
         return 256, 85
-    if filename in ('hero_marine_mk1.glb', 'hero_marine_mk4.glb', 'malakor_cocytus.glb'):
+    if filename.startswith('prop_') or filename in ('hero_marine_mk1.glb', 'hero_marine_mk4.glb', 'malakor_cocytus.glb'):
         return 640, 88
     return 512, 85
 
@@ -122,7 +122,10 @@ def optimize_glb(path: str) -> tuple[int, int, str]:
 
 
 def main():
-    files = sorted(glob.glob(os.path.join(MODEL_DIR, '*.glb')))
+    files = sorted(
+        glob.glob(os.path.join(MODEL_DIR, '*.glb'))
+        + glob.glob(os.path.join(MODEL_DIR, 'props', '*.glb'))
+    )
     total_before = 0
     total_after = 0
     for path in files:

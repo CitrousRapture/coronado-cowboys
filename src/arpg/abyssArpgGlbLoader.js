@@ -308,7 +308,7 @@ export const ARPG_GLB_PROP_MANIFEST = {
   prop_gargoyle: {
     id: 'prop_gargoyle',
     file: 'prop_gargoyle.glb',
-    targetHeight: 1.65,
+    targetHeight: 1.18,
     yawOffset: 0,
   },
   prop_brazier: {
@@ -320,7 +320,7 @@ export const ARPG_GLB_PROP_MANIFEST = {
   prop_sarcophagus: {
     id: 'prop_sarcophagus',
     file: 'prop_sarcophagus.glb',
-    targetHeight: 0.95,
+    targetHeight: 0.68,
     yawOffset: 0,
   },
   prop_ossuary_pillar: {
@@ -585,11 +585,17 @@ export async function preloadArpgGlbProps(options = {}) {
 
       registerGlbPropOverride(spec.id, (overrideOpts = {}) => {
         const cloned = templateScene.clone(true);
+        const requestedH = overrideOpts.targetHeight ?? overrideOpts.height;
         const h =
-          typeof overrideOpts.targetHeight === 'number' && overrideOpts.targetHeight > 0
-            ? overrideOpts.targetHeight
-            : spec.targetHeight * (typeof overrideOpts.scale === 'number' ? overrideOpts.scale : 1);
+          typeof requestedH === 'number' && requestedH > 0
+            ? requestedH
+            : spec.targetHeight;
         const norm = normalizeLoadedGlbScene(cloned, h, spec.yawOffset || 0);
+        if (spec.id === 'prop_brazier') {
+          norm.traverse((o) => {
+            if (o.isMesh) o.castShadow = false;
+          });
+        }
         norm.name = `glb_prop_${spec.id}`;
         norm.userData.propId = spec.id;
         return norm;

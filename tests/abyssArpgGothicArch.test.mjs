@@ -212,6 +212,17 @@ test('ARPG seamless PBR architectural texture sets and hero prop GLB drop-in ove
   assert.ok(fs.existsSync(propManifestPath), 'Props manifest.json must exist for zero-404 hero prop drop-in');
   const propManifest = JSON.parse(fs.readFileSync(propManifestPath, 'utf8'));
   assert.deepEqual(propManifest.supportedProps.sort(), Object.keys(ARPG_GLB_PROP_MANIFEST).sort());
+  const propDir = path.dirname(propManifestPath);
+  for (const propId of propManifest.available || []) {
+    const spec = ARPG_GLB_PROP_MANIFEST[propId];
+    assert.ok(spec, `manifest.available prop '${propId}' must exist in ARPG_GLB_PROP_MANIFEST`);
+    const glbPath = path.join(propDir, spec.file);
+    assert.ok(fs.existsSync(glbPath), `Missing hero prop GLB on disk: ${spec.file}`);
+    const stat = fs.statSync(glbPath);
+    assert.ok(stat.size > 10000 && stat.size < 2.5 * 1024 * 1024, `Hero prop ${spec.file} size out of optimized range (${stat.size} bytes)`);
+    const header = fs.readFileSync(glbPath).subarray(0, 4).toString('ascii');
+    assert.equal(header, 'glTF', `${spec.file} must have valid glTF 2.0 binary header`);
+  }
 
   // PBR texture set registration contract
   const dummyTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
