@@ -7,5 +7,11 @@
     "prop_ossuary_pillar",
     "prop_lava_monolith"
   ],
-  "available": []
+  "available": [
+    "prop_gargoyle",
+    "prop_brazier",
+    "prop_sarcophagus",
+    "prop_ossuary_pillar",
+    "prop_lava_monolith"
+  ]
 }
