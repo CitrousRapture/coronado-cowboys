@@ -431,12 +431,12 @@ test('Chainsaw Whirlwind spins 360 degrees, slices enemies in all quadrants, tag
   assert.equal(state.player.whirlwindActive, false);
 });
 
-test('upgraded 44x44 dungeon generator builds varied gothic landmark rooms, 3-tile corridors, and guaranteed walkable spawns across all 5 floors', () => {
+test('upgraded 68x68 cathedral dungeon generator builds varied gothic landmark rooms, 4-tile corridors, and guaranteed walkable spawns across all 5 floors', () => {
   assert.ok(ROOM_ARCHETYPES.length >= 6);
   for (let floorNum = 1; floorNum <= 5; floorNum++) {
     const floor = generateDungeonFloor(floorNum, 1986);
-    assert.equal(floor.width, 44, `Floor ${floorNum} width must be 44`);
-    assert.equal(floor.height, 44, `Floor ${floorNum} height must be 44`);
+    assert.equal(floor.width, 68, `Floor ${floorNum} width must be 68`);
+    assert.equal(floor.height, 68, `Floor ${floorNum} height must be 68`);
     assert.ok(floor.rooms.length >= 7, `Floor ${floorNum} should generate rich multi-room layouts (got ${floor.rooms.length})`);
 
     const shapes = new Set(floor.rooms.map((r) => r.shape));

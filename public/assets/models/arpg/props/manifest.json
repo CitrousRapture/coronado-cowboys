@@ -1,0 +1,11 @@
+{
+  "description": "Drop Tripo Studio sculpted hero architectural prop .glb files into this folder and list their IDs in 'available' to automatically override the procedural props across all 5 ARPG floors.",
+  "supportedProps": [
+    "prop_gargoyle",
+    "prop_brazier",
+    "prop_sarcophagus",
+    "prop_ossuary_pillar",
+    "prop_lava_monolith"
+  ],
+  "available": []
+}

@@ -75,7 +75,9 @@ async function bootLiveArpg() {
 
   if (loadBarFill) loadBarFill.style.width = '100%';
   if (loadStatus) {
-    loadStatus.textContent = `Ready: ${preloadStats.loadedIds.length} GLB character rigs & ${preloadStats.loadedWeapons.length} weapons active!`;
+    const texCount = preloadStats.loadedTextures?.length || 0;
+    const propCount = preloadStats.loadedProps?.length || 0;
+    loadStatus.textContent = `Ready: ${preloadStats.loadedIds.length} GLB rigs, ${preloadStats.loadedWeapons.length} weapons, ${texCount} PBR sets${propCount > 0 ? `, ${propCount} hero props` : ''} active!`;
   }
 
   // 2) Initialize pure-JS ARPG state & Three.js 3D Isometric Renderer
@@ -383,7 +385,7 @@ async function bootLiveArpg() {
     if (dungeonReset || curTileX !== lastMinimapTileX || curTileY !== lastMinimapTileY) {
       lastMinimapTileX = curTileX;
       lastMinimapTileY = curTileY;
-      const revealR = 9.5;
+      const revealR = 11.5;
       const r2 = revealR * revealR;
       const minY = Math.max(0, Math.floor(py - revealR));
       const maxY = Math.min(h - 1, Math.ceil(py + revealR));

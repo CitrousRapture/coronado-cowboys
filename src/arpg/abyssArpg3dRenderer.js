@@ -768,6 +768,90 @@ export function getRegisteredGlbRigIds() {
   return Array.from(glbRigOverrideRegistry.keys());
 }
 
+const glbPropOverrideRegistry = new Map();
+
+export function registerGlbPropOverride(propId, factoryFn) {
+  if (typeof propId !== 'string' || !propId.trim()) {
+    throw new TypeError('registerGlbPropOverride requires a non-empty string propId');
+  }
+  if (typeof factoryFn !== 'function') {
+    throw new TypeError('registerGlbPropOverride requires a factory function');
+  }
+  const cleanId = propId.trim();
+  glbPropOverrideRegistry.set(cleanId, factoryFn);
+  return cleanId;
+}
+
+export function clearGlbPropOverride(propId) {
+  if (propId === undefined || propId === null) {
+    glbPropOverrideRegistry.clear();
+    return;
+  }
+  if (typeof propId === 'string') {
+    glbPropOverrideRegistry.delete(propId.trim());
+  }
+}
+
+export function getRegisteredGlbPropIds() {
+  return Array.from(glbPropOverrideRegistry.keys());
+}
+
+const arpgPbrTextureRegistry = new Map();
+
+export function registerArpgPbrTextureSet(setId, maps) {
+  if (typeof setId !== 'string' || !setId.trim() || !maps || typeof maps !== 'object') return null;
+  const cleanId = setId.trim();
+  arpgPbrTextureRegistry.set(cleanId, maps);
+  return cleanId;
+}
+
+export function getArpgPbrTextureSet(setId) {
+  return arpgPbrTextureRegistry.get(setId) || null;
+}
+
+export function getRegisteredPbrTextureIds() {
+  return Array.from(arpgPbrTextureRegistry.keys());
+}
+
+function resolveFloorPbrSetIds(floorNum, isArmory = false) {
+  if (isArmory) {
+    return { floor: 'catacomb_flagstone', wall: 'gothic_ashlar_wall', iron: 'gothic_iron_grate' };
+  }
+  const f = Math.max(1, Math.min(5, Math.floor(floorNum || 1)));
+  if (f === 1) return { floor: 'catacomb_flagstone', wall: 'gothic_ashlar_wall', iron: 'gothic_iron_grate' };
+  if (f === 2) return { floor: 'volcanic_basalt_floor', wall: 'gothic_ashlar_wall', iron: 'gothic_iron_grate' };
+  if (f === 3) return { floor: 'catacomb_flagstone', wall: 'ossuary_wall', iron: 'gothic_iron_grate' };
+  if (f === 4) return { floor: 'volcanic_basalt_floor', wall: 'obsidian_inferno', iron: 'gothic_iron_grate' };
+  return { floor: 'volcanic_basalt_floor', wall: 'obsidian_inferno', iron: 'gothic_iron_grate' };
+}
+
+function applyPbrMapsToMaterial(mat, pbrSet, { repeatX = 1, repeatY = 1, normalScale = 1.0 } = {}) {
+  if (!mat || !pbrSet) return false;
+  const configureTex = (tex) => {
+    if (!tex) return null;
+    if (repeatX === 1 && repeatY === 1) return tex;
+    const cloned = tex.clone();
+    cloned.wrapS = THREE.RepeatWrapping;
+    cloned.wrapT = THREE.RepeatWrapping;
+    cloned.repeat.set(repeatX, repeatY);
+    cloned.needsUpdate = true;
+    return cloned;
+  };
+  if (pbrSet.map) {
+    mat.map = configureTex(pbrSet.map);
+    mat.userData.sharedTexture = repeatX === 1 && repeatY === 1;
+  }
+  if (pbrSet.normalMap) {
+    mat.normalMap = configureTex(pbrSet.normalMap);
+    mat.normalScale = new THREE.Vector2(normalScale, normalScale);
+  }
+  if (pbrSet.roughnessMap) {
+    mat.roughnessMap = configureTex(pbrSet.roughnessMap);
+  }
+  mat.needsUpdate = true;
+  return true;
+}
+
 function createSocketAnchor(parent, name, pos = [0, 0, 0], rot = [0, 0, 0]) {
   const anchor = new THREE.Group();
   anchor.name = name;
@@ -3863,13 +3947,29 @@ export function createGothicSetPieceGroup(layout) {
   const lavaHex = `#${lavaGlowCol.getHexString()}`;
 
   const stoneRoughness = clamp(0.88 - safeNum(profile.wetSpecularity, 0.4) * 0.36, 0.42, 0.92);
-  const archStoneMat = makeStdMat(wallBaseCol, { roughness: stoneRoughness, metalness: 0.24 });
-  const darkMasonryMat = makeStdMat(stoneBaseCol.clone().multiplyScalar(0.68), { roughness: stoneRoughness + 0.06, metalness: 0.22 });
+  const pbrIds = resolveFloorPbrSetIds(floorNum, false);
+  const wallPbr = getArpgPbrTextureSet(pbrIds.wall);
+  const obsidianPbr = getArpgPbrTextureSet('obsidian_inferno') || wallPbr;
+  const ironPbr = getArpgPbrTextureSet(pbrIds.iron);
+
+  // When PBR albedo maps are loaded, lift base tint so dark stone textures retain crisp detail under firelight
+  const archTint = wallPbr ? wallBaseCol.clone().lerp(new THREE.Color('#d8d4cc'), 0.62) : wallBaseCol;
+  const darkTint = wallPbr ? stoneBaseCol.clone().lerp(new THREE.Color('#a8a29a'), 0.52) : stoneBaseCol.clone().multiplyScalar(0.68);
+  const obsTint = obsidianPbr ? new THREE.Color('#968894') : new THREE.Color('#16121b');
+
+  const archStoneMat = makeStdMat(archTint, { roughness: stoneRoughness, metalness: 0.22 });
+  const darkMasonryMat = makeStdMat(darkTint, { roughness: stoneRoughness + 0.06, metalness: 0.2 });
   const recessedMat = makeStdMat(mortarCol.clone().multiplyScalar(0.5), { roughness: 0.96, metalness: 0.05 });
   const boneMat = makeStdMat('#cfc7b4', { roughness: 0.72, metalness: 0.1 });
-  const ironMat = makeStdMat('#2b2f38', { roughness: 0.48, metalness: 0.82 });
-  const heavyIronMat = makeStdMat('#1e2026', { roughness: 0.44, metalness: 0.86 });
-  const obsidianMat = makeStdMat('#16121b', { roughness: 0.32, metalness: 0.56, flatShading: true });
+  const ironMat = makeStdMat(ironPbr ? '#8d929c' : '#2b2f38', { roughness: 0.48, metalness: 0.78 });
+  const heavyIronMat = makeStdMat(ironPbr ? '#767a84' : '#1e2026', { roughness: 0.44, metalness: 0.84 });
+  const obsidianMat = makeStdMat(obsTint, { roughness: obsidianPbr ? 0.56 : 0.32, metalness: 0.38, flatShading: !obsidianPbr });
+
+  applyPbrMapsToMaterial(archStoneMat, wallPbr, { normalScale: 1.15 });
+  applyPbrMapsToMaterial(darkMasonryMat, wallPbr, { normalScale: 1.05 });
+  applyPbrMapsToMaterial(obsidianMat, obsidianPbr, { normalScale: 1.35 });
+  applyPbrMapsToMaterial(ironMat, ironPbr, { normalScale: 1.1 });
+  applyPbrMapsToMaterial(heavyIronMat, ironPbr, { normalScale: 1.2 });
   const emberVeinMat = makeStdMat(lavaHex, {
     roughness: 0.2,
     metalness: 0.15,
@@ -4022,22 +4122,57 @@ export function createGothicSetPieceGroup(layout) {
     }
   }
 
-  // 3) Perched Winged Stone Gargoyles & Lava-Spouting Jaw Streams
+  // 3) Perched Winged Stone Gargoyles & Lava-Spouting Jaw Streams (supports prop_gargoyle.glb override!)
   const gargoyles = layout.gargoyles || [];
   if (gargoyles.length > 0) {
     const gargoylesGroup = new THREE.Group();
     gargoylesGroup.name = 'gothic_gargoyles';
     root.add(gargoylesGroup);
+    const gargoyleFactory = glbPropOverrideRegistry.get('prop_gargoyle') || null;
 
     for (let i = 0; i < gargoyles.length; i++) {
       const g = gargoyles[i];
       const fallHeight = Math.max(0.55, safeNum(g.z, 1.5) - safeNum(g.fallBottomZ, 0.02));
-      const gMesh = createStoneGargoyleMesh({
-        scale: safeNum(g.scale, 0.85),
-        spoutsLava: Boolean(g.spoutsLava),
-        fallHeight,
-        lavaColor: lavaHex,
-      });
+      const gScale = safeNum(g.scale, 0.85);
+      let gMesh = null;
+      if (gargoyleFactory) {
+        const customGarg = gargoyleFactory({ scale: gScale, spoutsLava: Boolean(g.spoutsLava) });
+        if (customGarg) {
+          gMesh = new THREE.Group();
+          gMesh.name = 'glb_stone_gargoyle';
+          customGarg.scale.multiplyScalar(gScale);
+          gMesh.add(customGarg);
+          if (g.spoutsLava) {
+            const streamGroup = createStoneGargoyleMesh({
+              scale: gScale,
+              spoutsLava: true,
+              fallHeight,
+              lavaColor: lavaHex,
+            });
+            // Keep only the animated lava fall stream child while using the Tripo sculpted gargoyle body
+            const falls = [];
+            for (const ch of [...streamGroup.children]) {
+              if (ch.name === 'gargoyle_lava_fall') {
+                gMesh.add(ch);
+              } else {
+                disposeObject3D(ch);
+              }
+            }
+            if (Array.isArray(streamGroup.userData?.lavaFalls)) {
+              falls.push(...streamGroup.userData.lavaFalls);
+            }
+            gMesh.userData.lavaFalls = falls;
+          }
+        }
+      }
+      if (!gMesh) {
+        gMesh = createStoneGargoyleMesh({
+          scale: gScale,
+          spoutsLava: Boolean(g.spoutsLava),
+          fallHeight,
+          lavaColor: lavaHex,
+        });
+      }
       gMesh.position.set(g.x, safeNum(g.z, 1.5), g.y);
       gMesh.rotation.y = engineAngleToThreeYaw(g.angle);
       if (g.monolith) gMesh.userData.monolith = true;
@@ -4158,17 +4293,23 @@ export function createGothicSetPieceGroup(layout) {
 
       if (p.type === 'sarcophagus') {
         pg.name = 'prop_sarcophagus';
-        // Stepped gothic stone coffin base
-        addMesh(pg, new THREE.BoxGeometry(1.18, 0.14, 0.68), darkMasonryMat, [0, 0.07, 0]);
-        addMesh(pg, new THREE.BoxGeometry(1.06, 0.36, 0.56), archStoneMat, [0, 0.32, 0]);
-        // Slightly ajar cracked stone lid + gothic cross ridge
-        const lid = new THREE.Group();
-        lid.position.set(0.05, 0.54, 0.04);
-        lid.rotation.y = 0.09;
-        addMesh(lid, new THREE.BoxGeometry(1.1, 0.1, 0.6), darkMasonryMat, [0, 0, 0]);
-        addMesh(lid, new THREE.BoxGeometry(0.76, 0.05, 0.1), archStoneMat, [0, 0.06, 0]);
-        addMesh(lid, new THREE.BoxGeometry(0.1, 0.05, 0.36), archStoneMat, [-0.14, 0.06, 0]);
-        pg.add(lid);
+        const sarcFactory = glbPropOverrideRegistry.get('prop_sarcophagus') || null;
+        const customSarc = sarcFactory ? sarcFactory({ scale: safeNum(p.scale, 1) }) : null;
+        if (customSarc) {
+          pg.add(customSarc);
+        } else {
+          // Stepped gothic stone coffin base
+          addMesh(pg, new THREE.BoxGeometry(1.18, 0.14, 0.68), darkMasonryMat, [0, 0.07, 0]);
+          addMesh(pg, new THREE.BoxGeometry(1.06, 0.36, 0.56), archStoneMat, [0, 0.32, 0]);
+          // Slightly ajar cracked stone lid + gothic cross ridge
+          const lid = new THREE.Group();
+          lid.position.set(0.05, 0.54, 0.04);
+          lid.rotation.y = 0.09;
+          addMesh(lid, new THREE.BoxGeometry(1.1, 0.1, 0.6), darkMasonryMat, [0, 0, 0]);
+          addMesh(lid, new THREE.BoxGeometry(0.76, 0.05, 0.1), archStoneMat, [0, 0.06, 0]);
+          addMesh(lid, new THREE.BoxGeometry(0.1, 0.05, 0.36), archStoneMat, [-0.14, 0.06, 0]);
+          pg.add(lid);
+        }
       } else if (p.type === 'portcullis') {
         pg.name = 'prop_portcullis';
         // Heavy gothic gateway lintel & rusted iron spear-tipped bars
@@ -4295,12 +4436,13 @@ export function createGothicSetPieceGroup(layout) {
       addMesh(daisGroup, new THREE.ConeGeometry(0.11, 0.42, 4), obsidianMat, [sx, 0.22, sz]);
     }
 
-    // 6 Towering Perimeter Obsidian Monoliths rising from the magma sea
+    // Towering Perimeter Obsidian Monoliths rising from the magma sea (supports prop_lava_monolith.glb override!)
     const monoliths = pit.monoliths || [];
     monolithCount = monoliths.length;
     const monolithsGroup = new THREE.Group();
     monolithsGroup.name = 'lava_pit_monoliths';
     lavaPitGroup.add(monolithsGroup);
+    const monolithFactory = glbPropOverrideRegistry.get('prop_lava_monolith') || null;
 
     for (let mIdx = 0; mIdx < monoliths.length; mIdx++) {
       const m = monoliths[mIdx];
@@ -4311,11 +4453,17 @@ export function createGothicSetPieceGroup(layout) {
       mg.position.set(m.x, 0, m.y);
       mg.rotation.y = engineAngleToThreeYaw(m.angle);
 
-      addMesh(mg, new THREE.CylinderGeometry(0.44, 0.84, totalH, 6), obsidianMat, [0, baseBottom + totalH * 0.5, 0]);
-      // Glowing molten fissure collars & gothic iron capital beneath the gargoyle
-      addMesh(mg, new THREE.TorusGeometry(0.58, 0.055, 6, 6), emberVeinMat, [0, pit.lavaZ + 0.16, 0], [Math.PI * 0.5, 0, 0]);
-      addMesh(mg, new THREE.TorusGeometry(0.48, 0.04, 6, 6), emberVeinMat, [0, m.height * 0.52, 0], [Math.PI * 0.5, 0, 0]);
-      addMesh(mg, new THREE.CylinderGeometry(0.54, 0.42, 0.18, 6), heavyIronMat, [0, m.height - 0.09, 0]);
+      const customMono = monolithFactory ? monolithFactory({ height: totalH }) : null;
+      if (customMono) {
+        customMono.position.y = baseBottom;
+        mg.add(customMono);
+      } else {
+        addMesh(mg, new THREE.CylinderGeometry(0.56, 1.04, totalH, 6), obsidianMat, [0, baseBottom + totalH * 0.5, 0]);
+        // Glowing molten fissure collars & gothic iron capital beneath the gargoyle
+        addMesh(mg, new THREE.TorusGeometry(0.72, 0.065, 6, 6), emberVeinMat, [0, pit.lavaZ + 0.16, 0], [Math.PI * 0.5, 0, 0]);
+        addMesh(mg, new THREE.TorusGeometry(0.6, 0.048, 6, 6), emberVeinMat, [0, m.height * 0.52, 0], [Math.PI * 0.5, 0, 0]);
+        addMesh(mg, new THREE.CylinderGeometry(0.68, 0.54, 0.22, 6), heavyIronMat, [0, m.height - 0.11, 0]);
+      }
 
       monolithsGroup.add(mg);
     }
@@ -4498,7 +4646,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
   scene.background = new THREE.Color('#090a0f');
   scene.fog = new THREE.FogExp2('#090a0f', 0.018);
 
-  const viewHeight = safeNum(options.viewHeight, 11.2);
+  const viewHeight = safeNum(options.viewHeight, 14.4);
   let viewportW = Math.max(1, safeNum(options.width, canvas?.clientWidth || canvas?.width || 1280));
   let viewportH = Math.max(1, safeNum(options.height, canvas?.clientHeight || canvas?.height || 720));
   let aspect = viewportW / viewportH;
@@ -4511,7 +4659,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
     viewHeight * 0.5,
     -viewHeight * 0.5,
     0.1,
-    120
+    180
   );
   const camTarget = new THREE.Vector3(5, 0, 5);
   camera.position.set(camTarget.x + ISO_CAM_DIST, ISO_CAM_HEIGHT, camTarget.z + ISO_CAM_DIST);
@@ -4614,42 +4762,42 @@ export function createArpg3dRenderer(canvas, options = {}) {
   }
 
   // Lighting: Gothic moonlight fill + warm directional key + Diablo Marine Light Radius + dynamic brazier pool
-  const hemiLight = new THREE.HemisphereLight('#94a3b8', '#2a222e', 1.15);
+  const hemiLight = new THREE.HemisphereLight('#94a3b8', '#2a222e', 1.2);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight('#f1e8dc', 1.45);
-  dirLight.position.set(16, 28, 12);
+  const dirLight = new THREE.DirectionalLight('#f1e8dc', 1.5);
+  dirLight.position.set(16, 30, 12);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(1024, 1024);
   dirLight.shadow.camera.near = 2;
-  dirLight.shadow.camera.far = 75;
-  dirLight.shadow.camera.left = -18;
-  dirLight.shadow.camera.right = 18;
-  dirLight.shadow.camera.top = 18;
-  dirLight.shadow.camera.bottom = -18;
+  dirLight.shadow.camera.far = 90;
+  dirLight.shadow.camera.left = -28;
+  dirLight.shadow.camera.right = 28;
+  dirLight.shadow.camera.top = 28;
+  dirLight.shadow.camera.bottom = -28;
   dirLight.shadow.bias = -0.0012;
   scene.add(dirLight);
   scene.add(dirLight.target);
 
-  const playerLight = new THREE.PointLight('#fb923c', 28.0, 15.5, 1.45);
-  playerLight.position.set(5, 2.8, 5);
+  const playerLight = new THREE.PointLight('#fb923c', 38.0, 22.0, 1.4);
+  playerLight.position.set(5, 3.2, 5);
   scene.add(playerLight);
 
   const BRAZIER_LIGHT_COUNT = 6;
   const brazierLights = [];
   for (let i = 0; i < BRAZIER_LIGHT_COUNT; i++) {
-    const pl = new THREE.PointLight('#fb923c', 0, 8.5, 1.7);
+    const pl = new THREE.PointLight('#fb923c', 0, 13.0, 1.6);
     pl.visible = false;
     scene.add(pl);
     brazierLights.push(pl);
   }
 
   // Fiery volcanic underlighting from sub-floor lava fissures & Floor 5 Malakor Lava Pit
-  const lavaUnderLight = new THREE.PointLight('#ff5a0a', 0, 18, 1.35);
+  const lavaUnderLight = new THREE.PointLight('#ff5a0a', 0, 24, 1.3);
   lavaUnderLight.visible = false;
   scene.add(lavaUnderLight);
 
-  const pitCenterLight = new THREE.PointLight('#ff4500', 0, 32, 1.15);
+  const pitCenterLight = new THREE.PointLight('#ff4500', 0, 44, 1.1);
   pitCenterLight.visible = false;
   scene.add(pitCenterLight);
 
@@ -5102,7 +5250,9 @@ export function createArpg3dRenderer(canvas, options = {}) {
     const isArmory = Boolean(optionsMap.isArmory);
     const archProfile = optionsMap.archProfile || null;
     const bossRoom = optionsMap.bossRoom || null;
-    const wallHeight = archProfile ? safeNum(archProfile.wallHeight, 1.56) : 1.56;
+    const floorNum = archProfile?.floorNum || 1;
+    const wallHeight = archProfile ? safeNum(archProfile.wallHeight, 3.6) : (isArmory ? 3.2 : 3.6);
+    const cutawayHeight = 1.38;
     const wallWarp = archProfile ? safeNum(archProfile.wallWarp, 0) : 0;
     const openBossSanctum = Boolean(archProfile?.lavaPitArena && bossRoom);
 
@@ -5116,36 +5266,65 @@ export function createArpg3dRenderer(canvas, options = {}) {
       );
     };
 
-    const floorTex = createProceduralStoneTexture(theme.floorBase, theme.floorAlt, 'floor');
-    const wallTex = createProceduralStoneTexture(theme.wallLeft, theme.wallTop, 'wall');
+    const pbrIds = resolveFloorPbrSetIds(floorNum, isArmory);
+    const floorPbr = getArpgPbrTextureSet(pbrIds.floor);
+    const wallPbr = getArpgPbrTextureSet(pbrIds.wall);
+    const ironPbr = getArpgPbrTextureSet(pbrIds.iron);
+
+    const fallbackFloorTex = floorPbr ? null : createProceduralStoneTexture(theme.floorBase, theme.floorAlt, 'floor');
+    const fallbackWallTex = wallPbr ? null : createProceduralStoneTexture(theme.wallLeft, theme.wallTop, 'wall');
 
     const stoneRoughness = archProfile
       ? clamp(0.86 - safeNum(archProfile.wetSpecularity, 0.4) * 0.34, 0.44, 0.88)
-      : 0.84;
-    const floorMatA = makeStdMat(theme.floorBase, { roughness: stoneRoughness, metalness: 0.16 });
-    const floorMatB = makeStdMat(theme.floorAlt, { roughness: Math.max(0.4, stoneRoughness - 0.02), metalness: 0.18 });
-    if (floorTex) {
-      floorMatA.map = floorTex;
-      floorMatB.map = floorTex;
-      floorMatA.userData.sharedTexture = true;
-      floorMatB.userData.sharedTexture = true;
+      : 0.82;
+
+    // Lift tint moderately when photographic PBR albedo is attached so dark stone detail reads richly under firelight
+    const floorBaseCol = new THREE.Color(theme.floorBase || '#252730');
+    const wallBaseCol = new THREE.Color(theme.wallLeft || '#2c2f3a');
+    const wallTopCol = new THREE.Color(theme.wallTop || '#3c404e');
+
+    const floorMat = makeStdMat(
+      floorPbr ? floorBaseCol.clone().lerp(new THREE.Color('#dad6ce'), 0.68) : floorBaseCol,
+      { roughness: stoneRoughness, metalness: 0.14 }
+    );
+    if (floorPbr) {
+      applyPbrMapsToMaterial(floorMat, floorPbr, { normalScale: 1.25 });
+    } else if (fallbackFloorTex) {
+      floorMat.map = fallbackFloorTex;
+      floorMat.userData.sharedTexture = true;
     }
 
-    const wallSideMat = makeStdMat(theme.wallLeft, { roughness: 0.74, metalness: 0.24 });
-    const wallTopMat = makeStdMat(theme.wallTop, { roughness: 0.64, metalness: 0.3 });
-    if (wallTex) {
-      wallSideMat.map = wallTex;
+    const wallSideMat = makeStdMat(
+      wallPbr ? wallBaseCol.clone().lerp(new THREE.Color('#d2cdc4'), 0.64) : wallBaseCol,
+      { roughness: 0.76, metalness: 0.18 }
+    );
+    const wallTopMat = makeStdMat(
+      wallPbr ? wallTopCol.clone().lerp(new THREE.Color('#7a7672'), 0.48) : wallTopCol,
+      { roughness: 0.68, metalness: 0.24 }
+    );
+    if (wallPbr) {
+      applyPbrMapsToMaterial(wallSideMat, wallPbr, { normalScale: 1.3 });
+      applyPbrMapsToMaterial(wallTopMat, wallPbr, { normalScale: 0.9 });
+    } else if (fallbackWallTex) {
+      wallSideMat.map = fallbackWallTex;
       wallSideMat.userData.sharedTexture = true;
     }
 
-    const pillarMat = makeStdMat(theme.wallTop, { roughness: 0.62, metalness: 0.32 });
+    const pillarMat = makeStdMat(
+      wallPbr ? wallTopCol.clone().lerp(new THREE.Color('#cbc6bc'), 0.58) : wallTopCol,
+      { roughness: 0.64, metalness: 0.24 }
+    );
+    if (wallPbr) applyPbrMapsToMaterial(pillarMat, wallPbr, { normalScale: 1.15 });
+
     const ventGlowMat = makeStdMat(theme.ventColor, {
       roughness: 0.2,
       metalness: 0.1,
       emissive: theme.ventColor,
       emissiveIntensity: 1.55,
     });
-    const grateMat = makeStdMat('#181c24', { roughness: 0.48, metalness: 0.78 });
+    const grateMat = makeStdMat(ironPbr ? '#858a94' : '#181c24', { roughness: 0.46, metalness: 0.78 });
+    if (ironPbr) applyPbrMapsToMaterial(grateMat, ironPbr, { normalScale: 1.15 });
+
     const stairsMat = makeStdMat('#1a1d26', { roughness: 0.68, metalness: 0.35 });
     const portalMat = makeStdMat(theme.torchColor, {
       roughness: 0.2,
@@ -5162,10 +5341,28 @@ export function createArpg3dRenderer(canvas, options = {}) {
 
     ventMats.push(ventGlowMat, portalMat);
 
-    // Count instances for fast instanced floor, wall, vent & pillar meshes
-    const floorPositionsA = [];
-    const floorPositionsB = [];
-    const wallPositions = [];
+    // Helper: scale box UVs in-place so shared PBR textures map at consistent architectural density
+    // without stretching horizontal top/bottom caps.
+    const scaleBoxGeoUVs = (boxGeo, uScale, vScale, topScale = uScale) => {
+      const uv = boxGeo.getAttribute('uv');
+      const norm = boxGeo.getAttribute('normal');
+      if (!uv) return boxGeo;
+      for (let i = 0; i < uv.count; i++) {
+        const isTopOrBottom = norm && Math.abs(norm.getY(i)) > 0.5;
+        if (isTopOrBottom) {
+          uv.setXY(i, uv.getX(i) * topScale, uv.getY(i) * topScale);
+        } else {
+          uv.setXY(i, uv.getX(i) * uScale, uv.getY(i) * vScale);
+        }
+      }
+      uv.needsUpdate = true;
+      return boxGeo;
+    };
+
+    // Partition floor tiles, full cathedral backdrop walls (south/east-facing), and cutaway foreground parapets
+    const walkableCells = [];
+    const backWallPositions = [];
+    const frontWallPositions = [];
     const ventPositions = [];
     const pillarPositions = [];
 
@@ -5178,15 +5375,21 @@ export function createArpg3dRenderer(canvas, options = {}) {
             continue;
           }
           if (hasWalkableNeighbor(tiles, gx, gy)) {
-            wallPositions.push([gx + 0.5, gy + 0.5]);
+            // Camera sits at (+X, +Y, +Z) looking toward (-X, 0, -Z):
+            // Any wall with walkable floor on its N (gy-1), W (gx-1), or NW sits between the camera and playable space -> CUTAWAY PARAPET!
+            // Pure north/west cathedral backdrop walls (walkable floor only to S, E, or SE) -> FULL CATHEDRAL HEIGHT!
+            const nWalk = gy - 1 >= 0 && isWalkableTile(tiles[gy - 1][gx]);
+            const wWalk = gx - 1 >= 0 && isWalkableTile(tiles[gy][gx - 1]);
+            const nwWalk = gy - 1 >= 0 && gx - 1 >= 0 && isWalkableTile(tiles[gy - 1][gx - 1]);
+            if (nWalk || wWalk || nwWalk) {
+              frontWallPositions.push([gx + 0.5, gy + 0.5]);
+            } else {
+              backWallPositions.push([gx + 0.5, gy + 0.5]);
+            }
           }
           continue;
         }
-        if ((gx + gy) % 2 === 0) {
-          floorPositionsA.push([gx + 0.5, gy + 0.5]);
-        } else {
-          floorPositionsB.push([gx + 0.5, gy + 0.5]);
-        }
+        walkableCells.push([gx, gy]);
 
         const wx = gx + 0.5;
         const wz = gy + 0.5;
@@ -5196,60 +5399,86 @@ export function createArpg3dRenderer(canvas, options = {}) {
         } else if (tile === TILE_PILLAR) {
           pillarPositions.push([wx, wz]);
         } else if (tile === TILE_STAIRS) {
-          // Recessed descending stairwell or Armory Descent Gate
-          addMesh(staticWorldGroup, new THREE.BoxGeometry(0.92, 0.08, 0.92), stairsMat, [wx, 0.02, wz]);
+          addMesh(staticWorldGroup, new THREE.BoxGeometry(0.96, 0.08, 0.96), stairsMat, [wx, 0.02, wz]);
           for (let st = 0; st < 3; st++) {
-            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.76 - st * 0.14, 0.08, 0.24), pillarMat, [wx, 0.04 - st * 0.02, wz - 0.25 + st * 0.25]);
+            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.8 - st * 0.14, 0.08, 0.26), pillarMat, [wx, 0.04 - st * 0.02, wz - 0.26 + st * 0.26]);
           }
-          addMesh(staticWorldGroup, new THREE.TorusGeometry(0.46, 0.05, 8, 18), portalMat, [wx, 0.12, wz], [Math.PI * 0.5, 0, 0]);
+          addMesh(staticWorldGroup, new THREE.TorusGeometry(0.54, 0.06, 8, 20), portalMat, [wx, 0.14, wz], [Math.PI * 0.5, 0, 0]);
           if (isArmory) {
-            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.24, 1.85, 0.24), pillarMat, [wx, 0.92, wz - 0.55]);
-            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.24, 1.85, 0.24), pillarMat, [wx, 0.92, wz + 0.55]);
+            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.32, wallHeight * 0.85, 0.32), pillarMat, [wx, wallHeight * 0.42, wz - 0.65]);
+            addMesh(staticWorldGroup, new THREE.BoxGeometry(0.32, wallHeight * 0.85, 0.32), pillarMat, [wx, wallHeight * 0.42, wz + 0.65]);
           }
         } else if (tile === TILE_ENTRY) {
-          addMesh(staticWorldGroup, new THREE.RingGeometry(0.26, 0.42, 16), entryMat, [wx, 0.025, wz], [-Math.PI * 0.5, 0, 0]);
+          addMesh(staticWorldGroup, new THREE.RingGeometry(0.32, 0.52, 18), entryMat, [wx, 0.025, wz], [-Math.PI * 0.5, 0, 0]);
         }
       }
     }
 
     const dummy = new THREE.Object3D();
 
-    // Instanced Flagstone Floors
-    const tileGeo = new THREE.BoxGeometry(0.98, 0.24, 0.98);
-    if (floorPositionsA.length > 0) {
-      const instA = new THREE.InstancedMesh(tileGeo, floorMatA, floorPositionsA.length);
-      instA.receiveShadow = true;
-      for (let i = 0; i < floorPositionsA.length; i++) {
-        const [x, z] = floorPositionsA[i];
-        dummy.position.set(x, -0.12, z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        instA.setMatrixAt(i, dummy.matrix);
+    // 1) Single-Draw-Call Seamless World-Space UV Floor Mesh (continuous 3-tile PBR flagstone/basalt slab!)
+    if (walkableCells.length > 0) {
+      const cellCount = walkableCells.length;
+      const positions = new Float32Array(cellCount * 4 * 3);
+      const normals = new Float32Array(cellCount * 4 * 3);
+      const uvs = new Float32Array(cellCount * 4 * 2);
+      const indices = new Uint32Array(cellCount * 6);
+      const uvScale = floorPbr ? 0.32 : 0.85;
+
+      for (let i = 0; i < cellCount; i++) {
+        const [gx, gy] = walkableCells[i];
+        const x0 = gx;
+        const x1 = gx + 1;
+        const z0 = gy;
+        const z1 = gy + 1;
+        const vBase = i * 4;
+        const pOff = vBase * 3;
+        const uOff = vBase * 2;
+
+        positions[pOff] = x0;     positions[pOff + 1] = 0; positions[pOff + 2] = z0;
+        positions[pOff + 3] = x1; positions[pOff + 4] = 0; positions[pOff + 5] = z0;
+        positions[pOff + 6] = x1; positions[pOff + 7] = 0; positions[pOff + 8] = z1;
+        positions[pOff + 9] = x0; positions[pOff + 10] = 0; positions[pOff + 11] = z1;
+
+        for (let k = 0; k < 4; k++) {
+          normals[pOff + k * 3] = 0;
+          normals[pOff + k * 3 + 1] = 1;
+          normals[pOff + k * 3 + 2] = 0;
+        }
+
+        uvs[uOff] = x0 * uvScale;     uvs[uOff + 1] = z0 * uvScale;
+        uvs[uOff + 2] = x1 * uvScale; uvs[uOff + 3] = z0 * uvScale;
+        uvs[uOff + 4] = x1 * uvScale; uvs[uOff + 5] = z1 * uvScale;
+        uvs[uOff + 6] = x0 * uvScale; uvs[uOff + 7] = z1 * uvScale;
+
+        const iOff = i * 6;
+        indices[iOff] = vBase;
+        indices[iOff + 1] = vBase + 3;
+        indices[iOff + 2] = vBase + 2;
+        indices[iOff + 3] = vBase;
+        indices[iOff + 4] = vBase + 2;
+        indices[iOff + 5] = vBase + 1;
       }
-      instA.instanceMatrix.needsUpdate = true;
-      staticWorldGroup.add(instA);
-    }
-    if (floorPositionsB.length > 0) {
-      const instB = new THREE.InstancedMesh(tileGeo, floorMatB, floorPositionsB.length);
-      instB.receiveShadow = true;
-      for (let i = 0; i < floorPositionsB.length; i++) {
-        const [x, z] = floorPositionsB[i];
-        dummy.position.set(x, -0.115, z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        instB.setMatrixAt(i, dummy.matrix);
-      }
-      instB.instanceMatrix.needsUpdate = true;
-      staticWorldGroup.add(instB);
+
+      const floorGeo = new THREE.BufferGeometry();
+      floorGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      floorGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      floorGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      floorGeo.setIndex(new THREE.BufferAttribute(indices, 1));
+      floorGeo.computeBoundingSphere();
+
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.name = 'seamless_gothic_floor';
+      floorMesh.receiveShadow = true;
+      floorMesh.castShadow = false;
+      staticWorldGroup.add(floorMesh);
     }
 
-    // Instanced Glowing Floor Vents & Iron Grates (3 draw calls total instead of 7xN)
+    // 2) Instanced Glowing Floor Vents & Riveted Iron Grates (3 draw calls total)
     if (ventPositions.length > 0) {
-      const vCoreGeo = new THREE.BoxGeometry(0.84, 0.06, 0.84);
-      const vBarXGeo = new THREE.BoxGeometry(0.86, 0.045, 0.07);
-      const vBarZGeo = new THREE.BoxGeometry(0.07, 0.045, 0.86);
+      const vCoreGeo = new THREE.BoxGeometry(0.86, 0.06, 0.86);
+      const vBarXGeo = new THREE.BoxGeometry(0.88, 0.048, 0.075);
+      const vBarZGeo = new THREE.BoxGeometry(0.075, 0.048, 0.88);
       const instVCore = new THREE.InstancedMesh(vCoreGeo, ventGlowMat, ventPositions.length);
       const instVBarX = new THREE.InstancedMesh(vBarXGeo, grateMat, ventPositions.length * 3);
       const instVBarZ = new THREE.InstancedMesh(vBarZGeo, grateMat, ventPositions.length * 3);
@@ -5262,10 +5491,10 @@ export function createArpg3dRenderer(canvas, options = {}) {
         dummy.updateMatrix();
         instVCore.setMatrixAt(i, dummy.matrix);
         for (let b = -1; b <= 1; b++) {
-          dummy.position.set(wx, 0.045, wz + b * 0.26);
+          dummy.position.set(wx, 0.046, wz + b * 0.27);
           dummy.updateMatrix();
           instVBarX.setMatrixAt(bIdx, dummy.matrix);
-          dummy.position.set(wx + b * 0.26, 0.045, wz);
+          dummy.position.set(wx + b * 0.27, 0.046, wz);
           dummy.updateMatrix();
           instVBarZ.setMatrixAt(bIdx, dummy.matrix);
           bIdx++;
@@ -5277,94 +5506,107 @@ export function createArpg3dRenderer(canvas, options = {}) {
       staticWorldGroup.add(instVCore, instVBarX, instVBarZ);
     }
 
-    // Instanced Ornate Stepped Gothic Fluted Pillars (5 draw calls total instead of 7xN)
+    // 3) Ornate Stepped Gothic Cathedral Pillars (supports prop_ossuary_pillar.glb override!)
     if (pillarPositions.length > 0) {
+      const pillarFactory = glbPropOverrideRegistry.get('prop_ossuary_pillar') || null;
       const pCount = pillarPositions.length;
-      const pBaseGeo = new THREE.BoxGeometry(0.9, 0.16, 0.9);
-      const pMidGeo = new THREE.BoxGeometry(0.74, 0.17, 0.74);
-      const pShaftGeo = new THREE.CylinderGeometry(0.25, 0.3, wallHeight, 8);
-      const pRingGeo = new THREE.TorusGeometry(0.28, 0.032, 6, 12);
-      const instPBase = new THREE.InstancedMesh(pBaseGeo, wallTopMat, pCount * 2);
-      const instPMid = new THREE.InstancedMesh(pMidGeo, pillarMat, pCount * 2);
-      const instPShaft = new THREE.InstancedMesh(pShaftGeo, wallSideMat, pCount);
-      const instPRing = new THREE.InstancedMesh(pRingGeo, grateMat, pCount * 2);
-      instPShaft.castShadow = true;
-      instPShaft.receiveShadow = true;
-      instPBase.castShadow = true;
-      instPBase.receiveShadow = true;
+      const pillarH = Math.max(2.6, wallHeight * 0.86);
+      if (pillarFactory) {
+        for (let i = 0; i < pCount; i++) {
+          const [wx, wz] = pillarPositions[i];
+          const customPillar = pillarFactory({ height: pillarH });
+          if (customPillar) {
+            customPillar.position.set(wx, 0, wz);
+            staticWorldGroup.add(customPillar);
+          }
+        }
+      } else {
+        const pBaseGeo = new THREE.BoxGeometry(0.96, 0.24, 0.96);
+        const pMidGeo = new THREE.BoxGeometry(0.78, 0.24, 0.78);
+        const pShaftGeo = new THREE.CylinderGeometry(0.28, 0.34, pillarH, 8);
+        const pRingGeo = new THREE.TorusGeometry(0.32, 0.04, 6, 12);
+        const instPBase = new THREE.InstancedMesh(pBaseGeo, wallTopMat, pCount * 2);
+        const instPMid = new THREE.InstancedMesh(pMidGeo, pillarMat, pCount * 2);
+        const instPShaft = new THREE.InstancedMesh(pShaftGeo, wallSideMat, pCount);
+        const instPRing = new THREE.InstancedMesh(pRingGeo, grateMat, pCount * 2);
+        instPShaft.castShadow = true;
+        instPShaft.receiveShadow = true;
+        instPBase.castShadow = true;
+        instPBase.receiveShadow = true;
 
-      for (let i = 0; i < pCount; i++) {
-        const [wx, wz] = pillarPositions[i];
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
+        for (let i = 0; i < pCount; i++) {
+          const [wx, wz] = pillarPositions[i];
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
 
-        dummy.position.set(wx, 0.08, wz);
-        dummy.updateMatrix();
-        instPBase.setMatrixAt(i * 2, dummy.matrix);
-        dummy.position.set(wx, 0.28 + wallHeight + 0.18, wz);
-        dummy.updateMatrix();
-        instPBase.setMatrixAt(i * 2 + 1, dummy.matrix);
+          dummy.position.set(wx, 0.12, wz);
+          dummy.updateMatrix();
+          instPBase.setMatrixAt(i * 2, dummy.matrix);
+          dummy.position.set(wx, 0.36 + pillarH + 0.22, wz);
+          dummy.updateMatrix();
+          instPBase.setMatrixAt(i * 2 + 1, dummy.matrix);
 
-        dummy.position.set(wx, 0.25, wz);
-        dummy.updateMatrix();
-        instPMid.setMatrixAt(i * 2, dummy.matrix);
-        dummy.position.set(wx, 0.28 + wallHeight + 0.04, wz);
-        dummy.updateMatrix();
-        instPMid.setMatrixAt(i * 2 + 1, dummy.matrix);
+          dummy.position.set(wx, 0.34, wz);
+          dummy.updateMatrix();
+          instPMid.setMatrixAt(i * 2, dummy.matrix);
+          dummy.position.set(wx, 0.36 + pillarH + 0.04, wz);
+          dummy.updateMatrix();
+          instPMid.setMatrixAt(i * 2 + 1, dummy.matrix);
 
-        dummy.position.set(wx, 0.28 + wallHeight * 0.5, wz);
-        dummy.updateMatrix();
-        instPShaft.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(wx, 0.36 + pillarH * 0.5, wz);
+          dummy.updateMatrix();
+          instPShaft.setMatrixAt(i, dummy.matrix);
 
-        dummy.rotation.set(Math.PI * 0.5, 0, 0);
-        dummy.position.set(wx, 0.28 + wallHeight * 0.38, wz);
-        dummy.updateMatrix();
-        instPRing.setMatrixAt(i * 2, dummy.matrix);
-        dummy.position.set(wx, 0.28 + wallHeight * 0.74, wz);
-        dummy.updateMatrix();
-        instPRing.setMatrixAt(i * 2 + 1, dummy.matrix);
+          dummy.rotation.set(Math.PI * 0.5, 0, 0);
+          dummy.position.set(wx, 0.36 + pillarH * 0.35, wz);
+          dummy.updateMatrix();
+          instPRing.setMatrixAt(i * 2, dummy.matrix);
+          dummy.position.set(wx, 0.36 + pillarH * 0.72, wz);
+          dummy.updateMatrix();
+          instPRing.setMatrixAt(i * 2 + 1, dummy.matrix);
+        }
+        instPBase.instanceMatrix.needsUpdate = true;
+        instPMid.instanceMatrix.needsUpdate = true;
+        instPShaft.instanceMatrix.needsUpdate = true;
+        instPRing.instanceMatrix.needsUpdate = true;
+        staticWorldGroup.add(instPBase, instPMid, instPShaft, instPRing);
       }
-      instPBase.instanceMatrix.needsUpdate = true;
-      instPMid.instanceMatrix.needsUpdate = true;
-      instPShaft.instanceMatrix.needsUpdate = true;
-      instPRing.instanceMatrix.needsUpdate = true;
-      staticWorldGroup.add(instPBase, instPMid, instPShaft, instPRing);
     }
 
-    // Instanced Extruded Beveled Gothic Masonry Walls (base plinth + main block + crenellated cornice)
-    if (wallPositions.length > 0) {
-      const wallPlinthGeo = new THREE.BoxGeometry(1.06, 0.26, 1.06);
-      const wallBodyGeo = new THREE.BoxGeometry(0.98, wallHeight, 0.98);
-      const wallCapGeo = new THREE.BoxGeometry(1.06, 0.22, 1.06);
-      const instPlinth = new THREE.InstancedMesh(wallPlinthGeo, wallTopMat, wallPositions.length);
-      const instBody = new THREE.InstancedMesh(wallBodyGeo, wallSideMat, wallPositions.length);
-      const instCap = new THREE.InstancedMesh(wallCapGeo, wallTopMat, wallPositions.length);
+    // 4A) Towering Cathedral Backdrop Walls (Full 3.6 - 5.6 unit height, PBR normal-mapped masonry!)
+    if (backWallPositions.length > 0) {
+      const wallPlinthGeo = scaleBoxGeoUVs(new THREE.BoxGeometry(1.08, 0.38, 1.08), 0.5, 0.25);
+      const wallBodyGeo = scaleBoxGeoUVs(new THREE.BoxGeometry(1.0, wallHeight, 1.0), 0.42, wallHeight * 0.34);
+      const wallCapGeo = scaleBoxGeoUVs(new THREE.BoxGeometry(1.1, 0.3, 1.1), 0.5, 0.2);
+      const instPlinth = new THREE.InstancedMesh(wallPlinthGeo, wallTopMat, backWallPositions.length);
+      const instBody = new THREE.InstancedMesh(wallBodyGeo, wallSideMat, backWallPositions.length);
+      const instCap = new THREE.InstancedMesh(wallCapGeo, wallTopMat, backWallPositions.length);
       instPlinth.receiveShadow = true;
       instBody.castShadow = true;
       instBody.receiveShadow = true;
       instCap.castShadow = true;
       instCap.receiveShadow = true;
 
-      for (let i = 0; i < wallPositions.length; i++) {
-        const [x, z] = wallPositions[i];
-        const merlon = ((Math.floor(x) + Math.floor(z)) % 2 === 0) ? 0.08 : -0.04;
-        const hJitter = ((Math.floor(x * 7 + z * 13) % 3) - 1) * (0.05 + wallWarp * 0.08) + merlon;
-        const tilt = wallWarp > 0.01 ? Math.sin(x * 1.7 + z * 2.1) * wallWarp * 0.075 : 0;
+      for (let i = 0; i < backWallPositions.length; i++) {
+        const [x, z] = backWallPositions[i];
+        const merlon = ((Math.floor(x) + Math.floor(z)) % 2 === 0) ? 0.16 : -0.06;
+        const hJitter = ((Math.floor(x * 7 + z * 13) % 3) - 1) * (0.08 + wallWarp * 0.14) + merlon;
+        const tilt = wallWarp > 0.01 ? Math.sin(x * 1.7 + z * 2.1) * wallWarp * 0.06 : 0;
 
-        dummy.position.set(x, 0.13, z);
+        dummy.position.set(x, 0.19, z);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         instPlinth.setMatrixAt(i, dummy.matrix);
 
         dummy.position.set(x, wallHeight * 0.5 + hJitter * 0.5, z);
-        dummy.rotation.set(tilt * 0.45, 0, tilt);
-        dummy.scale.set(1, 1 + hJitter * 0.08, 1);
+        dummy.rotation.set(tilt * 0.4, 0, tilt);
+        dummy.scale.set(1, 1 + hJitter * 0.04, 1);
         dummy.updateMatrix();
         instBody.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(x, wallHeight + 0.08 + hJitter, z);
-        dummy.rotation.set(tilt * 0.6, 0, -tilt * 0.5);
+        dummy.position.set(x, wallHeight + 0.12 + hJitter, z);
+        dummy.rotation.set(tilt * 0.5, 0, -tilt * 0.4);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         instCap.setMatrixAt(i, dummy.matrix);
@@ -5375,43 +5617,91 @@ export function createArpg3dRenderer(canvas, options = {}) {
       staticWorldGroup.add(instPlinth, instBody, instCap);
     }
 
-    // Instanced Forged Iron Brazier Stands + Single InstancedMesh for ALL Flickering Flames
+    // 4B) Isometric Cutaway Foreground Parapets (waist-high beveled masonry so camera view is NEVER blocked!)
+    if (frontWallPositions.length > 0) {
+      const cutBodyGeo = scaleBoxGeoUVs(new THREE.BoxGeometry(1.0, cutawayHeight, 1.0), 0.42, cutawayHeight * 0.34);
+      const cutCapGeo = scaleBoxGeoUVs(new THREE.BoxGeometry(1.06, 0.16, 1.06), 0.45, 0.12);
+      const instCutBody = new THREE.InstancedMesh(cutBodyGeo, wallSideMat, frontWallPositions.length);
+      const instCutCap = new THREE.InstancedMesh(cutCapGeo, wallTopMat, frontWallPositions.length);
+      instCutBody.receiveShadow = true;
+      instCutCap.receiveShadow = true;
+
+      for (let i = 0; i < frontWallPositions.length; i++) {
+        const [x, z] = frontWallPositions[i];
+        dummy.position.set(x, cutawayHeight * 0.5, z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        instCutBody.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(x, cutawayHeight + 0.08, z);
+        dummy.updateMatrix();
+        instCutCap.setMatrixAt(i, dummy.matrix);
+      }
+      instCutBody.instanceMatrix.needsUpdate = true;
+      instCutCap.instanceMatrix.needsUpdate = true;
+      staticWorldGroup.add(instCutBody, instCutCap);
+    }
+
+    // 5) Forged Iron Braziers + Single InstancedMesh for ALL Flickering Flames (supports prop_brazier.glb override!)
     if (torches.length > 0) {
-      const ironMat = makeStdMat('#262932', { roughness: 0.45, metalness: 0.82 });
-      const bStandGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.56, 6);
-      const bBowlGeo = new THREE.CylinderGeometry(0.24, 0.14, 0.18, 6);
-      const instStand = new THREE.InstancedMesh(bStandGeo, ironMat, torches.length);
-      const instBowl = new THREE.InstancedMesh(bBowlGeo, ironMat, torches.length);
-      const sharedFlameGeo = new THREE.ConeGeometry(0.14, 0.38, 6);
+      const brazierFactory = glbPropOverrideRegistry.get('prop_brazier') || null;
+      const sharedFlameGeo = new THREE.ConeGeometry(0.18, 0.52, 6);
       const sharedFlameMat = makeStdMat(theme.torchColor || '#f59e0b', {
         roughness: 0.2,
         metalness: 0.05,
         emissive: theme.torchColor || '#f59e0b',
-        emissiveIntensity: 2.0,
+        emissiveIntensity: 2.2,
       });
       brazierFlameInst = new THREE.InstancedMesh(sharedFlameGeo, sharedFlameMat, torches.length);
       brazierFlameInst.castShadow = false;
       brazierFlameInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
-      for (let i = 0; i < torches.length; i++) {
-        const t = torches[i];
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.position.set(t.x, 0.28, t.y);
-        dummy.updateMatrix();
-        instStand.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(t.x, 0.62, t.y);
-        dummy.updateMatrix();
-        instBowl.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(t.x, 0.85, t.y);
-        dummy.updateMatrix();
-        brazierFlameInst.setMatrixAt(i, dummy.matrix);
-        brazierFlames.push({ x: t.x, y: t.y, phase: i * 1.73 });
+      if (brazierFactory) {
+        for (let i = 0; i < torches.length; i++) {
+          const t = torches[i];
+          const customBrazier = brazierFactory({ height: 1.05 });
+          if (customBrazier) {
+            customBrazier.position.set(t.x, 0, t.y);
+            staticWorldGroup.add(customBrazier);
+          }
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.position.set(t.x, 1.08, t.y);
+          dummy.updateMatrix();
+          brazierFlameInst.setMatrixAt(i, dummy.matrix);
+          brazierFlames.push({ x: t.x, y: t.y, phase: i * 1.73 });
+        }
+        brazierFlameInst.instanceMatrix.needsUpdate = true;
+        staticWorldGroup.add(brazierFlameInst);
+      } else {
+        const ironMat = makeStdMat(ironPbr ? '#767b85' : '#262932', { roughness: 0.44, metalness: 0.82 });
+        if (ironPbr) applyPbrMapsToMaterial(ironMat, ironPbr, { normalScale: 1.0 });
+        const bStandGeo = new THREE.CylinderGeometry(0.18, 0.28, 0.78, 6);
+        const bBowlGeo = new THREE.CylinderGeometry(0.34, 0.18, 0.24, 6);
+        const instStand = new THREE.InstancedMesh(bStandGeo, ironMat, torches.length);
+        const instBowl = new THREE.InstancedMesh(bBowlGeo, ironMat, torches.length);
+
+        for (let i = 0; i < torches.length; i++) {
+          const t = torches[i];
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.position.set(t.x, 0.39, t.y);
+          dummy.updateMatrix();
+          instStand.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(t.x, 0.84, t.y);
+          dummy.updateMatrix();
+          instBowl.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(t.x, 1.12, t.y);
+          dummy.updateMatrix();
+          brazierFlameInst.setMatrixAt(i, dummy.matrix);
+          brazierFlames.push({ x: t.x, y: t.y, phase: i * 1.73 });
+        }
+        instStand.instanceMatrix.needsUpdate = true;
+        instBowl.instanceMatrix.needsUpdate = true;
+        brazierFlameInst.instanceMatrix.needsUpdate = true;
+        staticWorldGroup.add(instStand, instBowl, brazierFlameInst);
       }
-      instStand.instanceMatrix.needsUpdate = true;
-      instBowl.instanceMatrix.needsUpdate = true;
-      brazierFlameInst.instanceMatrix.needsUpdate = true;
-      staticWorldGroup.add(instStand, instBowl, brazierFlameInst);
     }
   }
 
@@ -5745,10 +6035,10 @@ export function createArpg3dRenderer(canvas, options = {}) {
         !dismemberedEnemyIds.has(enemy.id) &&
         (wasAlive === true || (wasAlive === undefined && safeNum(enemy.deathAnim, 0) < 0.18));
 
-      // Lazy-instantiate heavy GLB SkinnedMesh rigs only when within 20 tiles of the player (or just died)
+      // Lazy-instantiate heavy GLB SkinnedMesh rigs only when within 28 tiles of the player (or just died)
       let rig = enemyRigMap.get(enemy.id);
       if (!rig) {
-        if (!justDied && distToPlayer > 20) {
+        if (!justDied && distToPlayer > 28) {
           enemyAliveState.set(enemy.id, isAlive);
           continue;
         }
@@ -5827,8 +6117,8 @@ export function createArpg3dRenderer(canvas, options = {}) {
       enemyAliveState.set(enemy.id, isAlive);
 
       if (!dismemberedEnemyIds.has(enemy.id)) {
-        // Frustum-distance cull off-screen demons beyond 17 tiles so skinning & shadows stay 60 FPS
-        if (distToPlayer > 17) {
+        // Frustum-distance cull off-screen demons beyond 25 tiles to match the wider cathedral camera
+        if (distToPlayer > 25) {
           rig.visible = false;
           continue;
         }
@@ -6412,7 +6702,7 @@ export function createArpg3dRenderer(canvas, options = {}) {
       for (let i = 0; i < brazierFlames.length; i++) {
         const bf = brazierFlames[i];
         const s = 0.84 + Math.sin(time * 13 + bf.phase) * 0.18;
-        _instDummy.position.set(bf.x, 0.85, bf.y);
+        _instDummy.position.set(bf.x, 1.12, bf.y);
         _instDummy.rotation.set(0, time * 2.5 + bf.phase, 0);
         _instDummy.scale.set(1, s, 1);
         _instDummy.updateMatrix();

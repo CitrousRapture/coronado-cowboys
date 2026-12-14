@@ -883,8 +883,8 @@ function carveCorridor(tiles, x0, y0, x1, y1, rng, torches = null, theme = null)
   let steps = 0;
 
   const paintWide = (px, py) => {
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -2; dy <= 1; dy++) {
+      for (let dx = -2; dx <= 1; dx++) {
         const nx = px + dx;
         const ny = py + dy;
         if (nx > 1 && nx < tiles[0].length - 2 && ny > 1 && ny < tiles.length - 2) {
@@ -895,12 +895,12 @@ function carveCorridor(tiles, x0, y0, x1, y1, rng, torches = null, theme = null)
       }
     }
     steps++;
-    if (torches && theme && steps % 7 === 4) {
+    if (torches && theme && steps % 9 === 4) {
       torches.push({
         x: px + 0.5,
         y: py + 0.5,
         color: theme.torchColor,
-        radius: 4.8,
+        radius: 6.4,
         corridor: true,
       });
     }
@@ -1219,22 +1219,22 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
   const fNum = clamp(Math.floor(floorNum), 1, MAX_DUNGEON_FLOORS);
   const theme = FLOOR_THEMES[fNum - 1];
   const rng = createRng(`${seed}:floor:${fNum}`);
-  const width = 44;
-  const height = 44;
+  const width = 68;
+  const height = 68;
   const tiles = Array.from({ length: height }, () => Array(width).fill(TILE_WALL));
 
   const rooms = [];
-  const targetRoomCount = fNum === 5 ? 10 : 11 + (fNum % 2);
+  const targetRoomCount = fNum === 5 ? 12 : 13 + (fNum % 2);
 
   // 1) Grand chamfered Start Vestibule in upper-west quadrant
   const startRoom = {
     id: 0,
     x: 3,
     y: 3,
-    w: 7,
-    h: 7,
-    cx: 6.5,
-    cy: 6.5,
+    w: 10,
+    h: 10,
+    cx: 8.0,
+    cy: 8.0,
     role: 'start',
     shape: 'start_vestibule',
     label: ROOM_LABELS.start_vestibule,
@@ -1242,9 +1242,9 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
   rooms.push(startRoom);
   carveShapedRoom(tiles, startRoom);
 
-  // 2) Boss Lava-Pit Sanctum (11x11 octagon) or Descent Sanctum (8x8 octagon) in far south-east quadrant
-  const bossW = fNum === 5 ? 11 : 8;
-  const bossH = fNum === 5 ? 11 : 8;
+  // 2) Boss Lava-Pit Sanctum (17x17 octagon) or Descent Sanctum (11x11 octagon) in far south-east quadrant
+  const bossW = fNum === 5 ? 17 : 11;
+  const bossH = fNum === 5 ? 17 : 11;
   const bossShape = fNum === 5 ? 'boss_sanctum' : 'stairs_sanctum';
   const bossRoom = {
     id: 1,
@@ -1261,24 +1261,24 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
   rooms.push(bossRoom);
   carveShapedRoom(tiles, bossRoom);
 
-  // 3) Guaranteed signature architectural room deck so every floor feels varied & epic
+  // 3) Guaranteed signature cathedral room deck scaled for sweeping gothic sightlines
   const shapeSpecs = [
-    { shape: 'cathedral_nave', w: 11, h: 7, role: 'combat' },
-    { shape: 'octagonal_rotunda', w: 9, h: 9, role: 'combat' },
-    { shape: 'chasm_bridge', w: 11, h: 7, role: 'combat' },
-    { shape: 'cruciform_crypt', w: 9, h: 9, role: 'combat' },
-    { shape: 'cloister_courtyard', w: 9, h: 9, role: 'combat' },
-    { shape: 'reliquary_vault', w: 6, h: 6, role: 'reliquary' },
-    { shape: 'cathedral_nave', w: 7, h: 11, role: 'combat' },
-    { shape: 'octagonal_rotunda', w: 8, h: 8, role: 'combat' },
-    { shape: 'chasm_bridge', w: 7, h: 11, role: 'combat' },
-    { shape: 'reliquary_vault', w: 6, h: 6, role: 'reliquary' },
+    { shape: 'cathedral_nave', w: 17, h: 11, role: 'combat' },
+    { shape: 'octagonal_rotunda', w: 13, h: 13, role: 'combat' },
+    { shape: 'chasm_bridge', w: 17, h: 11, role: 'combat' },
+    { shape: 'cruciform_crypt', w: 13, h: 13, role: 'combat' },
+    { shape: 'cloister_courtyard', w: 13, h: 13, role: 'combat' },
+    { shape: 'reliquary_vault', w: 9, h: 9, role: 'reliquary' },
+    { shape: 'cathedral_nave', w: 11, h: 17, role: 'combat' },
+    { shape: 'octagonal_rotunda', w: 12, h: 12, role: 'combat' },
+    { shape: 'chasm_bridge', w: 11, h: 17, role: 'combat' },
+    { shape: 'reliquary_vault', w: 9, h: 9, role: 'reliquary' },
   ];
 
   // Rotate starting offset by floorNum so each floor leads with a fresh signature hall
   let specIdx = (fNum - 1) * 2;
   let attempts = 0;
-  while (rooms.length < targetRoomCount && attempts < 360) {
+  while (rooms.length < targetRoomCount && attempts < 520) {
     attempts++;
     const spec = shapeSpecs[specIdx % shapeSpecs.length];
     const rw = spec.w;
@@ -1288,7 +1288,7 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
 
     let overlaps = false;
     for (const r of rooms) {
-      if (rx < r.x + r.w + 2 && rx + rw + 2 > r.x && ry < r.y + r.h + 2 && ry + rh + 2 > r.y) {
+      if (rx < r.x + r.w + 3 && rx + rw + 3 > r.x && ry < r.y + r.h + 3 && ry + rh + 3 > r.y) {
         overlaps = true;
         break;
       }
@@ -1309,7 +1309,7 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
       rooms.push(room);
       carveShapedRoom(tiles, room);
       specIdx++;
-    } else if (attempts % 32 === 0) {
+    } else if (attempts % 36 === 0) {
       // Try next smaller room archetype if large hall couldn't fit remaining gaps
       specIdx++;
     }
@@ -1317,7 +1317,7 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
 
   const torches = [];
 
-  // 4) Connect all rooms via Prim MST with wide 3-tile grand corridors
+  // 4) Connect all rooms via Prim MST with wide 4-tile grand corridors
   const connected = new Set([0]);
   while (connected.size < rooms.length) {
     let bestA = 0;
@@ -1338,8 +1338,8 @@ export function generateDungeonFloor(floorNum = 1, seed = 4096) {
     connected.add(bestB);
   }
 
-  // 5) Add 3 extra flanking loop corridors for Diablo-style non-linear dungeon flow
-  for (let i = 0; i < 3 && rooms.length >= 5; i++) {
+  // 5) Add 4 extra flanking loop corridors for Diablo-style non-linear dungeon flow
+  for (let i = 0; i < 4 && rooms.length >= 5; i++) {
     const a = rooms[rngInt(rng, 0, rooms.length - 1)];
     const b = rooms[rngInt(rng, 0, rooms.length - 1)];
     if (a !== b) {
@@ -2617,6 +2617,7 @@ function getCurrentGrid(state) {
 
 function canStandAt(tiles, x, y, radius) {
   if (!tiles) return true;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   const h = tiles.length;
   const w = tiles[0].length;
   const offsets = [
@@ -2636,6 +2637,7 @@ function canStandAt(tiles, x, y, radius) {
 }
 
 function moveWithSlide(tiles, entity, dx, dy) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
   const nx = entity.x + dx;
   if (canStandAt(tiles, nx, entity.y, entity.radius)) {
     entity.x = nx;
@@ -3130,7 +3132,7 @@ export function stepArpg(state, input = {}, rawDt = 1 / 60) {
         if (d > enemy.range * 0.92) {
           moveWithSlide(floor.tiles, enemy, (dx / d) * enemy.speed * dt, (dy / d) * enemy.speed * dt);
           moved = true;
-        } else if (d < preferred * 0.55 && !enemy.isBoss) {
+        } else if (d > 1e-4 && d < preferred * 0.55 && !enemy.isBoss) {
           moveWithSlide(floor.tiles, enemy, -(dx / d) * enemy.speed * 0.65 * dt, -(dy / d) * enemy.speed * 0.65 * dt);
           moved = true;
         }

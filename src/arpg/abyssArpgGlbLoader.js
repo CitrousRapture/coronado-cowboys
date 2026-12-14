@@ -12,6 +12,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   registerGlbRigOverride,
+  registerGlbPropOverride,
+  registerArpgPbrTextureSet,
   attachGearToSocket,
   applyTnLWispyMaterial,
   animateMixamoGlbRig,
@@ -263,13 +265,96 @@ const SKILL_TO_HERO_WEAPON = {
   arc_cannon: 'wh4_hero_arc_cannon',
 };
 
-export function resolveArpgModelUrl(filename, baseUrl = null) {
+export const ARPG_PBR_TEXTURE_MANIFEST = {
+  catacomb_flagstone: {
+    id: 'catacomb_flagstone',
+    albedo: 'catacomb_flagstone_albedo.jpg',
+    normal: 'catacomb_flagstone_normal.jpg',
+    roughness: 'catacomb_flagstone_roughness.jpg',
+  },
+  gothic_ashlar_wall: {
+    id: 'gothic_ashlar_wall',
+    albedo: 'gothic_ashlar_wall_albedo.jpg',
+    normal: 'gothic_ashlar_wall_normal.jpg',
+    roughness: 'gothic_ashlar_wall_roughness.jpg',
+  },
+  volcanic_basalt_floor: {
+    id: 'volcanic_basalt_floor',
+    albedo: 'volcanic_basalt_floor_albedo.jpg',
+    normal: 'volcanic_basalt_floor_normal.jpg',
+    roughness: 'volcanic_basalt_floor_roughness.jpg',
+  },
+  ossuary_wall: {
+    id: 'ossuary_wall',
+    albedo: 'ossuary_wall_albedo.jpg',
+    normal: 'ossuary_wall_normal.jpg',
+    roughness: 'ossuary_wall_roughness.jpg',
+  },
+  obsidian_inferno: {
+    id: 'obsidian_inferno',
+    albedo: 'obsidian_inferno_albedo.jpg',
+    normal: 'obsidian_inferno_normal.jpg',
+    roughness: 'obsidian_inferno_roughness.jpg',
+  },
+  gothic_iron_grate: {
+    id: 'gothic_iron_grate',
+    albedo: 'gothic_iron_grate_albedo.jpg',
+    normal: 'gothic_iron_grate_normal.jpg',
+    roughness: 'gothic_iron_grate_roughness.jpg',
+  },
+};
+
+export const ARPG_GLB_PROP_MANIFEST = {
+  prop_gargoyle: {
+    id: 'prop_gargoyle',
+    file: 'prop_gargoyle.glb',
+    targetHeight: 1.65,
+    yawOffset: 0,
+  },
+  prop_brazier: {
+    id: 'prop_brazier',
+    file: 'prop_brazier.glb',
+    targetHeight: 1.05,
+    yawOffset: 0,
+  },
+  prop_sarcophagus: {
+    id: 'prop_sarcophagus',
+    file: 'prop_sarcophagus.glb',
+    targetHeight: 0.95,
+    yawOffset: 0,
+  },
+  prop_ossuary_pillar: {
+    id: 'prop_ossuary_pillar',
+    file: 'prop_ossuary_pillar.glb',
+    targetHeight: 3.6,
+    yawOffset: 0,
+  },
+  prop_lava_monolith: {
+    id: 'prop_lava_monolith',
+    file: 'prop_lava_monolith.glb',
+    targetHeight: 4.8,
+    yawOffset: 0,
+  },
+};
+
+function resolveArpgAssetBase(baseUrl = null) {
   const base =
     typeof baseUrl === 'string'
       ? baseUrl
       : (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || './';
-  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
-  return `${normalizedBase}assets/models/arpg/${filename}`;
+  return base.endsWith('/') ? base : `${base}/`;
+}
+
+export function resolveArpgModelUrl(filename, baseUrl = null) {
+  return `${resolveArpgAssetBase(baseUrl)}assets/models/arpg/${filename}`;
+}
+
+export function resolveArpgPropUrl(filename, baseUrl = null) {
+  return `${resolveArpgAssetBase(baseUrl)}assets/models/arpg/props/${filename}`;
+}
+
+export function resolveArpgTextureUrl(filename, baseUrl = null) {
+  return `${resolveArpgAssetBase(baseUrl)}assets/textures/arpg/${filename}`;
 }
 
 /**
@@ -398,11 +483,137 @@ function attachWeaponNormalizedToSocket(rigRoot, socketName, weaponGroup) {
 }
 
 /**
- * Preload all 25 Tripo .glb demons, hero armors, and socketed weapons and wire
- * them into abyssArpg3dRenderer via registerGlbRigOverride. Gracefully skips missing files.
+ * Preload all 6 seamless Gothic-to-Inferno PBR architectural texture sets
+ * (albedo + tangent-space normal + roughness) from public/assets/textures/arpg/.
+ */
+export async function preloadArpgPbrTextures(options = {}) {
+  const { baseUrl = null, onSetLoaded = null } = options;
+  const texLoader = new THREE.TextureLoader();
+
+  const loadTex = (url, isColor) =>
+    new Promise((resolve) => {
+      texLoader.load(
+        url,
+        (tex) => {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          tex.anisotropy = 4;
+          tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          tex.needsUpdate = true;
+          resolve(tex);
+        },
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  const loadedTextures = [];
+  const specs = Object.values(ARPG_PBR_TEXTURE_MANIFEST);
+  await Promise.all(
+    specs.map(async (spec) => {
+      const [map, normalMap, roughnessMap] = await Promise.all([
+        loadTex(resolveArpgTextureUrl(spec.albedo, baseUrl), true),
+        loadTex(resolveArpgTextureUrl(spec.normal, baseUrl), false),
+        loadTex(resolveArpgTextureUrl(spec.roughness, baseUrl), false),
+      ]);
+      if (map || normalMap || roughnessMap) {
+        registerArpgPbrTextureSet(spec.id, { map, normalMap, roughnessMap });
+        loadedTextures.push(spec.id);
+      }
+      if (typeof onSetLoaded === 'function') onSetLoaded(spec.id);
+    })
+  );
+
+  return { loadedTextures };
+}
+
+/**
+ * Check public/assets/models/arpg/props/manifest.json for user-sculpted Tripo Studio
+ * architectural hero props and register any listed .glb files via registerGlbPropOverride.
+ * Zero 404 requests are issued when manifest.available is empty.
+ */
+export async function preloadArpgGlbProps(options = {}) {
+  const { baseUrl = null, propIds = null } = options;
+  let idsToLoad = Array.isArray(propIds) ? propIds : null;
+
+  if (!idsToLoad) {
+    try {
+      const resp = await fetch(resolveArpgPropUrl('manifest.json', baseUrl));
+      if (resp && resp.ok) {
+        const manifest = await resp.json();
+        if (Array.isArray(manifest?.available)) {
+          idsToLoad = manifest.available;
+        }
+      }
+    } catch {
+      idsToLoad = [];
+    }
+  }
+
+  if (!idsToLoad || idsToLoad.length === 0) {
+    return { loadedProps: [] };
+  }
+
+  const loader = new GLTFLoader();
+  const loadOne = (url) =>
+    new Promise((resolve) => {
+      loader.load(
+        url,
+        (gltf) => resolve(gltf?.scene || null),
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  const loadedProps = [];
+  await Promise.all(
+    idsToLoad.map(async (propId) => {
+      const spec = ARPG_GLB_PROP_MANIFEST[propId];
+      if (!spec) return;
+      const templateScene = await loadOne(resolveArpgPropUrl(spec.file, baseUrl));
+      if (!templateScene) return;
+
+      templateScene.traverse((obj) => {
+        if (!obj || !obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m) {
+            m.userData = { ...(m.userData || {}), sharedMaterial: true, sharedTexture: true };
+          }
+        }
+      });
+
+      registerGlbPropOverride(spec.id, (overrideOpts = {}) => {
+        const cloned = templateScene.clone(true);
+        const h =
+          typeof overrideOpts.targetHeight === 'number' && overrideOpts.targetHeight > 0
+            ? overrideOpts.targetHeight
+            : spec.targetHeight * (typeof overrideOpts.scale === 'number' ? overrideOpts.scale : 1);
+        const norm = normalizeLoadedGlbScene(cloned, h, spec.yawOffset || 0);
+        norm.name = `glb_prop_${spec.id}`;
+        norm.userData.propId = spec.id;
+        return norm;
+      });
+      loadedProps.push(spec.id);
+    })
+  );
+
+  return { loadedProps };
+}
+
+/**
+ * Preload all 25 Tripo .glb demons, hero armors, and socketed weapons plus
+ * the 6 seamless Gothic/Inferno PBR texture sets and any drop-in hero prop .glb files.
+ * Gracefully skips missing files.
  */
 export async function preloadArpgGlbBestiary(options = {}) {
-  const { baseUrl = null, archetypes = null, onProgress = null } = options;
+  const {
+    baseUrl = null,
+    archetypes = null,
+    includeTextures = true,
+    includeProps = true,
+    onProgress = null,
+  } = options;
   const loader = new GLTFLoader();
 
   const loadOne = (url) =>
@@ -420,7 +631,8 @@ export async function preloadArpgGlbBestiary(options = {}) {
   const demonSpecs = Object.values(ARPG_GLB_MODEL_MANIFEST).filter(
     (s) => !archetypes || archetypes.includes(s.id)
   );
-  const totalAssets = weaponSpecs.length + heroSpecs.length + demonSpecs.length;
+  const textureCount = includeTextures ? Object.keys(ARPG_PBR_TEXTURE_MANIFEST).length : 0;
+  const totalAssets = weaponSpecs.length + heroSpecs.length + demonSpecs.length + textureCount;
   let loadedAssets = 0;
   const reportAsset = (id) => {
     loadedAssets += 1;
@@ -429,10 +641,12 @@ export async function preloadArpgGlbBestiary(options = {}) {
     }
   };
 
-  // Load all weapons, hero armors, and demon rigs concurrently in one parallel batch
+  // Load all weapons, hero armors, demon rigs, PBR textures, and drop-in hero props in one parallel batch
   const weaponTemplates = new Map();
   const heroTemplates = new Map();
   const demonTemplates = new Map();
+  let loadedTextures = [];
+  let loadedProps = [];
 
   await Promise.all([
     ...weaponSpecs.map(async (wSpec) => {
@@ -450,6 +664,19 @@ export async function preloadArpgGlbBestiary(options = {}) {
       if (scene) demonTemplates.set(spec.id, { scene, spec });
       reportAsset(spec.id);
     }),
+    includeTextures
+      ? preloadArpgPbrTextures({
+          baseUrl,
+          onSetLoaded: (texId) => reportAsset(`pbr:${texId}`),
+        }).then((res) => {
+          loadedTextures = res.loadedTextures || [];
+        })
+      : Promise.resolve(),
+    includeProps
+      ? preloadArpgGlbProps({ baseUrl }).then((res) => {
+          loadedProps = res.loadedProps || [];
+        })
+      : Promise.resolve(),
   ]);
 
   const loadedIds = [];
@@ -581,6 +808,8 @@ export async function preloadArpgGlbBestiary(options = {}) {
     loadedIds,
     loadedHeroes: Array.from(heroTemplates.keys()),
     loadedWeapons: Array.from(weaponTemplates.keys()),
+    loadedTextures,
+    loadedProps,
     totalRequested: demonSpecs.length + Object.keys(ARPG_GLB_HERO_MANIFEST).length,
   };
 }

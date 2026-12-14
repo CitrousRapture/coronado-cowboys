@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
 
 import { generateDungeonFloor, ENEMY_ARCHETYPES } from '../src/arpg/abyssArpgEngine.js';
@@ -13,6 +15,12 @@ import {
   registerGlbRigOverride,
   clearGlbRigOverride,
   getRegisteredGlbRigIds,
+  registerGlbPropOverride,
+  clearGlbPropOverride,
+  getRegisteredGlbPropIds,
+  registerArpgPbrTextureSet,
+  getArpgPbrTextureSet,
+  getRegisteredPbrTextureIds,
   attachGearToSocket,
   createSpaceMarineRig,
   createMedievalDemonRig,
@@ -23,6 +31,10 @@ import {
   createGothicSetPieceGroup,
   animateGothicSetPieces,
 } from '../src/arpg/abyssArpg3dRenderer.js';
+import {
+  ARPG_PBR_TEXTURE_MANIFEST,
+  ARPG_GLB_PROP_MANIFEST,
+} from '../src/arpg/abyssArpgGlbLoader.js';
 
 test('FLOOR_ARCH_PROFILES progresses monotonically from dark gothic stone (Floor 1) to gargoyled lava tubes (Floor 4) and Malakor Lava Pit (Floor 5)', () => {
   assert.equal(FLOOR_ARCH_PROFILES.length, 5);
@@ -44,6 +56,14 @@ test('FLOOR_ARCH_PROFILES progresses monotonically from dark gothic stone (Floor
 
   assert.equal(getFloorArchProfile(5).id, 'malakor_lava_pit');
   assert.equal(getFloorArchProfile(5).lavaPitArena, true);
+
+  // Cathedral wall heights tower well above the 2-unit Space Marine across all 5 floors
+  for (let f = 1; f <= 5; f++) {
+    assert.ok(
+      getFloorArchProfile(f).wallHeight >= 3.5,
+      `Floor ${f} wallHeight must be >= 3.5 for cathedral scale (got ${getFloorArchProfile(f).wallHeight})`
+    );
+  }
 
   // Wall warp and volcanic ember intensity increase toward the inferno
   for (let f = 1; f < 5; f++) {
@@ -77,9 +97,9 @@ test('buildFloorArchitectureLayout is deterministic and generates gothic arches 
 
   const f5 = buildFloorArchitectureLayout(generateDungeonFloor(5, 1986));
   assert.ok(f5.lavaPit, 'Floor 5 must generate the Malakor Obsidian Lava Pit Arena');
-  assert.equal(f5.lavaPit.monoliths.length, 6, 'Floor 5 Lava Pit must be ringed by 6 perimeter gargoyle monoliths');
+  assert.equal(f5.lavaPit.monoliths.length, 8, 'Floor 5 Lava Pit must be ringed by 8 perimeter gargoyle monoliths');
   const monolithGargoyles = f5.gargoyles.filter((g) => g.monolith && g.spoutsLava);
-  assert.equal(monolithGargoyles.length, 6, 'All 6 Floor 5 monoliths must have lava-pouring gargoyles');
+  assert.equal(monolithGargoyles.length, 8, 'All 8 Floor 5 monoliths must have lava-pouring gargoyles');
   const anchorChains = f5.chains.filter((c) => c.heavy);
   assert.equal(anchorChains.length, 4, 'Floor 5 Lava Pit island must be tethered by 4 colossal iron anchor chains');
 });
@@ -156,9 +176,9 @@ test('createGothicSetPieceGroup builds valid Three.js hierarchies for Floors 1..
 
       const monolithsGroup = pitGroup.getObjectByName('lava_pit_monoliths');
       assert.ok(monolithsGroup instanceof THREE.Group, 'Floor 5 must build lava_pit_monoliths group');
-      assert.equal(monolithsGroup.children.length, 6, 'Floor 5 must contain 6 perimeter obsidian monoliths');
+      assert.equal(monolithsGroup.children.length, 8, 'Floor 5 must contain 8 perimeter obsidian monoliths');
 
-      assert.ok(group.userData.lavaFalls.length >= 6, 'Floor 5 must include at least 6 monolith gargoyle lava-falls');
+      assert.ok(group.userData.lavaFalls.length >= 8, 'Floor 5 must include at least 8 monolith gargoyle lava-falls');
       const anchorChains = group.getObjectByName('anchor_iron_chains');
       assert.ok(anchorChains instanceof THREE.InstancedMesh, 'Floor 5 must include colossal anchor_iron_chains');
 
@@ -174,6 +194,61 @@ test('createGothicSetPieceGroup builds valid Three.js hierarchies for Floors 1..
       assert.ok(Number.isFinite(posAttr.array[1]), 'ember positions must remain finite');
     }
   }
+});
+
+test('ARPG seamless PBR architectural texture sets and hero prop GLB drop-in override registries work cleanly', () => {
+  const texDir = path.resolve(process.cwd(), 'public/assets/textures/arpg');
+  const setEntries = Object.values(ARPG_PBR_TEXTURE_MANIFEST);
+  assert.equal(setEntries.length, 6, 'Must define all 6 Gothic-to-Inferno PBR texture sets');
+  for (const spec of setEntries) {
+    for (const key of ['albedo', 'normal', 'roughness']) {
+      const filePath = path.join(texDir, spec[key]);
+      assert.ok(fs.existsSync(filePath), `Missing generated PBR texture file: ${spec[key]}`);
+      assert.ok(fs.statSync(filePath).size > 1024, `PBR texture file too small: ${spec[key]}`);
+    }
+  }
+
+  const propManifestPath = path.resolve(process.cwd(), 'public/assets/models/arpg/props/manifest.json');
+  assert.ok(fs.existsSync(propManifestPath), 'Props manifest.json must exist for zero-404 hero prop drop-in');
+  const propManifest = JSON.parse(fs.readFileSync(propManifestPath, 'utf8'));
+  assert.deepEqual(propManifest.supportedProps.sort(), Object.keys(ARPG_GLB_PROP_MANIFEST).sort());
+
+  // PBR texture set registration contract
+  const dummyTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  registerArpgPbrTextureSet('test_stone_set', { map: dummyTex });
+  assert.ok(getRegisteredPbrTextureIds().includes('test_stone_set'));
+  assert.equal(getArpgPbrTextureSet('test_stone_set')?.map, dummyTex);
+
+  // Hero prop GLB override registry swaps procedural gargoyles, monoliths, and sarcophagi automatically
+  clearGlbPropOverride();
+  assert.deepEqual(getRegisteredGlbPropIds(), []);
+  assert.throws(() => registerGlbPropOverride('', () => new THREE.Group()), TypeError);
+  assert.throws(() => registerGlbPropOverride('prop_gargoyle', null), TypeError);
+
+  try {
+    registerGlbPropOverride('prop_gargoyle', () => {
+      const g = new THREE.Group();
+      g.name = 'custom_tripo_gargoyle';
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.0, 0.5), new THREE.MeshStandardMaterial()));
+      return g;
+    });
+    registerGlbPropOverride('prop_lava_monolith', () => {
+      const g = new THREE.Group();
+      g.name = 'custom_tripo_monolith';
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.0, 1.0), new THREE.MeshStandardMaterial()));
+      return g;
+    });
+    assert.deepEqual(getRegisteredGlbPropIds().sort(), ['prop_gargoyle', 'prop_lava_monolith']);
+
+    const f5Layout = buildFloorArchitectureLayout(generateDungeonFloor(5, 1986));
+    const f5Group = createGothicSetPieceGroup(f5Layout);
+    assert.ok(f5Group.getObjectByName('custom_tripo_gargoyle'), 'Floor 5 must mount registered prop_gargoyle override');
+    assert.ok(f5Group.getObjectByName('custom_tripo_monolith'), 'Floor 5 must mount registered prop_lava_monolith override');
+    assert.ok(f5Group.userData.lavaFalls.length >= 8, 'Custom gargoyle GLB override must preserve animated lava falls');
+  } finally {
+    clearGlbPropOverride();
+  }
+  assert.deepEqual(getRegisteredGlbPropIds(), []);
 });
 
 test('GLB Character Rig Override & Bone Socket contract supports procedural rigs, custom GLB overrides, and socket gear mounting', () => {

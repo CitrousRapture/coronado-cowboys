@@ -21,7 +21,7 @@ export const FLOOR_ARCH_PROFILES = [
     sootIntensity: 0.78,
     wetSpecularity: 0.62,
     wallWarp: 0.0,
-    wallHeight: 1.55,
+    wallHeight: 3.6,
     lancetArches: true,
     buttresses: true,
     sarcophagi: true,
@@ -49,7 +49,7 @@ export const FLOOR_ARCH_PROFILES = [
     sootIntensity: 0.84,
     wetSpecularity: 0.35,
     wallWarp: 0.16,
-    wallHeight: 1.65,
+    wallHeight: 4.0,
     lancetArches: true,
     buttresses: true,
     sarcophagi: false,
@@ -77,7 +77,7 @@ export const FLOOR_ARCH_PROFILES = [
     sootIntensity: 0.8,
     wetSpecularity: 0.48,
     wallWarp: 0.38,
-    wallHeight: 1.82,
+    wallHeight: 4.5,
     lancetArches: true,
     buttresses: true,
     sarcophagi: true,
@@ -105,7 +105,7 @@ export const FLOOR_ARCH_PROFILES = [
     sootIntensity: 0.88,
     wetSpecularity: 0.42,
     wallWarp: 0.66,
-    wallHeight: 1.95,
+    wallHeight: 5.0,
     lancetArches: false,
     buttresses: true,
     sarcophagi: false,
@@ -133,7 +133,7 @@ export const FLOOR_ARCH_PROFILES = [
     sootIntensity: 0.92,
     wetSpecularity: 0.52,
     wallWarp: 0.86,
-    wallHeight: 2.05,
+    wallHeight: 5.6,
     lancetArches: false,
     buttresses: true,
     sarcophagi: false,
@@ -237,35 +237,36 @@ export function buildFloorArchitectureLayout(dungeon) {
       const eWalk = isWalkable(tiles[ty]?.[tx + 1]);
       const nWalk = isWalkable(tiles[ty - 1]?.[tx]);
       const wWalk = isWalkable(tiles[ty]?.[tx - 1]);
+      const nwWalk = isWalkable(tiles[ty - 1]?.[tx - 1]);
       if (!sWalk && !eWalk && !nWalk && !wWalk) continue;
 
-      // Back walls (facing camera south +Y or east +X) carry Hero architectural features
-      const facesSouth = sWalk && !nWalk;
-      const facesEast = eWalk && !wWalk;
-      const isCorner = (sWalk && eWalk) || (sWalk && wWalk) || (nWalk && eWalk);
+      // Pure cathedral backdrop walls (never sitting between the isometric camera and playable floor)
+      const isBackdropWall = !nWalk && !wWalk && !nwWalk;
+      const facesSouth = isBackdropWall && sWalk;
+      const facesEast = isBackdropWall && eWalk;
 
       if ((facesSouth || facesEast) && ((tx + ty) % 3 === 0)) {
         const facingAngle = facesSouth ? Math.PI * 0.5 : 0;
         const bx = tx + 0.5 + (facesEast ? 0.46 : 0);
         const by = ty + 0.5 + (facesSouth ? 0.46 : 0);
 
-        if (profile.buttresses && buttresses.length < 52) {
+        if (profile.buttresses && buttresses.length < 96) {
           buttresses.push({
             x: bx,
             y: by,
             angle: facingAngle,
-            height: profile.wallHeight + (rng() - 0.5) * 0.25,
+            height: profile.wallHeight + (rng() - 0.5) * 0.45,
             warp: profile.wallWarp,
             style: profile.lavaTubes ? 'lava_rib' : (profile.ossuaryRibs ? 'bone_buttress' : 'gothic_fluted'),
           });
         }
 
-        if (profile.lancetArches && ((tx + ty) % 6 === 0) && arches.length < 36) {
+        if (profile.lancetArches && ((tx + ty) % 6 === 0) && arches.length < 64) {
           arches.push({
             x: bx,
             y: by,
             angle: facingAngle,
-            width: 0.92,
+            width: 1.48,
             height: profile.wallHeight * 0.88,
             style: profile.ossuaryRibs ? 'warped_ossuary' : 'pointed_lancet',
           });
@@ -273,47 +274,47 @@ export function buildFloorArchitectureLayout(dungeon) {
       }
 
       // Gargoyle perches along high wall cornices and corners (Floors 2..5)
-      if (profile.gargoyleDensity > 0 && gargoyles.length < 16 && (facesSouth || facesEast || isCorner)) {
+      if (profile.gargoyleDensity > 0 && gargoyles.length < 26 && (facesSouth || facesEast)) {
         const roll = rng();
         const spacingOk = (tx * 3 + ty * 5) % 6 === 0;
         if (spacingOk && roll < profile.gargoyleDensity) {
           const dirX = eWalk ? 1 : (wWalk ? -1 : 0);
           const dirY = sWalk ? 1 : (nWalk ? -1 : 0);
           const angle = Math.atan2(dirY || 1, dirX || 0);
-          const gx = tx + 0.5 + dirX * 0.36;
-          const gy = ty + 0.5 + dirY * 0.36;
-          const perchY = profile.wallHeight * (0.86 + rng() * 0.16);
+          const gx = tx + 0.5 + dirX * 0.4;
+          const gy = ty + 0.5 + dirY * 0.4;
+          const perchY = profile.wallHeight * (0.86 + rng() * 0.14);
           const spoutsLava = Boolean(profile.lavaFalls && (facesSouth || facesEast) && rng() < 0.72);
           gargoyles.push({
             x: gx,
             y: gy,
             z: perchY,
             angle,
-            scale: 0.72 + rng() * 0.26,
+            scale: 1.05 + rng() * 0.35,
             spoutsLava,
             fallBottomZ: profile.lavaLevel > -5 ? profile.lavaLevel : 0.02,
             monolith: false,
           });
           if (spoutsLava) {
             emberEmitters.push({
-              x: gx + Math.cos(angle) * 0.32,
-              y: gy + Math.sin(angle) * 0.32,
+              x: gx + Math.cos(angle) * 0.4,
+              y: gy + Math.sin(angle) * 0.4,
               z: 0.08,
               color: profile.lavaGlowColor,
-              rate: 1.0,
+              rate: 1.15,
             });
           }
         }
       }
 
-      // Volcanic stalagmites & jagged lava-tube fangs along wall rims on Floors 4..5
-      if (profile.lavaTubes && props.length < 28 && (tx + ty) % 4 === 1 && rng() < 0.45) {
+      // Volcanic stalagmites & jagged lava-tube fangs along high back-wall rims on Floors 4..5
+      if (profile.lavaTubes && (facesSouth || facesEast) && props.length < 44 && (tx + ty) % 4 === 1 && rng() < 0.45) {
         props.push({
           type: 'lava_stalagmite',
           x: tx + 0.5,
           y: ty + 0.5,
-          z: profile.wallHeight * 0.85,
-          scale: 0.55 + rng() * 0.55,
+          z: profile.wallHeight * 0.88,
+          scale: 0.85 + rng() * 0.75,
           angle: rng() * Math.PI * 2,
         });
       }
@@ -325,16 +326,16 @@ export function buildFloorArchitectureLayout(dungeon) {
     if (room.role === 'boss_sanctum' && profile.lavaPitArena) continue;
 
     // Floor 1 & 3 stone sarcophagi tucked cleanly into safe room corners
-    if (profile.sarcophagi && room.role === 'combat' && room.w >= 5 && room.h >= 5) {
-      const sx = room.x + room.w - 1.15;
-      const sy = room.y + 1.05;
+    if (profile.sarcophagi && room.role === 'combat' && room.w >= 6 && room.h >= 6) {
+      const sx = room.x + room.w - 1.5;
+      const sy = room.y + 1.4;
       if (isWalkable(tiles[Math.floor(sy)]?.[Math.floor(sx)])) {
         props.push({
           type: 'sarcophagus',
           x: sx,
           y: sy,
           z: 0,
-          scale: 0.85,
+          scale: 1.25,
           angle: 0,
         });
       }
@@ -347,21 +348,21 @@ export function buildFloorArchitectureLayout(dungeon) {
         x: room.cx,
         y: room.y + 0.08,
         z: 0,
-        scale: 1.0,
+        scale: 1.55,
         angle: Math.PI * 0.5,
       });
     }
 
-    // Draped iron chains connecting opposite room corners on Floors 2..5
-    if (profile.chains && room.w >= 5 && room.h >= 5) {
+    // Draped iron chains connecting opposite upper cathedral corners on Floors 2..5
+    if (profile.chains && room.w >= 6 && room.h >= 6) {
       chains.push({
-        ax: room.x + 0.4,
-        ay: room.y + 0.4,
-        az: profile.wallHeight * 0.92,
-        bx: room.x + room.w - 0.4,
-        by: room.y + 0.4,
-        bz: profile.wallHeight * 0.92,
-        sag: 0.52,
+        ax: room.x + 0.5,
+        ay: room.y + 0.5,
+        az: profile.wallHeight * 0.88,
+        bx: room.x + room.w - 0.5,
+        by: room.y + 0.5,
+        bz: profile.wallHeight * 0.88,
+        sag: 0.95,
         heavy: false,
       });
     }
@@ -371,8 +372,8 @@ export function buildFloorArchitectureLayout(dungeon) {
       lavaChannels.push({
         x: room.cx,
         y: room.cy,
-        w: room.w + 1.4,
-        h: room.h + 1.4,
+        w: room.w + 2.0,
+        h: room.h + 2.0,
         z: profile.lavaLevel,
         color: profile.lavaGlowColor,
         intensity: profile.lavaUnderlight,
@@ -395,34 +396,34 @@ export function buildFloorArchitectureLayout(dungeon) {
     const cx = bossRoom.cx;
     const cy = bossRoom.cy;
     const islandRadius = Math.max(bossRoom.w, bossRoom.h) * 0.52;
-    const pitSeaRadius = islandRadius + 7.5;
+    const pitSeaRadius = islandRadius + 13.5;
 
-    // 6 towering perimeter obsidian gargoyle monoliths rising from the molten sea, pouring lava falls
-    const monolithCount = 6;
+    // 8 towering perimeter obsidian gargoyle monoliths rising from the molten sea, pouring lava falls
+    const monolithCount = 8;
     const monoliths = [];
     for (let i = 0; i < monolithCount; i++) {
       const a = (i / monolithCount) * Math.PI * 2 + 0.25;
-      const distR = islandRadius + 1.85;
+      const distR = islandRadius + 2.6;
       const mx = cx + Math.cos(a) * distR;
       const my = cy + Math.sin(a) * distR;
-      const mh = 2.6 + (i % 2) * 0.55;
+      const mh = 4.6 + (i % 2) * 1.1;
       monoliths.push({ x: mx, y: my, height: mh, angle: a + Math.PI });
       gargoyles.push({
         x: mx,
         y: my,
         z: mh,
         angle: a + Math.PI,
-        scale: 1.25,
+        scale: 1.65,
         spoutsLava: true,
         fallBottomZ: profile.lavaLevel,
         monolith: true,
       });
       emberEmitters.push({
-        x: cx + Math.cos(a) * (islandRadius + 0.9),
-        y: cy + Math.sin(a) * (islandRadius + 0.9),
-        z: profile.lavaLevel + 0.2,
+        x: cx + Math.cos(a) * (islandRadius + 1.2),
+        y: cy + Math.sin(a) * (islandRadius + 1.2),
+        z: profile.lavaLevel + 0.25,
         color: profile.lavaGlowColor,
-        rate: 1.7,
+        rate: 1.9,
       });
     }
 
@@ -430,13 +431,13 @@ export function buildFloorArchitectureLayout(dungeon) {
     for (let c = 0; c < 4; c++) {
       const a = (c / 4) * Math.PI * 2 + Math.PI * 0.25;
       chains.push({
-        ax: cx + Math.cos(a) * (islandRadius - 0.35),
-        ay: cy + Math.sin(a) * (islandRadius - 0.35),
-        az: 0.25,
-        bx: cx + Math.cos(a) * (islandRadius + 5.8),
-        by: cy + Math.sin(a) * (islandRadius + 5.8),
-        bz: 2.8,
-        sag: 0.85,
+        ax: cx + Math.cos(a) * (islandRadius - 0.4),
+        ay: cy + Math.sin(a) * (islandRadius - 0.4),
+        az: 0.35,
+        bx: cx + Math.cos(a) * (islandRadius + 9.2),
+        by: cy + Math.sin(a) * (islandRadius + 9.2),
+        bz: 4.8,
+        sag: 1.4,
         heavy: true,
       });
     }
@@ -447,8 +448,8 @@ export function buildFloorArchitectureLayout(dungeon) {
       islandRadius,
       pitSeaRadius,
       lavaZ: profile.lavaLevel,
-      daisRadius: 2.35,
-      daisHeight: 0.22,
+      daisRadius: 3.6,
+      daisHeight: 0.28,
       monoliths,
       color: profile.lavaGlowColor,
     };
