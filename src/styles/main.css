@@ -2550,6 +2550,200 @@ body.no-scanlines .scanline-overlay {
     inset 0 1px 0 rgba(253, 164, 175, 0.24) !important;
 }
 
+/* ============================================================
+   PIT BOSS MODE: 1986 USS ENTERPRISE CIC & SPA-25G HARDWARE UI
+   ============================================================ */
+.pb-cic-header {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background-color: #070d19;
+  background-size: cover;
+  background-position: center;
+  border: 1.5px solid rgba(217, 179, 108, 0.52);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(254, 240, 138, 0.24),
+    inset 0 -10px 20px rgba(3, 7, 16, 0.72);
+}
+
+.pb-console-module {
+  position: relative;
+  overflow: hidden;
+  border-radius: 11px;
+  background-color: #080f1d;
+  background-size: cover;
+  background-position: center;
+  border: 1.5px solid rgba(217, 179, 108, 0.44);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.74),
+    inset 0 1px 0 rgba(254, 240, 138, 0.20),
+    inset 0 0 24px rgba(0, 0, 0, 0.56);
+}
+.pb-console-module::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.68), transparent);
+  pointer-events: none;
+}
+
+.pb-campaign-bay {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background-color: #0b0805;
+  background-size: cover;
+  background-position: center;
+  border: 1.5px solid rgba(255, 149, 26, 0.62);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(254, 240, 138, 0.28),
+    inset 0 0 32px rgba(255, 96, 0, 0.12);
+}
+
+.pb-campaign-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(22, 14, 9, 0.96) 0%, rgba(10, 7, 5, 0.98) 100%);
+  border: 1.5px solid rgba(217, 179, 108, 0.55);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(254, 240, 138, 0.22);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.pb-campaign-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(254, 240, 138, 0.88);
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.82),
+    0 0 22px rgba(255, 128, 0, 0.24),
+    inset 0 1px 0 rgba(254, 240, 138, 0.36);
+}
+.pb-campaign-card.is-cleared {
+  border-color: rgba(54, 255, 112, 0.75);
+}
+
+.pb-campaign-art-window {
+  position: relative;
+  overflow: hidden;
+  border-radius: 7px;
+  height: 92px;
+  border: 1px solid rgba(254, 240, 138, 0.44);
+  background-color: #09111f;
+  background-size: cover;
+  background-position: center;
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.65);
+}
+.pb-campaign-launch-btn {
+  background: linear-gradient(180deg, #b45309 0%, #6d2807 62%, #451503 100%);
+  border: 1.5px solid rgba(254, 240, 138, 0.72);
+  color: #fef3c7;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 12px rgba(0, 0, 0, 0.62);
+  transition: all 0.16s ease;
+}
+.pb-campaign-launch-btn:hover {
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+  border-color: #ffffff;
+  color: #1c1004;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.pb-format-btn {
+  padding: 8px 8px;
+  border-radius: 7px;
+  font-family: 'Orbitron', 'Inter', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+  background: linear-gradient(180deg, rgba(20, 31, 50, 0.95) 0%, rgba(9, 15, 28, 0.98) 100%);
+  border: 1px solid rgba(100, 116, 139, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 6px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.pb-format-btn:hover {
+  color: #fef08a;
+  border-color: rgba(251, 191, 36, 0.65);
+}
+.pb-format-btn.is-active {
+  color: #1c1004;
+  font-weight: 900;
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 58%, #b45309 100%);
+  border-color: #fef9c3;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.pb-aircraft-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(16, 25, 42, 0.94) 0%, rgba(8, 13, 24, 0.98) 100%);
+  border: 1.5px solid rgba(100, 116, 139, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 4px 12px rgba(0, 0, 0, 0.52);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.14s ease;
+}
+.pb-aircraft-tile:hover {
+  border-color: rgba(251, 191, 36, 0.72);
+  transform: translateY(-1px);
+}
+.pb-aircraft-tile.is-picked {
+  background: linear-gradient(180deg, rgba(7, 42, 22, 0.95) 0%, rgba(4, 22, 12, 0.98) 100%);
+  border-color: rgba(54, 255, 112, 0.88);
+  box-shadow: 0 0 16px rgba(54, 255, 112, 0.24), inset 0 1px 0 rgba(167, 243, 208, 0.28);
+}
+
+/* Heavy SPA-25G CRT Radar Scope Housing */
+.pb-scope-housing {
+  position: relative;
+  border-radius: 12px;
+  border: 2px solid rgba(217, 179, 108, 0.58);
+  background: #020508;
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.88),
+    inset 0 0 28px rgba(0, 0, 0, 0.92),
+    0 0 24px rgba(255, 112, 0, 0.12);
+}
+.pb-spa25-strip {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, #17120c 0%, #090705 100%);
+  border-top: 1.5px solid rgba(217, 179, 108, 0.50);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.18);
+}
+
+/* Edge-Lit Case III Amber Plexiglas Status Board */
+.pb-case3-board {
+  background-color: #100602;
+  background-image:
+    linear-gradient(rgba(255, 118, 26, 0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 118, 26, 0.08) 1px, transparent 1px);
+  background-size: 100% 22px, 44px 100%;
+  border: 1.5px solid rgba(255, 128, 26, 0.62);
+  box-shadow:
+    inset 0 0 22px rgba(255, 86, 20, 0.15),
+    inset 0 1px 0 rgba(254, 240, 138, 0.22),
+    0 8px 22px rgba(0, 0, 0, 0.65);
+}
+
+/* Live Ocean Theater HUD Bezels & Mini AN/SPS-67 Monitor */
+.pb-hud-pod {
+  background: linear-gradient(180deg, rgba(12, 22, 38, 0.94) 0%, rgba(5, 10, 20, 0.97) 100%);
+  border: 1.5px solid rgba(217, 179, 108, 0.60);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(254, 240, 138, 0.24);
+}
+.pb-mini-radar-housing {
+  border-radius: 10px;
+  border: 2px solid rgba(217, 179, 108, 0.68);
+  background: #04070d;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(254, 240, 138, 0.26);
+}
+
 /* Reduced-motion accessibility safety */
 @media (prefers-reduced-motion: reduce) {
   .pit-card,

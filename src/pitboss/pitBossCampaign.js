@@ -500,6 +500,14 @@ function buildSquallCluster(cx, cy, radius = 2) {
 // 3-MISSION SINGLE-PLAYER USN vs SOVIET NAVY CAMPAIGN
 // ============================================================
 
+export const PIT_BOSS_UI_ASSETS = Object.freeze({
+  cicBulkhead: 'assets/pitboss/pb_cic_bulkhead.webp',
+  cicConsolePanel: 'assets/pitboss/pb_cic_console_panel.webp',
+  op01Art: 'assets/pitboss/pb_op01_giuk_gap.webp',
+  op02Art: 'assets/pitboss/pb_op02_red_squall.webp',
+  op03Art: 'assets/pitboss/pb_op03_north_cape.webp'
+});
+
 export const PIT_BOSS_CAMPAIGN_MISSIONS = Object.freeze([
   Object.freeze({
     id: 'm1_giuk_sentinel',
@@ -508,6 +516,7 @@ export const PIT_BOSS_CAMPAIGN_MISSIONS = Object.freeze([
     title: 'GIUK GAP SENTINEL',
     subtitle: 'North Atlantic CAP Intercept vs Soviet Recon & Backfire Probe',
     theater: 'GIUK GAP • CHART 86-N1 (96 NM)',
+    artAsset: PIT_BOSS_UI_ASSETS.op01Art,
     mapTheme: 'pacific',
     cols: CAMPAIGN_GRID.cols,
     rows: CAMPAIGN_GRID.rows,
@@ -555,6 +564,7 @@ export const PIT_BOSS_CAMPAIGN_MISSIONS = Object.freeze([
     title: 'OPERATION RED SQUALL',
     subtitle: 'Norwegian Sea Storm Ambush vs Low-Altitude Su-24 Sea-Skimmers',
     theater: 'NORWEGIAN SEA • CHART 86-N2 (96 NM)',
+    artAsset: PIT_BOSS_UI_ASSETS.op02Art,
     mapTheme: 'pacific',
     cols: CAMPAIGN_GRID.cols,
     rows: CAMPAIGN_GRID.rows,
@@ -605,6 +615,7 @@ export const PIT_BOSS_CAMPAIGN_MISSIONS = Object.freeze([
     title: 'NORTH CAPE SHOWDOWN',
     subtitle: 'Full USN Carrier Battle Group vs Soviet Northern Fleet Heavy Strike',
     theater: 'BARENTS SEA • CHART 86-N3 (96 NM)',
+    artAsset: PIT_BOSS_UI_ASSETS.op03Art,
     mapTheme: 'pacific',
     cols: CAMPAIGN_GRID.cols,
     rows: CAMPAIGN_GRID.rows,
