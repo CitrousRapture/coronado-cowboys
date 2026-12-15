@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  PIT_CARD_BACK_ASSET,
+  PIT_TIER_TEXTURES,
+  PIT_CARD_BACKDROPS,
   mintCardFromSortieSnapshot,
   computeCardPowerScore,
   computeArenaCombatStats,
-  getCardCrushDust
+  getCardCrushDust,
+  resolveCardArtAssets
 } from '../src/pit/cardSchema.js';
 import { CHASE_CARD_BLUEPRINTS, getBlueprintsByRarity } from '../src/pit/chaseCards.js';
 import {
@@ -163,4 +167,25 @@ test('selectActivePitCard and cycleActivePitCard switch and wrap active staked c
   vault.cards = [];
   vault.activeCardId = null;
   assert.equal(cycleActivePitCard(vault, 1), null);
+});
+
+test('resolveCardArtAssets returns complete layered collector art for starter, forged, and rental cards', () => {
+  const vault = createStarterPitVault();
+  for (const c of vault.cards) {
+    const art = resolveCardArtAssets(c);
+    assert.ok(art.aircraftSprite.startsWith('assets/'));
+    assert.ok(art.portraitAsset.startsWith('assets/'));
+    assert.equal(art.tierTexture, PIT_TIER_TEXTURES[c.rarity]);
+    assert.equal(art.backdropAsset, PIT_CARD_BACKDROPS[c.rarity]);
+    assert.equal(art.cardBackAsset, PIT_CARD_BACK_ASSET);
+  }
+
+  vault.cards = [];
+  vault.activeCardId = null;
+  const loaner = getActiveDuelCard(vault);
+  const loanerArt = resolveCardArtAssets(loaner);
+  assert.equal(loanerArt.portraitAsset, 'assets/pit_portrait_rookie.png');
+  assert.equal(loanerArt.tierTexture, PIT_TIER_TEXTURES.standard);
+  assert.equal(loanerArt.backdropAsset, PIT_CARD_BACKDROPS.standard);
+  assert.equal(loanerArt.cardBackAsset, PIT_CARD_BACK_ASSET);
 });

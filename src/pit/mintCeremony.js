@@ -14,12 +14,16 @@ export const MINT_GRADES = Object.freeze([
 ]);
 
 export const MINT_PORTRAIT_CHOICES = Object.freeze([
-  Object.freeze({ id: 'rookie',   label: 'ROOKIE',   asset: 'assets/pit_portrait_rookie.png' }),
-  Object.freeze({ id: 'callahan', label: 'CALLAHAN', asset: 'assets/pit_portrait_tg_callahan.png' }),
-  Object.freeze({ id: 'reyes',    label: 'REYES',    asset: 'assets/pit_portrait_tg_reyes.png' }),
-  Object.freeze({ id: 'phantom',  label: 'PHANTOM',  asset: 'assets/pit_portrait_mythic_phantom.png' }),
-  Object.freeze({ id: 'valkyrie', label: 'VALKYRIE', asset: 'assets/pit_portrait_mythic_valkyrie.png' }),
-  Object.freeze({ id: 'specter',  label: 'SPECTER',  asset: 'assets/pit_portrait_mythic_specter.png' })
+  Object.freeze({ id: 'rookie',         label: 'ROOKIE',     asset: 'assets/pit_portrait_rookie.png' }),
+  Object.freeze({ id: 'callahan',       label: 'CALLAHAN',   asset: 'assets/pit_portrait_tg_callahan.png' }),
+  Object.freeze({ id: 'reyes',          label: 'REYES',      asset: 'assets/pit_portrait_tg_reyes.png' }),
+  Object.freeze({ id: 'phantom',        label: 'PHANTOM',    asset: 'assets/pit_portrait_mythic_phantom.png' }),
+  Object.freeze({ id: 'valkyrie',       label: 'VALKYRIE',   asset: 'assets/pit_portrait_mythic_valkyrie.png' }),
+  Object.freeze({ id: 'specter',        label: 'SPECTER',    asset: 'assets/pit_portrait_mythic_specter.png' }),
+  Object.freeze({ id: 'scrapper',       label: 'SCRAPPER',   asset: 'assets/pit/portrait_boneyard_scrapper.png' }),
+  Object.freeze({ id: 'milspec_vet',    label: 'DECK VET',   asset: 'assets/pit/portrait_milspec_vet.png' }),
+  Object.freeze({ id: 'classified_wso', label: 'COVERT WSO', asset: 'assets/pit/portrait_classified_wso.png' }),
+  Object.freeze({ id: 'nightops_ace',   label: 'NIGHT OPS',  asset: 'assets/pit/portrait_nightops_ace.png' })
 ]);
 
 export const MINT_FINISH_CHOICES = Object.freeze([

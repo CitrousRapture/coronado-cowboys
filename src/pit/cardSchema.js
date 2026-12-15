@@ -97,6 +97,32 @@ export const PIT_TIER_ORDER = Object.freeze([
   'mythic'
 ]);
 
+export const PIT_CARD_BACK_ASSET = 'assets/pit/pit_card_back.webp';
+
+export const PIT_TIER_TEXTURES = Object.freeze({
+  trash: 'assets/pit/tier_trash.webp',
+  standard: 'assets/pit/tier_standard.webp',
+  milspec: 'assets/pit/tier_milspec.webp',
+  classified: 'assets/pit/tier_classified.webp',
+  topgun: 'assets/pit/tier_topgun.webp',
+  mythic: 'assets/pit/tier_mythic.webp'
+});
+
+export const PIT_CARD_BACKDROPS = Object.freeze({
+  trash: 'assets/pit/bg_hormuz_storm.webp',
+  standard: 'assets/pit/bg_carrier_launch.webp',
+  milspec: 'assets/pit/bg_hormuz_storm.webp',
+  classified: 'assets/pit/bg_area51_hangar.webp',
+  topgun: 'assets/pit/bg_mach2_sunset.webp',
+  mythic: 'assets/pit/bg_afterburner_sky.webp'
+});
+
+export const PIT_BINDER_ASSETS = Object.freeze({
+  leather: 'assets/pit/pit_binder_leather.webp',
+  page: 'assets/pit/pit_binder_page.webp',
+  rings: 'assets/pit/pit_binder_rings.png'
+});
+
 export function getPitTierMeta(tierId) {
   return PIT_CARD_TIERS[tierId] || PIT_CARD_TIERS.standard;
 }
@@ -416,11 +442,13 @@ export function createRentalCadetCard() {
 }
 
 /**
- * Maps any Pit card to its reusable aircraft sprite and bespoke/reused pilot portrait path.
+ * Maps any Pit card to its reusable aircraft sprite, pilot portrait, metallic tier plate texture,
+ * illustrated artwork backdrop, and embossed collector card back asset.
  */
 export function resolveCardArtAssets(card) {
   const c = card || {};
-  const useNight = c.rarity === 'classified' || c.rarity === 'mythic';
+  const rarity = c.rarity || 'standard';
+  const useNight = rarity === 'classified' || rarity === 'mythic';
   const airMap = {
     f14: useNight ? 'assets/sprite_f14_swept_night.png' : 'assets/sprite_f14.png',
     fa18: useNight ? 'assets/sprite_f18_night.png' : 'assets/sprite_f18.png',
@@ -431,10 +459,10 @@ export function resolveCardArtAssets(card) {
     sr71: useNight ? 'assets/sprite_sr71_night.png' : 'assets/sprite_sr71.png'
   };
   const aircraftSprite = airMap[c.aircraftId] || (useNight ? 'assets/sprite_f14_night.png' : 'assets/sprite_f14.png');
+  const tierTexture = PIT_TIER_TEXTURES[rarity] || PIT_TIER_TEXTURES.standard;
+  const backdropAsset = PIT_CARD_BACKDROPS[rarity] || PIT_CARD_BACKDROPS.standard;
+  const cardBackAsset = PIT_CARD_BACK_ASSET;
 
-  if (c.portraitAsset) {
-    return { aircraftSprite, portraitAsset: c.portraitAsset };
-  }
   const tplPortraitMap = {
     tg_devils_tomcat: 'assets/pit_portrait_tg_callahan.png',
     tg_hornet_knifefighter: 'assets/pit_portrait_tg_reyes.png',
@@ -442,12 +470,6 @@ export function resolveCardArtAssets(card) {
     mythic_ghost_coronado: 'assets/pit_portrait_mythic_specter.png',
     mythic_solar_valkyrie: 'assets/pit_portrait_mythic_valkyrie.png'
   };
-  if (c.templateId && tplPortraitMap[c.templateId]) {
-    return { aircraftSprite, portraitAsset: tplPortraitMap[c.templateId] };
-  }
-  if (c.origin === 'sortie_mint' || c.origin === 'rental') {
-    return { aircraftSprite, portraitAsset: 'assets/pit_portrait_rookie.png' };
-  }
   const pilotPortraitMap = {
     maverick: 'assets/portrait_maverick.png',
     iceman: 'assets/portrait_iceman.png',
@@ -456,11 +478,40 @@ export function resolveCardArtAssets(card) {
     ghost: 'assets/portrait_ghost.png',
     jester: 'assets/portrait_spooky.png',
     goose: 'assets/portrait_paddles.png',
-    slider: 'assets/portrait_sparks.png'
+    slider: 'assets/portrait_sparks.png',
+    scrapper: 'assets/pit/portrait_boneyard_scrapper.png',
+    milspec_vet: 'assets/pit/portrait_milspec_vet.png',
+    classified_wso: 'assets/pit/portrait_classified_wso.png',
+    nightops_ace: 'assets/pit/portrait_nightops_ace.png'
   };
+  const tierPortraitFallback = {
+    trash: 'assets/pit/portrait_boneyard_scrapper.png',
+    standard: 'assets/pit_portrait_rookie.png',
+    milspec: 'assets/pit/portrait_milspec_vet.png',
+    classified: 'assets/pit/portrait_classified_wso.png',
+    topgun: 'assets/pit_portrait_tg_callahan.png',
+    mythic: 'assets/pit_portrait_mythic_phantom.png'
+  };
+
+  let portraitAsset;
+  if (c.portraitAsset) {
+    portraitAsset = c.portraitAsset;
+  } else if (c.templateId && tplPortraitMap[c.templateId]) {
+    portraitAsset = tplPortraitMap[c.templateId];
+  } else if (c.origin === 'sortie_mint' || c.origin === 'rental') {
+    portraitAsset = 'assets/pit_portrait_rookie.png';
+  } else if (c.pilotId && pilotPortraitMap[c.pilotId]) {
+    portraitAsset = pilotPortraitMap[c.pilotId];
+  } else {
+    portraitAsset = tierPortraitFallback[rarity] || 'assets/pit_portrait_rookie.png';
+  }
+
   return {
     aircraftSprite,
-    portraitAsset: pilotPortraitMap[c.pilotId] || 'assets/pit_portrait_rookie.png'
+    portraitAsset,
+    tierTexture,
+    backdropAsset,
+    cardBackAsset
   };
 }
 

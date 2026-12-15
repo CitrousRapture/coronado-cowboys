@@ -4,14 +4,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from '../src/pit/chaseCards.js';
-import { mintCardFromSortieSnapshot, resolveCardArtAssets } from '../src/pit/cardSchema.js';
+import {
+  PIT_TIER_ORDER,
+  PIT_TIER_TEXTURES,
+  PIT_CARD_BACKDROPS,
+  PIT_BINDER_ASSETS,
+  PIT_CARD_BACK_ASSET,
+  mintCardFromSortieSnapshot,
+  resolveCardArtAssets
+} from '../src/pit/cardSchema.js';
+import { MINT_PORTRAIT_CHOICES } from '../src/pit/mintCeremony.js';
 import { sanitizePilotIdentity, validatePilotPassword, generateRandomCallsign, CALLSIGN_POOLS } from '../src/pit/pilotSanitizer.js';
 import { createPitRoomServer } from '../server/pitServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 
-test('All Pit card blueprints and minted cards resolve to existing sprite & portrait assets with unique Top Gun / Mythic aces', () => {
+test('All Pit card blueprints and minted cards resolve to existing sprite, portrait, tier texture, backdrop & card-back assets', () => {
   const seenPrestigePortraits = new Set();
   const seenPrestigeNames = new Set();
 
@@ -20,6 +29,9 @@ test('All Pit card blueprints and minted cards resolve to existing sprite & port
     const art = resolveCardArtAssets(card);
     assert.ok(fs.existsSync(path.join(PUBLIC_DIR, art.aircraftSprite)), `Missing aircraft sprite: ${art.aircraftSprite}`);
     assert.ok(fs.existsSync(path.join(PUBLIC_DIR, art.portraitAsset)), `Missing portrait asset: ${art.portraitAsset}`);
+    assert.equal(art.tierTexture, PIT_TIER_TEXTURES[bp.rarity]);
+    assert.equal(art.backdropAsset, PIT_CARD_BACKDROPS[bp.rarity]);
+    assert.equal(art.cardBackAsset, PIT_CARD_BACK_ASSET);
 
     if (bp.rarity === 'topgun' || bp.rarity === 'mythic') {
       assert.ok(bp.pilotName && bp.pilotName.length >= 6, `Prestige card ${bp.templateId} needs unique pilotName`);
@@ -40,7 +52,35 @@ test('All Pit card blueprints and minted cards resolve to existing sprite & port
   const mintedArt = resolveCardArtAssets(minted);
   assert.equal(minted.pilotName, 'Alex Mercer');
   assert.equal(mintedArt.portraitAsset, 'assets/pit_portrait_rookie.png');
+  assert.equal(mintedArt.cardBackAsset, PIT_CARD_BACK_ASSET);
   assert.ok(fs.existsSync(path.join(PUBLIC_DIR, mintedArt.portraitAsset)));
+
+  // Tier-distinct fallback portraits when no explicit pilotId or portraitAsset is set
+  assert.equal(resolveCardArtAssets({ rarity: 'trash' }).portraitAsset, 'assets/pit/portrait_boneyard_scrapper.png');
+  assert.equal(resolveCardArtAssets({ rarity: 'milspec' }).portraitAsset, 'assets/pit/portrait_milspec_vet.png');
+  assert.equal(resolveCardArtAssets({ rarity: 'classified' }).portraitAsset, 'assets/pit/portrait_classified_wso.png');
+  assert.equal(resolveCardArtAssets({ rarity: 'classified', pilotId: 'nightops_ace' }).portraitAsset, 'assets/pit/portrait_nightops_ace.png');
+});
+
+test('All bespoke Pit tier plates, backdrops, binder hardware, card back, and 10 painted portraits exist on disk', () => {
+  assert.equal(MINT_PORTRAIT_CHOICES.length, 10, 'Expected 10 selectable painted portraits');
+  const portraitIds = new Set(MINT_PORTRAIT_CHOICES.map((p) => p.id));
+  for (const reqId of ['rookie', 'callahan', 'reyes', 'phantom', 'valkyrie', 'specter', 'scrapper', 'milspec_vet', 'classified_wso', 'nightops_ace']) {
+    assert.ok(portraitIds.has(reqId), `Missing portrait choice id: ${reqId}`);
+  }
+  for (const p of MINT_PORTRAIT_CHOICES) {
+    assert.ok(fs.existsSync(path.join(PUBLIC_DIR, p.asset)), `Missing painted portrait file: ${p.asset}`);
+  }
+  for (const tierId of PIT_TIER_ORDER) {
+    assert.ok(PIT_TIER_TEXTURES[tierId], `Missing tier texture entry for ${tierId}`);
+    assert.ok(fs.existsSync(path.join(PUBLIC_DIR, PIT_TIER_TEXTURES[tierId])), `Missing tier texture file: ${PIT_TIER_TEXTURES[tierId]}`);
+    assert.ok(PIT_CARD_BACKDROPS[tierId], `Missing backdrop entry for ${tierId}`);
+    assert.ok(fs.existsSync(path.join(PUBLIC_DIR, PIT_CARD_BACKDROPS[tierId])), `Missing backdrop file: ${PIT_CARD_BACKDROPS[tierId]}`);
+  }
+  for (const [key, relPath] of Object.entries(PIT_BINDER_ASSETS)) {
+    assert.ok(fs.existsSync(path.join(PUBLIC_DIR, relPath)), `Missing binder asset (${key}): ${relPath}`);
+  }
+  assert.ok(fs.existsSync(path.join(PUBLIC_DIR, PIT_CARD_BACK_ASSET)), `Missing card back asset: ${PIT_CARD_BACK_ASSET}`);
 });
 
 test('Pilot identity sanitizer strips unsafe characters and generates serious, funny, and random callsigns', () => {

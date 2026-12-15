@@ -176,3 +176,19 @@ test('Coffee Balance minigame and Skip & Roll grow progressively harder on each 
   assert.ok(rollSkipMintGrade(() => 0.85, 3) <= rollSkipMintGrade(() => 0.85, 0));
   assert.ok(rollSkipMintGrade(() => 0.96, 3) < rollSkipMintGrade(() => 0.96, 0));
 });
+
+test('Mint Ceremony customizer exposes all 10 painted naval aviator portraits and all 5 collector foil finishes', () => {
+  assert.equal(MINT_PORTRAIT_CHOICES.length, 10);
+  const pIds = MINT_PORTRAIT_CHOICES.map((p) => p.id);
+  for (const id of ['rookie', 'callahan', 'reyes', 'phantom', 'valkyrie', 'specter', 'scrapper', 'milspec_vet', 'classified_wso', 'nightops_ace']) {
+    assert.ok(pIds.includes(id), `Expected portrait choice ${id}`);
+  }
+  const uniqueAssets = new Set(MINT_PORTRAIT_CHOICES.map((p) => p.asset));
+  assert.equal(uniqueAssets.size, 10, 'All 10 portrait choices must map to distinct portrait files');
+
+  assert.equal(MINT_FINISH_CHOICES.length, 5);
+  assert.deepEqual(
+    MINT_FINISH_CHOICES.map((f) => f.id),
+    ['standard', 'holo_prism', 'gold_stamp', 'midnight', 'sunset_chrome']
+  );
+});

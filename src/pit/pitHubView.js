@@ -5,6 +5,7 @@
 
 import {
   PIT_CARD_TIERS,
+  PIT_CARD_BACK_ASSET,
   getPitTierMeta,
   computeTrophyMintBonus,
   computeArenaCombatStats,
@@ -58,7 +59,8 @@ import {
   syncPitVaultToServer,
   fetchPitPilotRoster
 } from './pitAccountClient.js';
-import { renderHexKeyBadgeHtml, installHexKeyHoverPopover } from '../pitboss/pitBossHexKeyUi.js';
+import { renderHexKeyBadgeHtml, renderHexKeySvg, installHexKeyHoverPopover } from '../pitboss/pitBossHexKeyUi.js';
+import { HEX_EDGE_TYPES, HEX_LOCAL_EDGE_LABELS, ensureCardHexEdges } from '../pitboss/pitBossFormations.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -78,16 +80,34 @@ function getCapstoneLabels(capstones = {}) {
   return Object.values(capstones || {}).filter(Boolean).map((k) => map[k] || `★ ${String(k).toUpperCase()}`);
 }
 
+export function computeCardSerialTag(cardId) {
+  const str = String(cardId || 'card');
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return '#' + ((h >>> 0) & 0xfff).toString(16).toUpperCase().padStart(3, '0');
+}
+
+function getFinishLabel(finishId) {
+  const f = MINT_FINISH_CHOICES.find((x) => x.id === finishId);
+  return f ? f.label : 'NAVY MATTE';
+}
+
 /**
- * Renders a collector-grade Pit Trading Card HTML snippet with bespoke aircraft sprites,
- * pilot helmet portrait medallions, unique ace names, and tier-specific foil finishes.
+ * Renders a collector-grade Pit Trading Card HTML snippet with metallic tier plate texture,
+ * illustrated artwork backdrop, painted pilot portrait medallion, dynamic 3D tilt & optical foil layers,
+ * embossed serial tag, Hex Key badge, and Inspect button.
  */
 export function renderPitTradingCardHtml(card, {
   isActive = false,
   compact = false,
   showActions = true,
   confirmCrushId = null,
-  spotlightStamp = false
+  spotlightStamp = false,
+  showInspect = true,
+  showcase = false
 } = {}) {
   const tier = getPitTierMeta(card.rarity);
   const stats = computeArenaCombatStats(card);
@@ -97,12 +117,16 @@ export function renderPitTradingCardHtml(card, {
   const capLabels = getCapstoneLabels(card.capstones);
   const perkLabels = (card.customPerks || []).map((p) => p.label);
   const allBadges = [...capLabels, ...perkLabels].slice(0, 3);
+  const serialTag = computeCardSerialTag(card.id);
   const originTag = card.origin === 'sortie_mint'
-    ? (trophy.isTrophy ? `TROPHY MINT • G${trophy.grade} (+${trophy.bonusPct}%)` : 'MINTED BUILD')
+    ? (trophy.isTrophy ? `TROPHY G${trophy.grade} (+${trophy.bonusPct}%)` : 'MINTED BUILD')
     : (card.origin === 'rental' ? 'BASE LOANER' : (card.origin === 'starter' ? 'SQUADRON ISSUE' : 'DUST FORGED'));
   const pilotDisplay = card.pilotName || card.callsign || 'ROOKIE PILOT';
   const isPrestige = tier.id === 'mythic' || tier.id === 'topgun';
-  const finishCls = (card.mintFinish && card.mintFinish !== 'standard') ? `pit-finish-${card.mintFinish}` : '';
+  const finishId = (card.mintFinish && MINT_FINISH_CHOICES.some((f) => f.id === card.mintFinish))
+    ? card.mintFinish
+    : 'standard';
+  const finishCls = `pit-finish-${finishId}`;
   const minterStampText = card.origin === 'sortie_mint'
     ? (card.mintedBy || 'ANONYMOUS MINTER')
     : '';
@@ -110,11 +134,11 @@ export function renderPitTradingCardHtml(card, {
 
   const statRow = (label, val, col) => `
     <div class="flex items-center gap-1.5">
-      <span class="font-arcade text-[7.5px] font-bold text-slate-400 w-9 shrink-0">${label}</span>
-      <div class="flex-1 h-1.5 rounded-full bg-slate-950/90 overflow-hidden border border-slate-800/80">
-        <div class="h-full rounded-full" style="width:${val}%;background:${col}"></div>
+      <span class="font-arcade text-[7.5px] font-bold text-slate-300/90 w-9 shrink-0 tracking-wider">${label}</span>
+      <div class="pit-stat-track flex-1 h-1.5 rounded-full overflow-hidden">
+        <div class="h-full rounded-full" style="width:${val}%;background:linear-gradient(90deg, ${col}bb, ${col})"></div>
       </div>
-      <span class="font-arcade text-[7.5px] font-black text-slate-200 w-5 text-right tabular-nums">${val}</span>
+      <span class="font-arcade text-[7.5px] font-black text-slate-100 w-5 text-right tabular-nums">${val}</span>
     </div>
   `;
 
@@ -129,23 +153,30 @@ export function renderPitTradingCardHtml(card, {
     </div>
   ` : '';
 
+  const inspectBtnHtml = showInspect ? `
+    <button type="button" data-pit-action="inspect" data-card-id="${escapeHtml(card.id)}" title="Inspect & Flip Card in 3D" class="pit-inspect-pill-inline font-arcade">
+      <svg class="w-2.5 h-2.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      <span>${compact ? '' : 'INSPECT'}</span>
+    </button>
+  ` : '';
+
   const isConfirming = confirmCrushId && confirmCrushId === card.id;
   const isSelectableCard = Boolean(showActions && !card.isRental);
   const actionsHtml = isSelectableCard ? `
     <div class="mt-2 pt-2 border-t border-slate-700/60 flex items-center justify-between gap-1.5">
-      <button type="button" data-pit-action="select" data-card-id="${escapeHtml(card.id)}" class="flex-1 py-1.5 px-2 rounded-md font-arcade text-[8.5px] font-black tracking-wider transition cursor-pointer ${
+      <button type="button" data-pit-action="select" data-card-id="${escapeHtml(card.id)}" class="flex-1 py-1.5 px-2 rounded-md font-arcade text-[8px] font-black tracking-wider transition cursor-pointer whitespace-nowrap ${
         isActive
           ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-200'
           : 'bg-slate-900/90 hover:bg-emerald-950/80 hover:border-emerald-400/80 border border-slate-600/80 text-sky-200 hover:text-emerald-200'
       }">
-        ${isActive ? '✓ ACTIVE CARD' : '★ SET ACTIVE'}
+        ${isActive ? '✓ ACTIVE' : '★ EQUIP'}
       </button>
-      <button type="button" data-pit-action="fav" data-card-id="${escapeHtml(card.id)}" title="Favorite Card" class="px-2 py-1.5 rounded-md font-arcade text-[9px] font-black border transition cursor-pointer ${
+      <button type="button" data-pit-action="fav" data-card-id="${escapeHtml(card.id)}" title="Favorite Card" class="px-2 py-1.5 rounded-md font-arcade text-[9px] font-black border transition cursor-pointer shrink-0 ${
         card.favorite
           ? 'bg-amber-500/25 border-amber-400 text-amber-300'
           : 'bg-slate-900/90 border-slate-700 text-slate-400 hover:text-amber-200'
       }">★</button>
-      <button type="button" data-pit-action="crush" data-card-id="${escapeHtml(card.id)}" class="px-2 py-1.5 rounded-md font-arcade text-[8px] font-black border transition cursor-pointer whitespace-nowrap ${
+      <button type="button" data-pit-action="crush" data-card-id="${escapeHtml(card.id)}" class="px-2 py-1.5 rounded-md font-arcade text-[8px] font-black border transition cursor-pointer whitespace-nowrap shrink-0 ${
         isConfirming
           ? 'bg-rose-600/90 border-rose-300 text-white animate-pulse'
           : 'bg-rose-950/75 hover:bg-rose-900/85 border-rose-500/55 text-rose-200'
@@ -155,34 +186,51 @@ export function renderPitTradingCardHtml(card, {
     </div>
   ` : '';
 
+  const tiltAttr = showcase ? '' : 'data-pit-tilt-card="card"';
+
   return `
-    <div ${isSelectableCard ? `data-pit-select-card="${escapeHtml(card.id)}" title="Click to set as active staked card"` : ''} class="pit-card pit-tier-${tier.id} ${finishCls} ${isActive ? 'is-active-pit-card' : ''} ${isSelectableCard ? 'cursor-pointer hover:brightness-110 transition' : ''} ${compact ? 'p-3' : 'p-3.5'} rounded-xl flex flex-col justify-between gap-2 text-left relative select-none">
-      <div>
+    <div ${tiltAttr} ${isSelectableCard ? `data-pit-select-card="${escapeHtml(card.id)}" title="Click to set as active staked card"` : ''} class="pit-card pit-tier-${tier.id} ${finishCls} ${isActive ? 'is-active-pit-card' : ''} ${showcase ? 'is-showcase-card' : ''} ${isSelectableCard ? 'cursor-pointer' : ''} ${compact ? 'p-3' : 'p-3.5'} rounded-xl flex flex-col justify-between gap-2 text-left relative select-none">
+      <div class="pit-card-plate-bg" style="background-image:url('${escapeHtml(art.tierTexture)}');" aria-hidden="true"></div>
+      <div class="pit-card-plate-scrim" aria-hidden="true"></div>
+      <div class="pit-card-rivets" aria-hidden="true"></div>
+      <div class="pit-card-foil-layer" aria-hidden="true"></div>
+      <div class="pit-card-glare-layer" aria-hidden="true"></div>
+
+      <div class="pit-card-content">
         <div class="flex items-center justify-between gap-1.5 mb-2">
-          <span class="font-arcade text-[8px] font-black px-2 py-0.5 rounded tracking-wider whitespace-nowrap" style="background:${tier.badgeBg};border:1px solid ${tier.border};color:${tier.color}">${tier.label}</span>
-          <div class="flex items-center gap-1.5 shrink-0">
-            ${renderHexKeyBadgeHtml(card, { size: compact ? 20 : 22 })}
-            <span class="font-arcade text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-600/80 text-amber-300 tabular-nums whitespace-nowrap">PWR ${card.powerScore || 100}</span>
+          <span class="font-arcade text-[7.5px] font-black px-2 py-0.5 rounded tracking-wider whitespace-nowrap shrink-0" style="background:${tier.badgeBg};border:1px solid ${tier.border};color:${tier.color}">${tier.shortLabel || tier.label}</span>
+          <div class="flex items-center gap-1 shrink-0">
+            ${renderHexKeyBadgeHtml(card, { size: compact ? 18 : 20 })}
+            <span class="font-arcade text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-600/80 text-amber-300 tabular-nums whitespace-nowrap">PWR ${card.powerScore || 100}</span>
           </div>
         </div>
 
-        <div class="pit-card-art rounded-lg p-2 mb-2 flex items-center justify-between gap-2 relative overflow-hidden" style="border:1px solid ${tier.border}">
-          <div class="min-w-0 flex-1 z-10">
-            <div class="font-arcade text-[7.5px] font-bold tracking-widest ${trophy.isTrophy ? 'text-amber-300' : 'text-slate-400'} uppercase truncate">${escapeHtml(originTag)}</div>
-            <div class="font-arcade text-[12px] font-black leading-tight mt-0.5 truncate" style="color:${isPrestige ? '#fef08a' : '#ffffff'}">${escapeHtml(card.title)}</div>
-            <div class="text-[10px] text-slate-300/90 truncate mt-0.5">${escapeHtml(card.aircraftName || 'F-14A Tomcat')}</div>
-            <div class="mt-1.5 flex items-center gap-1.5 min-w-0">
-              <div class="pit-card-portrait-frame" style="border:1.5px solid ${tier.border}">
+        <div class="pit-card-art rounded-lg p-2.5 mb-2 flex flex-col gap-1.5 relative overflow-hidden" style="border:1px solid ${tier.border}">
+          <img src="${escapeHtml(art.backdropAsset)}" alt="" class="pit-card-backdrop" />
+          <div class="pit-card-art-vignette" aria-hidden="true"></div>
+          <div class="relative z-10 flex items-center justify-between gap-1.5">
+            ${trophy.isTrophy
+              ? `<span class="pit-trophy-seal font-arcade">★ G${trophy.grade} +${trophy.bonusPct}%</span>`
+              : `<span class="font-arcade text-[7px] font-bold tracking-widest text-slate-200/95 uppercase truncate">${escapeHtml(originTag)}</span>`}
+            ${inspectBtnHtml}
+          </div>
+          <div class="relative z-10 min-w-0">
+            <div class="font-arcade text-[12px] font-black leading-tight truncate drop-shadow" style="color:${isPrestige ? '#fef08a' : '#ffffff'}">${escapeHtml(card.title)}</div>
+            <div class="text-[10px] text-slate-200/90 truncate mt-0.5 drop-shadow">${escapeHtml(card.aircraftName || 'F-14A Tomcat')}</div>
+          </div>
+          <div class="relative z-10 flex items-center justify-between gap-2 pt-0.5">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <div class="pit-card-portrait-frame shrink-0" style="border:1.5px solid ${tier.border}">
                 <img src="${escapeHtml(art.portraitAsset)}" alt="${escapeHtml(pilotDisplay)}" class="pit-card-portrait-img" />
               </div>
               <div class="min-w-0">
-                <div class="font-arcade text-[7px] font-bold tracking-wider uppercase" style="color:${isPrestige ? tier.color : '#94a3b8'}">${isPrestige ? '★ ACE PILOT' : 'PILOT'}</div>
-                <div class="font-arcade text-[8.5px] font-black text-slate-100 leading-tight truncate">${escapeHtml(pilotDisplay)}</div>
+                <div class="font-arcade text-[6.5px] font-bold tracking-wider uppercase" style="color:${isPrestige ? tier.color : '#cbd5e1'}">${isPrestige ? '★ ACE PILOT' : 'PILOT'}</div>
+                <div class="font-arcade text-[8.5px] font-black text-white leading-tight truncate drop-shadow">${escapeHtml(pilotDisplay)}</div>
               </div>
             </div>
-          </div>
-          <div class="shrink-0 z-10 flex items-center justify-center">
-            <img src="${escapeHtml(art.aircraftSprite)}" alt="${escapeHtml(card.aircraftName || 'Fighter')}" class="pit-card-sprite" />
+            <div class="shrink-0 flex items-center justify-center">
+              <img src="${escapeHtml(art.aircraftSprite)}" alt="${escapeHtml(card.aircraftName || 'Fighter')}" class="pit-card-sprite" />
+            </div>
           </div>
         </div>
 
@@ -194,16 +242,55 @@ export function renderPitTradingCardHtml(card, {
         </div>
 
         <div class="flex flex-wrap gap-1 mb-1.5">${badgeHtml}</div>
-        ${!compact ? `<p class="text-[10.5px] text-slate-300/90 leading-snug line-clamp-2">${escapeHtml(card.flavor || '')}</p>` : ''}
+        ${!compact ? `<p class="text-[10.5px] text-slate-200/90 leading-snug line-clamp-2">${escapeHtml(card.flavor || '')}</p>` : ''}
         ${minterStampHtml}
       </div>
 
-      <div>
-        <div class="flex items-center justify-between text-[8.5px] font-arcade text-slate-400 pt-1">
-          <span>RECORD: <strong class="text-emerald-300">${card.wins || 0}W</strong> - <strong class="text-rose-300">${card.losses || 0}L</strong></span>
-          <span>HULL ${stats.arenaHull} • ${stats.flareCharges} FLR</span>
+      <div class="pit-card-content">
+        <div class="flex items-center justify-between text-[8px] font-arcade text-slate-300/85 pt-1 gap-1">
+          <span>REC <strong class="text-emerald-300">${card.wins || 0}W</strong>-<strong class="text-rose-300">${card.losses || 0}L</strong></span>
+          <div class="flex items-center gap-1.5">
+            <span>HULL ${stats.arenaHull} • ${stats.flareCharges}F</span>
+            <span class="pit-serial-tag font-arcade">${serialTag}</span>
+          </div>
         </div>
         ${actionsHtml}
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Wraps a collector trading card in a 3D card-back-to-front flip reveal stage
+ * starting from the embossed squadron card back and snapping cleanly into the foil front face.
+ */
+function renderFlipRevealCardHtml(card, {
+  isActive = false,
+  compact = false,
+  showActions = false,
+  showInspect = true,
+  spotlightStamp = false,
+  isMint = false
+} = {}) {
+  const art = resolveCardArtAssets(card);
+  const tier = getPitTierMeta(card.rarity);
+  const serialTag = computeCardSerialTag(card.id);
+  return `
+    <div class="pit-card-flip-reveal ${isMint ? 'pit-mint-flip-reveal' : ''}">
+      <div class="pit-card-flip-stage">
+        <div class="pit-flip-face pit-flip-front">
+          ${renderPitTradingCardHtml(card, { isActive, compact, showActions, showInspect, spotlightStamp })}
+        </div>
+        <div class="pit-flip-face pit-flip-back" style="border-color:${tier.border}">
+          <img src="${escapeHtml(art.cardBackAsset || PIT_CARD_BACK_ASSET)}" alt="Coronado Cowboys Collector Card Back" class="pit-card-back-img" />
+          <div class="pit-card-back-overlay">
+            <div class="flex items-center justify-between">
+              <span class="pit-serial-tag font-arcade">${serialTag}</span>
+              <span class="font-arcade text-[7.5px] font-black px-1.5 py-0.5 rounded bg-slate-950/85 border border-amber-400/60 text-amber-200">USN-86</span>
+            </div>
+            <div class="text-center font-arcade text-[8px] font-black tracking-widest text-amber-200/90 drop-shadow">CORONADO COWBOYS • THE PIT</div>
+          </div>
+        </div>
       </div>
     </div>
   `;
@@ -226,6 +313,10 @@ export function createPitHubController({
   let confirmCrushId = null;
   let isRolling = false;
   let lastForgeResult = null;
+  let lastForgeFlippedCardId = null;
+  let mythicCodexCards = [];
+  let inspectedCardId = null;
+  let inspectFlipped = false;
   let pendingMintSnapshot = null;
   let hasMintedCurrentSnapshot = false;
   let lastMintedCardId = null;
@@ -235,6 +326,207 @@ export function createPitHubController({
   let authMode = 'register'; // 'register' | 'login'
 
   const getEl = (id) => document.getElementById(id);
+
+  function findCardById(cardId) {
+    if (!cardId) return null;
+    const fromVault = vault.cards.find((c) => c.id === cardId);
+    if (fromVault) return fromVault;
+    const activeCard = getActiveDuelCard(vault);
+    if (activeCard && activeCard.id === cardId) return activeCard;
+    if (lastForgeResult && lastForgeResult.card && lastForgeResult.card.id === cardId) return lastForgeResult.card;
+    const fromCodex = mythicCodexCards.find((c) => c.id === cardId);
+    if (fromCodex) return fromCodex;
+    return null;
+  }
+
+  function renderInspectModal(card) {
+    const modal = getEl('pitCardInspectModal');
+    const titleEl = getEl('pitInspectModalTitle');
+    const stageEl = getEl('pitInspectCardStage');
+    const dossierEl = getEl('pitInspectDossier');
+    if (!modal || !stageEl || !dossierEl || !card) return;
+
+    const tier = getPitTierMeta(card.rarity);
+    const stats = computeArenaCombatStats(card);
+    const trophy = computeTrophyMintBonus(card);
+    const art = resolveCardArtAssets(card);
+    const serialTag = computeCardSerialTag(card.id);
+    const edges = ensureCardHexEdges(card);
+    const activeEdges = edges.filter((e) => e !== 'dead').length;
+    const inVault = vault.cards.some((c) => c.id === card.id);
+    const isActive = inVault && vault.activeCardId === card.id;
+    const finishLabel = getFinishLabel(card.mintFinish || 'standard');
+    const capLabels = getCapstoneLabels(card.capstones);
+    const perks = Array.isArray(card.customPerks) ? card.customPerks : [];
+
+    if (titleEl) {
+      titleEl.textContent = `${card.title || 'SQUADRON CARD'} (${serialTag})`;
+    }
+
+    stageEl.innerHTML = `
+      <div class="pit-inspect-tilt" data-pit-tilt-card="inspect">
+        <div id="pitInspectFlipper" class="pit-inspect-flipper ${inspectFlipped ? 'is-flipped' : ''}" title="Click to flip card 180 degrees">
+          <div class="pit-inspect-face pit-inspect-face-front">
+            ${renderPitTradingCardHtml(card, { isActive, compact: false, showActions: false, showInspect: false, showcase: true })}
+          </div>
+          <div class="pit-inspect-face pit-inspect-face-back pit-finish-${escapeHtml(card.mintFinish || 'standard')}" style="border:2px solid ${tier.border}">
+            <img src="${escapeHtml(art.cardBackAsset || PIT_CARD_BACK_ASSET)}" alt="Coronado Cowboys Squadron Collector Card Back" class="pit-card-back-img" />
+            <div class="pit-card-foil-layer" aria-hidden="true"></div>
+            <div class="pit-card-glare-layer" aria-hidden="true"></div>
+            <div class="pit-card-back-overlay">
+              <div class="flex items-center justify-between gap-2">
+                <span class="pit-serial-tag font-arcade">${serialTag}</span>
+                <span class="font-arcade text-[8px] font-black px-2 py-0.5 rounded bg-slate-950/90 border" style="border-color:${tier.border};color:${tier.color}">${tier.shortLabel}</span>
+              </div>
+              <div class="rounded-lg bg-slate-950/88 border border-amber-400/50 px-3 py-2 text-center">
+                <div class="font-arcade text-[7.5px] font-bold tracking-widest text-amber-300/90">USN CORONADO COWBOYS • 1986</div>
+                <div class="font-arcade text-[10px] font-black text-white tracking-wider truncate mt-0.5">${escapeHtml(card.title)}</div>
+                <div class="font-arcade text-[7.5px] text-slate-300 mt-0.5">${escapeHtml(finishLabel)} EDITION • PWR ${card.powerScore || 100}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const weaponPairs = [
+      ['VULCAN', card.weapons && card.weapons.vulcan],
+      ['SIDEWINDER', card.weapons && card.weapons.sidewinder],
+      ['SPARROW', card.weapons && card.weapons.sparrow],
+      ['PHOENIX', card.weapons && card.weapons.phoenix],
+      ['WINGMAN', card.weapons && card.weapons.wingman],
+      ['FLARES', card.weapons && card.weapons.flares],
+      ['BURNER', card.weapons && card.weapons.afterburner],
+      ['SWEEP', card.weapons && card.weapons.sweep]
+    ].filter(([, lvl]) => Number(lvl) > 0);
+
+    const weaponsHtml = weaponPairs.length
+      ? weaponPairs.map(([name, lvl]) => `<span class="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 font-arcade text-[8px] font-black text-sky-200">${name} L${lvl}</span>`).join('')
+      : '<span class="font-arcade text-[8px] text-slate-400">STOCK FLIGHT LINE LOADOUT</span>';
+
+    const capAndPerkHtml = [
+      ...capLabels.map((lbl) => `<div class="px-2 py-1 rounded bg-amber-950/50 border border-amber-400/55 font-arcade text-[8px] font-black text-amber-200">${escapeHtml(lbl)}</div>`),
+      ...perks.map((p) => `<div class="px-2 py-1 rounded bg-slate-900/90 border border-slate-700 text-[9.5px] text-slate-200"><strong class="font-arcade text-[8px] text-amber-300">${escapeHtml(p.label)}</strong>${p.desc ? ` • ${escapeHtml(p.desc)}` : ''}</div>`)
+    ].join('') || '<div class="text-[10px] text-slate-400">Standard fleet avionics package.</div>';
+
+    const edgeStrip = edges.map((id, idx) => {
+      const meta = HEX_EDGE_TYPES[id] || HEX_EDGE_TYPES.dead;
+      return `<span class="px-1.5 py-0.5 rounded bg-slate-950/90 border font-arcade text-[7px] font-black" style="border-color:${meta.color}66;color:${meta.color}">${HEX_LOCAL_EDGE_LABELS[idx].split(' ')[0]}: ${meta.shortLabel}</span>`;
+    }).join('');
+
+    const provenanceLine = card.origin === 'sortie_mint'
+      ? `${card.mintedByVerified ? '★ ' : ''}${escapeHtml(card.mintedBy || 'ANONYMOUS MINTER')} • ${trophy.isTrophy ? `Grade G${trophy.grade} (+${trophy.bonusPct}% Weight)` : 'Tower Buzz Mint'}`
+      : (card.origin === 'rental' ? 'Base Flight-Line Loaner (Un-Stealable)' : (card.origin === 'starter' ? 'Squadron Ready Issue' : 'Dust Forge Vault Pull'));
+
+    dossierEl.innerHTML = `
+      <div class="rounded-xl p-3 bg-slate-950/90 border border-slate-700/80 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <span class="font-arcade text-[8.5px] font-black px-2 py-0.5 rounded" style="background:${tier.badgeBg};border:1px solid ${tier.border};color:${tier.color}">${tier.label}</span>
+          <span class="font-arcade text-[8.5px] font-black text-amber-200">${escapeHtml(finishLabel)} • ${serialTag}</span>
+        </div>
+        <div class="text-xs font-bold text-white">${escapeHtml(card.aircraftName || 'F-14A Tomcat')} • Pilot: <span class="text-amber-300">${escapeHtml(card.pilotName || card.callsign || 'ROOKIE PILOT')}</span></div>
+        <div class="text-[11px] text-slate-300 leading-snug">${escapeHtml(card.flavor || '')}</div>
+        <div class="pt-1.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[9px] font-arcade">
+          <span class="text-slate-400">PROVENANCE: <strong class="text-amber-200">${provenanceLine}</strong></span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-lg p-2 bg-slate-950/90 border border-slate-800 text-center">
+          <div class="font-arcade text-[7px] text-slate-400">ARENA HULL</div>
+          <div class="font-arcade text-xs font-black text-emerald-300 tabular-nums">${stats.arenaHull}</div>
+        </div>
+        <div class="rounded-lg p-2 bg-slate-950/90 border border-slate-800 text-center">
+          <div class="font-arcade text-[7px] text-slate-400">GUN DPS / ORDN</div>
+          <div class="font-arcade text-xs font-black text-amber-300 tabular-nums">${stats.gunDps} / ${stats.ordnanceRating}</div>
+        </div>
+        <div class="rounded-lg p-2 bg-slate-950/90 border border-slate-800 text-center">
+          <div class="font-arcade text-[7px] text-slate-400">W-L / FLARES</div>
+          <div class="font-arcade text-xs font-black text-sky-200 tabular-nums">${card.wins || 0}W-${card.losses || 0}L • ${stats.flareCharges}F</div>
+        </div>
+      </div>
+
+      <div class="rounded-xl p-2.5 bg-slate-950/90 border border-slate-800">
+        <div class="font-arcade text-[8px] font-black text-sky-300 tracking-wider mb-1.5">WEAPONS &amp; SYSTEMS</div>
+        <div class="flex flex-wrap gap-1">${weaponsHtml}</div>
+      </div>
+
+      <div class="rounded-xl p-2.5 bg-slate-950/90 border border-slate-800">
+        <div class="font-arcade text-[8px] font-black text-amber-300 tracking-wider mb-1.5">CAPSTONES &amp; PERKS</div>
+        <div class="space-y-1">${capAndPerkHtml}</div>
+      </div>
+
+      <div class="rounded-xl p-2.5 bg-slate-950/90 border border-emerald-500/35 flex items-center gap-3">
+        <div class="p-1 rounded-lg bg-[#030a07] border border-emerald-400/35 shrink-0">
+          ${renderHexKeySvg(edges, { size: 74, detailed: false })}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="font-arcade text-[8px] font-black text-emerald-300 tracking-wider mb-1">⬡ FORMATION HEX KEY (${activeEdges}/6 LIVE)</div>
+          <div class="flex flex-wrap gap-1">${edgeStrip}</div>
+        </div>
+      </div>
+
+      ${inVault ? `
+        <div class="flex items-center gap-2 pt-1">
+          <button type="button" data-inspect-action="select" data-card-id="${escapeHtml(card.id)}" class="flex-1 py-2 px-3 rounded-lg font-arcade text-[9.5px] font-black tracking-wider border transition cursor-pointer ${
+            isActive
+              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+              : 'bg-slate-900/90 hover:bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
+          }">${isActive ? '✓ ACTIVE STAKED CARD' : '★ SET AS ACTIVE CARD'}</button>
+          <button type="button" data-inspect-action="fav" data-card-id="${escapeHtml(card.id)}" class="px-3 py-2 rounded-lg font-arcade text-[9.5px] font-black border transition cursor-pointer ${
+            card.favorite
+              ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+              : 'bg-slate-900/90 border-slate-600 text-slate-300 hover:text-amber-200'
+          }">${card.favorite ? '★ FAVORITED' : '☆ FAVORITE'}</button>
+        </div>
+      ` : ''}
+    `;
+
+    syncInspectFlipButtons();
+  }
+
+  function syncInspectFlipButtons() {
+    const flipper = getEl('pitInspectFlipper');
+    if (flipper) flipper.classList.toggle('is-flipped', inspectFlipped);
+    const label = inspectFlipped ? '↻ FLIP TO FRONT' : '↻ FLIP TO BACK';
+    const b1 = getEl('pitInspectFlipBtn');
+    const b2 = getEl('pitInspectFlipTopBtn');
+    if (b1) b1.textContent = label;
+    if (b2) b2.textContent = label;
+  }
+
+  function inspectCard(cardId) {
+    const card = findCardById(cardId) || getActiveDuelCard(vault);
+    if (!card) return false;
+    inspectedCardId = card.id;
+    inspectFlipped = false;
+    renderInspectModal(card);
+    const modal = getEl('pitCardInspectModal');
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+    if (audio && audio.click) audio.click();
+    return true;
+  }
+
+  function flipInspectCard() {
+    if (!inspectedCardId) return false;
+    inspectFlipped = !inspectFlipped;
+    syncInspectFlipButtons();
+    if (audio && audio.click) audio.click();
+    return inspectFlipped;
+  }
+
+  function closeInspectModal() {
+    inspectedCardId = null;
+    inspectFlipped = false;
+    const modal = getEl('pitCardInspectModal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+  }
 
   const getConfiguredServerUrl = () => {
     const inp = getEl('pitWsServerInput');
@@ -343,15 +635,13 @@ export function createPitHubController({
     if (filterRow) {
       filterRow.querySelectorAll('button[data-filter]').forEach((b) => {
         const isSel = b.dataset.filter === binderFilter;
-        b.className = isSel
-          ? 'px-2.5 py-1 rounded-md font-arcade text-[9px] font-black bg-amber-400/25 border border-amber-400 text-amber-200 cursor-pointer'
-          : 'px-2.5 py-1 rounded-md font-arcade text-[9px] font-bold bg-slate-900/85 border border-slate-700 text-slate-400 hover:text-slate-200 cursor-pointer';
+        b.className = `pit-binder-tab ${isSel ? 'is-active-tab' : ''}`;
       });
     }
 
     const activeCard = getActiveDuelCard(vault);
     if (activeWrap) {
-      activeWrap.innerHTML = renderPitTradingCardHtml(activeCard, { isActive: true, compact: true, showActions: false });
+      activeWrap.innerHTML = renderPitTradingCardHtml(activeCard, { isActive: true, compact: true, showActions: false, showInspect: true });
     }
     const canCycleBinder = vault.cards.length > 1;
     ['pitBinderPrevCardBtn', 'pitBinderNextCardBtn'].forEach((id) => {
@@ -377,12 +667,38 @@ export function createPitHubController({
       return;
     }
 
-    grid.innerHTML = list.map((c) => renderPitTradingCardHtml(c, {
-      isActive: c.id === activeCard.id,
-      compact: false,
-      showActions: true,
-      confirmCrushId
-    })).join('');
+    const pocketCardsHtml = list.map((c) => {
+      const isAct = c.id === activeCard.id;
+      return `
+        <div class="pit-vinyl-pocket ${isAct ? 'is-active-pocket' : ''}">
+          ${renderPitTradingCardHtml(c, {
+            isActive: isAct,
+            compact: false,
+            showActions: true,
+            confirmCrushId,
+            showInspect: true
+          })}
+        </div>
+      `;
+    });
+
+    // Pad the trailing archival binder row cleanly with empty dashed-vinyl collector sleeves
+    const targetSlots = Math.min(PIT_BINDER_CAP, Math.max(3, Math.ceil(list.length / 3) * 3));
+    const emptyCount = Math.max(0, targetSlots - list.length);
+    for (let i = 0; i < emptyCount; i++) {
+      const slotNum = String(list.length + i + 1).padStart(2, '0');
+      pocketCardsHtml.push(`
+        <div class="pit-vinyl-pocket-empty select-none" aria-hidden="true">
+          <svg class="w-10 h-10 text-slate-500/40" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M24 8L28 20L42 25V29L28 27L27 35L32 39V42L24 39.5L16 42V39L21 35L20 27L6 29V25L20 20L24 8Z" />
+          </svg>
+          <div class="font-arcade text-[8.5px] font-black tracking-widest text-slate-400/70">SLOT ${slotNum} / ${PIT_BINDER_CAP}</div>
+          <div class="font-arcade text-[7.5px] text-slate-500/75 tracking-wider">EMPTY ARCHIVAL SLEEVE</div>
+        </div>
+      `);
+    }
+
+    grid.innerHTML = pocketCardsHtml.join('');
   }
 
   function renderForgeTab() {
@@ -422,9 +738,14 @@ export function createPitHubController({
       const crushVal = getCardCrushDust(r.card);
       const stillInBinder = vault.cards.some((c) => c.id === r.card.id);
       const isForgedActive = vault.activeCardId === r.card.id;
+      const shouldFlip = lastForgeFlippedCardId !== r.card.id;
+      if (shouldFlip) lastForgeFlippedCardId = r.card.id;
+      const cardMarkup = shouldFlip
+        ? renderFlipRevealCardHtml(r.card, { isActive: isForgedActive, compact: true, showActions: false, showInspect: true })
+        : renderPitTradingCardHtml(r.card, { isActive: isForgedActive, compact: true, showActions: false, showInspect: true });
       revealWrap.innerHTML = `
         <div class="rounded-xl p-3.5 bg-slate-950/90 border flex flex-col sm:flex-row items-center gap-4" style="border-color:${tier.border};box-shadow:0 0 24px ${tier.glow}">
-          <div class="w-full sm:w-64 shrink-0">${renderPitTradingCardHtml(r.card, { isActive: isForgedActive, compact: true, showActions: false })}</div>
+          <div id="pitForgeResultCard" class="w-full sm:w-64 shrink-0">${cardMarkup}</div>
           <div class="flex-1 text-left">
             <div class="font-arcade text-[10px] font-black tracking-widest mb-1" style="color:${tier.color}">${tier.label} PULL!</div>
             <div class="font-stencil text-2xl text-white leading-tight mb-1">${escapeHtml(r.card.title)}</div>
@@ -432,6 +753,7 @@ export function createPitHubController({
             ${r.storedInBinder
               ? `<div class="flex flex-wrap items-center gap-2">
                   <span class="font-arcade text-[9px] font-bold text-emerald-300 px-2 py-1 rounded bg-emerald-950/80 border border-emerald-500/40">✓ ADDED TO BINDER</span>
+                  <button type="button" data-pit-action="inspect" data-card-id="${escapeHtml(r.card.id)}" class="px-3 py-1 rounded-md font-arcade text-[9px] font-black bg-amber-950/85 hover:bg-amber-900 border border-amber-400/70 text-amber-200 cursor-pointer">↻ INSPECT / FLIP</button>
                   ${stillInBinder ? `<button type="button" data-pit-action="select" data-card-id="${escapeHtml(r.card.id)}" class="px-3 py-1 rounded-md font-arcade text-[9px] font-black border transition cursor-pointer ${
                     isForgedActive
                       ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
@@ -439,7 +761,10 @@ export function createPitHubController({
                   }">${isForgedActive ? '✓ ACTIVE CARD' : '★ SET AS ACTIVE CARD'}</button>` : ''}
                   ${stillInBinder ? `<button type="button" data-pit-action="quick_crush" data-card-id="${escapeHtml(r.card.id)}" class="px-3 py-1 rounded-md font-arcade text-[9px] font-black bg-rose-950/90 hover:bg-rose-900 border border-rose-500/70 text-rose-200 cursor-pointer">CRUSH IMMEDIATELY (+${crushVal} DUST)</button>` : '<span class="font-arcade text-[9px] text-rose-300">CRUSHED INTO DUST</span>'}
                 </div>`
-              : `<div class="font-arcade text-[10px] font-bold text-amber-300">BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) • AUTO-CRUSHED FOR +${r.autoDustRefund} DUST!</div>`
+              : `<div class="flex flex-wrap items-center gap-2">
+                  <div class="font-arcade text-[10px] font-bold text-amber-300">BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) • AUTO-CRUSHED FOR +${r.autoDustRefund} DUST!</div>
+                  <button type="button" data-pit-action="inspect" data-card-id="${escapeHtml(r.card.id)}" class="px-3 py-1 rounded-md font-arcade text-[9px] font-black bg-amber-950/85 hover:bg-amber-900 border border-amber-400/70 text-amber-200 cursor-pointer">↻ INSPECT</button>
+                </div>`
             }
           </div>
         </div>
@@ -448,8 +773,8 @@ export function createPitHubController({
 
     if (codexWrap && !codexWrap.dataset.rendered) {
       codexWrap.dataset.rendered = '1';
-      const mythics = CHASE_CARD_BLUEPRINTS.filter((b) => b.rarity === 'mythic').map((b) => instantiateBlueprintCard(b, 'dust_roll'));
-      codexWrap.innerHTML = mythics.map((m) => renderPitTradingCardHtml(m, { compact: true, showActions: false })).join('');
+      mythicCodexCards = CHASE_CARD_BLUEPRINTS.filter((b) => b.rarity === 'mythic').map((b) => instantiateBlueprintCard(b, 'dust_roll'));
+      codexWrap.innerHTML = mythicCodexCards.map((m) => renderPitTradingCardHtml(m, { compact: true, showActions: false, showInspect: true })).join('');
     }
   }
 
@@ -611,7 +936,7 @@ export function createPitHubController({
       }
       wrap.innerHTML = res.roster.slice(0, 12).map((pl) => `
         <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900/95 border border-slate-700/80">
-          <img src="${escapeHtml(pl.portraitAsset || 'assets/pit_portrait_rookie.png')}" alt="" class="w-5 h-5 object-contain" style="image-rendering:pixelated" />
+          <img src="${escapeHtml(pl.portraitAsset || 'assets/pit_portrait_rookie.png')}" alt="" class="w-5 h-5 rounded object-cover" />
           <span class="font-arcade text-[8.5px] font-black text-sky-200">${escapeHtml(pl.displayName)}</span>
           <span class="font-arcade text-[8px] text-amber-300">${pl.cardCount}c</span>
           <span class="font-arcade text-[8px] text-emerald-300">${pl.wins}W-${pl.losses}L</span>
@@ -636,6 +961,7 @@ export function createPitHubController({
   }
 
   function closePitHub() {
+    closeInspectModal();
     const ov = getEl('pitHubOverlay');
     if (ov) {
       ov.classList.add('hidden');
@@ -822,10 +1148,10 @@ export function createPitHubController({
       if (warnEl) {
         if (isFull) {
           warnEl.classList.remove('hidden');
-          warnEl.textContent = `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) — CONVERT A CARD TO DUST ABOVE TO FREE A SLOT!`;
+          warnEl.textContent = `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) • CONVERT A CARD TO DUST ABOVE TO FREE A SLOT!`;
         } else if (needsDust) {
           warnEl.classList.remove('hidden');
-          warnEl.textContent = `NEED ${mintRollCost} CARD DUST (HAVE ${dustHave}) — CONVERT EXISTING BINDER CARDS ABOVE FOR DUST!`;
+          warnEl.textContent = `NEED ${mintRollCost} CARD DUST (HAVE ${dustHave}) • CONVERT EXISTING BINDER CARDS ABOVE FOR DUST!`;
         } else {
           warnEl.classList.add('hidden');
           warnEl.textContent = '';
@@ -857,10 +1183,10 @@ export function createPitHubController({
       const nextProf = getCoffeeDifficultyProfile(nextCount);
       const canAfford = !isFull && dustHave >= nextCost;
       remintBtn.textContent = isFull
-        ? `♻ BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) — CONVERT CARDS TO RE-MINT`
+        ? `♻ BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) • CONVERT CARDS TO RE-MINT`
         : (canAfford
             ? `★ RE-MINT THIS BUILD (${nextCost} DUST • ${nextProf.label})`
-            : `♻ NEED ${nextCost} DUST TO RE-MINT (HAVE ${dustHave}) — SCRAP CARDS`);
+            : `♻ NEED ${nextCost} DUST TO RE-MINT (HAVE ${dustHave}) • SCRAP CARDS`);
       remintBtn.className = canAfford
         ? 'w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10.5px] font-black tracking-wider bg-rose-600/85 hover:bg-rose-500 border border-amber-300/80 text-amber-100 shadow-[0_0_16px_rgba(244,63,94,0.35)] transition cursor-pointer'
         : 'w-full mb-2 py-2.5 px-4 rounded-xl font-arcade text-[10px] font-black tracking-wider bg-slate-900/90 hover:bg-slate-800 border border-amber-400/60 text-amber-200 transition cursor-pointer';
@@ -1069,7 +1395,7 @@ export function createPitHubController({
               : 'bg-slate-900/90 border-slate-700 hover:border-sky-400/70'
           }">
             <img src="${escapeHtml(p.asset)}" alt="${escapeHtml(p.label)}" class="w-9 h-9 rounded object-cover" />
-            <span class="font-arcade text-[7px] font-black ${active ? 'text-amber-200' : 'text-slate-400'}">${escapeHtml(p.label)}</span>
+            <span class="font-arcade text-[6.5px] font-black leading-tight truncate max-w-full ${active ? 'text-amber-200' : 'text-slate-400'}">${escapeHtml(p.label)}</span>
           </button>
         `;
       }).join('');
@@ -1139,14 +1465,14 @@ export function createPitHubController({
       stampPrev.className = `font-arcade text-[10px] font-black ${previewCard.mintedByVerified ? 'text-amber-300' : 'text-slate-300'}`;
     }
     if (wrap) {
-      wrap.innerHTML = renderPitTradingCardHtml(previewCard, { isActive: false, compact: false, showActions: false });
+      wrap.innerHTML = renderPitTradingCardHtml(previewCard, { isActive: false, compact: false, showActions: false, showInspect: false });
     }
     const isFull = vault.cards.length >= PIT_BINDER_CAP;
     if (btn) {
       btn.disabled = hasMintedCurrentSnapshot || isFull;
       btn.textContent = hasMintedCurrentSnapshot
         ? '✓ STAMPED & MINTED'
-        : (isFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) — SCRAP ABOVE` : '★ STAMP & MINT TROPHY CARD');
+        : (isFull ? `BINDER FULL (${PIT_BINDER_CAP}/${PIT_BINDER_CAP}) • SCRAP ABOVE` : '★ STAMP & MINT TROPHY CARD');
     }
     if (status) {
       status.textContent = isFull
@@ -1201,7 +1527,7 @@ export function createPitHubController({
       onMintCountChanged(pendingMintSnapshot);
     }
 
-    // Launch Phase 3: Epic Wild 3D Card Reveal + Confetti Vortex + Permanent Minter Stamp Spotlight!
+    // Launch Phase 3: 3D Card-Back-to-Front Flip Reveal + Confetti Vortex + Permanent Minter Stamp Spotlight!
     stopMintAnimations();
     setMintPhaseUi('reveal');
     syncMintRevealEquipBtn();
@@ -1215,7 +1541,7 @@ export function createPitHubController({
     const summary = getEl('pitMintRevealBonusSummary');
 
     if (slot) {
-      slot.innerHTML = `<div class="pit-mint-wild-enter">${renderPitTradingCardHtml(card, { isActive: false, compact: false, showActions: false, spotlightStamp: true })}</div>`;
+      slot.innerHTML = `<div id="pitMintRevealCard">${renderFlipRevealCardHtml(card, { isActive: false, compact: false, showActions: false, showInspect: false, spotlightStamp: true, isMint: true })}</div>`;
     }
     if (callout) {
       callout.classList.add('opacity-0');
@@ -1370,7 +1696,9 @@ export function createPitHubController({
         if (btn) {
           const action = btn.dataset.pitAction;
           const cardId = btn.dataset.cardId;
-          if (action === 'select') {
+          if (action === 'inspect') {
+            inspectCard(cardId);
+          } else if (action === 'select') {
             selectActivePitCard(vault, cardId);
             confirmCrushId = null;
             persist();
@@ -1418,6 +1746,97 @@ export function createPitHubController({
         }
       });
     }
+
+    // ---- Card Inspect & 180-Degree 3D Flip Lightbox Bindings ----
+    const inspectModal = getEl('pitCardInspectModal');
+    if (inspectModal) {
+      inspectModal.addEventListener('click', (ev) => {
+        if (ev.target === inspectModal) {
+          if (audio && audio.click) audio.click();
+          closeInspectModal();
+          return;
+        }
+        const actBtn = ev.target.closest('button[data-inspect-action]');
+        if (actBtn) {
+          const act = actBtn.dataset.inspectAction;
+          const cid = actBtn.dataset.cardId;
+          if (act === 'select' && selectActivePitCard(vault, cid)) {
+            confirmCrushId = null;
+            persist();
+            if (audio && audio.click) audio.click();
+            renderAll();
+            const card = findCardById(cid);
+            if (card) renderInspectModal(card);
+          } else if (act === 'fav') {
+            toggleFavoritePitCard(vault, cid);
+            persist();
+            if (audio && audio.click) audio.click();
+            renderBinderTab();
+            const card = findCardById(cid);
+            if (card) renderInspectModal(card);
+          }
+          return;
+        }
+        if (ev.target.closest('#pitInspectFlipper') && !ev.target.closest('button')) {
+          flipInspectCard();
+        }
+      });
+    }
+    getEl('pitInspectFlipBtn')?.addEventListener('click', () => flipInspectCard());
+    getEl('pitInspectFlipTopBtn')?.addEventListener('click', () => flipInspectCard());
+    getEl('pitInspectCloseBtn')?.addEventListener('click', () => {
+      if (audio && audio.click) audio.click();
+      closeInspectModal();
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.code === 'Escape' && inspectedCardId) {
+        closeInspectModal();
+      }
+    });
+
+    // ---- Delegated Live Pointer-Tracked 3D Tilt & Foil Shimmer ----
+    const resetTiltCard = (el) => {
+      if (!el) return;
+      el.classList.remove('is-tilting');
+      el.style.setProperty('--card-rx', '0deg');
+      el.style.setProperty('--card-ry', '0deg');
+      el.style.setProperty('--foil-x', '50%');
+      el.style.setProperty('--foil-y', '50%');
+      el.style.setProperty('--glare-op', '0');
+    };
+    const bindTiltContainer = (container) => {
+      if (!container) return;
+      let activeTiltEl = null;
+      container.addEventListener('pointermove', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-pit-tilt-card]') : null;
+        if (activeTiltEl && activeTiltEl !== target) {
+          resetTiltCard(activeTiltEl);
+        }
+        activeTiltEl = target;
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = Math.max(-0.5, Math.min(0.5, (ev.clientX - rect.left) / rect.width - 0.5));
+        const ny = Math.max(-0.5, Math.min(0.5, (ev.clientY - rect.top) / rect.height - 0.5));
+        const maxTilt = target.dataset.pitTiltCard === 'inspect' ? 16 : 11;
+        target.classList.add('is-tilting');
+        target.style.setProperty('--card-rx', `${(-ny * maxTilt).toFixed(2)}deg`);
+        target.style.setProperty('--card-ry', `${(nx * maxTilt).toFixed(2)}deg`);
+        target.style.setProperty('--foil-x', `${((nx + 0.5) * 100).toFixed(1)}%`);
+        target.style.setProperty('--foil-y', `${((ny + 0.5) * 100).toFixed(1)}%`);
+        target.style.setProperty('--glare-op', '0.92');
+      });
+      container.addEventListener('pointerleave', () => {
+        if (activeTiltEl) {
+          resetTiltCard(activeTiltEl);
+          activeTiltEl = null;
+        }
+      });
+    };
+    bindTiltContainer(hubOv);
+    bindTiltContainer(inspectModal);
+    bindTiltContainer(getEl('pitMintOverlay'));
+    bindTiltContainer(getEl('pitPostMatchOverlay'));
 
     const spinBtn = getEl('pitForgeSpinBtn');
     if (spinBtn) spinBtn.addEventListener('click', () => runDustForgeSpin());
@@ -1704,7 +2123,7 @@ export function createPitHubController({
         if (vault.cards.length >= PIT_BINDER_CAP) {
           if (audio && audio.ricochet) audio.ricochet();
           mintCrushDrawerOpen = true;
-          mintCrushFeedbackMsg = 'BINDER FULL — SCRAP 1 CARD';
+          mintCrushFeedbackMsg = 'BINDER FULL • SCRAP 1 CARD';
           renderMintWalletBar();
           return;
         }
@@ -1932,13 +2351,16 @@ export function createPitHubController({
 
   const arenaBindings = bindDomEvents();
 
-  return {
+  const controller = {
     getVault: () => vault,
     openPitHub,
     closePitHub,
     openMintModal,
     closeMintModal,
     runDustForgeSpin,
+    inspectCard,
+    flipInspectCard,
+    closeInspectModal,
     launchAiDuel: arenaBindings.launchAiDuel,
     launchTwoTabRoom: arenaBindings.launchTwoTabRoom,
     launchOnlineWsRoom: arenaBindings.launchOnlineWsRoom,
@@ -1950,4 +2372,10 @@ export function createPitHubController({
     },
     renderAll
   };
+
+  if (typeof window !== 'undefined') {
+    window.__pitHubDebug = controller;
+  }
+
+  return controller;
 }
