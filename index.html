@@ -9,16 +9,16 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/main-CSkD7aYk.js"></script>
+  <script type="module" crossorigin src="./bundle/main-_Hmiu-Uq.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./bundle/rolldown-runtime-BLXQ4ufn.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-DVl_eTu7.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-ByCIAd-g.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-czr7eE9R.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-DzLRk9V7.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-boss-CmyftEVK.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-BGFCTOj-.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-boss-CjojpSMN.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-BTXNnQEk.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-audio-Bg0C2ibr.js">
-  <link rel="stylesheet" crossorigin href="./bundle/main-B3Q6ATUl.css">
+  <link rel="stylesheet" crossorigin href="./bundle/main-BkFgtRd0.css">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-BgVsKdmY.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
@@ -27,6 +27,30 @@
   <audio id="bgmAudio" src="assets/level1_bgm.mp3" loop preload="auto"></audio>
   <div class="scanline-overlay fixed inset-0 z-10"></div>
   <div id="launchFlashOverlay" class="fixed inset-0 z-50 pointer-events-none opacity-0" style="background: radial-gradient(circle at 50% 55%, #ffffff 0%, #fde047 38%, rgba(249,115,22,0.75) 78%, rgba(15,23,42,0.2) 100%);"></div>
+
+  <!-- FIRST-PAINT NAVAL AVIATION BOOT & LOADING SCREEN -->
+  <div id="bootSplashOverlay" class="boot-splash-overlay fixed inset-0 z-[95] flex items-center justify-center p-4 select-none" style="background-image: radial-gradient(ellipse at 50% 44%, rgba(6, 14, 30, 0.35) 0%, rgba(2, 6, 18, 0.90) 76%), url('assets/pit/ui_main_hero_banner.webp');">
+    <div class="boot-splash-card rounded-2xl max-w-lg w-full px-6 py-7 text-center" style="background-image: linear-gradient(180deg, rgba(10, 20, 38, 0.84) 0%, rgba(4, 9, 20, 0.94) 100%), url('assets/pit/pit_binder_leather.webp');">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <img src="assets/pit/ui_squadron_crest.png" alt="Coronado Cowboys Naval Aviator Crest" class="boot-splash-crest w-36 sm:w-44 h-auto mx-auto mb-3" />
+      <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded bg-amber-500/15 border border-amber-400/55 text-amber-300 font-arcade text-[9px] font-black tracking-[0.2em] mb-2">
+        ★ U.S. NAVY • CVN-65 ENTERPRISE • 1986 ★
+      </div>
+      <h1 class="font-stencil text-3xl sm:text-4xl tracking-wider topgun-chrome leading-none mb-1.5">CORONADO COWBOYS</h1>
+      <div class="font-arcade text-[9.5px] font-bold tracking-[0.22em] text-amber-200/85 mb-5">AIR WING COLLECTOR EDITION • FLIGHT DECK &amp; THE PIT</div>
+
+      <div class="boot-splash-bar-track w-full h-3 rounded-full overflow-hidden mb-2.5">
+        <div id="bootSplashBarFill" class="boot-splash-bar-fill h-full rounded-full" style="width: 18%"></div>
+      </div>
+      <div id="bootSplashStatusText" class="font-arcade text-[9px] font-black tracking-[0.16em] text-amber-300/95">
+        ARMING CATAPULT 1 &amp; SQUADRON READY VAULT...
+      </div>
+    </div>
+  </div>
 
   <!-- TOP-DOCKED STAGE BOSS HEALTH BAR (FLUSH TOP EDGE, CLEAR CENTER VIEW) -->
   <div id="bossHudBar" class="hidden fixed top-1.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none w-[92%] max-w-xl">
@@ -420,30 +444,42 @@
   </div>
 
   <!-- TOP-LEVEL MODE SELECTOR (ARCADE MODE vs THE PIT) -->
-  <div id="modeSelectOverlay" class="menu-scroll-overlay fixed inset-0 z-40 flex items-start justify-center p-4 bg-slate-950/78 backdrop-blur-[5px]">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-5xl w-full p-5 sm:p-7 text-center shadow-2xl border-amber-400/60 my-auto">
-      <div class="flex items-center justify-between gap-2 mb-3">
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-amber-500/15 border border-amber-400/55 text-amber-300 text-[10px] font-arcade font-bold tracking-widest">
-          ★ U.S. NAVY • 1986 PACIFIC FLEET ★
+  <div id="modeSelectOverlay" class="menu-scroll-overlay mode-select-backdrop fixed inset-0 z-40 flex items-start justify-center p-3 sm:p-5" style="background-image: radial-gradient(ellipse at 50% 25%, rgba(8, 18, 36, 0.42) 0%, rgba(2, 6, 18, 0.92) 78%), url('assets/pit/ui_main_hero_banner.webp');">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-5xl w-full p-4 sm:p-6 text-center shadow-2xl my-auto relative" style="background-image: linear-gradient(180deg, rgba(12, 22, 38, 0.94) 0%, rgba(5, 11, 22, 0.98) 100%);">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <!-- Painted Carrier Flight Deck Hero Header -->
+      <div class="mode-hero-banner p-4 sm:p-5 mb-5" style="background-image: linear-gradient(180deg, rgba(4, 10, 22, 0.62) 0%, rgba(4, 10, 22, 0.36) 45%, rgba(4, 10, 22, 0.88) 100%), url('assets/pit/ui_main_hero_banner.webp');">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-950/80 border border-amber-400/60 text-amber-300 text-[9.5px] font-arcade font-bold tracking-widest">
+            ★ U.S. NAVY • 1986 PACIFIC FLEET ★
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="openDevConsoleModeBtn" type="button" class="hidden py-1.5 px-3 rounded-lg font-arcade text-[10px] font-black tracking-wider text-emerald-300 bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-400/65 transition cursor-pointer whitespace-nowrap">
+              DEV
+            </button>
+            <button id="openSettingsModeBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 cursor-pointer inline-flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
+              <span>SETTINGS</span>
+            </button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <button id="openDevConsoleModeBtn" type="button" class="hidden py-1.5 px-3 rounded-lg font-arcade text-[10px] font-black tracking-wider text-emerald-300 bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/60 transition cursor-pointer whitespace-nowrap">
-            DEV
-          </button>
-          <button id="openSettingsModeBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 cursor-pointer inline-flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
-            <span>SETTINGS</span>
-          </button>
+
+        <div class="flex flex-col items-center justify-center py-1">
+          <img src="assets/pit/ui_squadron_crest.png" alt="Coronado Cowboys Squadron Crest" class="mode-hero-crest mb-2" />
+          <h1 class="font-stencil text-4xl sm:text-5xl tracking-wider topgun-chrome leading-none">
+            CORONADO COWBOYS
+          </h1>
+          <p id="modeSelectSubtitle" class="font-arcade text-[10.5px] sm:text-xs tracking-[0.24em] text-amber-200 font-bold mt-2">
+            SELECT YOUR DEPLOYMENT MODE
+          </p>
         </div>
       </div>
-      <h1 class="font-stencil text-4xl sm:text-5xl tracking-wider topgun-chrome leading-none">
-        CORONADO COWBOYS
-      </h1>
-      <p id="modeSelectSubtitle" class="font-arcade text-[11px] sm:text-xs tracking-[0.24em] text-sky-300 font-bold mt-2 mb-6">
-        SELECT YOUR DEPLOYMENT MODE
-      </p>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 max-w-3xl mx-auto gap-4 text-left mb-2">
+      <div class="grid grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto gap-4 text-left mb-1">
         <button id="selectArcadeModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-emerald-500/55 hover:border-emerald-300">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
@@ -461,19 +497,31 @@
           </div>
         </button>
 
-        <button id="selectPitModeBtn" type="button" class="mfd-card group p-5 transition cursor-pointer flex flex-col justify-between gap-4 border-rose-500/70 hover:border-rose-300" style="box-shadow:0 8px 26px rgba(244,63,94,0.22), inset 0 0 18px rgba(244,63,94,0.10) !important">
-          <div>
-            <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="px-2.5 py-0.5 rounded bg-rose-500 text-white font-arcade text-[9.5px] font-black tracking-wider">PVP ARENA • BETA</span>
-              <span class="font-arcade text-[9.5px] text-amber-300 font-bold">PINK-SLIP CARDS</span>
+        <!-- BESPOKE COLLECTOR-GRADE PIT MODE CARD (MATCHED TO PIT CARDS & ARCHIVAL BINDER) -->
+        <button id="selectPitModeBtn" type="button" class="pit-mode-card group p-4 transition cursor-pointer flex flex-col justify-between gap-3" style="background-image: linear-gradient(180deg, rgba(44, 14, 28, 0.80) 0%, rgba(12, 8, 20, 0.94) 100%), url('assets/pit/tier_mythic.webp');">
+          <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+          <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+          <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+          <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+          <div class="relative z-10 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded bg-rose-600/95 border border-amber-300/70 text-white font-arcade text-[9px] font-black tracking-wider shadow">✦ PVP ARENA • BETA</span>
+              <span class="px-2 py-0.5 rounded bg-slate-950/85 border border-amber-400/55 font-arcade text-[8.5px] text-amber-300 font-black tracking-wider">PINK-SLIP CARDS</span>
             </div>
-            <div class="font-stencil text-2xl sm:text-3xl text-white tracking-wide group-hover:text-rose-200 transition">✦ THE PIT</div>
-            <p class="text-xs sm:text-[13px] text-slate-200 mt-2 leading-relaxed">
-              Collect minted Tower Buzz <strong class="text-rose-300">Aircraft Trading Cards</strong>, crush spare pulls into <strong class="text-amber-300">Card Dust</strong> in the Dust Forge, and stake your jets in brutal 1v1 closing-ring dogfights.
+
+            <!-- Die-Cut Painted Collector Illustration Window -->
+            <div class="pit-mode-art-window h-28 sm:h-32 w-full flex items-end p-2.5" style="background-image: linear-gradient(180deg, rgba(6, 10, 22, 0.12) 0%, rgba(6, 10, 22, 0.35) 55%, rgba(6, 10, 22, 0.90) 100%), url('assets/pit/ui_mode_pit_art.webp');">
+              <div class="font-stencil text-2xl sm:text-3xl topgun-chrome tracking-wide leading-none drop-shadow">✦ THE PIT</div>
+            </div>
+
+            <p class="text-xs text-slate-200 leading-relaxed">
+              Collect minted Tower Buzz <strong class="text-amber-300">Aircraft Trading Cards</strong>, crush spare pulls into <strong class="text-rose-300">Card Dust</strong> in the Dust Forge, and stake jets in closing-ring dogfights.
             </p>
           </div>
-          <div class="pt-3 border-t border-rose-400/35 font-arcade text-[10.5px] font-black text-rose-300 tracking-wider flex items-center justify-between">
-            <span>ENTER THE PIT</span>
+
+          <div class="pit-mode-cta-bar relative z-10 px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black text-amber-200 tracking-widest flex items-center justify-between">
+            <span>ENTER THE PIT VAULT</span>
             <span>▶</span>
           </div>
         </button>
@@ -483,28 +531,37 @@
 
   <!-- MODE 3: THE PIT HUB (CARD BINDER, DUST FORGE MINI-GAME, ARENA DECK) -->
   <div id="pitHubOverlay" class="menu-scroll-overlay fixed inset-0 z-40 hidden items-start justify-center p-3 sm:p-5 bg-slate-950/92">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-6xl w-full p-5 sm:p-6 shadow-2xl border-rose-500/60 my-auto">
-      <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-700/80">
-        <div>
-          <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/60 text-rose-200 font-arcade text-[9.5px] font-black tracking-widest mb-1.5">
-            ✦ MODE 3 • PINK-SLIP TRADING CARD ARENA
+    <div class="pit-vault-shell cockpit-panel deck-modal rounded-2xl max-w-6xl w-full p-4 sm:p-5 shadow-2xl my-auto relative">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <!-- Riveted Carrier Ready-Vault Bulkhead Header -->
+      <div class="pit-vault-header flex flex-wrap items-center justify-between gap-3 px-4 py-3 mb-3.5" style="background-image: linear-gradient(90deg, rgba(6, 12, 24, 0.82) 0%, rgba(6, 12, 24, 0.56) 52%, rgba(6, 12, 24, 0.86) 100%), url('assets/pit/ui_pit_hub_header_bg.webp');">
+        <div class="flex items-center gap-3 min-w-0">
+          <img src="assets/pit/ui_squadron_crest.png" alt="Coronado Cowboys Crest" class="pit-vault-crest shrink-0 hidden sm:block" />
+          <div class="min-w-0">
+            <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded bg-rose-600/25 border border-amber-400/55 text-amber-200 font-arcade text-[9px] font-black tracking-widest mb-1">
+              ✦ MODE 3 • PINK-SLIP TRADING CARD ARENA
+            </div>
+            <h2 class="font-stencil text-2xl sm:text-4xl topgun-chrome leading-none">THE PIT • READY VAULT</h2>
           </div>
-          <h2 class="font-stencil text-3xl sm:text-4xl topgun-chrome leading-none">THE PIT • READY VAULT</h2>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span id="pitDustBalance" class="px-3 py-1.5 rounded-lg bg-amber-950/85 border border-amber-400/70 font-arcade text-[10.5px] font-black text-amber-300 tabular-nums">350 DUST</span>
-          <span id="pitBinderCount" class="px-3 py-1.5 rounded-lg bg-slate-900/90 border border-sky-400/50 font-arcade text-[10px] font-black text-sky-200 tabular-nums">2 / 24 CARDS</span>
-          <span id="pitRecordBadge" class="hidden sm:inline-block px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 font-arcade text-[10px] font-bold text-slate-300">PIT RECORD 0W - 0L</span>
-          <button id="pitBackToModesBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-sky-200 border transition cursor-pointer">
+          <span id="pitDustBalance" class="pit-stat-plate pit-stat-plate-dust font-arcade text-[10px] font-black text-amber-300 tabular-nums">350 DUST</span>
+          <span id="pitBinderCount" class="pit-stat-plate font-arcade text-[10px] font-black text-sky-200 tabular-nums">2 / 24 CARDS</span>
+          <span id="pitRecordBadge" class="hidden sm:inline-flex pit-stat-plate font-arcade text-[9.5px] font-bold text-slate-300">PIT RECORD 0W - 0L</span>
+          <button id="pitBackToModesBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[10px] font-black text-amber-200 border border-amber-400/45 transition cursor-pointer">
             ◀ MODES
           </button>
         </div>
       </div>
 
-      <!-- PILOT DOSSIER & CLOUD BINDER BAR -->
-      <div class="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-3.5 rounded-xl bg-slate-950/85 border border-sky-500/35">
+      <!-- U.S.N. SQUADRON AVIATOR FLIGHT PASS & CLOUD BINDER BAR -->
+      <div class="pit-pilot-pass flex flex-wrap items-center justify-between gap-2.5 pl-4 pr-3 py-2 mb-3.5">
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-9 h-9 rounded-lg bg-slate-900 border border-amber-400/55 flex items-center justify-center shrink-0 overflow-hidden">
+          <div class="pit-pilot-portrait-bezel w-10 h-10 rounded-lg bg-slate-900 flex items-center justify-center shrink-0 overflow-hidden">
             <img id="pitPilotPortraitImg" src="assets/pit_portrait_rookie.png" alt="Pilot" class="w-full h-full object-cover" />
           </div>
           <div class="min-w-0">
@@ -512,7 +569,7 @@
               <span id="pitPilotNameLbl" class="font-arcade text-[11px] font-black text-white tracking-wider truncate">GUEST AVIATOR</span>
               <span id="pitSyncBadge" class="font-arcade text-[8.5px] font-black px-2 py-0.5 rounded bg-slate-900 border border-slate-600 text-slate-300 tracking-wider whitespace-nowrap">LOCAL BINDER</span>
             </div>
-            <div id="pitPilotSubLbl" class="text-[10px] text-slate-400 truncate">Create a custom Pilot to stamp minted cards &amp; save your binder to the server.</div>
+            <div id="pitPilotSubLbl" class="text-[10px] text-slate-300/85 truncate">Create a custom Pilot to stamp minted cards &amp; save your binder to the server.</div>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -525,26 +582,26 @@
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="pitTabBtn_binder" type="button">CARD BINDER</button>
-          <button id="pitTabBtn_forge" type="button">⚡ DUST FORGE</button>
-          <button id="pitTabBtn_arena" type="button">✦ ARENA DECK</button>
+      <!-- Machined Switchgear Navigation Rail -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+        <div class="pit-hub-tab-rail flex flex-wrap items-center gap-1.5">
+          <button id="pitTabBtn_binder" type="button" class="pit-hub-tab is-active">CARD BINDER</button>
+          <button id="pitTabBtn_forge" type="button" class="pit-hub-tab">⚡ DUST FORGE</button>
+          <button id="pitTabBtn_arena" type="button" class="pit-hub-tab">✦ ARENA DECK</button>
         </div>
-        <span class="font-arcade text-[9.5px] text-slate-400 tracking-wider">CLEAR ARCADE TOWER BUZZ TO MINT CUSTOM BUILDS</span>
+        <span class="font-arcade text-[9px] text-amber-200/75 tracking-wider px-2.5 py-1 rounded bg-slate-950/75 border border-amber-400/25">CLEAR ARCADE TOWER BUZZ TO MINT CUSTOM BUILDS</span>
       </div>
 
       <!-- TAB 1: TACTILE ARCHIVAL SQUADRON CARD BINDER -->
       <div id="pitTabPanel_binder">
         <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-4 items-start">
           <!-- Left Ready-Deck Pedestal: Active Staked Card -->
-          <div class="lg:col-span-1 pit-active-pedestal rounded-xl p-3.5 flex flex-col gap-2.5">
-            <div class="flex items-center justify-between gap-1.5">
+          <div class="lg:col-span-1 pit-active-pedestal pit-console-module rounded-xl p-3.5 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-1.5 pb-1.5 border-b border-emerald-400/25">
               <div class="font-arcade text-[9px] font-black text-emerald-300 tracking-widest">★ ACTIVE STAKED CARD</div>
               <div class="flex items-center gap-1 shrink-0">
-                <button id="pitBinderPrevCardBtn" type="button" title="Previous Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">◀</button>
-                <button id="pitBinderNextCardBtn" type="button" title="Next Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">▶</button>
+                <button id="pitBinderPrevCardBtn" type="button" title="Previous Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-amber-400/45 font-arcade text-[9px] font-black text-amber-200 cursor-pointer">◀</button>
+                <button id="pitBinderNextCardBtn" type="button" title="Next Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-amber-400/45 font-arcade text-[9px] font-black text-amber-200 cursor-pointer">▶</button>
               </div>
             </div>
             <div id="pitActiveCardPreview"></div>
@@ -585,33 +642,42 @@
 
       <!-- TAB 2: DUST FORGE ROLLING MINI-GAME -->
       <div id="pitTabPanel_forge" class="hidden space-y-4">
-        <div class="rounded-xl p-4 bg-slate-950/85 border border-rose-500/45">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="pit-forge-console p-4 sm:p-5 relative" style="background-image: linear-gradient(180deg, rgba(6, 12, 24, 0.72) 0%, rgba(5, 10, 20, 0.62) 55%, rgba(16, 8, 6, 0.78) 100%), url('assets/pit/ui_dust_forge_console.webp');">
+          <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+          <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+          <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+          <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+          <div class="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <div class="font-arcade text-xs font-black text-amber-300 tracking-wider">⚡ THE DUST FORGE • BONEYARD TO MYTHIC ROLLER</div>
-              <div class="font-arcade text-[8.5px] text-slate-400 tracking-wider mt-0.5">55% TRASH • 22% STANDARD • 13% MIL-SPEC • 6% CLASSIFIED • 3% ACE TIER • 1% MYTHIC CHASE</div>
+              <div class="font-arcade text-[8.5px] text-slate-300/90 tracking-wider mt-0.5">55% TRASH • 22% STANDARD • 13% MIL-SPEC • 6% CLASSIFIED • 3% ACE TIER • 1% MYTHIC CHASE</div>
             </div>
             <div class="text-right">
               <div id="pitForgeDustLbl" class="font-arcade text-sm font-black text-amber-300 tabular-nums">350 DUST</div>
-              <div id="pitForgePityLbl" class="font-arcade text-[8.5px] text-slate-300">PITY CHARGE: 0 / 8</div>
+              <div id="pitForgePityLbl" class="font-arcade text-[8.5px] text-slate-200">PITY CHARGE: 0 / 8</div>
             </div>
           </div>
 
-          <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800 mb-3">
+          <div class="pit-forge-pity-track relative z-10 w-full h-2 rounded-full overflow-hidden mb-3.5">
             <div id="pitForgePityBar" class="h-full bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-200 transition-all duration-300" style="width:0%"></div>
           </div>
 
-          <!-- Horizontal Radar Slot Reel -->
-          <div class="pit-reel-viewport h-24 mb-3 flex items-center px-2">
-            <div id="pitForgeReelTrack" class="flex items-stretch gap-2 will-change-transform">
-              <div class="w-full text-center font-arcade text-[10px] text-slate-400 tracking-widest px-8">
-                LOAD 100 CARD DUST TO SCAN BONEYARD &amp; BLACK-OPS VAULT FOR NEW AIRCRAFT CARDS
+          <!-- Horizontal Radar Slot Reel inside Machined Brass Housing -->
+          <div class="pit-reel-housing relative z-10 mb-4">
+            <span class="pit-reel-pointer-top" aria-hidden="true"></span>
+            <span class="pit-reel-pointer-bot" aria-hidden="true"></span>
+            <div class="pit-reel-viewport h-24 flex items-center px-2">
+              <div id="pitForgeReelTrack" class="flex items-stretch gap-2 will-change-transform">
+                <div class="w-full text-center font-arcade text-[10px] text-amber-100/85 tracking-widest px-8">
+                  LOAD 100 CARD DUST TO SCAN BONEYARD &amp; BLACK-OPS VAULT FOR NEW AIRCRAFT CARDS
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="flex justify-center">
-            <button id="pitForgeSpinBtn" type="button" class="btn-catapult px-7 py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
+          <div class="relative z-10 flex justify-center">
+            <button id="pitForgeSpinBtn" type="button" class="btn-catapult px-8 py-3 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
               ⚡ SPIN DUST FORGE (100 DUST)
             </button>
           </div>
@@ -619,45 +685,57 @@
 
         <div id="pitForgeRevealWrap"></div>
 
-        <div>
-          <div class="font-arcade text-[10px] font-black text-rose-300 tracking-widest mb-2">✦ UNBUILDABLE MYTHIC CHASE CODEX (1% FORGE PULLS)</div>
+        <div class="pit-codex-case p-3.5 sm:p-4" style="background-image: linear-gradient(180deg, rgba(10, 14, 28, 0.72) 0%, rgba(5, 8, 16, 0.86) 100%), url('assets/pit/pit_binder_page.webp');">
+          <div class="flex items-center justify-between gap-2 mb-2.5 pb-1.5 border-b border-rose-500/35">
+            <div class="font-arcade text-[10px] font-black text-rose-300 tracking-widest">✦ UNBUILDABLE MYTHIC CHASE CODEX (1% FORGE PULLS)</div>
+            <span class="font-arcade text-[8px] font-bold text-amber-200/80 tracking-wider">CLICK ANY CARD TO INSPECT 3D</span>
+          </div>
           <div id="pitMythicCodex" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
         </div>
       </div>
 
       <!-- TAB 3: ARENA DECK & MULTI-MODE LAUNCHER -->
-      <div id="pitTabPanel_arena" class="hidden">
+      <div id="pitTabPanel_arena" class="hidden space-y-3.5">
+        <!-- Tactical Airspace Storm-Ring Banner -->
+        <div class="pit-arena-banner px-4 py-3 flex flex-wrap items-center justify-between gap-2" style="background-image: linear-gradient(90deg, rgba(4, 10, 22, 0.86) 0%, rgba(4, 10, 22, 0.45) 55%, rgba(4, 10, 22, 0.86) 100%), url('assets/pit/ui_arena_deck_banner.webp');">
+          <div>
+            <div class="font-arcade text-[8.5px] font-black text-rose-300 tracking-[0.2em]">CLOSING-RING AIRSPACE • PINK-SLIP COMBAT DECK</div>
+            <div class="font-stencil text-xl sm:text-2xl text-white tracking-wider leading-tight">SCRAMBLE BRIEFING &amp; MATCHMAKER</div>
+          </div>
+          <span class="px-2.5 py-1 rounded bg-slate-950/85 border border-amber-400/55 font-arcade text-[8.5px] font-black text-amber-200 tracking-wider">SOLO AI • ONLINE WS • 2-TAB PVP</span>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-          <div class="md:col-span-5 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="font-arcade text-[10px] font-black text-emerald-300 tracking-widest">★ YOUR STAKED ARENA JET</div>
+          <div class="md:col-span-5 pit-console-module p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-emerald-400/25">
+              <div class="font-arcade text-[9.5px] font-black text-emerald-300 tracking-widest">★ YOUR STAKED ARENA JET</div>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button id="pitArenaPrevCardBtn" type="button" title="Previous Card" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9.5px] font-black text-sky-200 cursor-pointer">◀</button>
+                <button id="pitArenaPrevCardBtn" type="button" title="Previous Card" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-amber-400/45 font-arcade text-[9.5px] font-black text-amber-200 cursor-pointer">◀</button>
                 <span id="pitArenaCardCounter" class="font-arcade text-[9px] font-bold text-slate-300 tabular-nums min-w-[44px] text-center">1 / 2</span>
-                <button id="pitArenaNextCardBtn" type="button" title="Next Card" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9.5px] font-black text-sky-200 cursor-pointer">▶</button>
+                <button id="pitArenaNextCardBtn" type="button" title="Next Card" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-amber-400/45 font-arcade text-[9.5px] font-black text-amber-200 cursor-pointer">▶</button>
               </div>
             </div>
-            <select id="pitArenaCardSelect" aria-label="Change active staked card" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/95 border border-emerald-400/55 focus:border-amber-400 outline-none font-arcade text-[9.5px] font-bold text-emerald-200 cursor-pointer"></select>
+            <select id="pitArenaCardSelect" aria-label="Change active staked card" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/95 border border-amber-400/50 focus:border-amber-300 outline-none font-arcade text-[9.5px] font-bold text-amber-200 cursor-pointer"></select>
             <div id="pitArenaStakedCard"></div>
           </div>
           <div class="md:col-span-7 space-y-3 text-left">
             <!-- MATCH FORMAT SELECTOR -->
-            <div class="rounded-xl p-3.5 bg-slate-950/90 border border-sky-400/45">
-              <div class="font-arcade text-[9.5px] font-black text-sky-300 tracking-widest mb-2">SELECT ARENA FORMAT</div>
+            <div class="pit-console-module p-3.5">
+              <div class="font-arcade text-[9.5px] font-black text-amber-300 tracking-widest mb-2">SELECT ARENA FORMAT</div>
               <div id="pitModeFormatBar" class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                <button type="button" data-pit-mode="duel_1v1" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-black bg-amber-400/25 border border-amber-400 text-amber-200 cursor-pointer">1V1 DUEL</button>
-                <button type="button" data-pit-mode="ffa_4" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">4-JET FFA</button>
-                <button type="button" data-pit-mode="ffa_8" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">8-JET FFA</button>
-                <button type="button" data-pit-mode="ffa_16" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">16 ROYALE</button>
-                <button type="button" data-pit-mode="tdm_4v4" class="px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 cursor-pointer">4V4 TDM</button>
+                <button type="button" data-pit-mode="duel_1v1" class="pit-format-btn is-active">1V1 DUEL</button>
+                <button type="button" data-pit-mode="ffa_4" class="pit-format-btn">4-JET FFA</button>
+                <button type="button" data-pit-mode="ffa_8" class="pit-format-btn">8-JET FFA</button>
+                <button type="button" data-pit-mode="ffa_16" class="pit-format-btn">16 ROYALE</button>
+                <button type="button" data-pit-mode="tdm_4v4" class="pit-format-btn">4V4 TDM</button>
               </div>
             </div>
 
             <!-- SOLO / AI SQUADRON LAUNCH -->
-            <div class="rounded-xl p-3.5 bg-slate-950/90 border border-amber-400/50 space-y-2.5">
+            <div class="pit-console-module p-3.5 space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="font-arcade text-xs font-black text-amber-300 tracking-wider">⚡ SOLO ARENA (VS AI PILOTS)</div>
-                <select id="pitAiTierSelect" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-600 font-arcade text-[9.5px] font-bold text-amber-200 outline-none cursor-pointer">
+                <select id="pitAiTierSelect" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-amber-400/45 font-arcade text-[9.5px] font-bold text-amber-200 outline-none cursor-pointer">
                   <option value="match">MATCH POWER</option>
                   <option value="trash">TRASH (EASY)</option>
                   <option value="milspec">MIL-SPEC</option>
@@ -672,13 +750,13 @@
             </div>
 
             <!-- ONLINE WEBSOCKET ROOM (AUTHORITATIVE SERVER) -->
-            <div class="rounded-xl p-3.5 bg-slate-950/90 border border-rose-500/55 space-y-2">
+            <div class="pit-console-module p-3.5 space-y-2" style="border-color: rgba(244, 63, 94, 0.55);">
               <div class="flex items-center justify-between gap-2">
                 <div class="font-arcade text-[11px] font-black text-rose-300 tracking-wider">✦ ONLINE ROOM (2–4 LIVE PLAYERS • TEST BUILD)</div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input id="pitWsServerInput" type="text" value="wss://coronado-cowboys-pit-server.onrender.com" placeholder="wss://coronado-cowboys-pit-server.onrender.com" class="sm:col-span-6 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-600 font-arcade text-[10px] text-sky-200 outline-none" />
-                <input id="pitWsRoomInput" type="text" maxlength="12" value="ONLINE-1" class="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-600 font-arcade text-[10px] font-black text-white uppercase outline-none" />
+                <input id="pitWsServerInput" type="text" value="wss://coronado-cowboys-pit-server.onrender.com" placeholder="wss://coronado-cowboys-pit-server.onrender.com" class="sm:col-span-6 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-600 focus:border-amber-400 font-arcade text-[10px] text-sky-200 outline-none" />
+                <input id="pitWsRoomInput" type="text" maxlength="12" value="ONLINE-1" class="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-600 focus:border-amber-400 font-arcade text-[10px] font-black text-white uppercase outline-none" />
                 <button id="pitJoinOnlineRoomBtn" type="button" class="sm:col-span-3 btn-emerald py-1.5 px-2.5 rounded-lg font-arcade text-[9.5px] font-black text-emerald-100 border cursor-pointer">
                   CONNECT ▶
                 </button>
@@ -687,15 +765,15 @@
             </div>
 
             <!-- LOCAL 2-TAB HUMAN PVP -->
-            <div class="rounded-xl p-3 bg-slate-950/80 border border-slate-700/80 flex flex-wrap items-center gap-2">
-              <span class="font-arcade text-[9px] font-black text-slate-300 tracking-wider">2-TAB LOCAL 1V1:</span>
-              <input id="pitRoomCodeInput" type="text" maxlength="12" value="PIT-1" class="w-20 px-2 py-1 rounded bg-slate-900 border border-slate-600 font-arcade text-[10px] font-black text-white uppercase outline-none" />
+            <div class="pit-console-module p-3 flex flex-wrap items-center gap-2">
+              <span class="font-arcade text-[9px] font-black text-amber-200 tracking-wider">2-TAB LOCAL 1V1:</span>
+              <input id="pitRoomCodeInput" type="text" maxlength="12" value="PIT-1" class="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-600 font-arcade text-[10px] font-black text-white uppercase outline-none" />
               <button id="pitHostRoomBtn" type="button" class="btn-navy px-3 py-1 rounded font-arcade text-[9px] font-black text-sky-200 border border-sky-400/50 cursor-pointer">HOST (P1)</button>
               <button id="pitJoinRoomBtn" type="button" class="btn-navy px-3 py-1 rounded font-arcade text-[9px] font-black text-emerald-200 border border-emerald-400/50 cursor-pointer">JOIN (P2)</button>
             </div>
 
             <!-- REGISTERED SERVER PILOT ROSTER -->
-            <div class="rounded-xl p-3 bg-slate-950/80 border border-slate-700/70">
+            <div class="pit-console-module p-3">
               <div class="flex items-center justify-between gap-2 mb-1.5">
                 <span class="font-arcade text-[9.5px] font-black text-amber-300 tracking-wider">★ SERVER PILOT ROSTER</span>
                 <button id="pitRefreshRosterBtn" type="button" class="font-arcade text-[8.5px] font-bold text-sky-300 hover:text-sky-200 cursor-pointer">↻ REFRESH</button>
@@ -709,8 +787,9 @@
       </div>
 
       <!-- DISCREET SECRET PROTOTYPE HATCH: PIT BOSS TABLETOP CIC -->
-      <div class="mt-3 pt-2 border-t border-slate-800/70 flex items-center justify-end">
-        <button id="pitOpenPitBossBtn" type="button" title="Secret CIC Tabletop Prototype" class="px-2.5 py-1 rounded-md bg-slate-950/90 hover:bg-amber-950/80 border border-amber-500/45 hover:border-amber-300 font-arcade text-[8.5px] font-black tracking-widest text-amber-300/85 hover:text-amber-100 transition cursor-pointer">
+      <div class="mt-3 pt-2.5 border-t border-amber-400/20 flex items-center justify-between gap-2">
+        <span class="font-arcade text-[8px] font-bold text-slate-400/80 tracking-widest hidden sm:inline">USN ARCHIVAL VAULT • CVN-65 SQUADRON COLLECTOR SYSTEM</span>
+        <button id="pitOpenPitBossBtn" type="button" title="Secret CIC Tabletop Prototype" class="pit-cic-hatch-btn font-arcade text-[8.5px] font-black tracking-widest cursor-pointer ml-auto">
           ◈ CIC // PIT BOSS
         </button>
       </div>
@@ -719,11 +798,16 @@
 
   <!-- MODE 3: COLLECTOR CARD INSPECT & 180-DEGREE 3D FLIP LIGHTBOX -->
   <div id="pitCardInspectModal" class="menu-scroll-overlay fixed inset-0 z-[55] hidden items-center justify-center p-3 sm:p-5 bg-slate-950/92" role="dialog" aria-modal="true" aria-label="Collector Card Inspector">
-    <div class="pit-inspect-dialog cockpit-panel deck-modal rounded-2xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/65 my-auto relative">
-      <div class="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-700/80">
+    <div class="pit-inspect-dialog pit-vault-shell cockpit-panel deck-modal rounded-2xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl my-auto relative">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <div class="pit-vault-header flex items-center justify-between gap-2 px-4 py-3 mb-4" style="background-image: linear-gradient(90deg, rgba(6, 12, 24, 0.84) 0%, rgba(6, 12, 24, 0.62) 55%, rgba(6, 12, 24, 0.88) 100%), url('assets/pit/pit_binder_leather.webp');">
         <div class="min-w-0">
           <div class="font-arcade text-[9px] font-black text-amber-300 tracking-widest">THE PIT • ARCHIVAL CARD INSPECTOR</div>
-          <h3 id="pitInspectModalTitle" class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight truncate">COLLECTOR SHOWCASE</h3>
+          <h3 id="pitInspectModalTitle" class="font-stencil text-2xl sm:text-3xl topgun-chrome tracking-wider leading-tight truncate">COLLECTOR SHOWCASE</h3>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <button id="pitInspectFlipTopBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black text-amber-200 border border-amber-400/55 cursor-pointer whitespace-nowrap">
@@ -734,14 +818,14 @@
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-        <!-- Left/Center: Live Pointer-Tracked 3D Tilt & 180-Degree Flippable Showcase Card -->
-        <div class="md:col-span-6 flex flex-col items-center justify-center gap-3">
-          <div id="pitInspectCardStage" class="pit-inspect-stage w-full flex items-center justify-center py-2"></div>
+        <!-- Left/Center: Live Pointer-Tracked 3D Tilt & 180-Degree Flippable Showcase Card on Hangar Spotlight Stage -->
+        <div class="md:col-span-6 pit-spotlight-stage p-4 flex flex-col items-center justify-center gap-3" style="background-image: linear-gradient(180deg, rgba(6, 11, 22, 0.42) 0%, rgba(4, 8, 16, 0.72) 100%), url('assets/pit/ui_mint_stage_bg.webp');">
+          <div id="pitInspectCardStage" class="pit-inspect-stage w-full flex items-center justify-center py-1"></div>
           <div class="flex flex-col items-center gap-1.5">
             <button id="pitInspectFlipBtn" type="button" class="btn-catapult px-5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-widest cursor-pointer">
               ↻ FLIP CARD
             </button>
-            <span class="font-arcade text-[8px] font-bold text-slate-400 tracking-wider">MOVE CURSOR TO TILT FOIL • CLICK CARD TO FLIP 180°</span>
+            <span class="font-arcade text-[8px] font-bold text-amber-100/80 tracking-wider">MOVE CURSOR TO TILT FOIL • CLICK CARD TO FLIP 180°</span>
           </div>
         </div>
 
@@ -752,38 +836,46 @@
   </div>
 
   <!-- MODE 3: CUSTOM PILOT CREATE / SIGN-IN MODAL -->
-  <div id="pitAuthOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/90">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-sky-400/65 my-auto">
-      <div class="flex items-center justify-between gap-2 mb-3">
-        <div>
-          <div class="font-arcade text-[9px] font-black text-amber-300 tracking-widest">THE PIT • SQUADRON LOGBOOK</div>
-          <h3 class="font-stencil text-2xl text-white tracking-wider leading-tight">PILOT CREDENTIALS</h3>
+  <div id="pitAuthOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/92">
+    <div class="pit-vault-shell cockpit-panel deck-modal rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl my-auto relative" style="background-image: linear-gradient(180deg, rgba(12, 22, 38, 0.90) 0%, rgba(5, 11, 22, 0.96) 100%), url('assets/pit/pit_binder_leather.webp');">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <div class="flex items-center justify-between gap-2 pb-3 mb-3.5 border-b border-amber-400/30">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img src="assets/pit/ui_squadron_crest.png" alt="Squadron Crest" class="w-10 h-auto shrink-0" />
+          <div class="min-w-0">
+            <div class="font-arcade text-[8.5px] font-black text-amber-300 tracking-widest">THE PIT • SQUADRON LOGBOOK</div>
+            <h3 class="font-stencil text-2xl topgun-chrome tracking-wider leading-tight">PILOT CREDENTIALS</h3>
+          </div>
         </div>
         <button id="pitAuthCloseBtn" type="button" class="btn-navy px-2.5 py-1 rounded-lg font-arcade text-[10px] font-black text-slate-300 cursor-pointer">✕</button>
       </div>
 
-      <!-- Mode Toggle -->
-      <div class="grid grid-cols-2 gap-2 mb-3.5">
-        <button id="pitAuthTabRegister" type="button" class="py-2 rounded-lg font-arcade text-[10px] font-black bg-emerald-500/25 border border-emerald-400 text-emerald-100 cursor-pointer">CREATE PILOT</button>
-        <button id="pitAuthTabLogin" type="button" class="py-2 rounded-lg font-arcade text-[10px] font-bold bg-slate-900/90 border border-slate-700 text-slate-400 cursor-pointer">SIGN IN</button>
+      <!-- Stamped Brass Mode Toggle -->
+      <div class="pit-hub-tab-rail grid grid-cols-2 gap-1.5 mb-3.5">
+        <button id="pitAuthTabRegister" type="button" class="pit-hub-tab is-active w-full text-center">CREATE PILOT</button>
+        <button id="pitAuthTabLogin" type="button" class="pit-hub-tab w-full text-center">SIGN IN</button>
       </div>
 
       <!-- Pilot Badge Preview -->
-      <div class="flex items-center gap-3 p-2.5 mb-3.5 rounded-xl bg-slate-950/90 border border-amber-400/35">
-        <div class="w-12 h-12 rounded-lg bg-slate-900 border border-amber-400/60 flex items-center justify-center shrink-0 overflow-hidden">
+      <div class="pit-pilot-pass flex items-center gap-3 pl-4 pr-3 py-2.5 mb-3.5">
+        <div class="pit-pilot-portrait-bezel w-12 h-12 rounded-lg bg-slate-900 flex items-center justify-center shrink-0 overflow-hidden">
           <img src="assets/pit_portrait_rookie.png" alt="Pilot Portrait" class="w-full h-full object-cover" />
         </div>
         <div class="min-w-0">
           <div class="font-arcade text-[8.5px] text-amber-300 font-bold tracking-widest">CUSTOM AVIATOR BADGE</div>
           <div id="pitAuthPreviewName" class="font-arcade text-xs font-black text-white truncate">NEW PILOT</div>
-          <div class="text-[10px] text-slate-400">Naval aviator portrait • Bound to your Pit binder</div>
+          <div class="text-[10px] text-slate-300/85">Naval aviator portrait • Bound to your Pit binder</div>
         </div>
       </div>
 
       <form id="pitAuthForm" class="space-y-2.5">
         <div>
-          <label for="pitAuthFirstInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT CALLSIGN / NAME *</label>
-          <input id="pitAuthFirstInput" type="text" maxlength="20" required autocomplete="username" placeholder="KESTREL" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+          <label for="pitAuthFirstInput" class="block font-arcade text-[8.5px] font-bold text-amber-200/90 tracking-wider mb-1">PILOT CALLSIGN / NAME *</label>
+          <input id="pitAuthFirstInput" type="text" maxlength="20" required autocomplete="username" placeholder="KESTREL" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-amber-400/40 focus:border-amber-300 outline-none font-arcade text-xs text-white" />
         </div>
         <div id="pitAuthGenRow" class="flex items-center justify-between gap-1.5">
           <span class="font-arcade text-[8px] font-bold text-slate-400 tracking-wider whitespace-nowrap">GENERATE:</span>
@@ -794,8 +886,8 @@
           </div>
         </div>
         <div>
-          <label for="pitAuthPassInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PASSWORD (MIN 4 CHARS) *</label>
-          <input id="pitAuthPassInput" type="password" maxlength="72" required autocomplete="current-password" placeholder="••••" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-600 focus:border-sky-400 outline-none font-arcade text-xs text-white" />
+          <label for="pitAuthPassInput" class="block font-arcade text-[8.5px] font-bold text-amber-200/90 tracking-wider mb-1">PASSWORD (MIN 4 CHARS) *</label>
+          <input id="pitAuthPassInput" type="password" maxlength="72" required autocomplete="current-password" placeholder="••••" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-amber-400/40 focus:border-amber-300 outline-none font-arcade text-xs text-white" />
         </div>
         <div id="pitAuthErrorBox" class="hidden text-[11px] font-semibold text-rose-300 bg-rose-950/70 border border-rose-500/50 rounded-lg px-3 py-2"></div>
         <button id="pitAuthSubmitBtn" type="submit" class="btn-catapult w-full py-2.5 rounded-xl font-arcade text-xs font-black tracking-widest cursor-pointer">
@@ -806,18 +898,23 @@
   </div>
 
   <!-- TOWER BUZZ: 3-PHASE CARD MINTING CEREMONY MODAL -->
-  <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-4 bg-slate-950/90">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/75 my-auto relative overflow-hidden">
-      <div class="text-center mb-2.5">
-        <div id="pitMintPhaseBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
+  <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-4 bg-slate-950/92">
+    <div class="pit-vault-shell cockpit-panel deck-modal rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl my-auto relative overflow-hidden">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <div class="pit-vault-header px-4 py-3 text-center mb-3" style="background-image: linear-gradient(180deg, rgba(6, 12, 24, 0.72) 0%, rgba(4, 9, 18, 0.88) 100%), url('assets/pit/ui_pit_hub_header_bg.webp');">
+        <div id="pitMintPhaseBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-600/30 border border-amber-300/75 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
           ★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★
         </div>
-        <h3 id="pitMintHeadline" class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight">KEEP THE AIR BOSS COFFEE UPRIGHT</h3>
-        <p id="pitMintSubtitle" class="text-[11px] text-slate-300 mt-0.5">Hold A/D, Arrow Keys, or Left/Right buttons to balance through the tower shockwaves for a higher Trophy Mint Grade.</p>
+        <h3 id="pitMintHeadline" class="font-stencil text-2xl sm:text-3xl topgun-chrome tracking-wider leading-tight">KEEP THE AIR BOSS COFFEE UPRIGHT</h3>
+        <p id="pitMintSubtitle" class="text-[11px] text-slate-200/90 mt-0.5">Hold A/D, Arrow Keys, or Left/Right buttons to balance through the tower shockwaves for a higher Trophy Mint Grade.</p>
       </div>
 
       <!-- CARD DUST WALLET & INLINE CARD-TO-DUST CONVERTER BAR -->
-      <div id="pitMintWalletBar" class="rounded-xl bg-slate-950/90 border border-slate-700/80 px-3 py-2 mb-3">
+      <div id="pitMintWalletBar" class="pit-console-module px-3 py-2 mb-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-arcade text-[9.5px] font-black text-amber-300 tracking-wider tabular-nums">✦ <span id="pitMintDustValue">350</span> DUST</span>
@@ -842,13 +939,15 @@
 
       <!-- PHASE 1: AIR BOSS COFFEE CUP BALANCE MINIGAME (OR SKIP & ROLL) -->
       <div id="pitMintStepCoffee">
-        <div class="relative rounded-xl overflow-hidden border border-amber-400/50 bg-slate-950 mb-2.5">
-          <canvas id="pitMintCoffeeCanvas" width="520" height="210" class="block w-full h-[195px] sm:h-[210px] touch-none select-none"></canvas>
-          <div class="absolute top-2 left-2.5 flex items-center gap-1.5">
-            <span id="pitMintLiveGradeBadge" class="font-arcade text-[9px] font-black px-2 py-0.5 rounded bg-slate-950/90 border border-amber-300/80 text-amber-200">G2 DECK BREW</span>
-            <span id="pitMintLivePct" class="font-arcade text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-950/85 text-slate-200 tabular-nums">75%</span>
+        <div class="pit-reel-housing mb-2.5">
+          <div class="relative rounded-lg overflow-hidden border border-amber-400/45 bg-slate-950">
+            <canvas id="pitMintCoffeeCanvas" width="520" height="210" class="block w-full h-[195px] sm:h-[210px] touch-none select-none"></canvas>
+            <div class="absolute top-2 left-2.5 flex items-center gap-1.5">
+              <span id="pitMintLiveGradeBadge" class="font-arcade text-[9px] font-black px-2 py-0.5 rounded bg-slate-950/90 border border-amber-300/80 text-amber-200">G2 DECK BREW</span>
+              <span id="pitMintLivePct" class="font-arcade text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-950/85 text-slate-200 tabular-nums">75%</span>
+            </div>
+            <div class="absolute top-2 right-2.5 font-arcade text-[9px] font-bold px-2 py-0.5 rounded bg-slate-950/85 text-rose-300 tabular-nums" id="pitMintSpillCount">SPILLS: 0</div>
           </div>
-          <div class="absolute top-2 right-2.5 font-arcade text-[9px] font-bold px-2 py-0.5 rounded bg-slate-950/85 text-rose-300 tabular-nums" id="pitMintSpillCount">SPILLS: 0</div>
         </div>
 
         <div class="grid grid-cols-2 gap-2 mb-2.5">
@@ -880,7 +979,7 @@
 
       <!-- PHASE 2: CARD CUSTOMIZER (PORTRAIT, TITLE, FINISH, MOTTO OR RANDOMIZE) -->
       <div id="pitMintStepCustomize" class="hidden">
-        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-400/60 mb-3">
+        <div class="pit-console-module flex items-center justify-between gap-2 px-3 py-2 mb-3">
           <div>
             <div class="font-arcade text-[8.5px] text-slate-400 tracking-widest">LOCKED MINT GRADE</div>
             <div id="pitMintLockedGradeLabel" class="font-arcade text-xs font-black text-amber-300">G4 • ★ ZERO SPILL (+18% PIT WEIGHT)</div>
@@ -894,24 +993,24 @@
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5 mb-3 items-start">
           <div id="pitMintCardPreview" class="sm:col-span-5"></div>
 
-          <div class="sm:col-span-7 space-y-2.5 text-left">
+          <div class="sm:col-span-7 pit-console-module p-3 space-y-2.5 text-left">
             <div>
-              <label for="pitMintNameInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">CARD TITLE</label>
-              <input id="pitMintNameInput" type="text" maxlength="28" placeholder="COWBOY F-14A" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-[11px] text-white" />
+              <label for="pitMintNameInput" class="block font-arcade text-[8.5px] font-bold text-amber-200/90 tracking-wider mb-1">CARD TITLE</label>
+              <input id="pitMintNameInput" type="text" maxlength="28" placeholder="COWBOY F-14A" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-amber-400/40 focus:border-amber-300 outline-none font-arcade text-[11px] text-white" />
             </div>
 
             <div>
-              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT PORTRAIT (10 NAVAL AVIATORS)</div>
+              <div class="font-arcade text-[8.5px] font-bold text-amber-200/90 tracking-wider mb-1">PILOT PORTRAIT (10 NAVAL AVIATORS)</div>
               <div id="pitMintPortraitGrid" class="grid grid-cols-5 gap-1.5"></div>
             </div>
 
             <div>
-              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">FOIL FINISH</div>
+              <div class="font-arcade text-[8.5px] font-bold text-amber-200/90 tracking-wider mb-1">FOIL FINISH</div>
               <div id="pitMintFinishGrid" class="flex flex-wrap gap-1"></div>
             </div>
 
             <div>
-              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">TOWER BUZZ MOTTO</div>
+              <div class="font-arcade text-[8.5px] font-bold text-amber-200/90 tracking-wider mb-1">TOWER BUZZ MOTTO</div>
               <div id="pitMintMottoGrid" class="flex flex-wrap gap-1"></div>
             </div>
           </div>
@@ -936,7 +1035,7 @@
 
       <!-- PHASE 3: EPIC MINT REVEAL & PERMANENT MINTER STAMP SPOTLIGHT -->
       <div id="pitMintStepReveal" class="hidden">
-        <div class="relative rounded-2xl overflow-hidden border border-amber-300/75 bg-slate-950/95 p-4 mb-3 pit-mint-stage min-h-[360px] flex flex-col items-center justify-center">
+        <div class="pit-spotlight-stage p-4 mb-3 pit-mint-stage min-h-[360px] flex flex-col items-center justify-center" style="background-image: linear-gradient(180deg, rgba(6, 10, 20, 0.35) 0%, rgba(4, 8, 16, 0.68) 100%), url('assets/pit/ui_mint_stage_bg.webp');">
           <canvas id="pitMintRevealFxCanvas" width="540" height="380" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
           <div id="pitMintRevealCardSlot" class="relative z-10 w-full max-w-[310px]">
             <div id="pitMintRevealCard"></div>
@@ -976,16 +1075,16 @@
     <canvas id="pitArenaCanvas" class="block w-full h-full touch-none"></canvas>
 
     <!-- Online / 2-Tab Lobby Overlay Card -->
-    <div id="pitArenaWaitBanner" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 px-5 sm:px-6 py-4 rounded-xl bg-slate-950/95 border-2 border-amber-400/80 text-center shadow-2xl max-w-md w-[92%]">
+    <div id="pitArenaWaitBanner" class="hidden pit-hud-pod fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 px-5 sm:px-6 py-4 rounded-xl text-center shadow-2xl max-w-md w-[92%]">
       WAITING FOR OPPONENT...
     </div>
 
     <!-- Top Tactical Pit Arena HUD (Responsive for Phone + Desktop) -->
     <div class="fixed top-2 sm:top-2.5 inset-x-2 sm:inset-x-3 z-10 pointer-events-none flex items-start justify-between gap-1.5 sm:gap-2">
       <!-- Local Pilot Card HUD -->
-      <div class="cockpit-panel rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 w-[31vw] min-w-[116px] max-w-[14rem] sm:w-64 border-sky-400/55">
+      <div class="pit-hud-pod cockpit-panel rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 w-[31vw] min-w-[116px] max-w-[14rem] sm:w-64">
         <div class="flex items-center justify-between gap-1 mb-1">
-          <span id="pitHudMyName" class="font-arcade text-[8.5px] sm:text-[10px] font-black text-sky-200 truncate">F-14A TOMCAT</span>
+          <span id="pitHudMyName" class="font-arcade text-[8.5px] sm:text-[10px] font-black text-amber-200 truncate">F-14A TOMCAT</span>
           <span id="pitHudMyHpTxt" class="font-arcade text-[8px] sm:text-[9px] font-black text-emerald-300 tabular-nums whitespace-nowrap shrink-0">320 / 320</span>
         </div>
         <div class="w-full h-1.5 sm:h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-700 mb-1 sm:mb-1.5">
@@ -1001,9 +1100,9 @@
       </div>
 
       <!-- Center Match Clock, Alive/Team Pill & Storm Phase -->
-      <div class="cockpit-panel rounded-xl px-2 sm:px-3.5 py-1 sm:py-1.5 text-center border-rose-400/55 shrink-0">
+      <div class="pit-hud-pod cockpit-panel rounded-xl px-2.5 sm:px-4 py-1 sm:py-1.5 text-center shrink-0">
         <div class="flex items-center justify-center gap-1.5 sm:gap-2">
-          <span id="pitHudAliveCount" class="font-arcade text-[7px] sm:text-[8px] font-black text-sky-300 tracking-wider sm:tracking-widest">1V1 DUEL • ALIVE 2/2</span>
+          <span id="pitHudAliveCount" class="font-arcade text-[7px] sm:text-[8px] font-black text-amber-200 tracking-wider sm:tracking-widest">1V1 DUEL • ALIVE 2/2</span>
           <span id="pitHudPing" class="hidden font-arcade text-[7px] sm:text-[7.5px] font-black px-1 sm:px-1.5 py-0.5 rounded bg-slate-900/90 border border-emerald-500/50 text-emerald-300 tabular-nums">PING --ms</span>
         </div>
         <div class="flex items-center justify-center gap-1.5 sm:gap-2 font-arcade text-[9px] sm:text-[10px] font-black mt-0.5">
@@ -1017,7 +1116,7 @@
       <!-- Opponent Card HUD + Log + Exit + Live Kill Feed -->
       <div class="flex flex-col items-end gap-1 sm:gap-1.5">
         <div class="flex items-start gap-1 sm:gap-2">
-          <div class="cockpit-panel rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 w-[26vw] min-w-[96px] max-w-[14rem] sm:w-64 border-rose-500/60 hidden xs:block sm:block">
+          <div class="pit-hud-pod pit-hud-pod-enemy cockpit-panel rounded-xl px-2 sm:px-3 py-1.5 sm:py-2 w-[26vw] min-w-[96px] max-w-[14rem] sm:w-64 hidden xs:block sm:block">
             <div class="flex items-center justify-between gap-1 mb-1">
               <span id="pitHudOppName" class="font-arcade text-[8.5px] sm:text-[10px] font-black text-rose-200 truncate">OPPONENT</span>
               <span id="pitHudOppHpTxt" class="font-arcade text-[8px] sm:text-[9px] font-black text-rose-300 tabular-nums whitespace-nowrap shrink-0">320 / 320</span>
@@ -1027,10 +1126,10 @@
             </div>
             <div id="pitHudOppAlt" class="font-arcade text-[7px] sm:text-[8px] font-black text-rose-300 text-right tracking-wider truncate">TGT: ANGELS 20</div>
           </div>
-          <button id="pitArenaLogBtn" type="button" class="pointer-events-auto btn-navy px-2 py-1.5 sm:py-2 rounded-lg font-arcade text-[8px] sm:text-[9px] font-black text-sky-200 border border-sky-500/50 cursor-pointer" title="Copy Diagnostic / Crash Log">
+          <button id="pitArenaLogBtn" type="button" class="pointer-events-auto btn-navy px-2 py-1.5 sm:py-2 rounded-lg font-arcade text-[8px] sm:text-[9px] font-black text-sky-200 border border-amber-400/45 cursor-pointer" title="Copy Diagnostic / Crash Log">
             LOG
           </button>
-          <button id="pitArenaExitBtn" type="button" class="pointer-events-auto btn-navy px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg font-arcade text-[8px] sm:text-[9px] font-black text-slate-200 border border-slate-600 cursor-pointer">
+          <button id="pitArenaExitBtn" type="button" class="pointer-events-auto btn-navy px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg font-arcade text-[8px] sm:text-[9px] font-black text-amber-200 border border-amber-400/45 cursor-pointer">
             EXIT
           </button>
         </div>
@@ -1039,7 +1138,7 @@
     </div>
 
     <!-- Storm / Event Toast Banner -->
-    <div id="pitArenaBanner" class="hidden fixed top-48 [@media(max-height:540px)]:top-auto [@media(max-height:540px)]:bottom-11 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-4 py-1.5 rounded-full bg-slate-950/90 border border-amber-400/70 font-arcade text-[10px] sm:text-[10.5px] font-black tracking-widest shadow-xl"></div>
+    <div id="pitArenaBanner" class="hidden fixed top-48 [@media(max-height:540px)]:top-auto [@media(max-height:540px)]:bottom-11 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-4 py-1.5 rounded-full bg-slate-950/92 border border-amber-400/75 font-arcade text-[10px] sm:text-[10.5px] font-black tracking-widest shadow-xl"></div>
 
     <!-- Mobile Tactical Touch Controls (Auto-shown on touch devices / touch play) -->
     <div id="pitMobileControls" class="hidden fixed right-3 bottom-7 z-20 flex-col items-end gap-2 touch-none select-none pointer-events-auto">
@@ -1053,15 +1152,15 @@
           <span id="pitMobileFlareLbl" class="font-arcade text-[11px] font-black text-white tabular-nums mt-0.5 leading-none">2</span>
         </button>
       </div>
-      <button id="pitMobileAbBtn" type="button" class="relative overflow-hidden w-36 h-12 rounded-2xl bg-slate-950/85 active:scale-[0.98] border-2 border-sky-400/75 shadow-[0_0_18px_rgba(56,189,248,0.28)] flex flex-col items-center justify-center touch-none">
+      <button id="pitMobileAbBtn" type="button" class="relative overflow-hidden w-36 h-12 rounded-2xl bg-slate-950/85 active:scale-[0.98] border-2 border-amber-400/75 shadow-[0_0_18px_rgba(251,191,36,0.28)] flex flex-col items-center justify-center touch-none">
         <div id="pitMobileAbFill" class="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-500/40 via-cyan-400/40 to-amber-300/45 pointer-events-none transition-all duration-75" style="width:100%"></div>
         <span class="relative font-arcade text-[9.5px] font-black text-white tracking-widest leading-none">🔥 BOOST</span>
-        <span class="relative font-arcade text-[7px] font-bold text-sky-200/90 tracking-wider mt-0.5 leading-none">HOLD AFTERBURNER</span>
+        <span class="relative font-arcade text-[7px] font-bold text-amber-200/90 tracking-wider mt-0.5 leading-none">HOLD AFTERBURNER</span>
       </button>
     </div>
 
     <!-- Non-Blocking Eliminated Spectator Bar (Watch Match Finish or Return to Lobby) -->
-    <div id="pitSpectatorBar" class="hidden fixed bottom-12 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-950/95 border border-rose-500/70 shadow-2xl">
+    <div id="pitSpectatorBar" class="hidden pit-hud-pod pit-hud-pod-enemy fixed bottom-12 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-xl shadow-2xl">
       <span id="pitSpectatorLbl" class="font-arcade text-[10px] font-black text-rose-300 tracking-wider whitespace-nowrap">☠ SHOT DOWN • SPECTATING</span>
       <button id="pitSpecPrevBtn" type="button" class="btn-navy px-2.5 py-1 rounded-md font-arcade text-[9px] font-black text-sky-200 border border-sky-400/45 cursor-pointer">◀ PREV</button>
       <button id="pitSpecNextBtn" type="button" class="btn-navy px-2.5 py-1 rounded-md font-arcade text-[9px] font-black text-sky-200 border border-sky-400/45 cursor-pointer">NEXT ▶</button>
@@ -1069,19 +1168,25 @@
     </div>
 
     <!-- Bottom Controls Strip -->
-    <div id="pitControlsHint" class="fixed bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3 sm:px-4 py-1 sm:py-1.5 rounded-full bg-slate-950/82 border border-slate-700/80 font-arcade text-[8px] sm:text-[9px] font-bold text-slate-300 tracking-wider whitespace-nowrap max-w-[94vw] truncate">
+    <div id="pitControlsHint" class="fixed bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3.5 sm:px-4 py-1 sm:py-1.5 rounded-full bg-slate-950/90 border border-amber-400/40 font-arcade text-[8px] sm:text-[9px] font-bold text-amber-100/90 tracking-wider whitespace-nowrap max-w-[94vw] truncate">
       WASD / ARROWS FLY • SHIFT AFTERBURNER • E ALTITUDE SWAP • F / SPACE FLARES • AUTO-LOCK GUNS &amp; MISSILES
     </div>
   </div>
 
   <!-- MODE 3: PINK-SLIP POST-MATCH RESOLUTION OVERLAY -->
-  <div id="pitPostMatchOverlay" class="menu-scroll-overlay fixed inset-0 z-[60] hidden items-start justify-center p-4 bg-slate-950/90">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-rose-400/75 my-auto text-center">
-      <div id="pitPostBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1.5">
+  <div id="pitPostMatchOverlay" class="menu-scroll-overlay fixed inset-0 z-[60] hidden items-start justify-center p-4 bg-slate-950/92">
+    <div class="pit-vault-shell cockpit-panel deck-modal rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl my-auto text-center relative" style="background-image: linear-gradient(180deg, rgba(10, 16, 30, 0.88) 0%, rgba(4, 9, 20, 0.96) 100%), url('assets/pit/ui_mint_stage_bg.webp');">
+      <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+      <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+      <img src="assets/pit/ui_squadron_crest.png" alt="Squadron Crest" class="w-16 h-auto mx-auto mb-2 drop-shadow" />
+      <div id="pitPostBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-600/30 border border-amber-300/75 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1.5">
         ★ VICTORY IN THE PIT • PINK-SLIP STAKES ★
       </div>
-      <h3 id="pitPostTitle" class="font-stencil text-3xl text-amber-300 tracking-wider leading-tight mb-1">SPLASH ONE!</h3>
-      <p id="pitPostSub" class="text-xs text-slate-300 leading-relaxed mb-4"></p>
+      <h3 id="pitPostTitle" class="font-stencil text-3xl topgun-chrome tracking-wider leading-tight mb-1">SPLASH ONE!</h3>
+      <p id="pitPostSub" class="text-xs text-slate-200 leading-relaxed mb-4"></p>
       <div id="pitPostCardPreview" class="mb-4"></div>
       <div id="pitPostStatus" class="font-arcade text-[10px] font-bold text-amber-200 mb-3"></div>
       <div id="pitPostActions" class="flex flex-col sm:flex-row gap-2.5"></div>
