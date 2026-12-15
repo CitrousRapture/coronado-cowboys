@@ -9,16 +9,16 @@
   <meta name="theme-color" content="#041326" />
   <title>CORONADO COWBOYS | U.S. Navy F-14 Survivor</title>
   <link rel="manifest" href="./manifest.json" />
-  <script type="module" crossorigin src="./bundle/main-D3Ns6vh3.js"></script>
+  <script type="module" crossorigin src="./bundle/main-CSkD7aYk.js"></script>
   <link rel="modulepreload" crossorigin href="./bundle/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./bundle/rolldown-runtime-BLXQ4ufn.js">
   <link rel="modulepreload" crossorigin href="./bundle/vendor-pixi-DVl_eTu7.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-CpVfviBJ.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-arena-ByCIAd-g.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-data-DzLRk9V7.js">
-  <link rel="modulepreload" crossorigin href="./bundle/pit-boss-BruF8aSg.js">
-  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-DvLDk6go.js">
+  <link rel="modulepreload" crossorigin href="./bundle/pit-boss-CmyftEVK.js">
+  <link rel="modulepreload" crossorigin href="./bundle/game-vfx-BGFCTOj-.js">
   <link rel="modulepreload" crossorigin href="./bundle/game-audio-Bg0C2ibr.js">
-  <link rel="stylesheet" crossorigin href="./bundle/main-ChD7Y3Q4.css">
+  <link rel="stylesheet" crossorigin href="./bundle/main-B3Q6ATUl.css">
   <link rel="stylesheet" crossorigin href="./bundle/vendor-BgVsKdmY.css">
 </head>
 <body class="relative w-screen h-screen overflow-hidden bg-slate-950">
@@ -505,7 +505,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 mb-3.5 rounded-xl bg-slate-950/85 border border-sky-500/35">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-9 h-9 rounded-lg bg-slate-900 border border-amber-400/55 flex items-center justify-center shrink-0 overflow-hidden">
-            <img id="pitPilotPortraitImg" src="assets/pit_portrait_rookie.png" alt="Pilot" class="w-8 h-8 object-contain" style="image-rendering:pixelated" />
+            <img id="pitPilotPortraitImg" src="assets/pit_portrait_rookie.png" alt="Pilot" class="w-full h-full object-cover" />
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
@@ -535,12 +535,13 @@
         <span class="font-arcade text-[9.5px] text-slate-400 tracking-wider">CLEAR ARCADE TOWER BUZZ TO MINT CUSTOM BUILDS</span>
       </div>
 
-      <!-- TAB 1: CARD BINDER -->
+      <!-- TAB 1: TACTILE ARCHIVAL SQUADRON CARD BINDER -->
       <div id="pitTabPanel_binder">
-        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-4">
-          <div class="lg:col-span-1 rounded-xl p-3.5 bg-slate-950/80 border border-emerald-500/45 flex flex-col gap-2">
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-4 items-start">
+          <!-- Left Ready-Deck Pedestal: Active Staked Card -->
+          <div class="lg:col-span-1 pit-active-pedestal rounded-xl p-3.5 flex flex-col gap-2.5">
             <div class="flex items-center justify-between gap-1.5">
-              <div class="font-arcade text-[9.5px] font-black text-emerald-300 tracking-widest">★ ACTIVE STAKED CARD</div>
+              <div class="font-arcade text-[9px] font-black text-emerald-300 tracking-widest">★ ACTIVE STAKED CARD</div>
               <div class="flex items-center gap-1 shrink-0">
                 <button id="pitBinderPrevCardBtn" type="button" title="Previous Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">◀</button>
                 <button id="pitBinderNextCardBtn" type="button" title="Next Card" class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-600/80 font-arcade text-[9px] font-black text-sky-200 cursor-pointer">▶</button>
@@ -548,17 +549,36 @@
             </div>
             <div id="pitActiveCardPreview"></div>
           </div>
-          <div class="lg:col-span-3 flex flex-col gap-3">
-            <div id="pitBinderFilters" class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" data-filter="all">ALL CARDS</button>
-                <button type="button" data-filter="fav">★ FAVORITES</button>
-                <button type="button" data-filter="minted">MINTED BUILDS</button>
-                <button type="button" data-filter="high">CLASSIFIED+</button>
+
+          <!-- Right Physical Open Archival Squadron Binder -->
+          <div class="lg:col-span-3 pit-binder-shell rounded-xl relative" style="background-image: linear-gradient(180deg, rgba(8, 17, 34, 0.44) 0%, rgba(5, 11, 24, 0.60) 100%), url('assets/pit/pit_binder_leather.webp');">
+            <span class="pit-binder-corner pit-binder-corner-tl" aria-hidden="true"></span>
+            <span class="pit-binder-corner pit-binder-corner-tr" aria-hidden="true"></span>
+            <span class="pit-binder-corner pit-binder-corner-bl" aria-hidden="true"></span>
+            <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
+
+            <!-- Stamped Brass/Steel Rarity Filter Tabs Rail -->
+            <div class="pit-binder-header flex flex-wrap items-end justify-between gap-2 px-3 pt-2.5 pb-0">
+              <div id="pitBinderFilters" class="pit-binder-tabs flex flex-wrap items-end gap-1.5">
+                <button type="button" data-filter="all" class="pit-binder-tab">ALL CARDS</button>
+                <button type="button" data-filter="fav" class="pit-binder-tab">★ FAVORITES</button>
+                <button type="button" data-filter="minted" class="pit-binder-tab">MINTED BUILDS</button>
+                <button type="button" data-filter="high" class="pit-binder-tab">CLASSIFIED+</button>
               </div>
-              <span class="text-[11px] text-slate-400">Click any card to <strong class="text-emerald-300">SET ACTIVE</strong> • Click <strong class="text-rose-300">CRUSH</strong> twice for Dust.</span>
+              <div class="pb-1.5 text-[10px] text-amber-100/80 font-arcade tracking-wide hidden sm:block">
+                CLICK TO <strong class="text-emerald-300">SET ACTIVE</strong> • <strong class="text-amber-300">INSPECT</strong> TO FLIP 3D
+              </div>
             </div>
-            <div id="pitBinderGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[460px] overflow-y-auto pr-1"></div>
+
+            <!-- Open Archival Binder Spread: Chrome 3-Ring Spine + Stitched Archival Page -->
+            <div class="pit-binder-spread flex items-stretch relative">
+              <div class="pit-binder-spine hidden md:flex flex-col items-center justify-center shrink-0" aria-hidden="true">
+                <img src="assets/pit/pit_binder_rings.png" alt="" class="pit-binder-rings-img" />
+              </div>
+              <div class="pit-binder-page flex-1 min-w-0 p-3 sm:p-3.5" style="background-image: linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, transparent 22px, transparent 100%), linear-gradient(180deg, rgba(8, 12, 22, 0.34) 0%, rgba(4, 7, 14, 0.52) 100%), url('assets/pit/pit_binder_page.webp');">
+                <div id="pitBinderGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[480px] overflow-y-auto pr-1"></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -697,6 +717,40 @@
     </div>
   </div>
 
+  <!-- MODE 3: COLLECTOR CARD INSPECT & 180-DEGREE 3D FLIP LIGHTBOX -->
+  <div id="pitCardInspectModal" class="menu-scroll-overlay fixed inset-0 z-[55] hidden items-center justify-center p-3 sm:p-5 bg-slate-950/92" role="dialog" aria-modal="true" aria-label="Collector Card Inspector">
+    <div class="pit-inspect-dialog cockpit-panel deck-modal rounded-2xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/65 my-auto relative">
+      <div class="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-700/80">
+        <div class="min-w-0">
+          <div class="font-arcade text-[9px] font-black text-amber-300 tracking-widest">THE PIT • ARCHIVAL CARD INSPECTOR</div>
+          <h3 id="pitInspectModalTitle" class="font-stencil text-2xl sm:text-3xl text-white tracking-wider leading-tight truncate">COLLECTOR SHOWCASE</h3>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="pitInspectFlipTopBtn" type="button" class="btn-navy px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black text-amber-200 border border-amber-400/55 cursor-pointer whitespace-nowrap">
+            ↻ FLIP CARD
+          </button>
+          <button id="pitInspectCloseBtn" type="button" class="btn-navy px-2.5 py-1.5 rounded-lg font-arcade text-[10px] font-black text-slate-300 cursor-pointer" aria-label="Close Inspector">✕</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+        <!-- Left/Center: Live Pointer-Tracked 3D Tilt & 180-Degree Flippable Showcase Card -->
+        <div class="md:col-span-6 flex flex-col items-center justify-center gap-3">
+          <div id="pitInspectCardStage" class="pit-inspect-stage w-full flex items-center justify-center py-2"></div>
+          <div class="flex flex-col items-center gap-1.5">
+            <button id="pitInspectFlipBtn" type="button" class="btn-catapult px-5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-widest cursor-pointer">
+              ↻ FLIP CARD
+            </button>
+            <span class="font-arcade text-[8px] font-bold text-slate-400 tracking-wider">MOVE CURSOR TO TILT FOIL • CLICK CARD TO FLIP 180°</span>
+          </div>
+        </div>
+
+        <!-- Right: Squadron Dossier & Provenance Readout -->
+        <div id="pitInspectDossier" class="md:col-span-6 space-y-2.5 text-left"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODE 3: CUSTOM PILOT CREATE / SIGN-IN MODAL -->
   <div id="pitAuthOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-4 bg-slate-950/90">
     <div class="cockpit-panel deck-modal rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border-sky-400/65 my-auto">
@@ -716,13 +770,13 @@
 
       <!-- Pilot Badge Preview -->
       <div class="flex items-center gap-3 p-2.5 mb-3.5 rounded-xl bg-slate-950/90 border border-amber-400/35">
-        <div class="w-12 h-12 rounded-lg bg-slate-900 border border-amber-400/60 flex items-center justify-center shrink-0">
-          <img src="assets/pit_portrait_rookie.png" alt="Pilot Portrait" class="w-11 h-11 object-contain" style="image-rendering:pixelated" />
+        <div class="w-12 h-12 rounded-lg bg-slate-900 border border-amber-400/60 flex items-center justify-center shrink-0 overflow-hidden">
+          <img src="assets/pit_portrait_rookie.png" alt="Pilot Portrait" class="w-full h-full object-cover" />
         </div>
         <div class="min-w-0">
           <div class="font-arcade text-[8.5px] text-amber-300 font-bold tracking-widest">CUSTOM AVIATOR BADGE</div>
           <div id="pitAuthPreviewName" class="font-arcade text-xs font-black text-white truncate">NEW PILOT</div>
-          <div class="text-[10px] text-slate-400">Placeholder helmet portrait • Bound to your Pit binder</div>
+          <div class="text-[10px] text-slate-400">Naval aviator portrait • Bound to your Pit binder</div>
         </div>
       </div>
 
@@ -753,7 +807,7 @@
 
   <!-- TOWER BUZZ: 3-PHASE CARD MINTING CEREMONY MODAL -->
   <div id="pitMintOverlay" class="menu-scroll-overlay fixed inset-0 z-50 hidden items-start justify-center p-3 sm:p-4 bg-slate-950/90">
-    <div class="cockpit-panel deck-modal rounded-2xl max-w-xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/75 my-auto relative overflow-hidden">
+    <div class="cockpit-panel deck-modal rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border-amber-400/75 my-auto relative overflow-hidden">
       <div class="text-center mb-2.5">
         <div id="pitMintPhaseBadge" class="inline-block px-3 py-0.5 rounded-full bg-rose-500/25 border border-amber-300/70 text-amber-200 font-arcade text-[9.5px] font-black tracking-widest mb-1">
           ★ TOWER BUZZ VICTORY • PHASE 1/3: AIR BOSS COFFEE BALANCE ★
@@ -837,18 +891,18 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 items-start">
-          <div id="pitMintCardPreview"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5 mb-3 items-start">
+          <div id="pitMintCardPreview" class="sm:col-span-5"></div>
 
-          <div class="space-y-2.5 text-left">
+          <div class="sm:col-span-7 space-y-2.5 text-left">
             <div>
               <label for="pitMintNameInput" class="block font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">CARD TITLE</label>
               <input id="pitMintNameInput" type="text" maxlength="28" placeholder="COWBOY F-14A" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-600 focus:border-amber-400 outline-none font-arcade text-[11px] text-white" />
             </div>
 
             <div>
-              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT PORTRAIT</div>
-              <div id="pitMintPortraitGrid" class="grid grid-cols-3 gap-1.5"></div>
+              <div class="font-arcade text-[8.5px] font-bold text-slate-300 tracking-wider mb-1">PILOT PORTRAIT (10 NAVAL AVIATORS)</div>
+              <div id="pitMintPortraitGrid" class="grid grid-cols-5 gap-1.5"></div>
             </div>
 
             <div>
@@ -882,9 +936,11 @@
 
       <!-- PHASE 3: EPIC MINT REVEAL & PERMANENT MINTER STAMP SPOTLIGHT -->
       <div id="pitMintStepReveal" class="hidden">
-        <div class="relative rounded-2xl overflow-hidden border border-amber-300/75 bg-slate-950/95 p-4 mb-3 pit-mint-stage min-h-[340px] flex flex-col items-center justify-center">
+        <div class="relative rounded-2xl overflow-hidden border border-amber-300/75 bg-slate-950/95 p-4 mb-3 pit-mint-stage min-h-[360px] flex flex-col items-center justify-center">
           <canvas id="pitMintRevealFxCanvas" width="540" height="380" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
-          <div id="pitMintRevealCardSlot" class="relative z-10 w-full max-w-[300px]"></div>
+          <div id="pitMintRevealCardSlot" class="relative z-10 w-full max-w-[310px]">
+            <div id="pitMintRevealCard"></div>
+          </div>
           <div id="pitMintRevealStampCallout" class="relative z-20 mt-3 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-200 font-arcade text-[10px] font-black tracking-widest opacity-0 transition-opacity duration-500">
             ✦ PERMANENTLY STAMPED • TROPHY READY FOR THE PIT ✦
           </div>
