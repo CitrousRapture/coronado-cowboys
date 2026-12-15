@@ -616,9 +616,7 @@ export function createPitHubController({
       const btn = getEl(`pitTabBtn_${tab}`);
       const panel = getEl(`pitTabPanel_${tab}`);
       if (btn) {
-        btn.className = tab === activeTab
-          ? 'px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-rose-500/25 border border-rose-400 text-rose-100 cursor-pointer'
-          : 'px-3.5 py-2 rounded-lg font-arcade text-[10px] font-black tracking-wider bg-slate-900/80 border border-slate-700 text-slate-400 hover:text-white cursor-pointer';
+        btn.className = `pit-hub-tab ${tab === activeTab ? 'is-active' : ''}`;
       }
       if (panel) {
         panel.classList.toggle('hidden', tab !== activeTab);
@@ -744,7 +742,7 @@ export function createPitHubController({
         ? renderFlipRevealCardHtml(r.card, { isActive: isForgedActive, compact: true, showActions: false, showInspect: true })
         : renderPitTradingCardHtml(r.card, { isActive: isForgedActive, compact: true, showActions: false, showInspect: true });
       revealWrap.innerHTML = `
-        <div class="rounded-xl p-3.5 bg-slate-950/90 border flex flex-col sm:flex-row items-center gap-4" style="border-color:${tier.border};box-shadow:0 0 24px ${tier.glow}">
+        <div class="pit-spotlight-stage p-4 flex flex-col sm:flex-row items-center gap-4" style="border-color:${tier.border};box-shadow:0 0 28px ${tier.glow};background-image:linear-gradient(180deg, rgba(6,11,22,0.52) 0%, rgba(4,8,16,0.78) 100%), url('assets/pit/ui_mint_stage_bg.webp')">
           <div id="pitForgeResultCard" class="w-full sm:w-64 shrink-0">${cardMarkup}</div>
           <div class="flex-1 text-left">
             <div class="font-arcade text-[10px] font-black tracking-widest mb-1" style="color:${tier.color}">${tier.label} PULL!</div>
@@ -1856,9 +1854,7 @@ export function createPitHubController({
       if (bar) {
         bar.querySelectorAll('button[data-pit-mode]').forEach((b) => {
           const active = b.dataset.pitMode === selectedModeId;
-          b.className = active
-            ? 'px-2 py-2 rounded-lg font-arcade text-[9.5px] font-black bg-amber-400/25 border border-amber-400 text-amber-200 cursor-pointer'
-            : 'px-2 py-2 rounded-lg font-arcade text-[9.5px] font-bold bg-slate-900/90 border border-slate-700 text-slate-300 hover:text-white cursor-pointer';
+          b.className = `pit-format-btn ${active ? 'is-active' : ''}`;
         });
       }
       const launchBtn = getEl('pitLaunchAiDuelBtn');
@@ -2187,8 +2183,8 @@ export function createPitHubController({
       const logBtn = getEl('pitAuthTabLogin');
       const subBtn = getEl('pitAuthSubmitBtn');
       const genRow = getEl('pitAuthGenRow');
-      const activeCls = 'py-2 rounded-lg font-arcade text-[10px] font-black bg-emerald-500/25 border border-emerald-400 text-emerald-100 cursor-pointer';
-      const idleCls = 'py-2 rounded-lg font-arcade text-[10px] font-bold bg-slate-900/90 border border-slate-700 text-slate-400 cursor-pointer';
+      const activeCls = 'pit-hub-tab is-active w-full text-center';
+      const idleCls = 'pit-hub-tab w-full text-center';
       if (regBtn) regBtn.className = authMode === 'register' ? activeCls : idleCls;
       if (logBtn) logBtn.className = authMode === 'login' ? activeCls : idleCls;
       if (genRow) genRow.classList.toggle('hidden', authMode !== 'register');

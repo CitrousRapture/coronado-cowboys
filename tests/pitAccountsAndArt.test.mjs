@@ -9,6 +9,7 @@ import {
   PIT_TIER_TEXTURES,
   PIT_CARD_BACKDROPS,
   PIT_BINDER_ASSETS,
+  PIT_UI_ASSETS,
   PIT_CARD_BACK_ASSET,
   mintCardFromSortieSnapshot,
   resolveCardArtAssets
@@ -79,6 +80,9 @@ test('All bespoke Pit tier plates, backdrops, binder hardware, card back, and 10
   }
   for (const [key, relPath] of Object.entries(PIT_BINDER_ASSETS)) {
     assert.ok(fs.existsSync(path.join(PUBLIC_DIR, relPath)), `Missing binder asset (${key}): ${relPath}`);
+  }
+  for (const [key, relPath] of Object.entries(PIT_UI_ASSETS)) {
+    assert.ok(fs.existsSync(path.join(PUBLIC_DIR, relPath)), `Missing Pit UI asset (${key}): ${relPath}`);
   }
   assert.ok(fs.existsSync(path.join(PUBLIC_DIR, PIT_CARD_BACK_ASSET)), `Missing card back asset: ${PIT_CARD_BACK_ASSET}`);
 });

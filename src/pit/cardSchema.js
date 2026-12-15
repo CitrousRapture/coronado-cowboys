@@ -123,6 +123,16 @@ export const PIT_BINDER_ASSETS = Object.freeze({
   rings: 'assets/pit/pit_binder_rings.png'
 });
 
+export const PIT_UI_ASSETS = Object.freeze({
+  squadronCrest: 'assets/pit/ui_squadron_crest.png',
+  mainHeroBanner: 'assets/pit/ui_main_hero_banner.webp',
+  modePitArt: 'assets/pit/ui_mode_pit_art.webp',
+  pitHubHeaderBg: 'assets/pit/ui_pit_hub_header_bg.webp',
+  dustForgeConsole: 'assets/pit/ui_dust_forge_console.webp',
+  arenaDeckBanner: 'assets/pit/ui_arena_deck_banner.webp',
+  mintStageBg: 'assets/pit/ui_mint_stage_bg.webp'
+});
+
 export function getPitTierMeta(tierId) {
   return PIT_CARD_TIERS[tierId] || PIT_CARD_TIERS.standard;
 }

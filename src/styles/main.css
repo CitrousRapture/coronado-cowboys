@@ -2106,12 +2106,458 @@ body.no-scanlines .scanline-overlay {
   animation: pitStampSlam 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.95s both;
 }
 
+/* ============================================================
+   BOOT SPLASH, MAIN MENU HERO & BESPOKE PIT UI OVERHAUL
+   ============================================================ */
+
+/* First-Paint Cinematic Carrier Boot Splash */
+.boot-splash-overlay {
+  background-color: #030916;
+  background-size: cover;
+  background-position: center;
+  transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.34s ease;
+}
+.boot-splash-overlay.is-dismissing {
+  opacity: 0;
+  pointer-events: none;
+}
+.boot-splash-card {
+  position: relative;
+  background-color: #091324;
+  background-size: cover;
+  background-position: center;
+  border: 2px solid rgba(217, 179, 108, 0.72);
+  box-shadow:
+    0 32px 76px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(2, 6, 23, 0.95),
+    inset 0 1px 0 rgba(254, 240, 138, 0.32),
+    inset 0 0 38px rgba(0, 0, 0, 0.65);
+}
+.boot-splash-card::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 12px;
+  border: 1px dashed rgba(217, 179, 108, 0.34);
+  pointer-events: none;
+}
+.boot-splash-crest {
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 18px rgba(251, 191, 36, 0.32));
+  animation: bootCrestFloat 3.2s ease-in-out infinite;
+}
+@keyframes bootCrestFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+.boot-splash-bar-track {
+  position: relative;
+  background: linear-gradient(180deg, rgba(2, 6, 18, 0.96) 0%, rgba(15, 23, 42, 0.92) 100%);
+  border: 1.5px solid rgba(217, 179, 108, 0.55);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 14px rgba(251, 191, 36, 0.16);
+}
+.boot-splash-bar-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(2, 6, 23, 0.55) 18px 21px);
+}
+.boot-splash-bar-fill {
+  background: linear-gradient(90deg, #b45309 0%, #f59e0b 45%, #fef08a 82%, #ffffff 100%);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.85);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Main Menu Backdrop & Painted Carrier Hero Banner */
+.mode-select-backdrop {
+  background-color: #030916;
+  background-size: cover;
+  background-position: center;
+}
+#modeSelectOverlay .deck-modal {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid rgba(217, 179, 108, 0.62) !important;
+  border-top: 2px solid rgba(254, 240, 138, 0.78) !important;
+  box-shadow:
+    0 34px 80px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(2, 6, 23, 0.96),
+    inset 0 1px 0 rgba(254, 240, 138, 0.24) !important;
+}
+.mode-hero-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1.5px solid rgba(217, 179, 108, 0.52);
+  background-color: #071122;
+  background-size: cover;
+  background-position: center 42%;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(254, 240, 138, 0.28),
+    inset 0 -24px 36px rgba(3, 9, 22, 0.82);
+}
+.mode-hero-crest {
+  width: 78px;
+  height: auto;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 12px rgba(251, 191, 36, 0.28));
+}
+
+/* Main Menu "THE PIT" Collector Card Button (Matched to Pit Trading Cards & Archival Binder) */
+.pit-mode-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px !important;
+  background-color: #160a14 !important;
+  background-size: cover !important;
+  background-position: center !important;
+  border: 2px solid rgba(217, 179, 108, 0.80) !important;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.76),
+    0 0 24px rgba(244, 63, 94, 0.24),
+    inset 0 1px 0 rgba(254, 240, 138, 0.38),
+    inset 0 0 24px rgba(0, 0, 0, 0.55) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease !important;
+}
+.pit-mode-card::after {
+  content: '';
+  position: absolute;
+  inset: -40% -60%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(115deg, transparent 36%, rgba(254, 240, 138, 0.16) 47%, rgba(255, 255, 255, 0.22) 50%, rgba(251, 113, 133, 0.14) 54%, transparent 64%);
+  transform: translateX(-45%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pit-mode-card:hover {
+  transform: translateY(-3px);
+  border-color: #fef08a !important;
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.85),
+    0 0 32px rgba(244, 63, 94, 0.38),
+    0 0 0 1px rgba(254, 240, 138, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+.pit-mode-card:hover::after {
+  transform: translateX(42%);
+}
+.pit-mode-art-window {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  background-color: #0a1020;
+  background-size: cover;
+  background-position: center;
+  box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.65), 0 4px 12px rgba(0, 0, 0, 0.62);
+}
+.pit-mode-cta-bar {
+  background: linear-gradient(180deg, rgba(120, 32, 48, 0.88) 0%, rgba(69, 14, 28, 0.96) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.58);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.28), 0 3px 10px rgba(0, 0, 0, 0.55);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.pit-mode-card:hover .pit-mode-cta-bar {
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+  border-color: #fef08a;
+  color: #1c1005 !important;
+}
+
+/* Pit Vault Outer Shell & Riveted Bulkhead Header */
+.pit-vault-shell {
+  border: 2px solid rgba(217, 179, 108, 0.56) !important;
+  border-top: 2px solid rgba(254, 240, 138, 0.74) !important;
+  box-shadow:
+    0 32px 80px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(2, 6, 23, 0.96),
+    inset 0 1px 0 rgba(254, 240, 138, 0.22) !important;
+}
+.pit-vault-header {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1.5px solid rgba(217, 179, 108, 0.50);
+  background-color: #081222;
+  background-size: cover;
+  background-position: center;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(254, 240, 138, 0.24),
+    inset 0 -16px 28px rgba(3, 8, 18, 0.72);
+}
+.pit-vault-crest {
+  width: 56px;
+  height: auto;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 10px rgba(251, 191, 36, 0.26));
+}
+
+/* Engraved Metal Telemetry Stat Plates (Dust / Cards / Record) */
+.pit-stat-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(18, 29, 46, 0.96) 0%, rgba(7, 13, 24, 0.98) 100%);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -2px 6px rgba(0, 0, 0, 0.75), 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.pit-stat-plate-dust {
+  background: linear-gradient(180deg, rgba(84, 46, 10, 0.95) 0%, rgba(36, 18, 5, 0.98) 100%);
+  border-color: rgba(250, 204, 21, 0.78);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.36), inset 0 -2px 6px rgba(0, 0, 0, 0.75), 0 0 16px rgba(251, 191, 36, 0.22);
+}
+
+/* U.S.N. Squadron Aviator Flight Pass Bar */
+.pit-pilot-pass {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.015) 0 1px, transparent 1px 6px),
+    linear-gradient(180deg, rgba(14, 25, 42, 0.94) 0%, rgba(7, 13, 24, 0.98) 100%);
+  border: 1.5px solid rgba(217, 179, 108, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.20),
+    inset 0 0 18px rgba(0, 0, 0, 0.52),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.pit-pilot-pass::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, #fef08a 0%, #d97706 52%, #78350f 100%);
+}
+.pit-pilot-portrait-bezel {
+  border: 2px solid rgba(217, 179, 108, 0.82);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.78), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+/* Machined Brass & Gunmetal Switchgear Navigation Tabs */
+.pit-hub-tab-rail {
+  padding: 4px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(4, 9, 18, 0.96) 0%, rgba(10, 18, 32, 0.94) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.30);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.82);
+}
+.pit-hub-tab {
+  position: relative;
+  padding: 8px 14px;
+  border-radius: 7px;
+  font-family: 'Orbitron', 'Inter', sans-serif;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #cbd5e1;
+  background: linear-gradient(180deg, rgba(26, 37, 56, 0.94) 0%, rgba(12, 20, 34, 0.98) 100%);
+  border: 1px solid rgba(100, 116, 139, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.pit-hub-tab:hover {
+  color: #fef08a;
+  border-color: rgba(251, 191, 36, 0.65);
+}
+.pit-hub-tab.is-active {
+  color: #1c1104;
+  background: linear-gradient(180deg, #fef08a 0%, #eab308 56%, #b45309 100%);
+  border-color: #fef9c3;
+  box-shadow:
+    0 0 18px rgba(251, 191, 36, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -2px 4px rgba(120, 53, 15, 0.55);
+}
+
+/* Tactile Riveted Flight-Line Console Modules (Forge, Arena Deck, Inspector, Auth, Mint) */
+.pit-console-module {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, rgba(14, 24, 40, 0.95) 0%, rgba(6, 12, 22, 0.98) 100%);
+  border: 1.5px solid rgba(217, 179, 108, 0.42);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(254, 240, 138, 0.20),
+    inset 0 0 22px rgba(0, 0, 0, 0.55);
+}
+.pit-console-module::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.72), transparent);
+  pointer-events: none;
+}
+
+/* Dust Forge Industrial Brass-and-Steel Console */
+.pit-forge-console {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background-color: #0b1220;
+  background-size: cover;
+  background-position: center;
+  border: 2px solid rgba(217, 179, 108, 0.65);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(254, 240, 138, 0.30),
+    inset 0 0 36px rgba(0, 0, 0, 0.62);
+}
+.pit-forge-pity-track {
+  position: relative;
+  background: rgba(2, 6, 18, 0.95);
+  border: 1px solid rgba(217, 179, 108, 0.48);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.88);
+}
+.pit-forge-pity-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 12%, rgba(2, 6, 23, 0.65) 12% 12.5%);
+}
+.pit-reel-housing {
+  position: relative;
+  padding: 5px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #3a2b17 0%, #161d2b 50%, #2b1f10 100%);
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(254, 240, 138, 0.35);
+}
+.pit-reel-pointer-top,
+.pit-reel-pointer-bot {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  z-index: 25;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.95));
+}
+.pit-reel-pointer-top {
+  top: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 9px solid #fde047;
+}
+.pit-reel-pointer-bot {
+  bottom: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 9px solid #fde047;
+}
+.pit-codex-case {
+  position: relative;
+  border-radius: 12px;
+  background-color: #09111f;
+  background-size: cover;
+  background-position: center;
+  border: 1.5px solid rgba(244, 63, 94, 0.50);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.72), 0 12px 28px rgba(0, 0, 0, 0.68);
+}
+
+/* Arena Deck Tactical Banner & Format Buttons */
+.pit-arena-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background-color: #060e1d;
+  background-size: cover;
+  background-position: center;
+  border: 1.5px solid rgba(244, 63, 94, 0.52);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(254, 240, 138, 0.22);
+}
+.pit-format-btn {
+  padding: 8px 6px;
+  border-radius: 8px;
+  font-family: 'Orbitron', 'Inter', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #cbd5e1;
+  background: linear-gradient(180deg, rgba(22, 33, 52, 0.95) 0%, rgba(10, 17, 30, 0.98) 100%);
+  border: 1px solid rgba(100, 116, 139, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 6px rgba(0, 0, 0, 0.52);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.pit-format-btn:hover {
+  color: #fef08a;
+  border-color: rgba(251, 191, 36, 0.65);
+}
+.pit-format-btn.is-active {
+  color: #1c1104;
+  font-weight: 900;
+  background: linear-gradient(180deg, #fef08a 0%, #eab308 58%, #b45309 100%);
+  border-color: #fef9c3;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* Secret CIC // PIT BOSS Hazard Brass Bulkhead Hatch */
+.pit-cic-hatch-btn {
+  position: relative;
+  overflow: hidden;
+  padding: 5px 12px;
+  border-radius: 7px;
+  background:
+    repeating-linear-gradient(-45deg, rgba(250, 204, 21, 0.14) 0 6px, rgba(2, 6, 23, 0.92) 6px 12px);
+  border: 1.5px solid rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 3px 10px rgba(0, 0, 0, 0.68);
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.pit-cic-hatch-btn:hover {
+  border-color: #ffffff;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  transform: translateY(-1px);
+}
+
+/* Spotlight Hangar Stage (Inspector, Mint Reveal, Post-Match Pink-Slip) */
+.pit-spotlight-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: #070d19;
+  background-size: cover;
+  background-position: center bottom;
+  border: 1.5px solid rgba(217, 179, 108, 0.56);
+  box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.68), 0 14px 36px rgba(0, 0, 0, 0.78);
+}
+
+/* Machined Pit Arena Live Tactical HUD Pods */
+.pit-hud-pod {
+  background: linear-gradient(180deg, rgba(14, 24, 42, 0.94) 0%, rgba(5, 11, 22, 0.97) 100%) !important;
+  border: 1.5px solid rgba(217, 179, 108, 0.56) !important;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(254, 240, 138, 0.24) !important;
+}
+.pit-hud-pod-enemy {
+  border-color: rgba(244, 63, 94, 0.72) !important;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.75),
+    0 0 14px rgba(244, 63, 94, 0.22),
+    inset 0 1px 0 rgba(253, 164, 175, 0.24) !important;
+}
+
 /* Reduced-motion accessibility safety */
 @media (prefers-reduced-motion: reduce) {
   .pit-card,
   .pit-inspect-tilt,
   .pit-inspect-flipper,
-  .pit-card-flip-stage {
+  .pit-card-flip-stage,
+  .boot-splash-crest,
+  .pit-mode-card::after {
     animation: none !important;
     transition: none !important;
   }
