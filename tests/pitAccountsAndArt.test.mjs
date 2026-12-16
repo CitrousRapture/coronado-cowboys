@@ -16,6 +16,7 @@ import {
 } from '../src/pit/cardSchema.js';
 import { MINT_PORTRAIT_CHOICES } from '../src/pit/mintCeremony.js';
 import { PIT_BOSS_UI_ASSETS, PIT_BOSS_CAMPAIGN_MISSIONS } from '../src/pitboss/pitBossCampaign.js';
+import { WAR_TABLE_ASSETS } from '../src/pitboss/pitBossWarTableMath.js';
 import { sanitizePilotIdentity, validatePilotPassword, generateRandomCallsign, CALLSIGN_POOLS } from '../src/pit/pilotSanitizer.js';
 import { createPitRoomServer } from '../server/pitServer.mjs';
 
@@ -87,6 +88,9 @@ test('All bespoke Pit tier plates, backdrops, binder hardware, card back, and 10
   }
   for (const [key, relPath] of Object.entries(PIT_BOSS_UI_ASSETS)) {
     assert.ok(fs.existsSync(path.join(PUBLIC_DIR, relPath)), `Missing Pit Boss UI asset (${key}): ${relPath}`);
+  }
+  for (const [key, relPath] of Object.entries(WAR_TABLE_ASSETS)) {
+    assert.ok(fs.existsSync(path.join(PUBLIC_DIR, relPath)), `Missing War Table 3D asset (${key}): ${relPath}`);
   }
   for (const mission of PIT_BOSS_CAMPAIGN_MISSIONS) {
     assert.ok(mission.artAsset, `Mission ${mission.code} missing artAsset`);

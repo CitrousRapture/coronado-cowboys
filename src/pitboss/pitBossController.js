@@ -65,6 +65,9 @@ import {
   renderPitBossOceanStage
 } from './pitBossOceanStage.js';
 import {
+  createPitBossWarTable3D
+} from './pitBossWarTable3d.js';
+import {
   listPitBossMatches,
   createPitBossAsyncMatch,
   joinPitBossAsyncMatch,
@@ -111,11 +114,14 @@ export function createPitBossController({
   onClose = null
 } = {}) {
   let rootEl = null;
-  let canvasEl = null;        // Full-size 1986 CIC Plotting Table canvas
+  let canvasEl = null;          // 1986 SPA-25G CIC Phosphor Scope canvas
   let ctx = null;
-  let theaterCanvasEl = null; // Full-screen Level 1 Indian Ocean Visual Theater underneath!
+  let warTableCanvasEl = null;  // 3D Carved Admiralty War Table WebGL2 canvas
+  let warTable3d = null;
+  let warTableInitTried = false;
+  let theaterCanvasEl = null;   // Fallback 2D Ocean Visual Theater (if WebGL unavailable)
   let theaterCtx = null;
-  let miniCicCanvasEl = null; // Subtle corner CIC radar minimap during Indian Ocean dip-down
+  let miniCicCanvasEl = null;   // Live corner AN/SPS-67 radar minimap during Cinema Dip
   let miniCicCtx = null;
   let rafId = null;
   let lastCicLayout = null;
@@ -123,7 +129,10 @@ export function createPitBossController({
   let lastFrameTs = 0;
   let lastOceanIdleTs = 0;
 
-  // Layered Theater Dip-Down & Player-Side AN/SPS-67 CIC Phosphor Radar controls
+  // Layered Theater Dip-Down, 3D War Table & Player-Side AN/SPS-67 CIC Radar controls
+  let arenaViewMode = 'wartable'; // 'wartable' (3D Carved Admiralty Table) | 'radar' (SPA-25G CRT)
+  let warTablePreset = 'diorama'; // 'diorama' (46 deg) | 'tactical' (78 deg)
+  let lastDippedState = false;
   let peekOcean = false;
   let wideScope = false;
   let camAuto = true;
@@ -138,6 +147,31 @@ export function createPitBossController({
   let replayHoldTimer = 0;
   const oceanFx = createOceanStageFx();
   const cicPhosphorState = createCicPhosphorState();
+
+  function isWarTableReady() {
+    return Boolean(warTable3d && warTable3d.isSupported && !warTable3d.disposed);
+  }
+
+  function ensureWarTableInitialized() {
+    if (isWarTableReady()) return warTable3d;
+    if (warTableInitTried || !warTableCanvasEl) return null;
+    warTableInitTried = true;
+    try {
+      const inst = createPitBossWarTable3D(warTableCanvasEl, {
+        preset: warTablePreset,
+        autoCinema: false
+      });
+      if (inst && inst.isSupported) {
+        warTable3d = inst;
+        return warTable3d;
+      }
+      if (inst && typeof inst.dispose === 'function') inst.dispose();
+    } catch (err) {
+      console.warn('[PitBoss] 3D War Table WebGL init failed; falling back to SPA-25G 2D scope:', err);
+    }
+    arenaViewMode = 'radar';
+    return null;
+  }
 
   // View state: 'lobby' | 'board'
   let view = 'lobby';
@@ -489,11 +523,13 @@ export function createPitBossController({
   function updateHookedTrackTelemetry() {
     if (!rootEl) return;
     const el = rootEl.querySelector('#pbHookedTrackTelemetry');
-    if (!el) return;
+    const wtEl = rootEl.querySelector('#pbWarTableTelemetry');
+    if (!el && !wtEl) return;
     if (!matchState || view !== 'board') {
       if (lastHookTelemetryText !== 'NO TRACK HOOKED') {
         lastHookTelemetryText = 'NO TRACK HOOKED';
-        el.textContent = lastHookTelemetryText;
+        if (el) el.textContent = lastHookTelemetryText;
+        if (wtEl) wtEl.textContent = lastHookTelemetryText;
       }
       return;
     }
@@ -570,23 +606,39 @@ export function createPitBossController({
 
     if (text !== lastHookTelemetryText) {
       lastHookTelemetryText = text;
-      el.textContent = text;
+      if (el) el.textContent = text;
+      if (wtEl) wtEl.textContent = text;
     }
   }
 
   function updateBoardChromeLabels() {
     if (!rootEl) return;
+    if (view === 'board' && arenaViewMode === 'wartable' && !isWarTableReady()) {
+      ensureWarTableInitialized();
+    }
+    const wtReady = isWarTableReady();
+    const effectiveMode = (arenaViewMode === 'wartable' && wtReady) ? 'wartable' : 'radar';
     const dipped = isDippedIntoTheater();
+    const use3dCinema = Boolean(dipped && wtReady);
+    const show3dCanvas = Boolean(view === 'board' && ((effectiveMode === 'wartable') || use3dCinema));
+
     const cicDeck = rootEl.querySelector('#pitBossCicDeck');
     const theaterHud = rootEl.querySelector('#pitBossTheaterHud');
     const theaterBadge = rootEl.querySelector('#pbTheaterBadge');
     const camBtn = rootEl.querySelector('#pbTheaterCamBtn');
     const returnBtn = rootEl.querySelector('#pbReturnToCicBtn');
     const theaterSkipBtn = rootEl.querySelector('#pbTheaterSkipBtn');
+    const arenaModeBtn = rootEl.querySelector('#pbArenaModeBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
     const wideBtn = rootEl.querySelector('#pbWideScopeBtn');
     const sidebarEl = rootEl.querySelector('#pitBossSidebar');
     const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
+    const spsStrip = rootEl.querySelector('#pbSps67ControlStrip');
+    const wtStrip = rootEl.querySelector('#pbWarTableControlStrip');
+    const wtDioramaBtn = rootEl.querySelector('#pbWtDioramaBtn');
+    const wtTacticalBtn = rootEl.querySelector('#pbWtTacticalBtn');
+    const wtGridBtn = rootEl.querySelector('#pbWtGridBtn');
+    const wtFowBtn = rootEl.querySelector('#pbWtFowBtn');
     const emissionBtn = rootEl.querySelector('#pbRadarEmissionBtn');
     const decayBtn = rootEl.querySelector('#pbRadarDecayBtn');
     const clutterBtn = rootEl.querySelector('#pbRadarClutterBtn');
@@ -596,32 +648,67 @@ export function createPitBossController({
     const fowBtn = rootEl.querySelector('#pbRadarFowBtn');
     const zoomResetBtn = rootEl.querySelector('#pbZoomResetBtn');
 
+    if (canvasEl) canvasEl.classList.toggle('hidden', show3dCanvas);
+    if (warTableCanvasEl) warTableCanvasEl.classList.toggle('hidden', !show3dCanvas);
+    if (spsStrip) spsStrip.classList.toggle('hidden', effectiveMode === 'wartable');
+    if (wtStrip) wtStrip.classList.toggle('hidden', effectiveMode !== 'wartable');
+
+    rootEl.classList.toggle('pb-cinema-dip-active', use3dCinema);
     if (cicDeck) {
-      cicDeck.style.transform = dipped ? 'translateY(-104%)' : 'translateY(0)';
-      cicDeck.style.opacity = dipped ? '0' : '1';
-      cicDeck.style.pointerEvents = dipped ? 'none' : 'auto';
+      if (use3dCinema) {
+        cicDeck.style.transform = 'translateY(0)';
+        cicDeck.style.opacity = '1';
+        cicDeck.style.pointerEvents = 'auto';
+      } else {
+        cicDeck.style.transform = dipped ? 'translateY(-104%)' : 'translateY(0)';
+        cicDeck.style.opacity = dipped ? '0' : '1';
+        cicDeck.style.pointerEvents = dipped ? 'none' : 'auto';
+      }
     }
+    if (wtReady && dipped !== lastDippedState) {
+      lastDippedState = dipped;
+      if (dipped) {
+        warTable3d.setAutoCinema(camAuto);
+        warTable3d.setCameraPreset(camAuto ? 'cinema' : 'diorama', false);
+      } else {
+        warTable3d.setAutoCinema(false);
+        warTable3d.setCameraPreset(warTablePreset, false);
+      }
+    }
+
     if (theaterHud) {
       theaterHud.classList.toggle('hidden', !dipped);
     }
     if (theaterBadge) {
       theaterBadge.textContent = replayActive
-        ? '🎬 OCEAN THEATER • LIVE BATTLE CHESS'
+        ? '🎬 ADMIRALTY WAR TABLE • LIVE CINEMA DIP'
         : (isPlacementPhase()
-          ? '⚓ OCEAN THEATER • PRE-SORTIE TASK FORCE PREVIEW'
-          : '🌊 OCEAN THEATER • SQUADRON HOLDING STATION');
+          ? '⚓ ADMIRALTY WAR TABLE • PRE-SORTIE FLEET INSPECTION'
+          : '🌊 ADMIRALTY WAR TABLE • CINEMA DIP');
     }
     if (camBtn) {
-      camBtn.textContent = camAuto ? 'CAM: AUTO' : 'CAM: WIDE';
+      camBtn.textContent = camAuto ? 'CAM: CINEMA SWOOP' : 'CAM: TABLE WIDE';
     }
     if (theaterSkipBtn) {
       theaterSkipBtn.classList.toggle('hidden', !replayActive);
     }
     if (returnBtn) {
       returnBtn.classList.toggle('hidden', replayActive);
+      returnBtn.textContent = effectiveMode === 'wartable' ? '▲ RETURN TO TABLE' : '▲ RETURN TO CIC';
+    }
+    if (arenaModeBtn) {
+      arenaModeBtn.classList.toggle('hidden', view !== 'board' || !wtReady);
+      if (effectiveMode === 'wartable') {
+        arenaModeBtn.textContent = '❖ WAR TABLE 3D';
+        arenaModeBtn.className = 'px-2.5 py-1.5 rounded bg-gradient-to-b from-[#6e3a0a] to-[#361804] hover:from-[#854910] hover:to-[#472006] border border-[#f5c76e] font-arcade text-[9px] font-black text-[#fff3c4] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(245,180,68,0.38)]';
+      } else {
+        arenaModeBtn.textContent = '◎ SPA-25G RADAR';
+        arenaModeBtn.className = 'px-2.5 py-1.5 rounded bg-[#0c1a2e] hover:bg-[#142a48] border border-sky-400/75 font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap';
+      }
     }
     if (peekBtn) {
       peekBtn.classList.toggle('hidden', view !== 'board');
+      peekBtn.textContent = wtReady ? '🎬 CINEMA DIP' : '👁 PEEK OCEAN';
     }
     if (sidebarEl) {
       sidebarEl.classList.toggle('hidden', view !== 'board' || wideScope);
@@ -648,7 +735,7 @@ export function createPitBossController({
         radarBtn.textContent = '◎ NIGHT DIM';
         radarBtn.className = 'px-2.5 py-1.5 rounded bg-[#090e18] hover:bg-[#11192a] border border-slate-600/80 font-arcade text-[9px] font-black text-slate-400 cursor-pointer whitespace-nowrap';
       }
-      radarBtn.classList.toggle('hidden', view !== 'board');
+      radarBtn.classList.toggle('hidden', view !== 'board' || effectiveMode === 'wartable');
     }
 
     const baseSw = 'px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap transition';
@@ -656,7 +743,26 @@ export function createPitBossController({
     const litSw = isAmber
       ? `${baseSw} bg-[#4a1900] hover:bg-[#632200] border-[#ff9d00] text-[#fff275] shadow-[0_0_8px_rgba(255,110,0,0.35)]`
       : `${baseSw} bg-[#062a11] hover:bg-[#093d19] border-[#22ff5a]/85 text-[#c8ffad] shadow-[0_0_8px_rgba(34,255,90,0.28)]`;
+    const brassLitSw = `${baseSw} bg-[#4d2605] hover:bg-[#663308] border-[#f5c76e] text-[#fff3c4] shadow-[0_0_8px_rgba(245,180,68,0.34)]`;
     const dimSw = `${baseSw} bg-[#141210] hover:bg-[#221e1a] border-[#423a30] text-[#c4b9a8]`;
+
+    if (wtDioramaBtn) {
+      wtDioramaBtn.className = warTablePreset === 'diorama' ? brassLitSw : dimSw;
+    }
+    if (wtTacticalBtn) {
+      wtTacticalBtn.className = warTablePreset === 'tactical' ? brassLitSw : dimSw;
+    }
+    if (wtGridBtn) {
+      const gm = cicRadarSettings.hexGridMode || 'faint';
+      wtGridBtn.textContent = `GRID: ${gm.toUpperCase()}`;
+      wtGridBtn.className = gm === 'on' ? brassLitSw : dimSw;
+    }
+    if (wtFowBtn) {
+      const hasFow = Boolean(matchState && matchState.fogOfWarEnabled);
+      wtFowBtn.classList.toggle('hidden', !hasFow);
+      wtFowBtn.textContent = cicRadarSettings.fogOfWar ? 'FOW: LIVE' : 'FOW: OFF';
+      wtFowBtn.className = cicRadarSettings.fogOfWar ? brassLitSw : dimSw;
+    }
 
     if (gridBtn) {
       const gm = cicRadarSettings.hexGridMode || 'faint';
@@ -959,8 +1065,14 @@ export function createPitBossController({
     view = 'board';
     replayActive = false;
     lastReplayBeforeUnits = null;
+    lastDippedState = false;
     resetOceanStageFx(oceanFx);
     resetCicPhosphorState(cicPhosphorState);
+    if (isWarTableReady()) {
+      warTable3d.resetFx();
+      warTable3d.setAutoCinema(false);
+      warTable3d.setCameraPreset(warTablePreset, true);
+    }
     initPlacementSelection();
     initDraftOrdersForTurn();
     updateShellVisibility();
@@ -988,8 +1100,14 @@ export function createPitBossController({
     view = 'board';
     replayActive = false;
     lastReplayBeforeUnits = null;
+    lastDippedState = false;
     resetOceanStageFx(oceanFx);
     resetCicPhosphorState(cicPhosphorState);
+    if (isWarTableReady()) {
+      warTable3d.resetFx();
+      warTable3d.setAutoCinema(false);
+      warTable3d.setCameraPreset(warTablePreset, true);
+    }
     initDraftOrdersForTurn();
     updateShellVisibility();
     updateBoardChromeLabels();
@@ -1065,8 +1183,14 @@ export function createPitBossController({
     view = 'board';
     replayActive = false;
     lastReplayBeforeUnits = null;
+    lastDippedState = false;
     resetOceanStageFx(oceanFx);
     resetCicPhosphorState(cicPhosphorState);
+    if (isWarTableReady()) {
+      warTable3d.resetFx();
+      warTable3d.setAutoCinema(false);
+      warTable3d.setCameraPreset(warTablePreset, true);
+    }
     initDraftOrdersForTurn();
     updateShellVisibility();
     updateBoardChromeLabels();
@@ -1120,15 +1244,12 @@ export function createPitBossController({
     }
   }
 
-  function handleBoardPointerMove(e, targetCanvas, targetLayout) {
-    if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
-    const rect = targetCanvas.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    hoverHex = pickHexAtPixel(px, py, targetLayout);
+  function applyBoardHexHover(pickedHex, curU) {
+    if (!matchState || replayActive) return;
+    hoverHex = pickedHex;
     updateHookedTrackTelemetry();
 
-    if (rulerAimMode && selectedUnitId) {
+    if (rulerAimMode && selectedUnitId && curU) {
       const u = matchState.units.find((x) => x.id === selectedUnitId && x.alive);
       const ord = u && draftOrders[u.id];
       if (u && ord && u.sheet.rulerSpecial) {
@@ -1137,7 +1258,6 @@ export function createPitBossController({
         const oCol = isBeat0 ? u.col : ord.destCol;
         const oRow = isBeat0 ? u.row : ord.destRow;
         const origU = hexToUnitPos(oCol, oRow);
-        const curU = pixelToUnitPos(px, py, targetLayout);
         const dx = curU.x - origU.x;
         const dy = curU.y - origU.y;
         const ang = Math.atan2(dy, dx);
@@ -1159,6 +1279,22 @@ export function createPitBossController({
     }
   }
 
+  function handleBoardPointerMove(e, targetCanvas, targetLayout) {
+    if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
+    const rect = targetCanvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    applyBoardHexHover(pickHexAtPixel(px, py, targetLayout), pixelToUnitPos(px, py, targetLayout));
+  }
+
+  function handleWarTablePointerMove(e) {
+    if (!isWarTableReady() || !matchState || replayActive || isDippedIntoTheater()) return;
+    const hit = warTable3d.pickHexAtClient(e.clientX, e.clientY);
+    const picked = (hit && hit.inBounds) ? { col: hit.col, row: hit.row } : null;
+    const curU = hit ? { x: hit.ux, y: hit.uy } : null;
+    applyBoardHexHover(picked, curU);
+  }
+
   function lockDeploymentAndStartCombat() {
     if (!matchState || !isPlacementPhase()) return;
     commitPlacementPhase(matchState, playerSide);
@@ -1169,17 +1305,12 @@ export function createPitBossController({
     renderSidebar();
   }
 
-  function handleBoardClick(e, targetCanvas, targetLayout) {
-    if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
-    if (panMovedDist > 7) return; // Ignore click immediately after a pan drag
+  function applyBoardHexClick(clickedHex) {
+    if (!matchState || replayActive) return;
     if (matchMode === 'async' && hasCommittedAsync) return;
-    const rect = targetCanvas.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
 
     // 0. Pre-Match Task Force Placement Mode (reposition Ships & Aircraft inside Deployment Zone!)
     if (isPlacementPhase()) {
-      const clickedHex = pickHexAtPixel(px, py, targetLayout);
       if (!clickedHex) return;
 
       const ownShips = (matchState.map && Array.isArray(matchState.map.ships) ? matchState.map.ships : [])
@@ -1226,7 +1357,6 @@ export function createPitBossController({
         if (res.ok) {
           placementNotice = '';
           if (selectedPlacementPiece.kind === 'ship' && res.piece && res.piece.radarHub) {
-            // Re-seed phosphor sweep cleanly around moved AN/SPS-67 carrier hub
             resetCicPhosphorState(cicPhosphorState);
           }
           if (audio && audio.click) audio.click();
@@ -1264,7 +1394,6 @@ export function createPitBossController({
       return;
     }
 
-    const clickedHex = pickHexAtPixel(px, py, targetLayout);
     if (!clickedHex) return;
 
     // 2. Clicking a friendly unit selects it
@@ -1302,7 +1431,6 @@ export function createPitBossController({
           const pickIdx = curIdx >= 0 ? (curIdx + 1) % list.length : 0;
           chosen = list[pickIdx];
         } else {
-          // On a fresh destination click, land on the straight arrival heading (finalPivot === 0) if available
           chosen = list.find((item) => (item.finalPivot || 0) === 0) || list[0];
         }
         const ctxInfo = getUnitFormationContext(selectedUnitId);
@@ -1320,6 +1448,22 @@ export function createPitBossController({
         renderSidebar();
       }
     }
+  }
+
+  function handleBoardClick(e, targetCanvas, targetLayout) {
+    if (!targetCanvas || !targetLayout || !matchState || replayActive) return;
+    if (panMovedDist > 7) return; // Ignore click immediately after a pan drag
+    const rect = targetCanvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    applyBoardHexClick(pickHexAtPixel(px, py, targetLayout));
+  }
+
+  function handleWarTableClick(e) {
+    if (!isWarTableReady() || !matchState || replayActive || isDippedIntoTheater()) return;
+    if (warTable3d.wasCameraDragged()) return;
+    const hit = warTable3d.pickHexAtClient(e.clientX, e.clientY);
+    applyBoardHexClick((hit && hit.inBounds) ? { col: hit.col, row: hit.row } : null);
   }
 
   function cycleSelectedFacing(delta) {
@@ -2291,18 +2435,21 @@ export function createPitBossController({
     const lobbyPanel = rootEl.querySelector('#pitBossLobbyPanel');
     const boardPanel = rootEl.querySelector('#pitBossBoardPanel');
     const backLobbyBtn = rootEl.querySelector('#pbBackToLobbyBtn');
+    const arenaModeBtn = rootEl.querySelector('#pbArenaModeBtn');
     const peekBtn = rootEl.querySelector('#pbPeekOceanBtn');
     const wideBtn = rootEl.querySelector('#pbWideScopeBtn');
     const radarBtn = rootEl.querySelector('#pbCicRadarToggleBtn');
     if (lobbyPanel) lobbyPanel.classList.toggle('hidden', view !== 'lobby');
     if (boardPanel) boardPanel.classList.toggle('hidden', view !== 'board');
     if (backLobbyBtn) backLobbyBtn.classList.toggle('hidden', view !== 'board');
+    if (arenaModeBtn) arenaModeBtn.classList.toggle('hidden', view !== 'board');
     if (peekBtn) peekBtn.classList.toggle('hidden', view !== 'board');
     if (wideBtn) wideBtn.classList.toggle('hidden', view !== 'board');
     if (radarBtn) radarBtn.classList.toggle('hidden', view !== 'board');
     if (view !== 'board') {
       peekOcean = false;
       wideScope = false;
+      lastDippedState = false;
     }
     updateBoardChromeLabels();
   }
@@ -2329,6 +2476,9 @@ export function createPitBossController({
     return layout;
   }
 
+  let lastWtW = 0;
+  let lastWtH = 0;
+
   function renderFrame(ts) {
     if (!rootEl || rootEl.classList.contains('hidden')) {
       rafId = null;
@@ -2345,6 +2495,8 @@ export function createPitBossController({
       const activeDur = activeEvt ? getEventDurationSec(activeEvt) : 1;
       const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
       const dipped = isDippedIntoTheater();
+      const wtReady = isWarTableReady();
+      const show3d = Boolean(wtReady && (arenaViewMode === 'wartable' || dipped));
 
       const sharedUi = {
         mode: replayActive ? 'replay' : (isPlacementPhase() ? 'placement' : 'plot'),
@@ -2370,19 +2522,30 @@ export function createPitBossController({
         cicPhosphorEnabled: cicRadarSettings.phosphorMode !== 'dim'
       };
 
-      // Render the real Indian Ocean theater at full 60 FPS when dipped down (or warming up),
-      // and at a light ambient cadence behind the translucent CIC glass while planning turns!
-      if (dipped || !oceanFx.camInit || (animTime - lastOceanIdleTs) >= 0.18) {
-        lastOceanIdleTs = animTime;
-        drawCanvasSlot(theaterCanvasEl, theaterCtx, 'ocean', sharedUi, dt);
-      }
-
-      if (dipped) {
-        // While dipped into full-screen Indian Ocean glory, sync the sleek corner SPS-67 radar minimap!
-        drawCanvasSlot(miniCicCanvasEl, miniCicCtx, 'cic', sharedUi, dt);
+      if (show3d && warTableCanvasEl) {
+        const parent = warTableCanvasEl.parentElement;
+        const cssW = Math.max(200, parent ? parent.clientWidth : window.innerWidth);
+        const cssH = Math.max(160, parent ? parent.clientHeight : window.innerHeight);
+        if (cssW !== lastWtW || cssH !== lastWtH) {
+          lastWtW = cssW;
+          lastWtH = cssH;
+          warTable3d.resize(cssW, cssH);
+        }
+        warTable3d.render(matchState, sharedUi, dt, animTime);
+        if (dipped) {
+          drawCanvasSlot(miniCicCanvasEl, miniCicCtx, 'cic', sharedUi, dt);
+        }
       } else {
-        // While plotting on the crisp 1986 AN/SPS-67 CIC Console on top!
-        lastCicLayout = drawCanvasSlot(canvasEl, ctx, 'cic', sharedUi, dt);
+        // Fallback / Classic SPA-25G Radar mode
+        if (dipped || !oceanFx.camInit || (animTime - lastOceanIdleTs) >= 0.18) {
+          lastOceanIdleTs = animTime;
+          drawCanvasSlot(theaterCanvasEl, theaterCtx, 'ocean', sharedUi, dt);
+        }
+        if (dipped) {
+          drawCanvasSlot(miniCicCanvasEl, miniCicCtx, 'cic', sharedUi, dt);
+        } else {
+          lastCicLayout = drawCanvasSlot(canvasEl, ctx, 'cic', sharedUi, dt);
+        }
       }
 
       const tickerEl = rootEl.querySelector('#pbReplayTicker');
@@ -2433,22 +2596,22 @@ export function createPitBossController({
     rootEl.style.backgroundColor = '#02040a';
     rootEl.className = 'fixed inset-0 z-50 hidden select-none overflow-hidden';
     rootEl.innerHTML = `
-      <!-- LAYER 0 (UNDERNEATH): Full-Screen Real Level 1 Indian Ocean Visual Theater -->
+      <!-- LAYER 0 (UNDERNEATH): Fallback 2D Ocean Visual Theater (used only when WebGL is unavailable) -->
       <div class="absolute inset-0 z-0 overflow-hidden">
         <canvas id="pitBossTheaterCanvas" class="block w-full h-full"></canvas>
       </div>
 
-      <!-- LAYER 2 (THEATER CINEMA HUD): Shown ONLY when dipped down into the Indian Ocean! -->
+      <!-- LAYER 2 (THEATER CINEMA HUD): Shown during Cinema Dip / WEGO Replay -->
       <div id="pitBossTheaterHud" class="hidden absolute inset-0 z-20 pointer-events-none p-3 sm:p-4 flex flex-col justify-between">
         <div class="flex items-start justify-between gap-2">
-          <span id="pbTheaterBadge" class="pb-hud-pod px-3 py-1.5 rounded-lg font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap">🎬 INDIAN OCEAN THEATER • LIVE BATTLE CHESS</span>
+          <span id="pbTheaterBadge" class="pb-hud-pod px-3 py-1.5 rounded-lg font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap">🎬 ADMIRALTY WAR TABLE • CINEMA DIP</span>
 
           <div id="pbReplayTicker" class="hidden pb-hud-pod max-w-[54%] px-4 py-1.5 rounded-lg font-arcade text-[10px] font-black text-[#ffd28a] truncate text-center"></div>
 
           <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
-            <button id="pbTheaterCamBtn" type="button" class="pb-hud-pod px-2.5 py-1.5 rounded-lg hover:border-amber-300 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">CAM: AUTO</button>
-            <button id="pbTheaterSkipBtn" type="button" class="hidden btn-navy px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black text-sky-100 cursor-pointer whitespace-nowrap shadow-lg">SKIP TO CIC ▶▶</button>
-            <button id="pbReturnToCicBtn" type="button" class="hidden pb-campaign-launch-btn px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black cursor-pointer whitespace-nowrap">▲ RETURN TO CIC</button>
+            <button id="pbTheaterCamBtn" type="button" class="pb-hud-pod px-2.5 py-1.5 rounded-lg hover:border-amber-300 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">CAM: CINEMA SWOOP</button>
+            <button id="pbTheaterSkipBtn" type="button" class="hidden btn-navy px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black text-sky-100 cursor-pointer whitespace-nowrap shadow-lg">SKIP TO TABLE ▶▶</button>
+            <button id="pbReturnToCicBtn" type="button" class="hidden pb-campaign-launch-btn px-3 py-1.5 rounded-lg font-arcade text-[9.5px] font-black cursor-pointer whitespace-nowrap">▲ RETURN TO TABLE</button>
           </div>
         </div>
 
@@ -2465,7 +2628,7 @@ export function createPitBossController({
         </div>
       </div>
 
-      <!-- LAYER 1 (TOP): 1986 USS Enterprise Navy CIC Room & AN/SPS-67 Console (retracts up to dip into Indian Ocean!) -->
+      <!-- LAYER 1 (TOP): 1986 USS Enterprise Navy CIC Room, Carved Admiralty War Table & AN/SPS-67 Console -->
       <div id="pitBossCicDeck" style="background: radial-gradient(ellipse at 24% 0%, rgba(18, 56, 134, 0.30), rgba(4, 8, 17, 0.96) 58%, rgba(2, 4, 10, 0.98) 100%); transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;" class="relative z-10 w-full h-full flex flex-col p-2 sm:p-2.5">
         <div class="w-full h-full flex flex-col gap-2">
           <div class="pb-cic-header flex items-center justify-between gap-2 px-3 py-2 shrink-0 min-w-0" style="background-image: linear-gradient(90deg, rgba(6, 12, 24, 0.84) 0%, rgba(6, 12, 24, 0.56) 50%, rgba(6, 12, 24, 0.86) 100%), url('${esc(PIT_BOSS_UI_ASSETS.cicBulkhead)}');">
@@ -2481,9 +2644,10 @@ export function createPitBossController({
               <span id="pbHeaderMeta" class="font-arcade text-[8.5px] text-amber-200/80 tracking-wider truncate min-w-0">COMBAT INFORMATION CENTER</span>
             </div>
             <div class="relative z-10 flex items-center gap-1.5 shrink-0">
-              <button id="pbCicRadarToggleBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]">◎ SPS-67: P39 GRN</button>
-              <button id="pbWideScopeBtn" type="button" title="Toggle Full-Width Radar Scope (Collapse/Show Sidebar)" class="hidden px-2.5 py-1.5 rounded bg-[#141210] hover:bg-[#24201b] border border-[#524739] font-arcade text-[9px] font-black text-[#ffd47a] cursor-pointer whitespace-nowrap">◫ WIDE SCOPE</button>
-              <button id="pbPeekOceanBtn" type="button" class="hidden btn-navy px-2.5 py-1.5 rounded font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">👁 PEEK OCEAN</button>
+              <button id="pbArenaModeBtn" type="button" title="Switch between 3D Carved Admiralty War Table and 2D SPA-25G CRT Radar Scope" class="hidden px-2.5 py-1.5 rounded font-arcade text-[9px] font-black cursor-pointer whitespace-nowrap">❖ WAR TABLE 3D</button>
+              <button id="pbCicRadarToggleBtn" type="button" class="hidden px-2.5 py-1.5 rounded bg-[#041d0c] hover:bg-[#072c13] border border-[#36ff70]/80 font-arcade text-[9px] font-black text-[#8affaa] cursor-pointer whitespace-nowrap shadow-[0_0_12px_rgba(54,255,112,0.28)]">◎ P19 AMBER</button>
+              <button id="pbWideScopeBtn" type="button" title="Toggle Full-Width Arena (Collapse/Show Sidebar)" class="hidden px-2.5 py-1.5 rounded bg-[#141210] hover:bg-[#24201b] border border-[#524739] font-arcade text-[9px] font-black text-[#ffd47a] cursor-pointer whitespace-nowrap">◫ WIDE SCOPE</button>
+              <button id="pbPeekOceanBtn" type="button" class="hidden btn-navy px-2.5 py-1.5 rounded font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">🎬 CINEMA DIP</button>
               <button id="pbReplayLastBtn" type="button" class="hidden pb-campaign-launch-btn px-2.5 py-1.5 rounded font-arcade text-[9px] font-black cursor-pointer whitespace-nowrap">▶ REPLAY TURN</button>
               <button id="pbSkipReplayBtn" type="button" class="hidden btn-navy px-2.5 py-1.5 rounded font-arcade text-[9px] font-black text-sky-200 cursor-pointer whitespace-nowrap">SKIP ▶▶</button>
               <button id="pbBackToLobbyBtn" type="button" class="hidden btn-navy px-2.5 py-1.5 rounded font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">◈ SETUP</button>
@@ -2501,6 +2665,22 @@ export function createPitBossController({
               <span class="pit-binder-corner pit-binder-corner-br" aria-hidden="true"></span>
               <div class="relative flex-1 min-h-0">
                 <canvas id="pitBossCanvas" class="block w-full h-full cursor-crosshair"></canvas>
+                <canvas id="pitBossWarTableCanvas" class="hidden block w-full h-full cursor-crosshair absolute inset-0"></canvas>
+              </div>
+              <div id="pbWarTableControlStrip" class="hidden pb-wartable-strip shrink-0 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-arcade text-[7.5px] font-black tracking-widest text-[#f5c76e] mr-0.5 whitespace-nowrap">WAR TABLE 3D:</span>
+                  <button id="pbWtDioramaBtn" type="button" title="Tilted 44 deg Carved Admiralty War Table Diorama" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">DIORAMA 44°</button>
+                  <button id="pbWtTacticalBtn" type="button" title="High 78 deg Overhead 3D Tactical View" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">OVERHEAD 78°</button>
+                  <button id="pbWtGridBtn" type="button" title="Cycle Recessed Hex Grid Glow (Faint / On / Off)" class="px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">GRID: FAINT</button>
+                  <button id="pbWtFowBtn" type="button" title="Toggle Visual + Radar Fog of War Shroud" class="hidden px-2 py-1 rounded border font-arcade text-[8px] font-black tracking-wider cursor-pointer whitespace-nowrap">FOW: LIVE</button>
+                  <span class="inline-flex items-center rounded border border-[#614a2b] bg-[#161009] overflow-hidden ml-0.5">
+                    <button id="pbWtZoomOutBtn" type="button" title="Zoom Table Out" class="px-1.5 py-1 hover:bg-[#2a1e11] font-arcade text-[8px] font-black text-amber-200 cursor-pointer">−</button>
+                    <button id="pbWtResetCamBtn" type="button" title="Reset 3D War Table Camera (Right-Drag Orbit, Shift-Drag Pan)" class="px-2 py-1 hover:bg-[#2a1e11] border-x border-[#614a2b] font-arcade text-[8px] font-black text-[#fff275] cursor-pointer">RESET CAM</button>
+                    <button id="pbWtZoomInBtn" type="button" title="Zoom Table In" class="px-1.5 py-1 hover:bg-[#2a1e11] font-arcade text-[8px] font-black text-amber-200 cursor-pointer">+</button>
+                  </span>
+                </div>
+                <div id="pbWarTableTelemetry" class="font-mono text-[9px] font-bold tracking-wider text-[#fff275] bg-[#140802] border border-[#d9b36c]/55 rounded px-2 py-0.5 tabular-nums truncate max-w-full">LINK 11 STANDBY • HOVER OR LOCK CONTACT</div>
               </div>
               <div id="pbSps67ControlStrip" class="pb-spa25-strip shrink-0 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -2570,12 +2750,64 @@ export function createPitBossController({
       canvasEl.addEventListener('click', (e) => handleBoardClick(e, canvasEl, lastCicLayout));
     }
 
+    warTableCanvasEl = rootEl.querySelector('#pitBossWarTableCanvas');
+    if (warTableCanvasEl) {
+      warTableCanvasEl.addEventListener('pointermove', handleWarTablePointerMove);
+      warTableCanvasEl.addEventListener('click', handleWarTableClick);
+    }
+
     theaterCanvasEl = rootEl.querySelector('#pitBossTheaterCanvas');
     theaterCtx = theaterCanvasEl ? theaterCanvasEl.getContext('2d') : null;
     miniCicCanvasEl = rootEl.querySelector('#pitBossMiniCicCanvas');
     miniCicCtx = miniCicCanvasEl ? miniCicCanvasEl.getContext('2d') : null;
 
     rootEl.querySelector('#pbCloseBtn').addEventListener('click', close);
+    rootEl.querySelector('#pbArenaModeBtn').addEventListener('click', () => {
+      if (!isWarTableReady()) ensureWarTableInitialized();
+      if (!isWarTableReady()) return;
+      arenaViewMode = arenaViewMode === 'wartable' ? 'radar' : 'wartable';
+      lastWtW = 0;
+      lastWtH = 0;
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtDioramaBtn').addEventListener('click', () => {
+      warTablePreset = 'diorama';
+      if (isWarTableReady()) warTable3d.setCameraPreset('diorama', false);
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtTacticalBtn').addEventListener('click', () => {
+      warTablePreset = 'tactical';
+      if (isWarTableReady()) warTable3d.setCameraPreset('tactical', false);
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtGridBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'hexGridMode');
+      updateBoardChromeLabels();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtFowBtn').addEventListener('click', () => {
+      cycleRadarSetting(cicRadarSettings, 'fogOfWar');
+      if (matchState) updateMatchFogOfWar(matchState, cicRadarSettings);
+      updateBoardChromeLabels();
+      renderSidebar();
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtZoomOutBtn').addEventListener('click', () => {
+      if (isWarTableReady()) warTable3d.zoomBy(0.18);
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtResetCamBtn').addEventListener('click', () => {
+      if (isWarTableReady()) warTable3d.setCameraPreset(warTablePreset, false);
+      if (audio && audio.click) audio.click();
+    });
+    rootEl.querySelector('#pbWtZoomInBtn').addEventListener('click', () => {
+      if (isWarTableReady()) warTable3d.zoomBy(-0.16);
+      if (audio && audio.click) audio.click();
+    });
+
     rootEl.querySelector('#pbCicRadarToggleBtn').addEventListener('click', () => {
       cycleRadarSetting(cicRadarSettings, 'phosphorMode');
       updateBoardChromeLabels();
@@ -2583,6 +2815,8 @@ export function createPitBossController({
     });
     rootEl.querySelector('#pbWideScopeBtn').addEventListener('click', () => {
       wideScope = !wideScope;
+      lastWtW = 0;
+      lastWtH = 0;
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
@@ -2643,22 +2877,31 @@ export function createPitBossController({
     });
     rootEl.querySelector('#pbPeekOceanBtn').addEventListener('click', () => {
       peekOcean = true;
+      lastWtW = 0;
+      lastWtH = 0;
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbReturnToCicBtn').addEventListener('click', () => {
       peekOcean = false;
+      lastWtW = 0;
+      lastWtH = 0;
       updateBoardChromeLabels();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbTheaterCamBtn').addEventListener('click', () => {
       camAuto = !camAuto;
+      if (isWarTableReady() && isDippedIntoTheater()) {
+        warTable3d.setAutoCinema(camAuto);
+        warTable3d.setCameraPreset(camAuto ? 'cinema' : 'diorama', false);
+      }
       updateBoardChromeLabels();
     });
     rootEl.querySelector('#pbTheaterSkipBtn').addEventListener('click', finishReplayAnimation);
     rootEl.querySelector('#pbBackToLobbyBtn').addEventListener('click', () => {
       replayActive = false;
       peekOcean = false;
+      lastDippedState = false;
       view = 'lobby';
       updateShellVisibility();
       renderLobby();
@@ -2681,6 +2924,7 @@ export function createPitBossController({
     rootEl.classList.remove('hidden');
     view = 'lobby';
     peekOcean = false;
+    lastDippedState = false;
     statusNotice = '';
     updateShellVisibility();
     renderLobby();
@@ -2690,19 +2934,62 @@ export function createPitBossController({
   function close() {
     stopLoop();
     peekOcean = false;
+    lastDippedState = false;
+    if (warTable3d) {
+      warTable3d.dispose();
+      warTable3d = null;
+      warTableInitTried = false;
+      lastWtW = 0;
+      lastWtH = 0;
+    }
     if (rootEl) {
+      rootEl.classList.remove('pb-cinema-dip-active');
       rootEl.classList.add('hidden');
     }
     if (typeof onClose === 'function') onClose();
   }
 
-  return {
+  const controllerApi = {
     open,
     close,
     launchSoloAiMatch,
     launchCampaignMission,
+    setArenaViewMode: (mode) => {
+      if (mode !== 'wartable' && mode !== 'radar') return;
+      if (mode === 'wartable' && !isWarTableReady()) ensureWarTableInitialized();
+      arenaViewMode = (mode === 'wartable' && isWarTableReady()) ? 'wartable' : 'radar';
+      lastWtW = 0;
+      lastWtH = 0;
+      updateBoardChromeLabels();
+    },
+    setWarTablePreset: (preset, instant = false) => {
+      if (preset === 'diorama' || preset === 'tactical') warTablePreset = preset;
+      if (isWarTableReady()) warTable3d.setCameraPreset(preset, instant);
+      updateBoardChromeLabels();
+    },
+    dipCinema: (on, instant = false) => {
+      peekOcean = Boolean(on);
+      lastWtW = 0;
+      lastWtH = 0;
+      updateBoardChromeLabels();
+      if (on && instant && isWarTableReady()) {
+        warTable3d.setCameraPreset(camAuto ? 'cinema' : 'diorama', true);
+      }
+    },
+    triggerShowcaseCombat: () => {
+      if (!isWarTableReady()) ensureWarTableInitialized();
+      if (isWarTableReady() && matchState) {
+        warTable3d.triggerShowcaseCombat(matchState);
+        return true;
+      }
+      return false;
+    },
+    getWarTableCameraState: () => (isWarTableReady() ? warTable3d.getCameraState() : null),
     getState: () => ({
       view,
+      arenaViewMode,
+      warTableReady: isWarTableReady(),
+      warTablePreset,
       phase: matchState ? matchState.phase : null,
       peekOcean,
       cicViewport: { ...cicViewport },
@@ -2717,4 +3004,10 @@ export function createPitBossController({
       replayActive
     })
   };
+
+  if (typeof window !== 'undefined') {
+    window.__pitBossDebug = controllerApi;
+  }
+
+  return controllerApi;
 }

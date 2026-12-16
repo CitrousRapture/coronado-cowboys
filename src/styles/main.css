@@ -2744,6 +2744,33 @@ body.no-scanlines .scanline-overlay {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(254, 240, 138, 0.26);
 }
 
+/* 3D Carved Admiralty War Table control strip & seamless Cinema Dip expansion */
+.pb-wartable-strip {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 226, 168, 0.018) 0 1px, transparent 1px 6px),
+    linear-gradient(180deg, #1d140c 0%, #0b0704 100%);
+  border-top: 1.5px solid rgba(217, 179, 108, 0.58);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.24);
+}
+#pitBossOverlay.pb-cinema-dip-active #pitBossCicDeck {
+  padding: 0 !important;
+  background: #02040a !important;
+}
+#pitBossOverlay.pb-cinema-dip-active .pb-cic-header,
+#pitBossOverlay.pb-cinema-dip-active #pitBossSidebar,
+#pitBossOverlay.pb-cinema-dip-active #pbSps67ControlStrip,
+#pitBossOverlay.pb-cinema-dip-active #pbWarTableControlStrip {
+  display: none !important;
+}
+#pitBossOverlay.pb-cinema-dip-active .pb-scope-housing {
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+#pitBossOverlay.pb-cinema-dip-active .pb-scope-housing > .pit-binder-corner {
+  display: none !important;
+}
+
 /* Reduced-motion accessibility safety */
 @media (prefers-reduced-motion: reduce) {
   .pit-card,

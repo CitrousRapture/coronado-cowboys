@@ -1379,15 +1379,28 @@ function drawVolumetricStormCloud(ctx, p, r, cloud, time) {
   ctx.save();
   ctx.translate(p.x + driftX, p.y + driftY);
 
-  // Shaded slate-blue cloud underbelly
-  const under = ctx.createRadialGradient(-r * 0.14, r * 0.24, 12, -r * 0.06, r * 0.18, r * 1.15);
-  under.addColorStop(0, 'rgba(24, 52, 88, 0.38)');
-  under.addColorStop(0.65, 'rgba(51, 85, 125, 0.18)');
-  under.addColorStop(1, 'rgba(51, 85, 125, 0)');
+  // Soft shaded ocean shadow underneath the cloud deck
+  const under = ctx.createRadialGradient(-r * 0.14, r * 0.28, 12, -r * 0.06, r * 0.22, r * 1.2);
+  under.addColorStop(0, 'rgba(6, 16, 32, 0.42)');
+  under.addColorStop(0.65, 'rgba(18, 36, 62, 0.20)');
+  under.addColorStop(1, 'rgba(18, 36, 62, 0)');
   ctx.fillStyle = under;
   ctx.beginPath();
-  ctx.ellipse(-r * 0.06, r * 0.18, r * 1.18, r * 0.68, -0.18, 0, Math.PI * 2);
+  ctx.ellipse(-r * 0.06, r * 0.22, r * 1.22, r * 0.72, -0.18, 0, Math.PI * 2);
   ctx.fill();
+
+  const spritePath = (seed % 2 === 0)
+    ? 'assets/pitboss/table/cloud_storm_cell_a.png'
+    : 'assets/pitboss/table/cloud_storm_cell_b.png';
+  const img = getOceanSprite(spritePath);
+  if (img) {
+    const drawSz = r * 2.55;
+    ctx.rotate(((seed % 7) - 3) * 0.14);
+    ctx.globalAlpha = 0.90;
+    ctx.drawImage(img, -drawSz * 0.5, -drawSz * 0.5, drawSz, drawSz);
+    ctx.restore();
+    return;
+  }
 
   const puffs = [
     { x: -r * 0.48, y: r * 0.10, rad: r * 0.64 },
