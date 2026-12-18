@@ -5,8 +5,10 @@ Locked design specification from our `/grill-me` interview and live gameplay rev
 ## Current Status (Handoff Snapshot)
 - **Milestone 1 (War Table 2.0, Diecast Miniatures, Sinkable Fleet, Flag Plot War Room, WEGO Broadcast Bar & CIC Audio):** COMPLETE & LIVE on `main` / `gh-pages`.
 - **Locked Flight Simultaneous Replay & Turn Persistence:** COMPLETE & LIVE (`bd22298` on `main`, `2416550` on `gh-pages`, 492/492 tests passing).
-- **Next Active Task (In Progress):** User is generating Tripo `.glb` miniatures (`public/assets/models/pitboss/`) using the proven `Nano Banana Pro / GPT Image 2.5 -> Image-to-3D Smart Mesh (P2.0)` pipeline documented in `docs/PITBOSS_TRIPO_PROMPTS.md` (first `f14_tomcat.glb` at 13.2k tris already looks museum-grade!).
-  - **Local Agent First Task when GLBs arrive:** Wire automatic GLB loading (`GLTFLoader`) into `src/pitboss/pitBossWarTable3d.js` with fallback to existing procedural diecast miniatures, automatic bounding-box scale normalization, nose/bow heading calibration, afterburner/contrail tail sockets, and warship deck-fire / smoke sockets.
+- **Next Active Task (In Progress):** User is generating Tripo `.glb` miniatures (`public/assets/models/pitboss/`) using the proven `Nano Banana Pro / GPT Image 2.5 -> Image-to-3D Smart Mesh (P2.0)` pipeline documented in `docs/PITBOSS_TRIPO_PROMPTS.md` (first F-14 Tomcats already exported, including a VF-84 Jolly Rogers livery at 12.8k tris).
+  - **Local Agent First Task when GLBs arrive:**
+    1. If the VF-84 Jolly Rogers `f14_tomcat.glb` has asymmetric wings and garbled side-intake lettering, mirror the cleaner swept wing half across the centerline and cleanly repaint the intake patch on its embedded baseColor texture before wiring.
+    2. Wire automatic GLB loading (`GLTFLoader`) into `src/pitboss/pitBossWarTable3d.js` with fallback to existing procedural diecast miniatures, automatic bounding-box scale normalization, nose/bow heading calibration, afterburner/contrail tail sockets, and warship deck-fire / smoke sockets.
 
 ---
 
