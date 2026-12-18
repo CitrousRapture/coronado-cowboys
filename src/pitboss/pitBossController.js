@@ -31,7 +31,8 @@ import {
   movePieceInPlacement,
   applyPlacementPreset,
   commitPlacementPhase,
-  isSurfaceShip
+  isSurfaceShip,
+  collectReplayEventBatch
 } from './pitBossEngine.js';
 import {
   PIT_BOSS_UI_ASSETS,
@@ -346,6 +347,7 @@ export function createPitBossController({
         if (draftOrders[m.id]) draftOrders[m.id].lockedFlightLeadId = null;
       }
       rebuildSelectedEnvelope();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
       renderSidebar();
       return;
@@ -363,15 +365,33 @@ export function createPitBossController({
       }
     }
     rebuildSelectedEnvelope();
+    cicAudio.radioSquelch();
     if (audio && audio.armed) audio.armed();
     renderSidebar();
   }
 
+  let lastDraftMatchId = null;
+
   function initDraftOrdersForTurn() {
+    // Snapshot previously locked flights within the same match so valid formations stay locked turn-to-turn
+    const prevLockedByUnit = new Map();
+    const sameMatch = Boolean(matchState && lastDraftMatchId && matchState.id === lastDraftMatchId);
+    if (sameMatch && draftOrders && typeof draftOrders === 'object') {
+      for (const [uid, ord] of Object.entries(draftOrders)) {
+        if (ord && ord.lockedFlightLeadId) {
+          prevLockedByUnit.set(uid, ord.lockedFlightLeadId);
+        }
+      }
+    }
+
     draftOrders = {};
     rulerAimMode = false;
     activeRulerPreview = null;
-    if (!matchState) return;
+    if (!matchState) {
+      lastDraftMatchId = null;
+      return;
+    }
+    lastDraftMatchId = matchState.id || null;
 
     const formations = computeSideFormations(matchState.units, playerSide);
     const friendlies = matchState.units.filter((u) => u.alive && u.side === playerSide);
@@ -417,7 +437,43 @@ export function createPitBossController({
       };
     }
 
-    selectedUnitId = friendlies[0] ? friendlies[0].id : null;
+    // Restore turn-to-turn Flight Lock for packs whose previously locked members remain linked
+    if (prevLockedByUnit.size >= 2 && Array.isArray(formations.packs)) {
+      for (const pack of formations.packs) {
+        if (!pack || !Array.isArray(pack.members) || pack.members.length < 2) continue;
+        const lockedMembers = pack.members.filter((m) => prevLockedByUnit.has(m.id));
+        if (lockedMembers.length < 2) continue;
+        const prevLeadId = prevLockedByUnit.get(lockedMembers[0].id);
+        const leadUnit = pack.members.find((m) => m.id === prevLeadId) || pack.members[0];
+        if (!leadUnit || !draftOrders[leadUnit.id]) continue;
+
+        for (const m of pack.members) {
+          if (draftOrders[m.id]) {
+            draftOrders[m.id].lockedFlightLeadId = leadUnit.id;
+            draftOrders[m.id].altitude = draftOrders[leadUnit.id].altitude;
+            draftOrders[m.id].useAfterburner = false;
+          }
+        }
+        const lockedEnv = computeLockedFlightEnvelope({
+          leadUnit,
+          memberUnits: pack.members,
+          getLimitsFn: (unitItem, ab) => getUnitEffectiveMoveLimits(unitItem, ab, null),
+          formationByUnitId: formations.byUnitId,
+          useAfterburner: false,
+          cols: matchState.map.cols,
+          rows: matchState.map.rows
+        });
+        if (lockedEnv && lockedEnv.destinations.size > 0) {
+          const allLocked = Array.from(lockedEnv.destinations.values());
+          allLocked.sort((a, b) => a.turnsUsed - b.turnsUsed || b.steps - a.steps);
+          propagateLockedFlightFromLead(leadUnit, allLocked[0]);
+        }
+      }
+    }
+
+    selectedUnitId = (selectedUnitId && friendlies.some((u) => u.id === selectedUnitId))
+      ? selectedUnitId
+      : (friendlies[0] ? friendlies[0].id : null);
     rebuildSelectedEnvelope();
   }
 
@@ -965,6 +1021,20 @@ export function createPitBossController({
     return 0.65;
   }
 
+  function getCurrentReplayBatchInfo() {
+    if (!replayActive || !replayData || !Array.isArray(replayData.events) || replayEventIdx >= replayData.events.length) {
+      return { batch: [], leadEvent: null, nextIdx: replayEventIdx, isLockedFlightBatch: false, displayEvent: null, duration: 1 };
+    }
+    const info = collectReplayEventBatch(replayData.events, replayEventIdx);
+    let duration = getEventDurationSec(info.displayEvent);
+    if (info.isLockedFlightBatch && info.batch.length > 1) {
+      for (const mv of info.batch) {
+        duration = Math.max(duration, getEventDurationSec(mv));
+      }
+    }
+    return { ...info, duration };
+  }
+
   function stepReplay(dt) {
     if (!replayActive || !replayData) return;
     const evts = replayData.events;
@@ -976,8 +1046,11 @@ export function createPitBossController({
       }
       return;
     }
-    const ev = evts[replayEventIdx];
-    const dur = getEventDurationSec(ev);
+    const batchInfo = getCurrentReplayBatchInfo();
+    const ev = batchInfo.displayEvent || evts[replayEventIdx];
+    const batch = batchInfo.batch.length > 0 ? batchInfo.batch : [ev];
+    const nextIdx = batchInfo.nextIdx > replayEventIdx ? batchInfo.nextIdx : (replayEventIdx + 1);
+    const dur = batchInfo.duration;
     const prevTimer = replayEventTimer;
     const prevProg = Math.min(1, prevTimer / dur);
     replayEventTimer += dt;
@@ -989,9 +1062,12 @@ export function createPitBossController({
       if (ev.type === 'initiative') {
         cicAudio.radioSquelch();
       } else if (ev.type === 'move') {
-        if (audio && ev.useAfterburner && audio.afterburnerPulse) audio.afterburnerPulse();
-        if (audio && ev.from && ev.to && ev.from.altitude !== ev.to.altitude && audio.planeSwap) {
-          audio.planeSwap(ev.to.altitude === 1);
+        const anyBurn = batch.some((m) => Boolean(m && m.useAfterburner));
+        const altShift = batch.find((m) => m && m.from && m.to && m.from.altitude !== m.to.altitude);
+        if (batchInfo.isLockedFlightBatch) cicAudio.radioSquelch();
+        if (audio && anyBurn && audio.afterburnerPulse) audio.afterburnerPulse();
+        if (audio && altShift && audio.planeSwap) {
+          audio.planeSwap(altShift.to.altitude === 1);
         }
       } else if (ev.type === 'ruler_cone') {
         cicAudio.radioSquelch();
@@ -1055,40 +1131,44 @@ export function createPitBossController({
       }
     }
 
-    // Smoothly interpolate unit position along curved hex spline in unit space
-    if (ev.type === 'move' && Array.isArray(ev.path) && ev.path.length >= 2) {
-      const segs = ev.path.length - 1;
+    // Smoothly interpolate unit position(s) along curved hex spline in unit space (simultaneous for locked flights!)
+    if (ev.type === 'move') {
       const easedProg = prog < 0.5
         ? 2 * prog * prog
         : 1 - Math.pow(-2 * prog + 2, 2) * 0.5;
-      const f = easedProg * segs;
-      const idx = Math.min(segs - 1, Math.floor(f));
-      const localT = f - idx;
-      const a = ev.path[idx];
-      const b = ev.path[idx + 1];
-      const uA = hexToUnitPos(a.col, a.row);
-      const uB = hexToUnitPos(b.col, b.row);
-      const pose = replayPoseNormByUnit.get(ev.unitId);
-      if (pose) {
-        const nextUx = uA.x + (uB.x - uA.x) * localT;
-        const nextUy = uA.y + (uB.y - uA.y) * localT;
-        const dx = nextUx - pose.ux;
-        const dy = nextUy - pose.uy;
-        pose.ux = nextUx;
-        pose.uy = nextUy;
-        const desiredHeading = Math.hypot(dx, dy) > 0.002 ? Math.atan2(dy, dx) : facingToRad(b.facing);
-        pose.facingRad = lerpAngleRad(pose.facingRad, desiredHeading, Math.min(1, dt * 11));
-        if (ev.to && prog >= 0.45) {
-          pose.altitude = ev.to.altitude;
+      for (const mv of batch) {
+        if (!mv || mv.type !== 'move') continue;
+        const pose = replayPoseNormByUnit.get(mv.unitId);
+        if (!pose) continue;
+        if (Array.isArray(mv.path) && mv.path.length >= 2) {
+          const segs = mv.path.length - 1;
+          const f = easedProg * segs;
+          const idx = Math.min(segs - 1, Math.floor(f));
+          const localT = f - idx;
+          const a = mv.path[idx];
+          const b = mv.path[idx + 1];
+          const uA = hexToUnitPos(a.col, a.row);
+          const uB = hexToUnitPos(b.col, b.row);
+          const nextUx = uA.x + (uB.x - uA.x) * localT;
+          const nextUy = uA.y + (uB.y - uA.y) * localT;
+          const dx = nextUx - pose.ux;
+          const dy = nextUy - pose.uy;
+          pose.ux = nextUx;
+          pose.uy = nextUy;
+          const desiredHeading = Math.hypot(dx, dy) > 0.002 ? Math.atan2(dy, dx) : facingToRad(b.facing);
+          pose.facingRad = lerpAngleRad(pose.facingRad, desiredHeading, Math.min(1, dt * 11));
         }
-        if (prog >= 0.99 && ev.to) {
-          const uEnd = hexToUnitPos(ev.to.col, ev.to.row);
-          pose.col = ev.to.col;
-          pose.row = ev.to.row;
+        if (mv.to && prog >= 0.45) {
+          pose.altitude = mv.to.altitude;
+        }
+        if (prog >= 0.99 && mv.to) {
+          const uEnd = hexToUnitPos(mv.to.col, mv.to.row);
+          pose.col = mv.to.col;
+          pose.row = mv.to.row;
           pose.ux = uEnd.x;
           pose.uy = uEnd.y;
-          pose.facingRad = facingToRad(ev.to.facing);
-          pose.altitude = ev.to.altitude;
+          pose.facingRad = facingToRad(mv.to.facing);
+          pose.altitude = mv.to.altitude;
         }
       }
     } else if ((ev.type === 'time_trait' || ev.type === 'ruler_blink') && ev.to) {
@@ -1118,7 +1198,7 @@ export function createPitBossController({
     }
 
     if (replayEventTimer >= dur) {
-      replayEventIdx += 1;
+      replayEventIdx = nextIdx;
       replayEventTimer = 0;
     }
   }
@@ -2448,13 +2528,23 @@ export function createPitBossController({
             if (draftOrders[m.id]) draftOrders[m.id].altitude = nextAlt;
           }
         }
+        cicAudio.brassSwitch();
         renderSidebar();
       });
     }
     const abBtn = sideEl.querySelector('#pbAbToggleBtn');
     if (abBtn && ord) {
       abBtn.addEventListener('click', () => {
-        ord.useAfterburner = !ord.useAfterburner;
+        if (selFormCtx.isLocked && selFormCtx.members.length >= 2) {
+          const canBurnAll = selFormCtx.members.every((m) => m.abCooldown <= 0);
+          const nextAB = !ord.useAfterburner && canBurnAll;
+          for (const m of selFormCtx.members) {
+            if (draftOrders[m.id]) draftOrders[m.id].useAfterburner = nextAB;
+          }
+        } else {
+          ord.useAfterburner = !ord.useAfterburner;
+        }
+        cicAudio.brassSwitch();
         rebuildSelectedEnvelope();
         renderSidebar();
       });
@@ -2610,8 +2700,9 @@ export function createPitBossController({
     if (view === 'board' && matchState) {
       if (replayActive) stepReplay(dt);
 
-      const activeEvt = replayActive && replayData ? replayData.events[replayEventIdx] : null;
-      const activeDur = activeEvt ? getEventDurationSec(activeEvt) : 1;
+      const batchInfo = replayActive ? getCurrentReplayBatchInfo() : null;
+      const activeEvt = batchInfo ? batchInfo.displayEvent : null;
+      const activeDur = batchInfo ? batchInfo.duration : 1;
       const selOrd = selectedUnitId ? draftOrders[selectedUnitId] : null;
       const dipped = isDippedIntoTheater();
       const wtReady = isWarTableReady();

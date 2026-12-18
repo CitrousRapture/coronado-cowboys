@@ -1497,6 +1497,37 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     }
   }
 
+  const orderBeatUnitsForLockedFlights = (unitList) => {
+    const ordered = [];
+    const visited = new Set();
+    for (const u of unitList) {
+      if (visited.has(u.id)) continue;
+      const ord = allOrders[u.id];
+      if (ord && ord.lockedFlightLeadId) {
+        const leadId = ord.lockedFlightLeadId;
+        const gSide = u.side;
+        const group = unitList.filter((m) => {
+          if (visited.has(m.id)) return false;
+          const mOrd = allOrders[m.id];
+          return m.side === gSide && mOrd && mOrd.lockedFlightLeadId === leadId;
+        });
+        // Place the Flight Lead first so simultaneous replay broadcasts and camera focus anchor cleanly on Lead
+        group.sort((a, b) => (a.id === leadId ? -1 : (b.id === leadId ? 1 : 0)));
+        for (const m of group) {
+          visited.add(m.id);
+          ordered.push(m);
+        }
+      } else {
+        visited.add(u.id);
+        ordered.push(u);
+      }
+    }
+    return ordered;
+  };
+
+  const orderedBeat1 = orderBeatUnitsForLockedFlights(beat1Units);
+  const orderedBeat2 = orderBeatUnitsForLockedFlights(beat2Units);
+
   const runMoveUnit = (u, beatLabel) => {
     const ord = allOrders[u.id];
     if (!ord) return;
@@ -1541,12 +1572,15 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       beat: beatLabel,
       type: 'move',
       unitId: u.id,
+      callsign: u.sheet.callsign,
       side: u.side,
       from: start,
       to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
       path: execPath,
       useAfterburner: ord.useAfterburner,
       lockedFlightLeadId: ord.lockedFlightLeadId || null,
+      lockedShapeShort: ord.lockedShapeShort || null,
+      lockedGroupKey: ord.lockedFlightLeadId ? `${u.side}:${ord.lockedFlightLeadId}` : null,
       text: `${u.sheet.callsign} flies ${Math.max(0, execPath.length - 1)} hex${ord.useAfterburner ? ' [BURNER]' : ''}${lockTag} -> (${u.col},${u.row}) ${HEX_FACING_DIRS[u.facing].label} • ${u.altitude === 1 ? 'ANG20' : 'DECK'}`
     });
 
@@ -1555,13 +1589,13 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
 
   // ---------------- BEAT 1: LOWER INITIATIVE / LINE MOVEMENT ----------------
   const sr71EgressMap = new Map();
-  for (const u of beat1Units) {
+  for (const u of orderedBeat1) {
     const eg = runMoveUnit(u, 'BEAT 1');
     if (eg) sr71EgressMap.set(u.id, eg);
   }
 
   // ---------------- BEAT 2: ACE / HIGHER INITIATIVE MOVEMENT & TIME-BENDING TRAITS ----------------
-  for (const u of beat2Units) {
+  for (const u of orderedBeat2) {
     const eg = runMoveUnit(u, 'BEAT 2');
     if (eg) sr71EgressMap.set(u.id, eg);
   }
@@ -2024,3 +2058,90 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
 
   return { nextState: next, replay };
 }
+
+/**
+ * Collects a simultaneous replay batch starting at `startIdx`.
+ * Consecutive `move` events belonging to the same locked flight (`beat`, `side`,
+ * and `lockedFlightLeadId`) are grouped into one synchronized batch so all
+ * locked wingmen fly together in tight formation during WEGO replay.
+ */
+export function collectReplayEventBatch(events, startIdx = 0) {
+  if (!Array.isArray(events) || startIdx < 0 || startIdx >= events.length) {
+    return {
+      batch: [],
+      leadEvent: null,
+      nextIdx: Math.max(0, startIdx),
+      isLockedFlightBatch: false,
+      displayEvent: null
+    };
+  }
+
+  const first = events[startIdx];
+  if (!first || first.type !== 'move' || !first.lockedFlightLeadId) {
+    return {
+      batch: first ? [first] : [],
+      leadEvent: first || null,
+      nextIdx: startIdx + 1,
+      isLockedFlightBatch: false,
+      displayEvent: first || null
+    };
+  }
+
+  const batch = [first];
+  let idx = startIdx + 1;
+  while (idx < events.length) {
+    const nxt = events[idx];
+    if (
+      !nxt
+      || nxt.type !== 'move'
+      || nxt.beat !== first.beat
+      || nxt.side !== first.side
+      || nxt.lockedFlightLeadId !== first.lockedFlightLeadId
+    ) {
+      break;
+    }
+    batch.push(nxt);
+    idx += 1;
+  }
+
+  const leadEvent = batch.find((m) => m.unitId === first.lockedFlightLeadId) || batch[0];
+  const isLockedFlightBatch = batch.length >= 2;
+  if (!isLockedFlightBatch) {
+    return {
+      batch,
+      leadEvent,
+      nextIdx: idx,
+      isLockedFlightBatch: false,
+      displayEvent: leadEvent
+    };
+  }
+
+  const callsigns = batch.map((m) => m.callsign || m.unitId);
+  const anyBurn = batch.some((m) => Boolean(m.useAfterburner));
+  const steps = Math.max(0, (Array.isArray(leadEvent.path) ? leadEvent.path.length : 1) - 1);
+  const facingLabel = leadEvent.to && HEX_FACING_DIRS[leadEvent.to.facing]
+    ? HEX_FACING_DIRS[leadEvent.to.facing].label
+    : '';
+  const altLabel = leadEvent.to && leadEvent.to.altitude === 1 ? 'ANG20' : 'DECK';
+  const shapeTag = leadEvent.lockedShapeShort || 'FORM';
+
+  const displayEvent = {
+    ...leadEvent,
+    flightMoves: batch,
+    unitIds: batch.map((m) => m.unitId),
+    callsigns,
+    useAfterburner: anyBurn,
+    actorCallsign: `${leadEvent.callsign || 'LEAD'} FLIGHT (${batch.length})`,
+    label: `LOCKED ${shapeTag}`,
+    text: `${callsigns.join(' + ')} fly ${steps} hex in locked ${shapeTag} formation${anyBurn ? ' [BURNER]' : ''} -> (${leadEvent.to.col},${leadEvent.to.row}) ${facingLabel} • ${altLabel}`
+  };
+
+  return {
+    batch,
+    leadEvent,
+    nextIdx: idx,
+    isLockedFlightBatch: true,
+    displayEvent
+  };
+}
+

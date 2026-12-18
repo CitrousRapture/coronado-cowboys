@@ -2231,17 +2231,21 @@ export function renderPitBossBoard(ctx, W, H, state, ui, time = 0) {
       }, time, false);
     }
 
-    if (ev.type === 'move' && Array.isArray(ev.path) && ev.path.length >= 2) {
+    if (ev.type === 'move') {
+      const moveList = Array.isArray(ev.flightMoves) && ev.flightMoves.length > 0 ? ev.flightMoves : [ev];
       ctx.save();
-      ctx.strokeStyle = ev.useAfterburner ? 'rgba(251, 191, 36, 0.80)' : 'rgba(125, 211, 252, 0.55)';
-      ctx.lineWidth = ev.useAfterburner ? 3.2 : 2.0;
-      ctx.beginPath();
-      ev.path.forEach((pt, idx) => {
-        const pp = hexToPixel(pt.col, pt.row, layout.hexSize, layout.originX, layout.originY);
-        if (idx === 0) ctx.moveTo(pp.x, pp.y);
-        else ctx.lineTo(pp.x, pp.y);
-      });
-      ctx.stroke();
+      for (const mv of moveList) {
+        if (!Array.isArray(mv.path) || mv.path.length < 2) continue;
+        ctx.strokeStyle = mv.useAfterburner ? 'rgba(251, 191, 36, 0.80)' : 'rgba(125, 211, 252, 0.55)';
+        ctx.lineWidth = mv.useAfterburner ? 3.2 : 2.0;
+        ctx.beginPath();
+        mv.path.forEach((pt, idx) => {
+          const pp = hexToPixel(pt.col, pt.row, layout.hexSize, layout.originX, layout.originY);
+          if (idx === 0) ctx.moveTo(pp.x, pp.y);
+          else ctx.lineTo(pp.x, pp.y);
+        });
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

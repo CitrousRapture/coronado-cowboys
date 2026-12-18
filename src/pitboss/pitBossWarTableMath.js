@@ -422,6 +422,38 @@ export function computeCinemaFocus(state, activeReplayEvent, dims) {
       const bearDeg = (Math.atan2(pB.z - pA.z, pB.x - pA.x) * 180) / Math.PI;
       yawDeg = clamp(-bearDeg * 0.22 - 12, -32, 32);
       pitchDeg = ev.shipSunk ? 20 : (ev.splashed ? 22 : 25);
+    } else if (ev.type === 'move' && Array.isArray(ev.flightMoves) && ev.flightMoves.length >= 2) {
+      let sx = 0;
+      let sz = 0;
+      let sy = 0;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const fm of ev.flightMoves) {
+        const dest = fm.to || (Array.isArray(fm.path) && fm.path[fm.path.length - 1]) || fm.from;
+        const orig = fm.from || (Array.isArray(fm.path) && fm.path[0]) || dest;
+        if (!dest || !orig) continue;
+        const pA = hexToTableXZ(orig.col, orig.row, d);
+        const pB = hexToTableXZ(dest.col, dest.row, d);
+        const mx = pA.x * 0.35 + pB.x * 0.65;
+        const mz = pA.z * 0.35 + pB.z * 0.65;
+        sx += mx;
+        sz += mz;
+        sy += altitudeBandToTableY(dest.altitude ?? 1, d);
+        minX = Math.min(minX, pA.x, pB.x);
+        maxX = Math.max(maxX, pA.x, pB.x);
+        minZ = Math.min(minZ, pA.z, pB.z);
+        maxZ = Math.max(maxZ, pA.z, pB.z);
+      }
+      const n = Math.max(1, ev.flightMoves.length);
+      fx = sx / n;
+      fz = sz / n;
+      fy = (sy / n) * 0.6;
+      const spread = Number.isFinite(minX) ? Math.hypot(maxX - minX, maxZ - minZ) : d.spacing * 4;
+      dist = clamp(spread * 1.15 + d.spacing * 6.0, baseSpan * 0.30, baseSpan * 0.62);
+      yawDeg = preset.yawDeg;
+      pitchDeg = 28;
     } else if (ev.type === 'move' && (ev.to || (Array.isArray(ev.path) && ev.path.length > 0))) {
       const dest = ev.to || ev.path[ev.path.length - 1];
       const orig = ev.from || ev.path[0] || dest;

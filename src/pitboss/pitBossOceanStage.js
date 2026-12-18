@@ -1034,6 +1034,23 @@ function stepOceanTheaterFx(fx, dt, W, H, metrics, state, ui, poseByUnit) {
       const spanX = Math.abs(pB.x - pA.x) + 460;
       const spanY = Math.abs(pB.y - pA.y) + 340;
       targetZoom = clamp(Math.min(W / spanX, H / spanY), overviewZoom * 1.15, 1.08);
+    } else if (ev.type === 'move' && Array.isArray(ev.flightMoves) && ev.flightMoves.length >= 2) {
+      let sx = 0;
+      let sy = 0;
+      let cnt = 0;
+      for (const fm of ev.flightMoves) {
+        const p = poseByUnit.get(fm.unitId);
+        if (p) {
+          sx += p.x;
+          sy += p.y;
+          cnt += 1;
+        }
+      }
+      if (cnt > 0) {
+        targetCamX = sx / cnt;
+        targetCamY = sy / cnt;
+        targetZoom = clamp(overviewZoom * 1.42, 0.68, 0.94);
+      }
     } else if (ev.type === 'move' && ev.unitId) {
       const p = poseByUnit.get(ev.unitId);
       if (p) {
@@ -2214,13 +2231,22 @@ export function renderPitBossOceanStage(ctx, W, H, state, ui, fx, dt = 0.016, ti
     else highUnits.push({ unit, pose });
   }
 
+  const resolveUnitMoveEv = (uid) => {
+    if (!activeMoveEv) return null;
+    if (Array.isArray(activeMoveEv.flightMoves)) {
+      return activeMoveEv.flightMoves.find((m) => m.unitId === uid) || null;
+    }
+    return activeMoveEv.unitId === uid ? activeMoveEv : null;
+  };
+
   // 8. Hard Deck Aircraft (skimming low beneath storm clouds!)
   for (const { unit, pose } of deckUnits) {
     const kin = fx ? getUnitKin(fx, unit.id, pose.altitude) : null;
-    const isMoving = Boolean(activeMoveEv && activeMoveEv.unitId === unit.id);
+    const unitMoveEv = resolveUnitMoveEv(unit.id);
+    const isMoving = Boolean(unitMoveEv);
     drawTheaterAircraft(ctx, fx, unit, pose, kin, {
       isMoving,
-      isBurning: Boolean(isMoving && activeMoveEv.useAfterburner),
+      isBurning: Boolean(isMoving && unitMoveEv.useAfterburner),
       dt,
       time
     });
@@ -2235,10 +2261,11 @@ export function renderPitBossOceanStage(ctx, W, H, state, ui, fx, dt = 0.016, ti
   // 10. Angels 20 Aircraft (soaring high above the clouds!)
   for (const { unit, pose } of highUnits) {
     const kin = fx ? getUnitKin(fx, unit.id, pose.altitude) : null;
-    const isMoving = Boolean(activeMoveEv && activeMoveEv.unitId === unit.id);
+    const unitMoveEv = resolveUnitMoveEv(unit.id);
+    const isMoving = Boolean(unitMoveEv);
     drawTheaterAircraft(ctx, fx, unit, pose, kin, {
       isMoving,
-      isBurning: Boolean(isMoving && activeMoveEv.useAfterburner),
+      isBurning: Boolean(isMoving && unitMoveEv.useAfterburner),
       dt,
       time
     });

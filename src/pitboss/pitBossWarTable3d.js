@@ -3212,8 +3212,13 @@ export class PitBossWarTable3D {
       }
 
       const isSelected = selectedId === u.id || (selectedPlacement && selectedPlacement.kind === 'unit' && selectedPlacement.id === u.id);
-      const isMoving = Boolean(activeMoveEv && activeMoveEv.unitId === u.id);
-      const isBurning = Boolean(isMoving && activeMoveEv.useAfterburner);
+      const unitMoveEv = activeMoveEv
+        ? (Array.isArray(activeMoveEv.flightMoves)
+          ? (activeMoveEv.flightMoves.find((m) => m.unitId === u.id) || null)
+          : (activeMoveEv.unitId === u.id ? activeMoveEv : null))
+        : null;
+      const isMoving = Boolean(unitMoveEv);
+      const isBurning = Boolean(isMoving && unitMoveEv.useAfterburner);
 
       // Smoothly interpolate altitude band & heading
       const targetY = altitudeBandToTableY(pose.altitude, this.dims);

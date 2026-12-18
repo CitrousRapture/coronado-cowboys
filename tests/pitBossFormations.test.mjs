@@ -21,8 +21,10 @@ import {
   getUnitEffectiveMoveLimits,
   computeAttackBreakdown,
   resolvePitBossTurn,
-  movePieceInPlacement
+  movePieceInPlacement,
+  collectReplayEventBatch
 } from '../src/pitboss/pitBossEngine.js';
+import { computeCinemaFocus, computeWarTableDimensions } from '../src/pitboss/pitBossWarTableMath.js';
 import { buildPitBossDatasheet } from '../src/pitboss/pitBossUnits.js';
 import { mintCardFromSortieSnapshot, createRentalCadetCard } from '../src/pit/cardSchema.js';
 import { CHASE_CARD_BLUEPRINTS, instantiateBlueprintCard } from '../src/pit/chaseCards.js';
@@ -305,3 +307,97 @@ test('resolvePitBossTurn moves LOCK FLIGHT on slowest member Beat and applies fo
     assert.ok(brkWithForm.modifiers.some((m) => m.label === 'GUN LINK' && m.val === -1));
   }
 });
+
+test('locked flight emits contiguous replay move events with Lead first and batches simultaneously', () => {
+  const match = createPitBossMatch({ format: '4v4', seed: 77421 });
+  const p1Units = match.units.filter((u) => u.side === 'p1');
+  const p2Units = match.units.filter((u) => u.side === 'p2');
+
+  // Put p1[0] and p1[2] (non-adjacent in array order!) in a locked formation, with unlocked p1[1] in between
+  p1Units[0].sheet.beatClass = 'line';
+  p1Units[1].sheet.beatClass = 'line';
+  p1Units[2].sheet.beatClass = 'line';
+  p1Units[3].sheet.beatClass = 'line';
+  p1Units[0].sheet.hexEdges = ['red', 'red', 'red', 'red', 'red', 'red'];
+  p1Units[2].sheet.hexEdges = ['red', 'red', 'red', 'red', 'red', 'red'];
+
+  const leadCol = 7;
+  const leadRow = 8;
+  const wingHex = stepHexInDir(leadCol, leadRow, 1);
+  p1Units[0].col = leadCol; p1Units[0].row = leadRow; p1Units[0].facing = 0; p1Units[0].altitude = 1;
+  p1Units[2].col = wingHex.col; p1Units[2].row = wingHex.row; p1Units[2].facing = 0; p1Units[2].altitude = 1;
+  // Park p1[1] and p1[3] far away so they are not linked
+  p1Units[1].col = 3; p1Units[1].row = 3; p1Units[1].facing = 0; p1Units[1].altitude = 1;
+  p1Units[3].col = 3; p1Units[3].row = 14; p1Units[3].facing = 0; p1Units[3].altitude = 1;
+
+  // Use p1[2] as Flight Lead even though p1[0] appears earlier in match.units
+  const forms = computeSideFormations(match.units, 'p1');
+  const lockedPack = forms.packs.find((p) => p.memberIds.includes(p1Units[0].id) && p.memberIds.includes(p1Units[2].id));
+  assert.ok(lockedPack, 'expected p1[0] and p1[2] to link');
+
+  const env = computeLockedFlightEnvelope({
+    leadUnit: p1Units[2],
+    memberUnits: [p1Units[0], p1Units[2]],
+    getLimitsFn: (u, ab) => getUnitEffectiveMoveLimits(u, ab, null),
+    formationByUnitId: forms.byUnitId,
+    useAfterburner: false,
+    cols: match.map.cols,
+    rows: match.map.rows
+  });
+  const straight = Array.from(env.destinations.values()).find((d) => d.facing === 0 && d.steps >= 2);
+  assert.ok(straight, 'expected straight locked flight destination');
+
+  const p1Orders = {
+    units: {
+      [p1Units[2].id]: {
+        destCol: straight.col,
+        destRow: straight.row,
+        destFacing: straight.facing,
+        altitude: 1,
+        lockedFlightLeadId: p1Units[2].id
+      },
+      [p1Units[0].id]: {
+        destCol: straight.formationTargets.get(p1Units[0].id).col,
+        destRow: straight.formationTargets.get(p1Units[0].id).row,
+        destFacing: straight.formationTargets.get(p1Units[0].id).facing,
+        altitude: 1,
+        lockedFlightLeadId: p1Units[2].id
+      }
+    }
+  };
+
+  const { nextState, replay } = resolvePitBossTurn(match, p1Orders, { units: {} });
+  const firstLockedIdx = replay.events.findIndex(
+    (e) => e.type === 'move' && e.side === 'p1' && e.lockedFlightLeadId === p1Units[2].id
+  );
+  assert.ok(firstLockedIdx >= 0, 'expected locked move events in replay');
+
+  // Flight Lead must be emitted first, immediately followed by locked wingman
+  const batchInfo = collectReplayEventBatch(replay.events, firstLockedIdx);
+  assert.equal(batchInfo.isLockedFlightBatch, true);
+  assert.equal(batchInfo.batch.length, 2);
+  assert.equal(batchInfo.nextIdx, firstLockedIdx + 2);
+  assert.equal(batchInfo.batch[0].unitId, p1Units[2].id);
+  assert.equal(batchInfo.batch[1].unitId, p1Units[0].id);
+  assert.equal(batchInfo.displayEvent.flightMoves.length, 2);
+  assert.ok(batchInfo.displayEvent.text.includes('locked'));
+
+  // Unlocked single moves remain unbatched (length 1)
+  const soloIdx = replay.events.findIndex(
+    (e) => e.type === 'move' && e.side === 'p1' && e.unitId === p1Units[1].id
+  );
+  assert.ok(soloIdx >= 0);
+  const soloInfo = collectReplayEventBatch(replay.events, soloIdx);
+  assert.equal(soloInfo.isLockedFlightBatch, false);
+  assert.equal(soloInfo.batch.length, 1);
+  assert.equal(soloInfo.nextIdx, soloIdx + 1);
+
+  // Cinema Dip computes finite centroid focus covering the simultaneous locked flight
+  const dims = computeWarTableDimensions(nextState.map.cols, nextState.map.rows);
+  const focus = computeCinemaFocus(nextState, batchInfo.displayEvent, dims);
+  assert.ok(Number.isFinite(focus.x) && Number.isFinite(focus.y) && Number.isFinite(focus.z));
+  assert.ok(focus.dist > 0);
+  // Ensure p2 units didn't break test assumptions
+  assert.equal(p2Units.length, 4);
+});
+
