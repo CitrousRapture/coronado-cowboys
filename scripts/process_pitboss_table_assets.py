@@ -3,6 +3,7 @@
 into public/assets/pitboss/table/ and export a labeled 4x2 QA contact sheet.
 """
 
+import argparse
 import glob
 import math
 import os
@@ -12,12 +13,18 @@ from PIL import Image, ImageDraw
 SEARCH_DIRS = [
     "/home/antigravity/.gemini/jetski/brain/a92ebdc8b625af4f8385e45074d81495",
     "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/80f38925-de57-4a93-80c7-faf92272980b",
+    "/home/antigravity/.gemini/jetski/brain/4b5d8453bab337b8cc390f09112d6baf",
 ]
 OUT_DIR = "/home/antigravity/CitrousRapture/coronado-cowboys/public/assets/pitboss/table"
 QA_SHEET_PATH = (
     "/home/antigravity/.gemini/jetski/brain/"
     "v1/default/jetski_remote_agents_3p_devbox/"
     "80f38925-de57-4a93-80c7-faf92272980b/qa_pb_table_assets_sheet.png"
+)
+WT2_QA_SHEET_PATH = (
+    "/home/antigravity/.gemini/jetski/brain/"
+    "v1/default/jetski_remote_agents_3p_devbox/"
+    "80f38925-de57-4a93-80c7-faf92272980b/qa_pb_wt2_assets_sheet.png"
 )
 
 TARGET_SIZE = 512
@@ -71,6 +78,27 @@ def save_opaque_webp(
     top = (h - side) // 2
     im = im.crop((left, top, left + side, top + side))
     im = im.resize((size, size), Image.Resampling.LANCZOS)
+    out_path = os.path.join(OUT_DIR, out_name)
+    im.save(out_path, "WEBP", quality=quality, method=6)
+    return out_path, im
+
+
+def save_opaque_rect_webp(
+    src_path: str,
+    out_name: str,
+    target_w: int,
+    target_h: int,
+    quality: int = 86,
+    top_trim_ratio: float = 0.0,
+    bottom_trim_ratio: float = 0.0,
+) -> tuple[str, Image.Image]:
+    im = Image.open(src_path).convert("RGB")
+    w, h = im.size
+    top = int(round(h * top_trim_ratio))
+    bottom = h - int(round(h * bottom_trim_ratio))
+    if bottom > top:
+        im = im.crop((0, top, w, bottom))
+    im = im.resize((target_w, target_h), Image.Resampling.LANCZOS)
     out_path = os.path.join(OUT_DIR, out_name)
     im.save(out_path, "WEBP", quality=quality, method=6)
     return out_path, im
@@ -155,6 +183,11 @@ def chroma_key_magenta(
                 if shift > 0:
                     fg += shift * 0.55
                     fr -= shift * 0.45
+            elif profile == "brass" and m_min > 0:
+                # Tarnished brass/bronze has warm R>=G>=B; never allow violet/magenta bounce
+                max_b = fg * 0.85
+                if fb > max_b:
+                    fb = max_b
         else:
             beta = (beta_raw - beta_lo) * inv_span
             if beta > 0.76:
@@ -187,7 +220,7 @@ def chroma_key_magenta(
                 fb -= excess
                 fg += excess * 0.30
 
-            # Profile-specific anti-periwinkle cleanup on semi-transparent edges
+            # Profile-specific anti-periwinkle/anti-magenta cleanup on semi-transparent edges
             if profile == "water":
                 # Seafoam spray edges should have F_r <= F_g <= F_b (cool cyan-white, never violet)
                 if fb > fg + 4.0 and fr >= fg - 4.0:
@@ -201,6 +234,13 @@ def chroma_key_magenta(
                     excess_r = min(fr - (fg - 6.0), (fb - fg) * 0.42)
                     fr -= excess_r
                     fg += excess_r * 0.25
+            elif profile == "brass":
+                # Outer tarnished brass bezel rim is warm dark bronze/gold (never pink/purple)
+                max_b = fg * 0.82
+                if fb > max_b:
+                    fb = max_b
+                if fr > fg * 1.48 + 14.0:
+                    fr = fg * 1.48 + 14.0
 
         ri = int(fr + 0.5)
         gi = int(fg + 0.5)
@@ -335,7 +375,125 @@ def chroma_key_green_fire(
     return Image.frombytes("RGBA", (w, h), bytes(out))
 
 
-def post_resize_clean(rgba: Image.Image, key_mode: str) -> Image.Image:
+def chroma_key_green_smoke(
+    im: Image.Image,
+    beta_lo: float = 0.032,
+    beta_hi: float = 0.935,
+) -> Image.Image:
+    """Linear chroma-key unmixing + zero-olive despill tailored for dark naval oil-fire smoke."""
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    br, bg, bb = sample_corner_median(rgb)
+    bg_hi_rb = br if br > bb else bb
+    bg_mix_rb = 0.54 * br + 0.46 * bb
+
+    raw = rgb.tobytes()
+    out = bytearray(w * h * 4)
+    inv_span = 1.0 / max(1e-6, (beta_hi - beta_lo))
+
+    for i in range(0, len(raw), 3):
+        r = raw[i]
+        g = raw[i + 1]
+        b = raw[i + 2]
+        j = (i // 3) * 4
+
+        hi_rb = r if r > b else b
+        g_over_max = g - hi_rb
+
+        if g_over_max <= 0:
+            # Pure opaque soot-charcoal or warm dark-umber interior
+            out[j] = r
+            out[j + 1] = g
+            out[j + 2] = b
+            out[j + 3] = 255
+            continue
+
+        # Smoothly blend reference toward charcoal/umber balance once green spill is present
+        t = g_over_max / 16.0
+        if t > 1.0:
+            t = 1.0
+        mix_rb = 0.54 * r + 0.46 * b
+        ref = hi_rb * (1.0 - t) + mix_rb * t
+        bg_ref = bg_hi_rb * (1.0 - t) + bg_mix_rb * t
+        bg_den = max(1.0, bg - bg_ref)
+
+        beta_raw = (g - ref) / bg_den
+
+        if beta_raw >= beta_hi:
+            out[j] = 0
+            out[j + 1] = 0
+            out[j + 2] = 0
+            out[j + 3] = 0
+            continue
+
+        if beta_raw <= beta_lo:
+            alpha = 1.0
+            fr = float(r)
+            fg = float(min(g, 0.56 * r + 0.44 * b + 1.5))
+            fb = float(b)
+        else:
+            beta = (beta_raw - beta_lo) * inv_span
+            if beta > 0.78:
+                u = (beta - 0.78) / 0.22
+                beta = 0.78 + 0.22 * (u * u * (3.0 - 2.0 * u))
+            alpha = 1.0 - beta
+            if alpha <= 0.012:
+                out[j] = 0
+                out[j + 1] = 0
+                out[j + 2] = 0
+                out[j + 3] = 0
+                continue
+
+            # Exact linear foreground unmixing with noise floor on ultra-faint wisps
+            bg_contrib = 1.0 - alpha
+            denom = alpha if alpha > 0.14 else 0.14
+            fr = (r - bg_contrib * br) / denom
+            fg = (g - bg_contrib * bg) / denom
+            fb = (b - bg_contrib * bb) / denom
+
+            fr = 0.0 if fr < 0.0 else (255.0 if fr > 255.0 else fr)
+            fg = 0.0 if fg < 0.0 else (255.0 if fg > 255.0 else fg)
+            fb = 0.0 if fb < 0.0 else (255.0 if fb > 255.0 else fb)
+
+            # Strict zero-green / zero-olive despill for dark charcoal & warm-umber oil smoke
+            max_smoke_g = 0.54 * fr + 0.46 * fb + 1.0
+            if fg > max_smoke_g:
+                fg = max_smoke_g
+            fhi_rb = fr if fr > fb else fb
+            if fg > fhi_rb:
+                fg = fhi_rb
+
+            # Keep semi-transparent outer tendrils crisp soot-charcoal (or subtle dark-umber)
+            # without muddy olive cast or blown-out unmix brightness
+            neutral = 0.34 * fr + 0.33 * fg + 0.33 * fb
+            if alpha < 0.88:
+                # Preserve warm umber when R clearly leads B, otherwise pull cleanly to neutral soot
+                warmth = fr - fb
+                if warmth < 28.0:
+                    blend = min(0.85, (1.0 - alpha) * 0.95)
+                    fr = fr * (1.0 - blend) + neutral * blend
+                    fg = fg * (1.0 - blend) + neutral * blend
+                    fb = fb * (1.0 - blend) + neutral * blend
+                else:
+                    # Warm umber wisp: ensure G stays strictly between B and R (never greenish)
+                    target_g = fb + 0.46 * warmth
+                    if fg > target_g:
+                        fg = target_g
+
+        ri = int(fr + 0.5)
+        gi = int(fg + 0.5)
+        bi = int(fb + 0.5)
+        ai = int(alpha * 255.0 + 0.5)
+
+        out[j] = 0 if ri < 0 else (255 if ri > 255 else ri)
+        out[j + 1] = 0 if gi < 0 else (255 if gi > 255 else gi)
+        out[j + 2] = 0 if bi < 0 else (255 if bi > 255 else bi)
+        out[j + 3] = 0 if ai < 0 else (255 if ai > 255 else ai)
+
+    return Image.frombytes("RGBA", (w, h), bytes(out))
+
+
+def post_resize_clean(rgba: Image.Image, key_mode: str, profile: str = "") -> Image.Image:
     """Remove Lanczos alpha<=4 ringing specks and enforce zero residual chroma spill."""
     w, h = rgba.size
     raw = rgba.tobytes()
@@ -356,10 +514,18 @@ def post_resize_clean(rgba: Image.Image, key_mode: str) -> Image.Image:
                 out[idx] = max(0, r - ex)
                 out[idx + 1] = min(255, g + int(ex * 0.30))
                 out[idx + 2] = max(0, b - ex)
+            if profile == "brass" and a < 248:
+                max_b = int(out[idx + 1] * 0.85)
+                if out[idx + 2] > max_b:
+                    out[idx + 2] = max_b
         else:
             mx = r if r > b else b
             if g > mx:
                 out[idx + 1] = mx
+            if profile == "smoke":
+                max_sg = int(0.55 * r + 0.45 * b + 1.0)
+                if out[idx + 1] > max_sg:
+                    out[idx + 1] = max_sg
     return Image.frombytes("RGBA", (w, h), bytes(out))
 
 
@@ -368,6 +534,7 @@ def tight_crop_pad_and_resize(
     key_mode: str,
     target_size: int = TARGET_SIZE,
     pad_ratio: float = SAFE_PAD_RATIO,
+    profile: str = "",
 ) -> Image.Image:
     """Tight-crop around visible sprite alpha, add 8% safe padding, and resize cleanly."""
     alpha_band = rgba.getchannel("A")
@@ -375,7 +542,7 @@ def tight_crop_pad_and_resize(
     bbox = mask.getbbox()
     if bbox is None:
         resized = rgba.resize((target_size, target_size), Image.Resampling.LANCZOS)
-        return post_resize_clean(resized, key_mode)
+        return post_resize_clean(resized, key_mode, profile=profile)
 
     w, h = rgba.size
     x0 = max(0, bbox[0] - 4)
@@ -394,7 +561,7 @@ def tight_crop_pad_and_resize(
     canvas.paste(cropped, (px, py))
 
     resized = canvas.resize((target_size, target_size), Image.Resampling.LANCZOS)
-    return post_resize_clean(resized, key_mode)
+    return post_resize_clean(resized, key_mode, profile=profile)
 
 
 def make_dark_checkerboard(w: int, h: int, sq: int = 16) -> Image.Image:
@@ -465,9 +632,67 @@ def build_contact_sheet(entries: list[tuple[str, str, Image.Image, bool]]) -> st
     return QA_SHEET_PATH
 
 
-def main() -> None:
-    os.makedirs(OUT_DIR, exist_ok=True)
+def build_wt2_contact_sheet(entries: list[tuple[str, str, Image.Image, bool]]) -> str:
+    """Export a crisp labeled 3x1 contact sheet preserving native aspect ratios (2:1, 1:1, 1:1)."""
+    thumb_h = 416
+    cell_pad_x = 18
+    cell_h = thumb_h + 70
+    pad = 24
+    header_h = 46
+    gap = 12
 
+    cell_specs = []
+    for fname, fpath, im, is_alpha in entries:
+        tw = int(round(thumb_h * (im.width / float(im.height))))
+        cell_specs.append((fname, fpath, im, is_alpha, tw, tw + cell_pad_x * 2))
+
+    sheet_w = pad * 2 + sum(s[5] for s in cell_specs) + gap * (len(cell_specs) - 1)
+    sheet_h = pad * 2 + header_h + cell_h
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (8, 12, 20))
+    draw = ImageDraw.Draw(sheet)
+
+    draw.text(
+        (pad + 6, pad + 8),
+        "CORONADO COWBOYS - WAR ROOM & VFX WAVE 2 (WT2) ASSETS QA SHEET (3x1)",
+        fill=(235, 205, 138),
+    )
+
+    x_cursor = pad
+    y0 = pad + header_h
+    for fname, fpath, im, is_alpha, tw, cw in cell_specs:
+        draw.rectangle(
+            [x_cursor + 2, y0 + 2, x_cursor + cw - 3, y0 + cell_h - 3],
+            fill=(14, 21, 33),
+            outline=(185, 152, 92) if not is_alpha else (92, 168, 205),
+            width=2,
+        )
+
+        ix = x_cursor + cell_pad_x
+        iy = y0 + 16
+        preview = im.resize((tw, thumb_h), Image.Resampling.LANCZOS)
+        if is_alpha:
+            comp = make_dark_checkerboard(tw, thumb_h, sq=16)
+            comp.paste(preview, (0, 0), preview)
+            sheet.paste(comp, (ix, iy))
+        else:
+            sheet.paste(preview.convert("RGB"), (ix, iy))
+
+        draw.rectangle([ix, iy, ix + tw - 1, iy + thumb_h - 1], outline=(54, 70, 92), width=1)
+
+        kb = os.path.getsize(fpath) / 1024.0
+        kind = "RGBA PNG" if is_alpha else "WEBP Q86"
+        meta = f"{im.width}x{im.height}  |  {kind}  |  {kb:.1f} KB"
+        draw.text((ix + 2, iy + thumb_h + 10), fname, fill=(248, 232, 168))
+        draw.text((ix + 2, iy + thumb_h + 28), meta, fill=(162, 184, 210))
+
+        x_cursor += cw + gap
+
+    os.makedirs(os.path.dirname(WT2_QA_SHEET_PATH), exist_ok=True)
+    sheet.save(WT2_QA_SHEET_PATH, "PNG", optimize=True)
+    return WT2_QA_SHEET_PATH
+
+
+def process_wt1() -> None:
     opaque_specs = [
         ("table_mahogany_trim", "table_mahogany_trim.webp"),
         ("table_warroom_floor", "table_warroom_floor.webp"),
@@ -511,6 +736,75 @@ def main() -> None:
     for fname, fpath, im, _ in entries:
         b = os.path.getsize(fpath)
         print(f"  {fpath} | {im.size[0]}x{im.size[1]} | {b} bytes ({b / 1024.0:.1f} KB)")
+
+
+def process_wt2() -> None:
+    entries = []
+
+    # 1. War Room Bulkhead Boards (1024x512 WebP Q86, trim dark top rafter strip & bottom plinth)
+    bulkhead_src = find_latest_source("warroom_bulkhead_boards")
+    bulkhead_path, bulkhead_im = save_opaque_rect_webp(
+        bulkhead_src,
+        "warroom_bulkhead_boards.webp",
+        target_w=1024,
+        target_h=512,
+        quality=86,
+        top_trim_ratio=36.0 / 756.0,
+        bottom_trim_ratio=20.0 / 756.0,
+    )
+    entries.append(("warroom_bulkhead_boards.webp", bulkhead_path, bulkhead_im, False))
+
+    # 2. Tarnished Admiralty Brass Compass Rose Medallion (512x512 RGBA PNG, magenta key)
+    wt2_sprite_specs = [
+        ("table_brass_compass_rose", "table_brass_compass_rose.png", "magenta", "brass"),
+        ("vfx_smoke_plume", "vfx_smoke_plume.png", "green", "smoke"),
+    ]
+
+    for prefix, out_name, key_mode, profile in wt2_sprite_specs:
+        src = find_latest_source(prefix)
+        raw_im = Image.open(src)
+        if key_mode == "magenta":
+            keyed = chroma_key_magenta(raw_im, profile=profile)
+        elif key_mode == "green" and profile == "smoke":
+            keyed = chroma_key_green_smoke(raw_im)
+        elif key_mode == "green":
+            keyed = chroma_key_green_fire(raw_im)
+        else:
+            raise ValueError(f"Unknown key_mode: {key_mode}")
+
+        final_im = tight_crop_pad_and_resize(
+            keyed,
+            key_mode=key_mode,
+            target_size=TARGET_SIZE,
+            pad_ratio=SAFE_PAD_RATIO,
+            profile=profile,
+        )
+        out_path = os.path.join(OUT_DIR, out_name)
+        final_im.save(out_path, "PNG", optimize=True)
+        entries.append((out_name, out_path, final_im, True))
+
+    sheet_path = build_wt2_contact_sheet(entries)
+    print(f"WT2_QA_SHEET: {sheet_path}")
+    for fname, fpath, im, _ in entries:
+        b = os.path.getsize(fpath)
+        print(f"  {fpath} | {im.size[0]}x{im.size[1]} | {b} bytes ({b / 1024.0:.1f} KB)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Process Coronado Cowboys pitboss war table assets.")
+    parser.add_argument(
+        "--batch",
+        choices=("wt1", "wt2", "all"),
+        default="wt2",
+        help="Asset batch to process (default: wt2 to preserve existing wt1 assets untouched).",
+    )
+    args = parser.parse_args()
+    os.makedirs(OUT_DIR, exist_ok=True)
+
+    if args.batch in ("wt1", "all"):
+        process_wt1()
+    if args.batch in ("wt2", "all"):
+        process_wt2()
 
 
 if __name__ == "__main__":

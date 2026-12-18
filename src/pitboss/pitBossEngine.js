@@ -135,6 +135,113 @@ function createUnitInstance(card, side, idx, slot) {
   };
 }
 
+const CARRIER_SHIP_STATS = Object.freeze({ maxHp: 240, armor: 3, evasivenessMod: -1 });
+const CRUISER_SHIP_STATS = Object.freeze({ maxHp: 170, armor: 2, evasivenessMod: -1 });
+const ESCORT_SHIP_STATS = Object.freeze({ maxHp: 120, armor: 1, evasivenessMod: 0 });
+
+export const SHIP_CLASS_STATS = Object.freeze({
+  carrier: CARRIER_SHIP_STATS,
+  cruiser: CRUISER_SHIP_STATS,
+  frigate: ESCORT_SHIP_STATS,
+  destroyer: ESCORT_SHIP_STATS,
+  escort: ESCORT_SHIP_STATS,
+  default: ESCORT_SHIP_STATS
+});
+
+function inferShipClassKey(ship) {
+  if (!ship || typeof ship !== 'object') return 'default';
+  const rawCls = String(ship.shipClass || '').trim().toLowerCase();
+  if (rawCls && SHIP_CLASS_STATS[rawCls]) return rawCls;
+  const tag = `${ship.hullCode || ''} ${ship.shortName || ''} ${ship.label || ''}`.toLowerCase();
+  if (/(cvn|cvhg|carrier|minsk|kuznetsov|enterprise)/.test(tag)) return 'carrier';
+  if (/(cgn|cg-|cruiser|kirov|ticonderoga|bunker hill)/.test(tag)) return 'cruiser';
+  if (/(ddg|destroyer|udaloy)/.test(tag)) return 'destroyer';
+  if (/(ffg|frigate|perry|rentz)/.test(tag)) return 'frigate';
+  return 'default';
+}
+
+export function isSurfaceShip(entity) {
+  return Boolean(entity && typeof entity === 'object' && (entity.shipClass || entity.isShip));
+}
+
+function computeShipDamageLevel(hp, maxHp, alive) {
+  if (!alive || hp <= 0) return 3;
+  const ratio = maxHp > 0 ? hp / maxHp : 0;
+  if (ratio < 0.60) return 2;
+  if (ratio < 0.85) return 1;
+  return 0;
+}
+
+/**
+ * Initializes combat stats on a surface warship while preserving any already-set
+ * values on deserialization.
+ */
+export function initializeShipCombatStats(ship) {
+  if (!ship || typeof ship !== 'object') return ship;
+  const clsKey = inferShipClassKey(ship);
+  const base = SHIP_CLASS_STATS[clsKey] || SHIP_CLASS_STATS.default;
+  const maxHp = Number.isFinite(Number(ship.maxHp)) && Number(ship.maxHp) > 0
+    ? Math.round(Number(ship.maxHp))
+    : base.maxHp;
+  const rawHp = Number.isFinite(Number(ship.hp)) ? Math.round(Number(ship.hp)) : maxHp;
+  const hp = Math.max(0, Math.min(maxHp, rawHp));
+  const alive = typeof ship.alive === 'boolean' ? ship.alive : hp > 0;
+  const effectiveHp = alive ? hp : 0;
+  const onFire = typeof ship.onFire === 'boolean'
+    ? ship.onFire
+    : (!alive || (effectiveHp <= maxHp * 0.65 && effectiveHp > 0));
+  const damageLevel = Number.isInteger(ship.damageLevel)
+    ? Math.max(0, Math.min(3, ship.damageLevel))
+    : computeShipDamageLevel(effectiveHp, maxHp, alive);
+
+  ship.isShip = true;
+  if (!ship.shipClass) ship.shipClass = clsKey === 'default' ? 'frigate' : clsKey;
+  ship.maxHp = maxHp;
+  ship.hp = effectiveHp;
+  ship.armor = Number.isFinite(Number(ship.armor)) ? Number(ship.armor) : base.armor;
+  ship.evasivenessMod = Number.isFinite(Number(ship.evasivenessMod))
+    ? Number(ship.evasivenessMod)
+    : base.evasivenessMod;
+  ship.alive = alive;
+  ship.onFire = onFire;
+  ship.damageLevel = damageLevel;
+  ship.sunkTurn = ship.sunkTurn !== undefined ? ship.sunkTurn : null;
+  return ship;
+}
+
+function applyShipDamageState(ship, turnNum, { forceIgnite = false } = {}) {
+  if (!ship) return;
+  const maxHp = Number.isFinite(ship.maxHp) && ship.maxHp > 0 ? ship.maxHp : SHIP_CLASS_STATS.default.maxHp;
+  ship.hp = Math.max(0, Math.min(maxHp, Math.round(ship.hp)));
+  if (ship.hp <= 0) {
+    ship.hp = 0;
+    ship.alive = false;
+    ship.onFire = true;
+    ship.damageLevel = 3;
+    if (ship.sunkTurn == null) ship.sunkTurn = turnNum;
+  } else {
+    ship.alive = true;
+    ship.damageLevel = computeShipDamageLevel(ship.hp, maxHp, true);
+    if (forceIgnite || ship.hp <= maxHp * 0.65) {
+      ship.onFire = true;
+    }
+  }
+}
+
+function getTargetDisplayName(target) {
+  if (!target) return 'UNKNOWN';
+  if (target.sheet && target.sheet.callsign) return target.sheet.callsign;
+  return target.shortName || target.label || target.hullCode || target.id || 'WARSHIP';
+}
+
+function ensureMapShipsInitialized(map) {
+  if (!map || !Array.isArray(map.ships)) return;
+  for (const ship of map.ships) {
+    initializeShipCombatStats(ship);
+  }
+  syncMapCarriersFromShips(map);
+}
+
 function syncMapCarriersFromShips(map) {
   if (!map || !Array.isArray(map.ships)) return;
   map.carriers = map.ships.filter((s) => s.shipClass === 'carrier');
@@ -362,6 +469,7 @@ export function createPitBossMatch({
     clouds: Array.isArray(clouds) ? clouds : undefined,
     title: mapTitle || undefined
   });
+  ensureMapShipsInitialized(map);
 
   const normalizeSquad = (rawCards, side) => {
     const defaults = getDefaultLoanerSquad(fmt.id, side);
@@ -407,6 +515,7 @@ export function createPitBossMatch({
     p2Name: String(p2Name || 'RED AGGRESSORS').slice(0, 28),
     p1BV,
     p2BV,
+    bonusScore: { p1: 0, p2: 0 },
     fogOfWarEnabled: Boolean(fogOfWarEnabled),
     fogOfWar: null,
     campaign: campaign ? { ...campaign } : null,
@@ -496,12 +605,15 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
     return { valid: false, reason: 'invalid_args', totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
   }
 
+  const targetIsShip = isSurfaceShip(target);
+  const targetAltitude = targetIsShip ? 0 : (target.altitude === 0 || target.altitude === 1 ? target.altitude : 0);
+
   let attForm = attackerFormation;
-  let tgtForm = targetFormation;
-  if ((!attForm || !tgtForm) && Array.isArray(allUnits)) {
+  let tgtForm = targetIsShip ? null : targetFormation;
+  if ((!attForm || (!tgtForm && !targetIsShip)) && Array.isArray(allUnits)) {
     const computed = computeSideFormations(allUnits);
     if (!attForm) attForm = computed.byUnitId.get(attacker.id) || null;
-    if (!tgtForm) tgtForm = computed.byUnitId.get(target.id) || null;
+    if (!tgtForm && !targetIsShip) tgtForm = computed.byUnitId.get(target.id) || null;
   }
 
   const distUnits = Number.isFinite(specialRulerDist)
@@ -524,8 +636,12 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
       return { valid: false, reason: 'radar_damaged', distUnits, totalTN: 99, modifiers: [], dmgMult: 1, dmgBonusPct: 0, targetFlareBonus: 0 };
     }
     if (
+      !targetIsShip &&
+      target.sheet &&
+      target.sheet.timeTrait &&
       target.sheet.timeTrait.id === 'ghost_vector' &&
-      target.altitude === 1 &&
+      targetAltitude === 1 &&
+      target.statuses &&
       target.statuses.painted <= 0 &&
       !hasSharedSensorLink
     ) {
@@ -552,37 +668,51 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
     rangeMod = 2;
   }
 
-  // Target Movement Modifier (BattleTech classic)
-  const moved = target.hexesMovedThisTurn || 0;
-  let tmm = 0;
-  if (moved >= 6) tmm = 3;
-  else if (moved >= 4) tmm = 2;
-  else if (moved >= 2) tmm = 1;
-
   const modifiers = [
     { label: 'SKILL', val: attacker.sheet.baseSkill },
     { label: `RNG ${bracket}`, val: rangeMod }
   ];
-  if (tmm > 0) modifiers.push({ label: `TMM(${moved})`, val: tmm });
+
+  // Target Movement Modifier (aircraft speed evasion) or Surface Ship hull signature modifier
+  let tmm = 0;
+  let shipMod = 0;
+  if (targetIsShip) {
+    const clsStats = SHIP_CLASS_STATS[inferShipClassKey(target)] || SHIP_CLASS_STATS.default;
+    const evasMod = Number.isFinite(Number(target.evasivenessMod))
+      ? Number(target.evasivenessMod)
+      : clsStats.evasivenessMod;
+    if (evasMod !== 0) {
+      shipMod = evasMod;
+      modifiers.push({ label: evasMod < 0 ? 'CAPITAL HULL' : 'SURFACE EVADE', val: evasMod });
+    }
+  } else {
+    const moved = target.hexesMovedThisTurn || 0;
+    if (moved >= 6) tmm = 3;
+    else if (moved >= 4) tmm = 2;
+    else if (moved >= 2) tmm = 1;
+    if (tmm > 0) modifiers.push({ label: `TMM(${moved})`, val: tmm });
+  }
 
   let altMod = 0;
-  if (attacker.altitude > target.altitude) {
+  if (attacker.altitude > targetAltitude) {
     altMod = -1;
     modifiers.push({ label: 'ANG20 DIVE', val: -1 });
-  } else if (attacker.altitude < target.altitude) {
+  } else if (attacker.altitude < targetAltitude) {
     altMod = 1;
     modifiers.push({ label: 'CLIMB SHOT', val: 1 });
   }
 
-  // Terrain cover
-  const terr = getHexTerrainInfo(map, target.col, target.row);
+  // Terrain cover (surface warships sit on open water, skipping aircraft island/cloud cover)
   let coverMod = 0;
-  if (target.altitude === 0 && terr.isIsland && !(isSplash && attacker.sheet.timeTrait.id === 'iron_hand_strike')) {
-    coverMod = 1;
-    modifiers.push({ label: 'ISLAND COVER', val: 1 });
-  } else if (target.altitude === 1 && terr.isCloud && target.statuses.painted <= 0 && !hasSharedSensorLink) {
-    coverMod = 1;
-    modifiers.push({ label: 'CLOUD COVER', val: 1 });
+  if (!targetIsShip) {
+    const terr = getHexTerrainInfo(map, target.col, target.row);
+    if (targetAltitude === 0 && terr.isIsland && !(isSplash && attacker.sheet.timeTrait.id === 'iron_hand_strike')) {
+      coverMod = 1;
+      modifiers.push({ label: 'ISLAND COVER', val: 1 });
+    } else if (targetAltitude === 1 && terr.isCloud && target.statuses && target.statuses.painted <= 0 && !hasSharedSensorLink) {
+      coverMod = 1;
+      modifiers.push({ label: 'CLOUD COVER', val: 1 });
+    }
   }
 
   let statusMod = 0;
@@ -598,11 +728,11 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
     statusMod += 1;
     modifiers.push({ label: 'AVIONICS CRIT', val: 1 });
   }
-  if (target.statuses.painted > 0) {
+  if (!targetIsShip && target.statuses && target.statuses.painted > 0) {
     statusMod -= 1;
     modifiers.push({ label: 'AWACS PAINT', val: -1 });
   }
-  if (target.statuses.chronoEvade > 0 && weapon.flaresBlock) {
+  if (!targetIsShip && target.statuses && target.statuses.chronoEvade > 0 && weapon.flaresBlock) {
     statusMod += 2;
     modifiers.push({ label: 'CHRONO PHASE', val: 2 });
   }
@@ -610,7 +740,7 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
     statusMod -= 1;
     modifiers.push({ label: 'AMBUSH', val: -1 });
   }
-  if (attacker.sheet.timeTrait.id === 'sea_control_hunter' && target.altitude === 0) {
+  if (attacker.sheet.timeTrait.id === 'sea_control_hunter' && targetAltitude === 0) {
     statusMod -= 1;
     modifiers.push({ label: 'DECK HUNTER', val: -1 });
   }
@@ -640,9 +770,10 @@ export function computeAttackBreakdown(attacker, target, weapon, map, {
   const dmgMult = Number((1 + dmgBonusPct / 100).toFixed(3));
   const targetFlareBonus = (tgtForm && tgtForm.flareBonus) || 0;
 
-  const totalTN = Math.max(3, Math.min(12, attacker.sheet.baseSkill + rangeMod + tmm + altMod + coverMod + statusMod + formMod));
+  const totalTN = Math.max(3, Math.min(12, attacker.sheet.baseSkill + rangeMod + tmm + shipMod + altMod + coverMod + statusMod + formMod));
   return {
     valid: true,
+    targetKind: targetIsShip ? 'ship' : 'unit',
     distUnits: Number(distUnits.toFixed(2)),
     distNM: Number((distUnits * PIT_BOSS_GRID.nmPerHex).toFixed(1)),
     bracket,
@@ -831,7 +962,10 @@ export function sanitizeTurnOrders(match, side, rawOrders) {
 
     const validWeapon = unit.weapons.find((w) => w.id === raw.weaponId && (w.ammo === -1 || w.ammo > 0));
     const weaponId = validWeapon ? validWeapon.id : (unit.weapons[0] ? unit.weapons[0].id : 'vulcan');
-    const targetUnitId = typeof raw.targetUnitId === 'string' ? raw.targetUnitId : null;
+    const targetShipId = typeof raw.targetShipId === 'string' && raw.targetShipId ? raw.targetShipId : null;
+    const targetUnitId = typeof raw.targetUnitId === 'string' && raw.targetUnitId
+      ? raw.targetUnitId
+      : targetShipId;
     const autoFlare = raw.autoFlare !== false;
 
     // Validate Free-Ruler Special activation
@@ -864,6 +998,7 @@ export function sanitizeTurnOrders(match, side, rawOrders) {
       altitude: targetAltitude,
       weaponId,
       targetUnitId,
+      targetShipId,
       autoFlare,
       rulerOrder,
       lockedFlightLeadId: locked ? locked.lockedFlightLeadId : null,
@@ -918,21 +1053,83 @@ function rollCriticalHit(rng, target, baseDmg) {
   return { critRoll, critId, label, bonusDmg };
 }
 
-function pickAutoTarget(attacker, units, preferredId, weapon) {
-  const hostiles = units.filter((u) => u.alive && u.side !== attacker.side);
-  if (hostiles.length === 0) return null;
-  if (preferredId) {
-    const pref = hostiles.find((u) => u.id === preferredId);
-    if (pref) return pref;
+function recordShipSunkBonus(state, ship, attackerSide, beat, events) {
+  if (!state || !ship || ship.alive) return;
+  if (!state.bonusScore || typeof state.bonusScore !== 'object') {
+    state.bonusScore = { p1: 0, p2: 0 };
   }
-  // Prefer closest hostile inside firing arc, else closest hostile overall
-  hostiles.sort((a, b) => {
-    const aArc = isTargetInFiringArc(attacker, a, weapon.arc || 'nose') ? 0 : 1;
-    const bArc = isTargetInFiringArc(attacker, b, weapon.arc || 'nose') ? 0 : 1;
-    if (aArc !== bArc) return aArc - bArc;
-    return unitDistanceBetweenHexes(attacker, a) - unitDistanceBetweenHexes(attacker, b);
+  const isFlagship = ship.shipClass === 'carrier' || Boolean(ship.radarHub);
+  const bonusPts = isFlagship ? 500 : (ship.shipClass === 'cruiser' ? 300 : 200);
+  if (attackerSide === 'p1' || attackerSide === 'p2') {
+    state.bonusScore[attackerSide] = (state.bonusScore[attackerSide] || 0) + bonusPts;
+  }
+  const shipLabel = getTargetDisplayName(ship);
+  events.push({
+    beat,
+    type: 'ship_sunk',
+    shipId: ship.id,
+    targetShipId: ship.id,
+    side: ship.side,
+    attackerSide: attackerSide || null,
+    isFlagship,
+    bonusScore: bonusPts,
+    col: ship.col,
+    row: ship.row,
+    text: isFlagship
+      ? `FLAGSHIP SUNK! ${shipLabel} slips beneath the waves (+${bonusPts} FLEET BONUS)`
+      : `WARSHIP SUNK! ${shipLabel} breaks up and goes under (+${bonusPts} FLEET BONUS)`
   });
-  return hostiles[0];
+}
+
+function pickAutoTarget(attacker, units, preferredId, weapon, ships = null) {
+  const hostiles = units.filter((u) => u.alive && u.side !== attacker.side);
+  const hostileShips = Array.isArray(ships)
+    ? ships.filter((s) => s.alive !== false && s.side !== attacker.side)
+    : [];
+  if (hostiles.length === 0 && hostileShips.length === 0) return null;
+
+  if (preferredId) {
+    const prefUnit = hostiles.find((u) => u.id === preferredId);
+    if (prefUnit) return prefUnit;
+    const prefShip = hostileShips.find((s) => s.id === preferredId);
+    if (prefShip) return prefShip;
+  }
+
+  const arc = (weapon && weapon.arc) || 'nose';
+  const maxRange = weapon && Number.isFinite(weapon.longR) ? weapon.longR + 0.45 : Infinity;
+
+  // Prefer closest hostile aircraft inside firing arc first
+  if (hostiles.length > 0) {
+    hostiles.sort((a, b) => {
+      const aArc = isTargetInFiringArc(attacker, a, arc) ? 0 : 1;
+      const bArc = isTargetInFiringArc(attacker, b, arc) ? 0 : 1;
+      if (aArc !== bArc) return aArc - bArc;
+      return unitDistanceBetweenHexes(attacker, a) - unitDistanceBetweenHexes(attacker, b);
+    });
+    const bestAir = hostiles[0];
+    const bestAirInArc = isTargetInFiringArc(attacker, bestAir, arc);
+    const bestAirInRange = unitDistanceBetweenHexes(attacker, bestAir) <= maxRange;
+    if (bestAirInArc && bestAirInRange) {
+      return bestAir;
+    }
+  }
+
+  // Fallback to enemy surface ships in firing arc and weapon range when no aircraft are in arc/range
+  if (hostileShips.length > 0) {
+    const shipsInArcAndRange = hostileShips
+      .filter((s) => isTargetInFiringArc(attacker, s, arc) && unitDistanceBetweenHexes(attacker, s) <= maxRange)
+      .sort((a, b) => unitDistanceBetweenHexes(attacker, a) - unitDistanceBetweenHexes(attacker, b));
+    if (shipsInArcAndRange.length > 0) {
+      return shipsInArcAndRange[0];
+    }
+  }
+
+  if (hostiles.length > 0) return hostiles[0];
+  if (hostileShips.length > 0) {
+    hostileShips.sort((a, b) => unitDistanceBetweenHexes(attacker, a) - unitDistanceBetweenHexes(attacker, b));
+    return hostileShips[0];
+  }
+  return null;
 }
 
 function executeSingleAttack({
@@ -949,20 +1146,23 @@ function executeSingleAttack({
   specialRulerDist = null,
   isSplash = false,
   bonusDamage = 0,
+  forceIgniteShip = false,
   attackerFormation = null,
   targetFormation = null
 }) {
-  if (!attacker.alive || !target.alive) return null;
+  const targetIsShip = isSurfaceShip(target);
+  if (!attacker || !attacker.alive || !target || target.alive === false) return null;
+  if (targetIsShip) initializeShipCombatStats(target);
 
   const brk = computeAttackBreakdown(attacker, target, weapon, state.map, {
     isMidMoveAmbush,
     specialRulerDist,
     isSplash,
     attackerFormation,
-    targetFormation
+    targetFormation: targetIsShip ? null : targetFormation
   });
   if (!brk.valid) {
-    events.push({
+    const blockedEvt = {
       beat,
       type: 'attack_blocked',
       attackerId: attacker.id,
@@ -971,7 +1171,12 @@ function executeSingleAttack({
       weaponLabel: weapon.shortLabel || weapon.label,
       reason: brk.reason,
       text: `${attacker.sheet.callsign} ${weapon.shortLabel}: ${brk.reason.replace(/_/g, ' ').toUpperCase()}`
-    });
+    };
+    if (targetIsShip) {
+      blockedEvt.targetKind = 'ship';
+      blockedEvt.targetShipId = target.id;
+    }
+    events.push(blockedEvt);
     return null;
   }
 
@@ -980,6 +1185,78 @@ function executeSingleAttack({
 
   const roll = roll2D6(rng);
   const hit = !roll.isSnakeEyes && (roll.isBoxcars || roll.total >= brk.totalTN);
+
+  if (targetIsShip) {
+    let finalDmg = 0;
+    let critInfo = null;
+    const wasAlive = target.alive !== false;
+
+    if (hit) {
+      const rawDmg = Math.round(((weapon.damage || 18) + bonusDamage) * (brk.dmgMult || 1));
+      finalDmg = Math.max(4, rawDmg - (target.armor || 0));
+
+      if (roll.isBoxcars) {
+        const critBonus = Math.max(10, Math.round(finalDmg * 0.35));
+        finalDmg += critBonus;
+        critInfo = {
+          critRoll: roll,
+          critId: 'magazine_hit',
+          label: `SUPERSTRUCTURE CRIT (+${critBonus} BONUS DMG!)`,
+          bonusDmg: critBonus
+        };
+      }
+
+      target.hp = Math.max(0, target.hp - finalDmg);
+      applyShipDamageState(target, state.turn, { forceIgnite: Boolean(forceIgniteShip || critInfo) });
+    }
+
+    const shipSunk = !target.alive;
+    const shipLabel = getTargetDisplayName(target);
+    const modStr = brk.modifiers.map((m) => `${m.label} ${m.val >= 0 ? '+' : ''}${m.val}`).join(' ');
+    const dmgTag = brk.dmgBonusPct > 0 ? ` (+${brk.dmgBonusPct}% FORM)` : '';
+    const outcomeStr = hit
+      ? `HIT -${finalDmg} HP (${target.hp}/${target.maxHp})${dmgTag}${critInfo ? ` • CRIT: ${critInfo.label}` : ''}${target.onFire && target.alive ? ' • ABLAZE!' : ''}${shipSunk ? ' • SUNK!' : ''}`
+      : 'MISS';
+
+    const evt = {
+      beat,
+      type: 'attack',
+      attackerId: attacker.id,
+      targetId: target.id,
+      targetKind: 'ship',
+      targetShipId: target.id,
+      from: { col: attacker.col, row: attacker.row, altitude: attacker.altitude },
+      to: { col: target.col, row: target.row, altitude: 0 },
+      weaponId: weapon.id,
+      weaponKind: weapon.kind,
+      weaponLabel: weapon.shortLabel || weapon.label,
+      distNM: brk.distNM,
+      roll,
+      tn: brk.totalTN,
+      targetTN: brk.totalTN,
+      modifiers: brk.modifiers,
+      dmgBonusPct: brk.dmgBonusPct || 0,
+      hit,
+      flareSaved: false,
+      flareRoll: null,
+      flareBonus: 0,
+      crit: critInfo,
+      damage: finalDmg,
+      targetHpAfter: target.hp,
+      targetMaxHp: target.maxHp,
+      targetHullAfter: target.hp,
+      shipDamageLevel: target.damageLevel,
+      shipOnFire: target.onFire,
+      shipSunk,
+      splashed: shipSunk,
+      text: `${attacker.sheet.callsign} [${weapon.shortLabel}] -> ${shipLabel} (${brk.distNM} NM) • 2D6=${roll.d1}+${roll.d2}=${roll.total} vs TN ${brk.totalTN} [${modStr}] -> ${outcomeStr}`
+    };
+    events.push(evt);
+    if (wasAlive && shipSunk) {
+      recordShipSunkBonus(state, target, attacker.side, beat, events);
+    }
+    return evt;
+  }
 
   // Defensive Flare Save for incoming missiles (boosted by Mutual Cover / Gold Universal)
   let flareSaved = false;
@@ -1066,6 +1343,10 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
   const next = JSON.parse(JSON.stringify(match));
   if (next.status !== 'active') {
     return { nextState: next, replay: next.lastReplay };
+  }
+  ensureMapShipsInitialized(next.map);
+  if (!next.bonusScore || typeof next.bonusScore !== 'object') {
+    next.bonusScore = { p1: 0, p2: 0 };
   }
 
   const formationsStart = computeSideFormations(next.units);
@@ -1294,7 +1575,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
 
     // X-29 Drift Slip: automatically bends final facing +/-1 click toward locked target's actual Beat 1 position
     if (traitId === 'drift_slip') {
-      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: '360' });
+      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: '360' }, next.map.ships);
       if (tgt) {
         const desired = radToNearestFacing(bearingBetweenHexes(u, tgt));
         const delta = facingStepDelta(u.facing, desired);
@@ -1308,7 +1589,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
             unitId: u.id,
             traitId,
             to: { col: u.col, row: u.row, facing: u.facing, altitude: u.altitude },
-            text: `✦ ${u.sheet.callsign} [DRIFT SLIP] bends late facing ${HEX_FACING_DIRS[prevF].label} -> ${HEX_FACING_DIRS[u.facing].label} onto ${tgt.sheet.callsign}!`
+            text: `✦ ${u.sheet.callsign} [DRIFT SLIP] bends late facing ${HEX_FACING_DIRS[prevF].label} -> ${HEX_FACING_DIRS[u.facing].label} onto ${getTargetDisplayName(tgt)}!`
           });
         }
       }
@@ -1316,7 +1597,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
 
     // F/A-18 High-Alpha Nose: free +/-1 facing snap toward closest hostile inside 2.6 hex-units
     if (traitId === 'high_alpha_nose') {
-      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: '360' });
+      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: '360' }, next.map.ships);
       if (tgt && unitDistanceBetweenHexes(u, tgt) <= 2.8) {
         const desired = radToNearestFacing(bearingBetweenHexes(u, tgt));
         const delta = facingStepDelta(u.facing, desired);
@@ -1337,7 +1618,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
 
     // F-14A Swept-Wing Snap: conditional +1 pursuit hex if designated target is inside forward cone
     if (traitId === 'swept_wing_snap') {
-      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: 'forward_cone' });
+      const tgt = pickAutoTarget(u, next.units, ord && ord.targetUnitId, { arc: 'forward_cone' }, next.map.ships);
       if (tgt && isTargetInFiringArc(u, tgt, 'forward_cone') && unitDistanceBetweenHexes(u, tgt) > 1.8) {
         const stepPos = stepHexInDir(u.col, u.row, u.facing);
         if (isHexInBounds(stepPos.col, stepPos.row, next.map.cols, next.map.rows)) {
@@ -1415,7 +1696,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     if (!ord || ord.rulerOrder) continue; // If firing a ruler special, resolve in 3A
 
     const weapon = u.weapons.find((w) => w.id === ord.weaponId && (w.ammo === -1 || w.ammo > 0)) || u.weapons[0];
-    const tgt = pickAutoTarget(u, next.units, ord.targetUnitId, weapon);
+    const tgt = pickAutoTarget(u, next.units, ord.targetUnitId, weapon, next.map.ships);
     if (tgt) {
       const evt = executeSingleAttack({
         attacker: u,
@@ -1429,7 +1710,7 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
         beat: 'BEAT 2.5',
         isMidMoveAmbush: true,
         attackerFormation: formationsPostMove.byUnitId.get(u.id) || null,
-        targetFormation: formationsPostMove.byUnitId.get(tgt.id) || null
+        targetFormation: isSurfaceShip(tgt) ? null : (formationsPostMove.byUnitId.get(tgt.id) || null)
       });
       if (evt) firedPrimary.add(u.id);
     }
@@ -1537,10 +1818,13 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       }
     }
 
-    // Resolve attack checks against every hostile unit caught in the highlighted hexes!
+    // Resolve attack checks against every hostile unit and surface ship caught in the highlighted hexes!
     const hitMap = new Map(hitHexes.map((h) => [hexKey(h.col, h.row), h.distUnits]));
-    const victims = next.units.filter((t) => t.alive && t.side !== u.side && hitMap.has(hexKey(t.col, t.row)));
-    const maxVictims = sp.kind === 'cone' ? 2 : victims.length;
+    const airVictims = next.units.filter((t) => t.alive && t.side !== u.side && hitMap.has(hexKey(t.col, t.row)));
+    const shipVictims = (Array.isArray(next.map.ships) ? next.map.ships : [])
+      .filter((s) => s.alive !== false && s.side !== u.side && hitMap.has(hexKey(s.col, s.row)));
+    const combinedVictims = [...airVictims, ...shipVictims];
+    const maxVictims = sp.kind === 'cone' ? 2 : combinedVictims.length;
 
     const syntheticWeapon = {
       id: sp.id,
@@ -1557,14 +1841,15 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       flareTN: 8
     };
 
-    for (const v of victims.slice(0, maxVictims)) {
-      const extraDeck = (sp.id === 'harpoon_salvo' && v.altitude === 0) ? 6 : 0;
+    for (const v of combinedVictims.slice(0, maxVictims)) {
+      const vIsShip = isSurfaceShip(v);
+      const extraDeck = (sp.id === 'harpoon_salvo' && (vIsShip || v.altitude === 0)) ? 6 : 0;
       const evt = executeSingleAttack({
         attacker: u,
         target: v,
         weapon: syntheticWeapon,
         order: ord,
-        targetOrder: allOrders[v.id],
+        targetOrder: vIsShip ? null : allOrders[v.id],
         state: next,
         rng,
         events,
@@ -1573,10 +1858,11 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
         specialRulerDist: hitMap.get(hexKey(v.col, v.row)),
         isSplash: sp.kind === 'circle',
         bonusDamage: extraDeck,
+        forceIgniteShip: Boolean(vIsShip && sp.burnTurns && sp.burnTurns > 0),
         attackerFormation: formationsPostMove.byUnitId.get(u.id) || null,
-        targetFormation: formationsPostMove.byUnitId.get(v.id) || null
+        targetFormation: vIsShip ? null : (formationsPostMove.byUnitId.get(v.id) || null)
       });
-      if (evt && evt.hit && sp.id === 'sonic_corridor' && v.alive) {
+      if (!vIsShip && evt && evt.hit && sp.id === 'sonic_corridor' && v.alive) {
         v.statuses.disoriented = Math.max(v.statuses.disoriented, 2);
       }
     }
@@ -1590,20 +1876,20 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     if (!ord) continue;
     const weapon = u.weapons.find((w) => w.id === ord.weaponId && (w.ammo === -1 || w.ammo > 0)) || u.weapons[0];
     if (!weapon) continue;
-    const tgt = pickAutoTarget(u, next.units, ord.targetUnitId, weapon);
+    const tgt = pickAutoTarget(u, next.units, ord.targetUnitId, weapon, next.map.ships);
     if (!tgt) continue;
     executeSingleAttack({
       attacker: u,
       target: tgt,
       weapon,
       order: ord,
-      targetOrder: allOrders[tgt.id],
+      targetOrder: isSurfaceShip(tgt) ? null : allOrders[tgt.id],
       state: next,
       rng,
       events,
       beat: weapon.kind === 'radar_missile' ? 'BEAT 3A' : 'BEAT 3B',
       attackerFormation: formationsPostMove.byUnitId.get(u.id) || null,
-      targetFormation: formationsPostMove.byUnitId.get(tgt.id) || null
+      targetFormation: isSurfaceShip(tgt) ? null : (formationsPostMove.byUnitId.get(tgt.id) || null)
     });
   }
 
@@ -1635,6 +1921,36 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       });
     }
   }
+  // Surface warships sitting inside hostile Napalm hexes burn and take hull damage
+  for (const s of (Array.isArray(next.map.ships) ? next.map.ships : [])) {
+    if (!s.alive) continue;
+    const fire = activeNapalm.find((h) => h.col === s.col && h.row === s.row && h.ownerSide !== s.side);
+    if (fire) {
+      const dmg = fire.damage || 16;
+      s.hp = Math.max(0, s.hp - dmg);
+      applyShipDamageState(s, turnNum, { forceIgnite: true });
+      const shipLabel = getTargetDisplayName(s);
+      events.push({
+        beat: 'BEAT 4',
+        type: 'burn',
+        targetKind: 'ship',
+        targetId: s.id,
+        targetShipId: s.id,
+        damage: dmg,
+        targetHpAfter: s.hp,
+        targetMaxHp: s.maxHp,
+        targetHullAfter: s.hp,
+        shipDamageLevel: s.damageLevel,
+        shipOnFire: s.onFire,
+        shipSunk: !s.alive,
+        splashed: !s.alive,
+        text: `${shipLabel} burns in Napalm slick (${s.col},${s.row}) -${dmg} HP (${s.hp}/${s.maxHp})${!s.alive ? ' • SUNK!' : ' • ABLAZE!'}`
+      });
+      if (!s.alive) {
+        recordShipSunkBonus(next, s, fire.ownerSide, 'BEAT 4', events);
+      }
+    }
+  }
   next.napalmHexes = activeNapalm
     .map((h) => ({ ...h, turnsLeft: h.turnsLeft - 1 }))
     .filter((h) => h.turnsLeft > 0);
@@ -1652,6 +1968,9 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
       u.flares += 1;
     }
   }
+
+  // Keep map.carriers synced with mutated ship combat state
+  syncMapCarriersFromShips(next.map);
 
   // Victory / Match End Evaluation
   const p1Alive = next.units.filter((u) => u.side === 'p1' && u.alive);
@@ -1673,7 +1992,11 @@ export function resolvePitBossTurn(match, rawP1Orders, rawP2Orders) {
     next.status = 'finished';
     const p1Pct = next.units.filter((u) => u.side === 'p1').reduce((s, u) => s + u.hull / u.maxHull, 0);
     const p2Pct = next.units.filter((u) => u.side === 'p2').reduce((s, u) => s + u.hull / u.maxHull, 0);
-    next.winnerSide = p1Pct > p2Pct ? 'p1' : (p2Pct > p1Pct ? 'p2' : 'draw');
+    const p1Bonus = (next.bonusScore && next.bonusScore.p1) || 0;
+    const p2Bonus = (next.bonusScore && next.bonusScore.p2) || 0;
+    next.winnerSide = p1Pct > p2Pct
+      ? 'p1'
+      : (p2Pct > p1Pct ? 'p2' : (p1Bonus > p2Bonus ? 'p1' : (p2Bonus > p1Bonus ? 'p2' : 'draw')));
     next.endReason = 'BINGO FUEL • DECISION ON HULL INTEGRITY';
   } else {
     next.turn += 1;

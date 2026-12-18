@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  SHIP_CLASS_STATS,
+  initializeShipCombatStats,
   createPitBossMatch,
+  createCampaignMatch,
   computeAttackBreakdown,
   resolvePitBossTurn,
   createSeededRng,
@@ -16,6 +19,7 @@ import {
   PIT_BOSS_LOANER_CARDS
 } from '../src/pitboss/pitBossUnits.js';
 import { computePitBossAiOrders } from '../src/pitboss/pitBossAi.js';
+import { createPitBossCicAudio } from '../src/audio/pitBossCicAudio.js';
 
 test('buildPitBossDatasheet maps Pit cards to balanced Battle Value (BV), weapons, and Time-Bending traits', () => {
   for (const card of PIT_BOSS_LOANER_CARDS) {
@@ -161,3 +165,309 @@ test('Tactical AI plays complete multi-turn 2v2 Pit Boss matches cleanly to deci
   assert.ok(state.turn >= 2, 'match advanced multiple rounds cleanly');
   assert.ok(state.combatLog.length >= 6, 'combat log captured structured tabletop events');
 });
+
+test('all ships in createPitBossMatch and createCampaignMatch initialize with full combat stats and preserve deserialized state', () => {
+  assert.equal(SHIP_CLASS_STATS.carrier.maxHp, 240);
+  assert.equal(SHIP_CLASS_STATS.carrier.armor, 3);
+  assert.equal(SHIP_CLASS_STATS.carrier.evasivenessMod, -1);
+  assert.equal(SHIP_CLASS_STATS.cruiser.maxHp, 170);
+  assert.equal(SHIP_CLASS_STATS.cruiser.armor, 2);
+  assert.equal(SHIP_CLASS_STATS.cruiser.evasivenessMod, -1);
+  assert.equal(SHIP_CLASS_STATS.frigate.maxHp, 120);
+  assert.equal(SHIP_CLASS_STATS.frigate.armor, 1);
+  assert.equal(SHIP_CLASS_STATS.frigate.evasivenessMod, 0);
+
+  const skirmish = createPitBossMatch({ format: '2v2', mapTheme: 'pacific', seed: 1986 });
+  assert.equal(skirmish.map.ships.length, 6);
+  for (const s of skirmish.map.ships) {
+    assert.equal(s.alive, true);
+    assert.equal(s.hp, s.maxHp);
+    assert.equal(s.onFire, false);
+    assert.equal(s.damageLevel, 0);
+    assert.equal(s.sunkTurn, null);
+    assert.ok(s.maxHp >= 120);
+  }
+  const carrier = skirmish.map.ships.find((s) => s.shipClass === 'carrier');
+  const cruiser = skirmish.map.ships.find((s) => s.shipClass === 'cruiser');
+  const frigate = skirmish.map.ships.find((s) => s.shipClass === 'frigate');
+  assert.equal(carrier.maxHp, 240);
+  assert.equal(cruiser.maxHp, 170);
+  assert.equal(frigate.maxHp, 120);
+
+  for (const missionId of ['m1_giuk_sentinel', 'm2_red_squall', 'm3_north_cape_showdown']) {
+    const camp = createCampaignMatch(missionId, { seed: 1986 });
+    assert.ok(camp.map.ships.length >= 4);
+    for (const s of camp.map.ships) {
+      assert.equal(s.alive, true);
+      assert.equal(s.hp, s.maxHp);
+      assert.equal(s.onFire, false);
+      assert.equal(s.damageLevel, 0);
+      assert.equal(s.sunkTurn, null);
+    }
+  }
+
+  // Preserves already-set values on deserialization
+  const damagedShip = initializeShipCombatStats({
+    id: 'p2_s1',
+    side: 'p2',
+    shipClass: 'cruiser',
+    col: 20,
+    row: 6,
+    hp: 90,
+    maxHp: 170,
+    alive: true,
+    onFire: true,
+    damageLevel: 2,
+    sunkTurn: null
+  });
+  assert.equal(damagedShip.hp, 90);
+  assert.equal(damagedShip.onFire, true);
+  assert.equal(damagedShip.damageLevel, 2);
+  assert.equal(damagedShip.alive, true);
+});
+
+test('computeAttackBreakdown cleanly computes TN and range against Soviet Kirov cruiser and Udaloy destroyer', () => {
+  const m = createPitBossMatch({ format: '2v2', mapTheme: 'pacific', seed: 1986 });
+  const f14 = m.units[0];
+  const kirov = m.map.ships.find((s) => s.id === 'p2_s1');
+  const udaloy = m.map.ships.find((s) => s.id === 'p2_s2');
+  assert.ok(kirov && udaloy);
+
+  // Position F-14 at Angels 20 aiming straight east at Kirov (3 hexes away, short range for AIM-54)
+  f14.col = kirov.col - 3;
+  f14.row = kirov.row;
+  f14.facing = 0;
+  f14.altitude = 1;
+
+  const phoenix = f14.weapons.find((w) => w.id === 'phoenix');
+  const vsKirov = computeAttackBreakdown(f14, kirov, phoenix, m.map);
+  assert.equal(vsKirov.valid, true);
+  assert.equal(vsKirov.targetKind, 'ship');
+  assert.equal(vsKirov.bracket, 'SHORT');
+  assert.ok(vsKirov.distNM > 0 && vsKirov.distNM < 8);
+  assert.ok(vsKirov.modifiers.some((mod) => mod.label === 'CAPITAL HULL' && mod.val === -1));
+  assert.ok(vsKirov.modifiers.some((mod) => mod.label === 'ANG20 DIVE' && mod.val === -1));
+  assert.ok(!vsKirov.modifiers.some((mod) => mod.label.startsWith('TMM(')), 'ships skip aircraft TMM penalties');
+
+  // Position F-14 at Hard Deck aiming at Udaloy destroyer (2 hexes away, evasivenessMod = 0)
+  f14.col = udaloy.col - 2;
+  f14.row = udaloy.row;
+  f14.facing = 0;
+  f14.altitude = 0;
+
+  const vulcan = f14.weapons.find((w) => w.id === 'vulcan');
+  const vsUdaloy = computeAttackBreakdown(f14, udaloy, vulcan, m.map);
+  assert.equal(vsUdaloy.valid, true);
+  assert.equal(vsUdaloy.targetKind, 'ship');
+  assert.equal(vsUdaloy.bracket, 'SHORT');
+  assert.ok(!vsUdaloy.modifiers.some((mod) => mod.label === 'CAPITAL HULL'));
+  assert.equal(vsUdaloy.totalTN, f14.sheet.baseSkill);
+});
+
+test('locking and firing at an enemy ship reduces HP, ignites fire below 65%, sinks at 0 HP, and emits zero em dashes', () => {
+  const f14Card = PIT_BOSS_LOANER_CARDS.find((c) => c.aircraftId === 'f14');
+  const a6Card = PIT_BOSS_LOANER_CARDS.find((c) => c.aircraftId === 'a6');
+  const m = createPitBossMatch({
+    format: '2v2',
+    p1Cards: [f14Card, a6Card],
+    p2Cards: [PIT_BOSS_LOANER_CARDS[2], PIT_BOSS_LOANER_CARDS[3]],
+    seed: 20260516
+  });
+
+  // Keep Red aircraft alive far away so the match stays active while we strike Kirov
+  const kirov = m.map.ships.find((s) => s.id === 'p2_s1');
+  kirov.col = 18;
+  kirov.row = 9;
+
+  // Stage Blue F-14 and A-6 directly west of Kirov at Angels 20 (TN clamped to 3 = almost guaranteed hits)
+  const f14 = m.units[0];
+  const a6 = m.units[1];
+  f14.col = 13; f14.row = 9; f14.facing = 0; f14.altitude = 1;
+  a6.col = 13; a6.row = 8; a6.facing = 0; a6.altitude = 1;
+  m.units[2].col = 26; m.units[2].row = 2; m.units[2].facing = 0;
+  m.units[3].col = 26; m.units[3].row = 16; m.units[3].facing = 0;
+
+  // Turn 1: F-14 locks Kirov via targetUnitId with AIM-54 Phoenix; A-6 drops MK-77 Napalm Free-Ruler onto Kirov
+  const turn1 = resolvePitBossTurn(
+    m,
+    {
+      units: {
+        [f14.id]: { destCol: 15, destRow: 9, destFacing: 0, altitude: 1, weaponId: 'phoenix', targetUnitId: kirov.id },
+        [a6.id]: { destCol: 15, destRow: 9, destFacing: 0, altitude: 1, useRulerSpecial: true, rulerAngleRad: 0, rulerDistUnits: 3.0 }
+      }
+    },
+    {
+      units: {
+        [m.units[2].id]: { destCol: 27, destRow: 2, destFacing: 0, altitude: 1 },
+        [m.units[3].id]: { destCol: 27, destRow: 16, destFacing: 0, altitude: 1 }
+      }
+    }
+  );
+
+  const kirovAfterT1 = turn1.nextState.map.ships.find((s) => s.id === kirov.id);
+  const shipAttackEvtsT1 = turn1.replay.events.filter((e) => e.type === 'attack' && e.targetKind === 'ship' && e.targetShipId === kirov.id);
+  assert.ok(shipAttackEvtsT1.length >= 1, 'locked attack and Free-Ruler strike target Kirov');
+  assert.ok(kirovAfterT1.hp < kirovAfterT1.maxHp, `Kirov took damage (${kirovAfterT1.hp}/${kirovAfterT1.maxHp})`);
+  assert.equal(kirovAfterT1.alive, true);
+  assert.ok(kirovAfterT1.damageLevel >= 1, 'damaged Kirov updates damageLevel');
+
+  // Verify combat log & replay events contain ZERO em dashes
+  for (const ev of turn1.replay.events) {
+    if (ev.text) assert.ok(!ev.text.includes('—'), `replay event must not contain em dash: ${ev.text}`);
+  }
+  for (const line of turn1.nextState.combatLog) {
+    assert.ok(!line.text.includes('—'), `combat log must not contain em dash: ${line.text}`);
+  }
+
+  // Push Kirov below 65% HP to verify fire ignition, then sink it at 0 HP
+  const state2 = turn1.nextState;
+  const k2 = state2.map.ships.find((s) => s.id === kirov.id);
+  k2.hp = 110; // ~64.7% of 170 -> next hit pushes clearly below 60% and ignites onFire
+  k2.onFire = false;
+  const f14T2 = state2.units.find((u) => u.id === f14.id);
+  f14T2.col = 14; f14T2.row = 9; f14T2.facing = 0; f14T2.altitude = 1;
+
+  const turn2 = resolvePitBossTurn(
+    state2,
+    {
+      units: {
+        [f14.id]: { destCol: 16, destRow: 9, destFacing: 0, altitude: 1, weaponId: 'phoenix', targetShipId: kirov.id }
+      }
+    },
+    { units: {} }
+  );
+
+  const kirovAfterT2 = turn2.nextState.map.ships.find((s) => s.id === kirov.id);
+  assert.ok(kirovAfterT2.hp < 110, 'targetShipId lock hits Kirov');
+  assert.equal(kirovAfterT2.onFire, true, 'ship below 65% HP ignites onFire');
+  assert.equal(kirovAfterT2.damageLevel, 2, 'ship below 60% HP enters damageLevel 2');
+
+  // Set Kirov to low HP and deliver the fatal sinking strike!
+  const state3 = turn2.nextState;
+  const k3 = state3.map.ships.find((s) => s.id === kirov.id);
+  k3.hp = 12;
+  const f14T3 = state3.units.find((u) => u.id === f14.id);
+  f14T3.col = 14; f14T3.row = 9; f14T3.facing = 0; f14T3.altitude = 1;
+
+  const turn3 = resolvePitBossTurn(
+    state3,
+    {
+      units: {
+        [f14.id]: { destCol: 16, destRow: 9, destFacing: 0, altitude: 1, weaponId: 'vulcan', targetUnitId: kirov.id }
+      }
+    },
+    { units: {} }
+  );
+
+  const kirovSunk = turn3.nextState.map.ships.find((s) => s.id === kirov.id);
+  assert.equal(kirovSunk.hp, 0);
+  assert.equal(kirovSunk.alive, false);
+  assert.equal(kirovSunk.onFire, true);
+  assert.equal(kirovSunk.damageLevel, 3);
+  assert.equal(kirovSunk.sunkTurn, state3.turn);
+  assert.ok(turn3.nextState.bonusScore.p1 >= 300, 'sinking Kirov awards fleet bonus score');
+
+  const killEvt = turn3.replay.events.find((e) => e.type === 'attack' && e.targetShipId === kirov.id && e.shipSunk === true);
+  assert.ok(killEvt, 'replay records shipSunk: true on fatal ship strike');
+  assert.equal(killEvt.targetKind, 'ship');
+  assert.equal(killEvt.targetHpAfter, 0);
+  assert.equal(killEvt.targetMaxHp, 170);
+  assert.equal(killEvt.splashed, true);
+  assert.equal(killEvt.shipOnFire, true);
+  assert.equal(killEvt.to.altitude, 0);
+  assert.ok(Number.isFinite(killEvt.tn));
+  for (const ev of turn3.replay.events) {
+    if (ev.text) assert.ok(!ev.text.includes('—'), `replay event must not contain em dash: ${ev.text}`);
+  }
+});
+
+test('createPitBossCicAudio degrades cleanly in Node headless mode and respects mute state', () => {
+  let baseMuted = false;
+  const mockBaseAudio = {
+    isMuted: () => baseMuted
+  };
+  const cic = createPitBossCicAudio(mockBaseAudio);
+
+  assert.equal(cic.isMuted(), false);
+  baseMuted = true;
+  assert.equal(cic.isMuted(), true);
+  baseMuted = false;
+  assert.equal(cic.isMuted(), false);
+
+  cic.setMuted(true);
+  assert.equal(cic.isMuted(), true);
+  cic.setMuted(false);
+  assert.equal(cic.isMuted(), false);
+
+  // Every procedural SFX method must be a clean no-op in Node without throwing
+  const sfxNames = [
+    'brassSwitch',
+    'radioSquelch',
+    'diceRattle',
+    'missileWhoosh',
+    'cannonBurst',
+    'fireballHit',
+    'splashdownBoom',
+    'shipSinking'
+  ];
+  for (const fnName of sfxNames) {
+    assert.equal(typeof cic[fnName], 'function');
+    assert.doesNotThrow(() => cic[fnName]());
+  }
+
+  // Verify baseAudio AudioContext reuse and full procedural WebAudio graph scheduling
+  let oscCount = 0;
+  let noiseCount = 0;
+  const makeParam = (init = 0) => ({
+    value: init,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    setTargetAtTime() {}
+  });
+  const mockCtx = {
+    currentTime: 0,
+    sampleRate: 44100,
+    state: 'running',
+    destination: {},
+    createGain: () => ({ gain: makeParam(1), connect() {} }),
+    createDynamicsCompressor: () => ({
+      threshold: makeParam(-10),
+      knee: makeParam(14),
+      ratio: makeParam(4),
+      attack: makeParam(0.004),
+      release: makeParam(0.14),
+      connect() {}
+    }),
+    createBiquadFilter: () => ({
+      type: 'bandpass',
+      frequency: makeParam(1000),
+      Q: makeParam(1),
+      connect() {}
+    }),
+    createOscillator: () => {
+      oscCount += 1;
+      return { type: 'sine', frequency: makeParam(440), connect() {}, start() {}, stop() {} };
+    },
+    createBuffer: (ch, len, sr) => {
+      const data = new Float32Array(len);
+      return { duration: len / sr, getChannelData: () => data };
+    },
+    createBufferSource: () => {
+      noiseCount += 1;
+      return { buffer: null, loop: false, connect() {}, start() {}, stop() {} };
+    }
+  };
+
+  const cicWithCtx = createPitBossCicAudio({
+    getContext: () => mockCtx,
+    isMuted: () => baseMuted
+  });
+  assert.equal(cicWithCtx.getContext(), mockCtx);
+  for (const fnName of sfxNames) {
+    cicWithCtx[fnName]();
+  }
+  assert.ok(oscCount >= 18, `expected oscillators scheduled across all 8 SFX (got ${oscCount})`);
+  assert.ok(noiseCount >= 15, `expected noise bursts scheduled across all 8 SFX (got ${noiseCount})`);
+});
+

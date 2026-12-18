@@ -21,7 +21,10 @@ export const WAR_TABLE_ASSETS = Object.freeze({
   terrainRockCliff: 'assets/pitboss/table/terrain_rock_cliff.webp',
   terrainAtollSand: 'assets/pitboss/table/terrain_atoll_sand.webp',
   vfxExplosionFireball: 'assets/pitboss/table/vfx_explosion_fireball.png',
-  vfxWaterPlume: 'assets/pitboss/table/vfx_water_plume.png'
+  vfxWaterPlume: 'assets/pitboss/table/vfx_water_plume.png',
+  warroomBulkheadBoards: 'assets/pitboss/table/warroom_bulkhead_boards.webp',
+  tableBrassCompassRose: 'assets/pitboss/table/table_brass_compass_rose.png',
+  vfxSmokePlume: 'assets/pitboss/table/vfx_smoke_plume.png'
 });
 
 export const WAR_TABLE_THEATERS = Object.freeze({
@@ -407,8 +410,9 @@ export function computeCinemaFocus(state, activeReplayEvent, dims) {
     if (ev.type === 'attack' && ev.from && ev.to) {
       const pA = hexToTableXZ(ev.from.col, ev.from.row, d);
       const pB = hexToTableXZ(ev.to.col, ev.to.row, d);
+      const isShipStrike = ev.targetKind === 'ship' || Boolean(ev.shipSunk);
       const yA = altitudeBandToTableY(ev.from.altitude ?? 1, d);
-      const yB = altitudeBandToTableY(ev.to.altitude ?? 1, d);
+      const yB = altitudeBandToTableY(ev.to.altitude ?? (isShipStrike ? 'waterline' : 1), d);
       fx = (pA.x + pB.x) * 0.5;
       fz = (pA.z + pB.z) * 0.5;
       fy = (yA + yB) * 0.45;
@@ -417,7 +421,7 @@ export function computeCinemaFocus(state, activeReplayEvent, dims) {
       // Offset yaw slightly perpendicular to the firing line so missiles sweep across the frame
       const bearDeg = (Math.atan2(pB.z - pA.z, pB.x - pA.x) * 180) / Math.PI;
       yawDeg = clamp(-bearDeg * 0.22 - 12, -32, 32);
-      pitchDeg = ev.splashed ? 22 : 25;
+      pitchDeg = ev.shipSunk ? 20 : (ev.splashed ? 22 : 25);
     } else if (ev.type === 'move' && (ev.to || (Array.isArray(ev.path) && ev.path.length > 0))) {
       const dest = ev.to || ev.path[ev.path.length - 1];
       const orig = ev.from || ev.path[0] || dest;
@@ -510,4 +514,139 @@ export function computeCinemaFocus(state, activeReplayEvent, dims) {
     pitchDeg,
     dist
   };
+}
+
+const DIECAST_AIRCRAFT_SPECS = Object.freeze({
+  f14_tomcat: Object.freeze({
+    archetype: 'f14_tomcat',
+    wingStyle: 'swept_delta',
+    twinTail: true,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.08,
+    spanScale: 1.06
+  }),
+  f18_hornet: Object.freeze({
+    archetype: 'f18_hornet',
+    wingStyle: 'straked_trap',
+    twinTail: true,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 0.96,
+    spanScale: 0.94
+  }),
+  sr71_blackbird: Object.freeze({
+    archetype: 'sr71_blackbird',
+    wingStyle: 'chined_delta',
+    twinTail: true,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.24,
+    spanScale: 0.86
+  }),
+  e2c_hawkeye: Object.freeze({
+    archetype: 'e2c_hawkeye',
+    wingStyle: 'straight_high',
+    twinTail: false,
+    twinEngine: false,
+    hasRotodome: true,
+    propCount: 2,
+    lengthScale: 1.02,
+    spanScale: 1.18
+  }),
+  a6_intruder: Object.freeze({
+    archetype: 'a6_intruder',
+    wingStyle: 'swept_mid',
+    twinTail: false,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 0.98,
+    spanScale: 0.96
+  }),
+  stealth_fighter: Object.freeze({
+    archetype: 'stealth_fighter',
+    wingStyle: 'diamond_stealth',
+    twinTail: true,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.02,
+    spanScale: 0.98
+  }),
+  flanker_fulcrum: Object.freeze({
+    archetype: 'flanker_fulcrum',
+    wingStyle: 'blended_swept',
+    twinTail: true,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.10,
+    spanScale: 1.04
+  }),
+  su24_fencer: Object.freeze({
+    archetype: 'su24_fencer',
+    wingStyle: 'high_swept_strike',
+    twinTail: false,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.06,
+    spanScale: 0.96
+  }),
+  tu95_bear: Object.freeze({
+    archetype: 'tu95_bear',
+    wingStyle: 'heavy_swept_prop',
+    twinTail: false,
+    twinEngine: false,
+    hasRotodome: false,
+    propCount: 4,
+    lengthScale: 1.38,
+    spanScale: 1.48
+  }),
+  tu22m_backfire: Object.freeze({
+    archetype: 'tu22m_backfire',
+    wingStyle: 'heavy_swing_bomber',
+    twinTail: false,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.32,
+    spanScale: 1.26
+  })
+});
+
+/**
+ * Resolves any USN or Soviet aircraft ID into its sculpted 3D diecast tabletop
+ * miniature archetype spec (wing geometry, tail layout, engines, rotodome, props, scale).
+ */
+export function resolveDiecastAircraftArchetype(aircraftId, side = 'p1') {
+  const raw = String(aircraftId || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  if (raw === 'f14') return DIECAST_AIRCRAFT_SPECS.f14_tomcat;
+  if (raw === 'f18' || raw === 'fa18') return DIECAST_AIRCRAFT_SPECS.f18_hornet;
+  if (raw === 'sr71') return DIECAST_AIRCRAFT_SPECS.sr71_blackbird;
+  if (raw === 'e2c') return DIECAST_AIRCRAFT_SPECS.e2c_hawkeye;
+  if (raw === 'a6' || raw === 'ea6b') return DIECAST_AIRCRAFT_SPECS.a6_intruder;
+  if (raw === 'f22' || raw === 'f35' || raw === 'x29') return DIECAST_AIRCRAFT_SPECS.stealth_fighter;
+  if (raw === 'su27' || raw === 'mig29' || raw === 'su34') return DIECAST_AIRCRAFT_SPECS.flanker_fulcrum;
+  if (raw === 'su24') return DIECAST_AIRCRAFT_SPECS.su24_fencer;
+  if (raw === 'tu95') return DIECAST_AIRCRAFT_SPECS.tu95_bear;
+  if (raw === 'tu22m' || raw === 'tu160') return DIECAST_AIRCRAFT_SPECS.tu22m_backfire;
+
+  // Clean fallback by faction or Soviet airframe prefix
+  if (
+    side === 'p2'
+    || raw.startsWith('su')
+    || raw.startsWith('mig')
+    || raw.startsWith('tu')
+    || raw.startsWith('yak')
+    || raw.startsWith('il')
+  ) {
+    return DIECAST_AIRCRAFT_SPECS.flanker_fulcrum;
+  }
+  return DIECAST_AIRCRAFT_SPECS.f14_tomcat;
 }

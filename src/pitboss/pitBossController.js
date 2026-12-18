@@ -30,7 +30,8 @@ import {
   resolvePitBossTurn,
   movePieceInPlacement,
   applyPlacementPreset,
-  commitPlacementPhase
+  commitPlacementPhase,
+  isSurfaceShip
 } from './pitBossEngine.js';
 import {
   PIT_BOSS_UI_ASSETS,
@@ -67,6 +68,9 @@ import {
 import {
   createPitBossWarTable3D
 } from './pitBossWarTable3d.js';
+import {
+  createPitBossCicAudio
+} from '../audio/pitBossCicAudio.js';
 import {
   listPitBossMatches,
   createPitBossAsyncMatch,
@@ -145,6 +149,9 @@ export function createPitBossController({
   });
   let lastHookTelemetryText = '';
   let replayHoldTimer = 0;
+  let showcaseBroadcastEvent = null;
+  let lastBroadcastSig = '';
+  const cicAudio = createPitBossCicAudio(audio);
   const oceanFx = createOceanStageFx();
   const cicPhosphorState = createCicPhosphorState();
 
@@ -821,6 +828,75 @@ export function createPitBossController({
     updateHookedTrackTelemetry();
   }
 
+  function renderWegoBroadcastHtml(ev, fallbackText = '') {
+    if (!ev && !fallbackText) return '';
+    const actorId = (ev && (ev.attackerId || ev.unitId)) || null;
+    const actorUnit = (actorId && matchState && Array.isArray(matchState.units))
+      ? matchState.units.find((u) => u.id === actorId)
+      : null;
+    const isHostileActor = Boolean(actorUnit && actorUnit.side !== playerSide);
+    const portraitSrc = (actorUnit && !isHostileActor)
+      ? resolveCardArtAssets(actorUnit.card || {
+        aircraftId: (actorUnit.sheet && actorUnit.sheet.aircraftId) || actorUnit.aircraftId || 'f14',
+        rarity: (actorUnit.sheet && actorUnit.sheet.rarity) || 'topgun'
+      }).portraitAsset
+      : PIT_UI_ASSETS.squadronCrest;
+    const beatTag = (ev && ev.beat) ? String(ev.beat).toUpperCase() : 'WEGO';
+    const actorCallsign = (ev && ev.actorCallsign)
+      || (actorUnit && actorUnit.sheet ? actorUnit.sheet.callsign : (isHostileActor ? 'RED AIR' : 'CVN-65 CIC'));
+    const weaponTag = (ev && (ev.weaponLabel || ev.label)) ? String(ev.weaponLabel || ev.label).toUpperCase() : '';
+    const text = (ev && ev.text) ? String(ev.text) : String(fallbackText || '');
+
+    let diceHtml = '';
+    if (ev && ev.roll && typeof ev.roll.total === 'number') {
+      const d1 = Array.isArray(ev.roll.dice) ? ev.roll.dice[0] : Math.max(1, Math.min(6, Math.floor(ev.roll.total / 2)));
+      const d2 = Array.isArray(ev.roll.dice) ? ev.roll.dice[1] : Math.max(1, Math.min(6, ev.roll.total - d1));
+      const tnStr = typeof ev.tn === 'number' ? ` vs ${ev.tn}+` : '';
+      let outcomeText = ev.hit ? `HIT -${ev.damage || 0} HP` : 'MISS';
+      let outcomeCls = ev.hit ? 'text-[#fde047] border-amber-400/75 bg-[#361b04]' : 'text-slate-300 border-slate-600/75 bg-[#101624]';
+      if (ev.flareSaved) {
+        outcomeText = 'DECOYED';
+        outcomeCls = 'text-sky-200 border-sky-400/70 bg-[#071c33]';
+      } else if (ev.shipSunk) {
+        outcomeText = 'WARSHIP SUNK!';
+        outcomeCls = 'text-[#fff3c4] border-[#ff521b] bg-[#591105]';
+      } else if (ev.splashed) {
+        outcomeText = 'SPLASHED!';
+        outcomeCls = 'text-[#fff3c4] border-[#f43f5e] bg-[#520a1c]';
+      } else if (ev.shipOnFire && ev.hit) {
+        outcomeText = `DECK FIRE -${ev.damage || 0}`;
+        outcomeCls = 'text-[#ffcf87] border-[#ff7c1f] bg-[#4a1804]';
+      }
+      diceHtml = `
+        <div class="flex items-center gap-1.5 pl-2.5 border-l border-amber-400/35 shrink-0">
+          <span class="pb-wego-die font-arcade">${d1}</span>
+          <span class="pb-wego-die font-arcade">${d2}</span>
+          <span class="font-arcade text-[9.5px] font-black text-[#fff3c4] tabular-nums whitespace-nowrap">${ev.roll.total}${tnStr}</span>
+          <span class="px-2 py-0.5 rounded border font-arcade text-[8.5px] font-black tracking-wider whitespace-nowrap ${outcomeCls}">${esc(outcomeText)}</span>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="pb-wego-portrait flex items-center justify-center ${isHostileActor ? 'border-rose-400/85 bg-[#2a070d]' : ''}">
+          ${isHostileActor
+            ? '<span class="font-arcade text-lg text-rose-400 drop-shadow">★</span>'
+            : `<img src="${esc(portraitSrc)}" alt="${esc(actorCallsign)}" class="w-full h-full object-cover" />`}
+        </div>
+        <div class="min-w-0 flex-1 text-left">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="px-1.5 py-0.5 rounded bg-[#421c04] border border-amber-400/70 font-arcade text-[7.5px] font-black tracking-widest text-[#ffd47a]">${esc(beatTag)}</span>
+            <span class="font-arcade text-[10px] font-black tracking-wider ${isHostileActor ? 'text-rose-300' : 'text-[#fff3c4]'}">${esc(actorCallsign)}</span>
+            ${weaponTag ? `<span class="px-1.5 py-0.5 rounded bg-[#0c1a30] border border-sky-400/55 font-arcade text-[7.5px] font-black text-sky-200">${esc(weaponTag)}</span>` : ''}
+          </div>
+          <div class="font-mono text-[10px] text-amber-100/90 truncate mt-0.5">${esc(text)}</div>
+        </div>
+        ${diceHtml}
+      </div>
+    `;
+  }
+
   function startReplayAnimation(beforeUnitsSnapshot, replay) {
     if (!replay || !Array.isArray(replay.events) || replay.events.length === 0) {
       replayActive = false;
@@ -830,6 +906,8 @@ export function createPitBossController({
       return;
     }
     peekOcean = false;
+    showcaseBroadcastEvent = null;
+    lastBroadcastSig = '';
     replayActive = true;
     replayHoldTimer = 0;
     replayData = replay;
@@ -837,7 +915,7 @@ export function createPitBossController({
     lastReplayBeforeUnits = replayBeforeUnits.map((u) => ({ ...u }));
     replayEventIdx = 0;
     replayEventTimer = 0;
-    replayBannerText = `TURN ${replay.turn} • DIPPING INTO INDIAN OCEAN THEATER...`;
+    replayBannerText = `TURN ${replay.turn} • DIPPING INTO ADMIRALTY WAR TABLE...`;
     replayPoseNormByUnit = new Map();
     oceanFx.triggeredEventKey = null;
 
@@ -855,6 +933,7 @@ export function createPitBossController({
         alive: u.alive
       });
     }
+    cicAudio.radioSquelch();
     if (audio && audio.click) audio.click();
     updateBoardChromeLabels();
     renderSidebar();
@@ -865,6 +944,8 @@ export function createPitBossController({
     replayHoldTimer = 0;
     replayData = null;
     replayBannerText = '';
+    showcaseBroadcastEvent = null;
+    lastBroadcastSig = '';
     oceanFx.triggeredEventKey = null;
     if (matchState && matchState.campaign && matchState.status === 'finished' && matchState.winnerSide === playerSide) {
       markCampaignMissionCleared(matchState.campaign.missionId);
@@ -877,20 +958,20 @@ export function createPitBossController({
   function getEventDurationSec(ev) {
     if (!ev) return 0.45;
     if (ev.type === 'initiative') return 0.90;
-    if (ev.type === 'move') return Math.max(0.82, Math.min(1.55, ((ev.path && ev.path.length) || 2) * 0.26));
-    if (ev.type === 'ruler_cone' || ev.type === 'ruler_line' || ev.type === 'ruler_circle' || ev.type === 'ruler_blink') return 1.12;
-    if (ev.type === 'attack') return ev.splashed ? 1.50 : 1.18;
-    if (ev.type === 'time_trait') return 0.80;
-    return 0.62;
+    if (ev.type === 'move') return Math.max(0.86, Math.min(1.55, ((ev.path && ev.path.length) || 2) * 0.27));
+    if (ev.type === 'ruler_cone' || ev.type === 'ruler_line' || ev.type === 'ruler_circle' || ev.type === 'ruler_blink') return 1.24;
+    if (ev.type === 'attack') return (ev.splashed || ev.shipSunk) ? 1.85 : (ev.hit ? 1.48 : 1.18);
+    if (ev.type === 'time_trait') return 0.85;
+    return 0.65;
   }
 
   function stepReplay(dt) {
     if (!replayActive || !replayData) return;
     const evts = replayData.events;
     if (replayEventIdx >= evts.length) {
-      // Brief 0.72s dramatic settle hold so the last explosion/2D6 dice callout finishes cleanly before CIC returns!
+      // Brief 0.78s dramatic settle hold so the last explosion/2D6 dice callout finishes cleanly before CIC returns!
       replayHoldTimer += dt;
-      if (replayHoldTimer >= 0.72) {
+      if (replayHoldTimer >= 0.78) {
         finishReplayAnimation();
       }
       return;
@@ -903,53 +984,74 @@ export function createPitBossController({
     const prog = Math.min(1, replayEventTimer / dur);
     replayBannerText = `${ev.beat} • ${ev.text}`;
 
-    // Phase 1 Audio: Beat onset / weapon launch / radar sweep / supersonic burst
-    if (prevTimer === 0 && audio) {
-      if (ev.type === 'move') {
-        if (ev.useAfterburner && audio.afterburnerPulse) audio.afterburnerPulse();
-        if (ev.from && ev.to && ev.from.altitude !== ev.to.altitude && audio.planeSwap) {
+    // Phase 1 Audio: Beat onset / weapon launch / radar sweep / supersonic burst / 2D6 dice rattle
+    if (prevTimer === 0) {
+      if (ev.type === 'initiative') {
+        cicAudio.radioSquelch();
+      } else if (ev.type === 'move') {
+        if (audio && ev.useAfterburner && audio.afterburnerPulse) audio.afterburnerPulse();
+        if (audio && ev.from && ev.to && ev.from.altitude !== ev.to.altitude && audio.planeSwap) {
           audio.planeSwap(ev.to.altitude === 1);
         }
       } else if (ev.type === 'ruler_cone') {
-        if (audio.rwrLockWarn) audio.rwrLockWarn(0.70);
-        if (ev.affected && ev.affected.length > 0 && audio.armed) audio.armed();
+        cicAudio.radioSquelch();
+        if (audio && audio.rwrLockWarn) audio.rwrLockWarn(0.70);
+        if (audio && ev.affected && ev.affected.length > 0 && audio.armed) audio.armed();
       } else if (ev.type === 'ruler_line') {
-        if (ev.specialId === 'sonic_corridor' && audio.sonicBoom) audio.sonicBoom();
-        else if (ev.specialId === 'harpoon_salvo' && audio.phoenix) audio.phoenix();
-        else if (audio.vulcan) audio.vulcan();
+        cicAudio.missileWhoosh();
+        if (audio && ev.specialId === 'sonic_corridor' && audio.sonicBoom) audio.sonicBoom();
+        else if (audio && ev.specialId === 'harpoon_salvo' && audio.phoenix) audio.phoenix();
+        else if (audio && audio.vulcan) audio.vulcan();
       } else if (ev.type === 'ruler_circle') {
-        if (audio.explode) audio.explode(true);
+        cicAudio.fireballHit();
+        if (audio && audio.explode) audio.explode(true);
       } else if (ev.type === 'ruler_blink') {
-        if (audio.a57SonicCone) audio.a57SonicCone();
+        if (audio && audio.a57SonicCone) audio.a57SonicCone();
       } else if (ev.type === 'time_trait') {
-        if ((ev.traitId === 'swept_wing_snap' || ev.traitId === 'mach3_flash') && audio.sonicBoom) audio.sonicBoom();
-        else if (audio.armed) audio.armed();
+        cicAudio.brassSwitch();
+        if (audio && (ev.traitId === 'swept_wing_snap' || ev.traitId === 'mach3_flash') && audio.sonicBoom) audio.sonicBoom();
+        else if (audio && audio.armed) audio.armed();
       } else if (ev.type === 'attack') {
-        if (ev.weaponKind === 'gun' && audio.vulcan) audio.vulcan();
-        else if (ev.weaponKind === 'ir_missile' && audio.foxTwo) audio.foxTwo();
-        else if (ev.weaponId === 'aim54' && audio.phoenix) audio.phoenix();
-        else if (audio.sparrow) audio.sparrow();
+        cicAudio.diceRattle();
+        if (ev.weaponKind === 'gun') {
+          cicAudio.cannonBurst();
+          if (audio && audio.vulcan) audio.vulcan();
+        } else {
+          cicAudio.missileWhoosh();
+          if (audio && ev.weaponKind === 'ir_missile' && audio.foxTwo) audio.foxTwo();
+          else if (audio && ev.weaponId === 'aim54' && audio.phoenix) audio.phoenix();
+          else if (audio && audio.sparrow) audio.sparrow();
+        }
       }
     }
 
-    // Phase 2 Audio: Impact, chaff decoy save, crit crunch, or splashdown!
-    if (prevProg < 0.48 && prog >= 0.48 && audio) {
+    // Phase 2 Audio: Impact, chaff decoy save, crit crunch, warship sinking, or splashdown!
+    if (prevProg < 0.48 && prog >= 0.48) {
       if (ev.type === 'attack') {
         if (ev.flareSaved) {
-          if (audio.chaff) audio.chaff();
+          if (audio && audio.chaff) audio.chaff();
+        } else if (ev.shipSunk) {
+          cicAudio.shipSinking();
+          cicAudio.splashdownBoom();
+          if (audio && audio.explode) audio.explode(true);
         } else if (ev.splashed) {
-          if (audio.explode) audio.explode(true);
-          if (audio.waterSplash) audio.waterSplash();
-        } else if (ev.crit) {
-          if (audio.explode) audio.explode(false);
-          if (audio.wingCrunch) audio.wingCrunch(true);
+          cicAudio.fireballHit();
+          cicAudio.splashdownBoom();
+          if (audio && audio.explode) audio.explode(true);
+          if (audio && audio.waterSplash) audio.waterSplash();
+        } else if (ev.crit || ev.shipOnFire) {
+          cicAudio.fireballHit();
+          if (audio && audio.explode) audio.explode(false);
+          if (audio && audio.wingCrunch) audio.wingCrunch(true);
         } else if (ev.hit) {
-          if (audio.hit) audio.hit(ev.weaponKind === 'gun' ? 'gun' : 'missile');
-        } else if (audio.ricochet) {
+          cicAudio.fireballHit();
+          if (audio && audio.hit) audio.hit(ev.weaponKind === 'gun' ? 'gun' : 'missile');
+        } else if (audio && audio.ricochet) {
           audio.ricochet();
         }
       } else if (ev.type === 'burn') {
-        if (audio.explode) audio.explode(Boolean(ev.splashed));
+        cicAudio.fireballHit();
+        if (audio && audio.explode) audio.explode(Boolean(ev.splashed));
       }
     }
 
@@ -1408,13 +1510,25 @@ export function createPitBossController({
       return;
     }
 
-    // 3. Clicking a spotted enemy unit (Identified or Radar Bogey) locks it as primary target
+    // 3. Clicking a spotted enemy unit (Identified or Radar Bogey) or enemy surface warship locks it as primary target
     const enemyHere = matchState.units.find((u) => {
       if (!u.alive || u.side === playerSide || u.col !== clickedHex.col || u.row !== clickedHex.row) return false;
       return getContactVisibility(matchState, u, playerSide, cicRadarSettings).detected;
     });
     if (enemyHere && selectedUnitId && draftOrders[selectedUnitId]) {
       draftOrders[selectedUnitId].targetUnitId = enemyHere.id;
+      cicAudio.radioSquelch();
+      if (audio && audio.armed) audio.armed();
+      renderSidebar();
+      return;
+    }
+
+    const enemyShipHere = (matchState.map && Array.isArray(matchState.map.ships) ? matchState.map.ships : []).find(
+      (s) => s.alive !== false && s.side !== playerSide && s.col === clickedHex.col && s.row === clickedHex.row
+    );
+    if (enemyShipHere && selectedUnitId && draftOrders[selectedUnitId]) {
+      draftOrders[selectedUnitId].targetUnitId = enemyShipHere.id;
+      cicAudio.radioSquelch();
       if (audio && audio.armed) audio.armed();
       renderSidebar();
       return;
@@ -2023,15 +2137,20 @@ export function createPitBossController({
       rebuildSelectedEnvelope();
     }
     const ord = selUnit ? draftOrders[selUnit.id] : null;
-    const rawTarget = ord && ord.targetUnitId
+    const rawUnitTarget = ord && ord.targetUnitId
       ? matchState.units.find((u) => u.id === ord.targetUnitId && u.alive)
       : null;
-    const targetVis = rawTarget
-      ? getContactVisibility(matchState, rawTarget, playerSide, cicRadarSettings)
-      : { detected: false, identified: false };
-    const targetUnit = (rawTarget && targetVis.detected) ? rawTarget : null;
+    const rawShipTarget = (!rawUnitTarget && ord && ord.targetUnitId && matchState.map && Array.isArray(matchState.map.ships))
+      ? matchState.map.ships.find((s) => s.id === ord.targetUnitId && s.alive !== false)
+      : null;
+    const targetVis = rawUnitTarget
+      ? getContactVisibility(matchState, rawUnitTarget, playerSide, cicRadarSettings)
+      : (rawShipTarget ? { detected: true, identified: true } : { detected: false, identified: false });
+    const targetUnit = (rawUnitTarget && targetVis.detected) ? rawUnitTarget : (rawShipTarget || null);
     const targetDisplayName = targetUnit
-      ? (targetVis.identified ? targetUnit.sheet.callsign : `BOGEY ${formatNtdsTrackNumber(targetUnit, playerSide).slice(-3)}`)
+      ? (isSurfaceShip(targetUnit)
+        ? `${targetUnit.shortName || targetUnit.label || 'WARSHIP'}${targetUnit.onFire ? ' [ON FIRE]' : ''} (${targetUnit.hp}/${targetUnit.maxHp})`
+        : (targetVis.identified ? targetUnit.sheet.callsign : `BOGEY ${formatNtdsTrackNumber(targetUnit, playerSide).slice(-3)}`))
       : '';
 
     const allLiveFormations = computeSideFormations(matchState.units);
@@ -2550,8 +2669,18 @@ export function createPitBossController({
 
       const tickerEl = rootEl.querySelector('#pbReplayTicker');
       if (tickerEl) {
-        tickerEl.classList.toggle('hidden', !replayActive);
-        if (replayActive) tickerEl.textContent = replayBannerText;
+        const broadcastEvt = replayActive ? activeEvt : (dipped ? showcaseBroadcastEvent : null);
+        const showTicker = Boolean(replayActive || (dipped && showcaseBroadcastEvent));
+        tickerEl.classList.toggle('hidden', !showTicker);
+        if (showTicker) {
+          const sig = broadcastEvt
+            ? `${replayEventIdx}:${broadcastEvt.beat || ''}:${broadcastEvt.text || ''}:${broadcastEvt.roll ? broadcastEvt.roll.total : ''}`
+            : replayBannerText;
+          if (sig !== lastBroadcastSig) {
+            lastBroadcastSig = sig;
+            tickerEl.innerHTML = renderWegoBroadcastHtml(broadcastEvt, replayBannerText);
+          }
+        }
       }
     }
 
@@ -2576,6 +2705,8 @@ export function createPitBossController({
     if (!rootEl || rootEl.classList.contains('hidden') || view !== 'board') return;
     if (e.key === 'Escape' && peekOcean) {
       peekOcean = false;
+      showcaseBroadcastEvent = null;
+      lastBroadcastSig = '';
       updateBoardChromeLabels();
       return;
     }
@@ -2606,7 +2737,7 @@ export function createPitBossController({
         <div class="flex items-start justify-between gap-2">
           <span id="pbTheaterBadge" class="pb-hud-pod px-3 py-1.5 rounded-lg font-arcade text-[9px] font-black tracking-widest text-amber-200 whitespace-nowrap">🎬 ADMIRALTY WAR TABLE • CINEMA DIP</span>
 
-          <div id="pbReplayTicker" class="hidden pb-hud-pod max-w-[54%] px-4 py-1.5 rounded-lg font-arcade text-[10px] font-black text-[#ffd28a] truncate text-center"></div>
+          <div id="pbReplayTicker" class="hidden pb-wego-broadcast max-w-[66%] px-3.5 py-2 min-w-[300px]"></div>
 
           <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
             <button id="pbTheaterCamBtn" type="button" class="pb-hud-pod px-2.5 py-1.5 rounded-lg hover:border-amber-300 font-arcade text-[9px] font-black text-amber-200 cursor-pointer whitespace-nowrap">CAM: CINEMA SWOOP</button>
@@ -2769,23 +2900,27 @@ export function createPitBossController({
       lastWtW = 0;
       lastWtH = 0;
       updateBoardChromeLabels();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtDioramaBtn').addEventListener('click', () => {
       warTablePreset = 'diorama';
       if (isWarTableReady()) warTable3d.setCameraPreset('diorama', false);
       updateBoardChromeLabels();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtTacticalBtn').addEventListener('click', () => {
       warTablePreset = 'tactical';
       if (isWarTableReady()) warTable3d.setCameraPreset('tactical', false);
       updateBoardChromeLabels();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtGridBtn').addEventListener('click', () => {
       cycleRadarSetting(cicRadarSettings, 'hexGridMode');
       updateBoardChromeLabels();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtFowBtn').addEventListener('click', () => {
@@ -2793,18 +2928,22 @@ export function createPitBossController({
       if (matchState) updateMatchFogOfWar(matchState, cicRadarSettings);
       updateBoardChromeLabels();
       renderSidebar();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtZoomOutBtn').addEventListener('click', () => {
       if (isWarTableReady()) warTable3d.zoomBy(0.18);
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtResetCamBtn').addEventListener('click', () => {
       if (isWarTableReady()) warTable3d.setCameraPreset(warTablePreset, false);
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbWtZoomInBtn').addEventListener('click', () => {
       if (isWarTableReady()) warTable3d.zoomBy(-0.16);
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
 
@@ -2880,13 +3019,17 @@ export function createPitBossController({
       lastWtW = 0;
       lastWtH = 0;
       updateBoardChromeLabels();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbReturnToCicBtn').addEventListener('click', () => {
       peekOcean = false;
+      showcaseBroadcastEvent = null;
+      lastBroadcastSig = '';
       lastWtW = 0;
       lastWtH = 0;
       updateBoardChromeLabels();
+      cicAudio.brassSwitch();
       if (audio && audio.click) audio.click();
     });
     rootEl.querySelector('#pbTheaterCamBtn').addEventListener('click', () => {
@@ -2895,14 +3038,18 @@ export function createPitBossController({
         warTable3d.setAutoCinema(camAuto);
         warTable3d.setCameraPreset(camAuto ? 'cinema' : 'diorama', false);
       }
+      cicAudio.brassSwitch();
       updateBoardChromeLabels();
     });
     rootEl.querySelector('#pbTheaterSkipBtn').addEventListener('click', finishReplayAnimation);
     rootEl.querySelector('#pbBackToLobbyBtn').addEventListener('click', () => {
       replayActive = false;
       peekOcean = false;
+      showcaseBroadcastEvent = null;
+      lastBroadcastSig = '';
       lastDippedState = false;
       view = 'lobby';
+      cicAudio.brassSwitch();
       updateShellVisibility();
       renderLobby();
       refreshAsyncMatchList();
@@ -2924,6 +3071,8 @@ export function createPitBossController({
     rootEl.classList.remove('hidden');
     view = 'lobby';
     peekOcean = false;
+    showcaseBroadcastEvent = null;
+    lastBroadcastSig = '';
     lastDippedState = false;
     statusNotice = '';
     updateShellVisibility();
@@ -2934,6 +3083,8 @@ export function createPitBossController({
   function close() {
     stopLoop();
     peekOcean = false;
+    showcaseBroadcastEvent = null;
+    lastBroadcastSig = '';
     lastDippedState = false;
     if (warTable3d) {
       warTable3d.dispose();
@@ -2967,8 +3118,20 @@ export function createPitBossController({
       if (isWarTableReady()) warTable3d.setCameraPreset(preset, instant);
       updateBoardChromeLabels();
     },
+    setShowcaseEyeLevel: () => {
+      if (!isWarTableReady()) ensureWarTableInitialized();
+      if (isWarTableReady() && matchState && typeof warTable3d.setShowcaseEyeLevel === 'function') {
+        warTable3d.setShowcaseEyeLevel(matchState);
+        return true;
+      }
+      return false;
+    },
     dipCinema: (on, instant = false) => {
       peekOcean = Boolean(on);
+      if (!on) {
+        showcaseBroadcastEvent = null;
+        lastBroadcastSig = '';
+      }
       lastWtW = 0;
       lastWtH = 0;
       updateBoardChromeLabels();
@@ -2980,6 +3143,27 @@ export function createPitBossController({
       if (!isWarTableReady()) ensureWarTableInitialized();
       if (isWarTableReady() && matchState) {
         warTable3d.triggerShowcaseCombat(matchState);
+        const leadBlue = matchState.units.find((u) => u.alive && u.side === playerSide && ((u.sheet && u.sheet.aircraftId === 'f14') || u.aircraftId === 'f14'))
+          || matchState.units.find((u) => u.alive && u.side === playerSide);
+        const enemyShip = (matchState.map && Array.isArray(matchState.map.ships))
+          ? matchState.map.ships.find((s) => s.side !== playerSide)
+          : null;
+        showcaseBroadcastEvent = {
+          beat: 'BEAT 3',
+          type: 'attack',
+          attackerId: leadBlue ? leadBlue.id : null,
+          actorCallsign: leadBlue && leadBlue.sheet ? leadBlue.sheet.callsign : 'COWBOY',
+          weaponLabel: 'AIM-54 PHOENIX',
+          text: `${leadBlue && leadBlue.sheet ? leadBlue.sheet.callsign : 'COWBOY'} strikes ${enemyShip ? (enemyShip.shortName || enemyShip.label) : 'KIROV'} & FENCER-1 in storm squall!`,
+          roll: { dice: [6, 5], total: 11 },
+          tn: 7,
+          hit: true,
+          crit: true,
+          damage: 64,
+          shipOnFire: true,
+          splashed: false
+        };
+        lastBroadcastSig = '';
         return true;
       }
       return false;

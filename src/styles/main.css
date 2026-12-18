@@ -2771,6 +2771,49 @@ body.no-scanlines .scanline-overlay {
   display: none !important;
 }
 
+/* Bold Brass-Framed Pilot-Portrait WEGO Broadcast Bar (Cinema Dip) */
+.pb-wego-broadcast {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 224, 158, 0.025) 0 1px, transparent 1px 6px),
+    linear-gradient(180deg, rgba(24, 17, 10, 0.96) 0%, rgba(10, 8, 6, 0.98) 100%);
+  border: 2px solid rgba(236, 189, 102, 0.82);
+  border-radius: 12px;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.88),
+    inset 0 1px 0 rgba(255, 240, 190, 0.34),
+    0 0 22px rgba(245, 158, 11, 0.24);
+}
+.pb-wego-portrait {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 2px solid #f5c76e;
+  background: #0c1424;
+  box-shadow: 0 0 12px rgba(245, 199, 110, 0.38), inset 0 0 8px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.pb-wego-die {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #fff5d6 0%, #e0b45c 100%);
+  border: 1.5px solid #fef3c7;
+  color: #1c0d02;
+  font-weight: 900;
+  font-size: 11px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 #ffffff;
+  animation: pbDiePop 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes pbDiePop {
+  0% { transform: scale(0.65) rotate(-18deg); opacity: 0.4; }
+  65% { transform: scale(1.14) rotate(6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
 /* Reduced-motion accessibility safety */
 @media (prefers-reduced-motion: reduce) {
   .pit-card,

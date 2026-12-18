@@ -20,14 +20,15 @@ import {
   tableXZToHexUnit,
   pickHexFromTableXZ,
   altitudeBandToTableY,
-  computeCinemaFocus
+  computeCinemaFocus,
+  resolveDiecastAircraftArchetype
 } from '../src/pitboss/pitBossWarTableMath.js';
 import {
   PitBossWarTable3D,
   createPitBossWarTable3D
 } from '../src/pitboss/pitBossWarTable3d.js';
 
-test('WAR_TABLE_ASSETS defines all 8 carved table, terrain, storm cloud, and VFX assets with valid relative paths', () => {
+test('WAR_TABLE_ASSETS defines all 11 carved table, bulkhead, compass, terrain, storm cloud, and VFX assets with valid relative paths', () => {
   const expected = {
     tableMahoganyTrim: 'assets/pitboss/table/table_mahogany_trim.webp',
     tableWarroomFloor: 'assets/pitboss/table/table_warroom_floor.webp',
@@ -36,15 +37,87 @@ test('WAR_TABLE_ASSETS defines all 8 carved table, terrain, storm cloud, and VFX
     terrainRockCliff: 'assets/pitboss/table/terrain_rock_cliff.webp',
     terrainAtollSand: 'assets/pitboss/table/terrain_atoll_sand.webp',
     vfxExplosionFireball: 'assets/pitboss/table/vfx_explosion_fireball.png',
-    vfxWaterPlume: 'assets/pitboss/table/vfx_water_plume.png'
+    vfxWaterPlume: 'assets/pitboss/table/vfx_water_plume.png',
+    warroomBulkheadBoards: 'assets/pitboss/table/warroom_bulkhead_boards.webp',
+    tableBrassCompassRose: 'assets/pitboss/table/table_brass_compass_rose.png',
+    vfxSmokePlume: 'assets/pitboss/table/vfx_smoke_plume.png'
   };
 
-  assert.equal(Object.keys(WAR_TABLE_ASSETS).length, 8);
+  assert.equal(Object.keys(WAR_TABLE_ASSETS).length, 11);
   for (const [k, relPath] of Object.entries(expected)) {
     assert.equal(WAR_TABLE_ASSETS[k], relPath);
     assert.ok(!WAR_TABLE_ASSETS[k].startsWith('/'), `asset path ${k} must be relative`);
     assert.ok(WAR_TABLE_ASSETS[k].startsWith('assets/pitboss/table/'), `asset path ${k} must live in assets/pitboss/table/`);
   }
+});
+
+test('resolveDiecastAircraftArchetype maps USN, Soviet, and unknown aircraft IDs to distinct 3D sculpted diecast specs', () => {
+  const f14 = resolveDiecastAircraftArchetype('f14');
+  assert.deepEqual(f14, {
+    archetype: 'f14_tomcat',
+    wingStyle: 'swept_delta',
+    twinTail: true,
+    twinEngine: true,
+    hasRotodome: false,
+    propCount: 0,
+    lengthScale: 1.08,
+    spanScale: 1.06
+  });
+
+  const f18 = resolveDiecastAircraftArchetype('f18');
+  const fa18 = resolveDiecastAircraftArchetype('fa18');
+  assert.equal(f18.archetype, 'f18_hornet');
+  assert.equal(f18.wingStyle, 'straked_trap');
+  assert.deepEqual(fa18, f18);
+
+  const sr71 = resolveDiecastAircraftArchetype('sr71');
+  assert.equal(sr71.archetype, 'sr71_blackbird');
+  assert.equal(sr71.wingStyle, 'chined_delta');
+  assert.equal(sr71.lengthScale, 1.24);
+  assert.equal(sr71.spanScale, 0.86);
+
+  const e2c = resolveDiecastAircraftArchetype('e2c');
+  assert.equal(e2c.archetype, 'e2c_hawkeye');
+  assert.equal(e2c.wingStyle, 'straight_high');
+  assert.equal(e2c.hasRotodome, true);
+  assert.equal(e2c.propCount, 2);
+
+  const a6 = resolveDiecastAircraftArchetype('a6');
+  assert.equal(a6.archetype, 'a6_intruder');
+  assert.deepEqual(resolveDiecastAircraftArchetype('ea6b'), a6);
+
+  const stealth = resolveDiecastAircraftArchetype('f22');
+  assert.equal(stealth.archetype, 'stealth_fighter');
+  assert.deepEqual(resolveDiecastAircraftArchetype('f35'), stealth);
+  assert.deepEqual(resolveDiecastAircraftArchetype('x29'), stealth);
+
+  const su27 = resolveDiecastAircraftArchetype('su27');
+  assert.equal(su27.archetype, 'flanker_fulcrum');
+  assert.equal(su27.wingStyle, 'blended_swept');
+  assert.deepEqual(resolveDiecastAircraftArchetype('mig29'), su27);
+  assert.deepEqual(resolveDiecastAircraftArchetype('su34'), su27);
+
+  const su24 = resolveDiecastAircraftArchetype('su24');
+  assert.equal(su24.archetype, 'su24_fencer');
+  assert.equal(su24.wingStyle, 'high_swept_strike');
+  assert.equal(su24.twinTail, false);
+
+  const tu95 = resolveDiecastAircraftArchetype('tu95');
+  assert.equal(tu95.archetype, 'tu95_bear');
+  assert.equal(tu95.wingStyle, 'heavy_swept_prop');
+  assert.equal(tu95.propCount, 4);
+  assert.equal(tu95.lengthScale, 1.38);
+  assert.equal(tu95.spanScale, 1.48);
+
+  const tu22m = resolveDiecastAircraftArchetype('tu22m');
+  assert.equal(tu22m.archetype, 'tu22m_backfire');
+  assert.equal(tu22m.wingStyle, 'heavy_swing_bomber');
+  assert.deepEqual(resolveDiecastAircraftArchetype('tu160'), tu22m);
+
+  // Unknown aircraft IDs fall back cleanly to f14_tomcat (USN) or flanker_fulcrum (Soviet/p2)
+  assert.equal(resolveDiecastAircraftArchetype('unknown_proto').archetype, 'f14_tomcat');
+  assert.equal(resolveDiecastAircraftArchetype('unknown_proto', 'p2').archetype, 'flanker_fulcrum');
+  assert.equal(resolveDiecastAircraftArchetype('mig31').archetype, 'flanker_fulcrum');
 });
 
 test('computeWarTableDimensions frames 14x9, 28x19, and 48x32 hex grids cleanly inside centered mahogany basin', () => {
@@ -243,6 +316,7 @@ test('PitBossWarTable3D degrades gracefully without WebGL in Node and exposes cl
   assert.equal(table.render(null, {}, 0.016), null);
   assert.equal(table.pickHexAtClient(100, 100), null);
   assert.equal(table.triggerShowcaseCombat(), false);
+  assert.equal(table.setShowcaseEyeLevel(), false);
   table.resize(800, 600);
   table.dispose();
   assert.equal(table.disposed, true);
